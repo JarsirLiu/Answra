@@ -8,7 +8,7 @@ import type { LiveFrame, TurnOutcome } from "@answra/shared/schema";
 import { screenshotAnswerAgent } from "./answer/agent";
 import { AnswerApplication } from "./answer/application";
 import { BROWSER_CHAT_PROFILE } from "./bots/general/profile";
-import { createBrowserPortBridge, createBrowserTools } from "./browser";
+import { createBrowserJsTool, createBrowserPortBridge } from "./browser";
 import { ConversationApplication } from "./conversation/application";
 import { createConversationBots } from "./conversation/bots";
 import { AgentRuntime } from "./core/agent/runtime";
@@ -73,6 +73,8 @@ export interface AgentHostOptions {
   turnSettler?: import("./interview/turns/settler").CandidateTurnSettlerOptions;
   /** 宿主注入的 Grep WASI worker 脚本路径；缺省时在 Agent 进程内执行。 */
   grepWorkerPath?: string;
+  /** 宿主注入的 BrowserJS Worker 脚本路径；缺省时浏览器工具不可用。 */
+  browserWorkerPath?: string;
   /** 用户级 AGENTS.md 绝对路径；缺省只加载工作区。 */
   globalInstructionFile?: string | null;
   /**
@@ -109,6 +111,7 @@ export function startAgentHost({
   recognizer,
   turnSettler,
   grepWorkerPath,
+  browserWorkerPath,
   globalInstructionFile = null,
   skillRoots,
 }: AgentHostOptions): AgentHost {
@@ -157,13 +160,19 @@ export function startAgentHost({
     onWarning: (message) => console.warn("[conversation][instruction]", message),
   });
   const tools = createBuiltinToolRegistry({
-    ...(grepWorkerPath ? { workerPaths: { grep: grepWorkerPath } } : {}),
+    ...(grepWorkerPath || browserWorkerPath
+      ? {
+          workerPaths: {
+            ...(grepWorkerPath ? { grep: grepWorkerPath } : {}),
+            ...(browserWorkerPath ? { browser: browserWorkerPath } : {}),
+          },
+        }
+      : {}),
     ...(skills ? { skills } : {}),
   });
   // 浏览器工具在 agent 进程执行语义；desktop 只经窄帧提供 CDP 平台原语。
   const browser = createBrowserPortBridge(transport);
-  const browserTools = createBrowserTools(browser.port);
-  for (const entry of browserTools) tools.register(entry);
+  tools.register(createBrowserJsTool(browser.port));
   // 交接请求只在内存里过一手；工具提交，Turn 结束后宿主取走并切阶段。
   const profileReviewRequests = new InterviewProfileReviewRequests();
   /**

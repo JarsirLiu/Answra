@@ -102,4 +102,11 @@ export const EXTRA_TARGETS = [
     outfile: "out/main/conversation/grepWorker.cjs",
     target: "node22.14",
   },
+  {
+    name: "browser-js-worker",
+    when: "chat",
+    entry: "src/main/conversation/browserJsWorker.ts",
+    outfile: "out/main/conversation/browserJsWorker.cjs",
+    target: "node22.14",
+  },
 ];

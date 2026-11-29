@@ -81,6 +81,13 @@ export const BROWSER_REF_PATTERN = /^e[1-9]\d*$/;
 export const BROWSER_FILL_VALUE_MAX_CHARS = 4_096;
 /** 工具命令里的 URL 上限；与地址栏一致。 */
 export const BROWSER_NAVIGATE_URL_MAX_CHARS = 2_048;
+/** 单次页面内 JS 脚本上限；超出由工具在执行前拒绝。 */
+export const BROWSER_EVAL_SCRIPT_MAX_CHARS = 16_000;
+/** 求值结果模型可见文本上限；超出截断。 */
+export const BROWSER_EVAL_RESULT_MAX_CHARS = 40_000;
+/** 截图传输上限（字节）与像素上限；防止大图撑爆上下文。 */
+export const BROWSER_SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
+export const BROWSER_SCREENSHOT_MAX_EDGE = 2_000;
 
 /** 标签事实：residency 是 agent 状态机的词汇，这里跨进程仍只传字面量。 */
 export const browserTabDescriptorSchema = z.strictObject({
@@ -133,6 +140,16 @@ export const browserExecuteCommandSchema = z.discriminatedUnion("method", [
     value: z.string().max(BROWSER_FILL_VALUE_MAX_CHARS),
     label: z.string().max(BROWSER_ELEMENT_LABEL_MAX_CHARS).optional(),
   }),
+  z.strictObject({
+    method: z.literal("evaluate"),
+    tabId: browserTabIdSchema,
+    script: z.string().min(1).max(BROWSER_EVAL_SCRIPT_MAX_CHARS),
+  }),
+  z.strictObject({
+    method: z.literal("screenshot"),
+    tabId: browserTabIdSchema,
+    fullPage: z.boolean().optional(),
+  }),
 ]);
 export type BrowserExecuteCommand = z.infer<typeof browserExecuteCommandSchema>;
 
@@ -143,8 +160,19 @@ export const BROWSER_EXECUTE_ERROR_CODES = [
   "snapshot-failed",
   "navigation-failed",
   "action-failed",
+  "evaluation-failed",
+  "screenshot-failed",
   "timeout",
 ] as const;
+
+/** 截图载荷：base64 字节 + 媒体类型 + 原图像素尺寸，供 agent 判断预算。 */
+export const browserScreenshotSchema = z.strictObject({
+  mediaType: z.enum(["image/jpeg", "image/png"]),
+  base64: z.string().min(1),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+});
+export type BrowserScreenshot = z.infer<typeof browserScreenshotSchema>;
 
 /** 成功结果按命令返回不同载体；模型只看格式化后的文本，不看原始 DTO。 */
 export const browserExecuteResultSchema = z.union([
@@ -160,6 +188,12 @@ export const browserExecuteResultSchema = z.union([
   }),
   z.strictObject({ ok: z.literal(true), kind: z.literal("tab"), tabId: browserTabIdSchema }),
   z.strictObject({ ok: z.literal(true), kind: z.literal("void") }),
+  z.strictObject({ ok: z.literal(true), kind: z.literal("evaluation"), value: z.unknown() }),
+  z.strictObject({
+    ok: z.literal(true),
+    kind: z.literal("screenshot"),
+    image: browserScreenshotSchema,
+  }),
   z.strictObject({
     ok: z.literal(false),
     code: z.enum(BROWSER_EXECUTE_ERROR_CODES),

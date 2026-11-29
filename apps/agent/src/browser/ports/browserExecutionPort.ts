@@ -6,7 +6,7 @@
  * 实现方负责拒绝非法操作（未知标签、失效 ref）并抛出普通 `Error`，核心不解释平台错误码。
  * click / fill 返回动作后的新快照，让模型一次工具调用就能得到下一次观察。
  */
-import type { BrowserPageSnapshot, BrowserTabId } from "@answra/shared/schema";
+import type { BrowserPageSnapshot, BrowserScreenshot, BrowserTabId } from "@answra/shared/schema";
 import type { BrowserTabResidency } from "../tabs/tabLayout";
 
 /** 标签条与模型都只需要的标签事实；不含页面正文。 */
@@ -38,4 +38,8 @@ export interface BrowserExecutionPort {
     value: string,
     label?: string,
   ): Promise<BrowserPageSnapshot>;
+  /** 页面内 JS 求值；脚本只在页面沙盒执行，拿不到 Node 能力。 */
+  evaluate(tabId: BrowserTabId, script: string): Promise<unknown>;
+  /** 指定标签截图；返回 base64 jpeg 与像素尺寸。 */
+  screenshot(tabId: BrowserTabId, fullPage?: boolean): Promise<BrowserScreenshot>;
 }

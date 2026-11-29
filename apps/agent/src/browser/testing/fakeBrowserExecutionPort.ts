@@ -4,6 +4,7 @@
  */
 import {
   type BrowserPageSnapshot,
+  type BrowserScreenshot,
   type BrowserTabId,
   parseBrowserTabId,
 } from "@answra/shared/schema";
@@ -14,8 +15,13 @@ import type { BrowserPageProbe } from "../snapshot/probe";
 export interface FakeBrowserExecutionPort extends BrowserExecutionPort {
   /** 测试用：覆盖标签的标题、正文与元素；URL 仍走 navigate。 */
   setProbe(tabId: BrowserTabId, probe: BrowserPageProbe): void;
-  /** 测试用：记录 click/fill 调用，断言工具确实按 ref 执行。 */
-  readonly actions: readonly { kind: "click" | "fill"; ref: string; value?: string }[];
+  /** 测试用：记录 click/fill/evaluate 调用，断言工具确实调用了端口。 */
+  readonly actions: readonly {
+    kind: "click" | "fill" | "evaluate";
+    ref?: string;
+    value?: string;
+    script?: string;
+  }[];
 }
 
 interface FakeTab {
@@ -27,10 +33,24 @@ interface FakeTab {
 /** 空探测结果：标题、正文与元素都为空。 */
 export const EMPTY_BROWSER_PAGE_PROBE: BrowserPageProbe = { title: "", text: "", elements: [] };
 
+/** 1x1 灰色 JPEG，仅用于测试截图链路，不参与视觉判断。 */
+export const FAKE_SCREENSHOT: BrowserScreenshot = {
+  mediaType: "image/jpeg",
+  base64:
+    "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwcJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPDIzNP/AABEIAAEAAQMBIgACEQEDEQH/xAAfAAABBQEBAQEBAQAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/aAAwDAQACEQMRAD8A9/ooooA//9k=",
+  width: 1,
+  height: 1,
+};
+
 export function createFakeBrowserExecutionPort(): FakeBrowserExecutionPort {
   const tabs = new Map<BrowserTabId, FakeTab>();
   const order: BrowserTabId[] = [];
-  const actions: { kind: "click" | "fill"; ref: string; value?: string }[] = [];
+  const actions: {
+    kind: "click" | "fill" | "evaluate";
+    ref?: string;
+    value?: string;
+    script?: string;
+  }[] = [];
   let active: BrowserTabId | undefined;
   let ordinal = 0;
 
@@ -86,6 +106,15 @@ export function createFakeBrowserExecutionPort(): FakeBrowserExecutionPort {
       verifyRef(requireTab(tabId), ref, label);
       actions.push({ kind: "fill", ref, value });
       return takeSnapshot(tabId);
+    },
+    evaluate: async (tabId, script) => {
+      requireTab(tabId);
+      actions.push({ kind: "evaluate", script });
+      return { ok: true, script };
+    },
+    screenshot: async (tabId) => {
+      requireTab(tabId);
+      return FAKE_SCREENSHOT;
     },
     setProbe: (tabId, probe) => {
       requireTab(tabId).probe = probe;

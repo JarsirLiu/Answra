@@ -7,6 +7,7 @@ import {
   resolveBrowserAddress,
 } from "../src/channels/browser";
 import {
+  BROWSER_EVAL_SCRIPT_MAX_CHARS,
   BROWSER_SNAPSHOT_ELEMENT_MAX_COUNT,
   BROWSER_SNAPSHOT_TEXT_MAX_CHARS,
   type BrowserPageSnapshot,
@@ -120,6 +121,51 @@ describe("browser execute command and result schemas", () => {
     expect(
       browserExecuteCommandSchema.safeParse({ method: "evaluate", tabId, expression: "1+1" })
         .success,
+    ).toBe(false);
+  });
+
+  it("accepts evaluate and screenshot commands with bounded inputs", () => {
+    const tabId = parseBrowserTabId("tab_1");
+    expect(
+      browserExecuteCommandSchema.safeParse({ method: "evaluate", tabId, script: "document.title" })
+        .success,
+    ).toBe(true);
+    expect(
+      browserExecuteCommandSchema.safeParse({ method: "evaluate", tabId, script: "" }).success,
+    ).toBe(false);
+    expect(
+      browserExecuteCommandSchema.safeParse({
+        method: "evaluate",
+        tabId,
+        script: "x".repeat(BROWSER_EVAL_SCRIPT_MAX_CHARS + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      browserExecuteCommandSchema.safeParse({ method: "screenshot", tabId, fullPage: true })
+        .success,
+    ).toBe(true);
+    expect(
+      browserExecuteCommandSchema.safeParse({ method: "screenshot", tabId, clip: {} }).success,
+    ).toBe(false);
+  });
+
+  it("round-trips evaluation and screenshot results", () => {
+    const evaluation = { ok: true, kind: "evaluation", value: { title: "x" } } as const;
+    expect(browserExecuteResultSchema.parse(JSON.parse(JSON.stringify(evaluation)))).toEqual(
+      evaluation,
+    );
+    const screenshot = {
+      ok: true,
+      kind: "screenshot",
+      image: { mediaType: "image/jpeg", base64: "abc", width: 800, height: 600 },
+    } as const;
+    expect(browserExecuteResultSchema.parse(screenshot)).toEqual(screenshot);
+    expect(
+      browserExecuteResultSchema.safeParse({
+        ok: true,
+        kind: "screenshot",
+        image: { mediaType: "image/gif", base64: "abc", width: 1, height: 1 },
+      }).success,
     ).toBe(false);
   });
 

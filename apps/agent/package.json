@@ -12,7 +12,8 @@
     ".": "./src/index.ts",
     "./composition": "./src/composition.ts",
     "./evaluation": "./src/interview/evaluation.ts",
-    "./grep-worker": "./src/core/tool/builtin/grep/worker.ts"
+    "./grep-worker": "./src/core/tool/builtin/grep/worker.ts",
+    "./browser-js-worker": "./src/browser/sandbox/worker.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -1,8 +1,9 @@
 /**
  * 浏览器领域核心（平台无关）。
  *
- * 持有标签驻留规则、有界快照构建、执行端口契约与内存 fake；不 import Electron /
- * Node / React，不持 `webContents`，不复制窗口状态。desktop 通过 `@answra/agent`
+ * 持有标签驻留规则、有界快照构建、执行端口契约与内存 fake；标签/快照/端口部分不
+ * import Electron / Node / React，不持 `webContents`，不复制窗口状态。仅 `sandbox/`
+ * 下的 Worker 运行器在 agent 进程使用 Node 线程与 vm。desktop 通过 `@answra/agent`
  * 公开入口使用这里，不深导入。
  */
 export type {
@@ -38,7 +39,7 @@ export {
   type FakeBrowserExecutionPort,
 } from "./testing/fakeBrowserExecutionPort";
 export {
-  createBrowserTools,
+  createBrowserJsTool,
   formatBrowserSnapshot,
   requireActiveTab,
 } from "./tools";

@@ -50,6 +50,7 @@ export interface ToolMetadata {
 
 export interface ToolWorkerPaths {
   readonly grep?: string;
+  readonly browser?: string;
 }
 
 export interface ToolContext {

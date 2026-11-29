@@ -14,6 +14,7 @@ import {
 } from "@answra/agent";
 import {
   BROWSER_CHROME_HEIGHT,
+  BROWSER_SCREENSHOT_MAX_BYTES,
   type BrowserExecuteCommand,
   type BrowserExecuteResult,
   type BrowserPageSnapshot,
@@ -493,6 +494,31 @@ export function createBrowserSession(
           if (!outcome.ok)
             return toolFailure("action-failed", `动作失败：${outcome.error ?? "unknown"}`);
           return { ok: true, kind: "snapshot", snapshot: await captureSnapshot(entry) };
+        }
+        case "evaluate": {
+          const entry = entries.get(cmd.tabId);
+          if (entry === undefined) return toolFailure("tab-missing", "标签不存在");
+          const value = await entry.cdp.evaluateAsync(cmd.script);
+          return { ok: true, kind: "evaluation", value };
+        }
+        case "screenshot": {
+          const entry = entries.get(cmd.tabId);
+          if (entry === undefined) return toolFailure("tab-missing", "标签不存在");
+          const image = await entry.cdp.captureScreenshot({
+            ...(cmd.fullPage ? { fullPage: true } : {}),
+          });
+          if (image.data.length > Math.ceil((BROWSER_SCREENSHOT_MAX_BYTES * 4) / 3))
+            return toolFailure("screenshot-failed", "截图超出传输上限");
+          return {
+            ok: true,
+            kind: "screenshot",
+            image: {
+              mediaType: "image/jpeg",
+              base64: image.data,
+              width: image.width,
+              height: image.height,
+            },
+          };
         }
       }
       return toolFailure("invalid-command", "未知浏览器命令");

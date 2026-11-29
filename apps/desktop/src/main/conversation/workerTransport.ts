@@ -53,6 +53,8 @@ export function startAgentWorker(
   const recognizer = createRecognizer(options?.recognizer, options?.asrResourceRoot ?? "");
   const grepWorkerPath =
     typeof __dirname === "string" ? path.join(__dirname, "grepWorker.cjs") : undefined;
+  const browserWorkerPath =
+    typeof __dirname === "string" ? path.join(__dirname, "browserJsWorker.cjs") : undefined;
   const sessionStore =
     options?.sessionsRoot === undefined
       ? undefined
@@ -66,6 +68,7 @@ export function startAgentWorker(
       ? { store: sessionStore, catalog: sessionStore, sessionItems: sessionStore.items }
       : {}),
     ...(grepWorkerPath && existsSync(grepWorkerPath) ? { grepWorkerPath } : {}),
+    ...(browserWorkerPath && existsSync(browserWorkerPath) ? { browserWorkerPath } : {}),
     ...(skillRoots ? { skillRoots } : {}),
     ...(options?.globalInstructionFile
       ? { globalInstructionFile: options.globalInstructionFile }

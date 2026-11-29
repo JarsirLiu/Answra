@@ -7,6 +7,7 @@
  * 调用方必须遵守：导航/刷新前 `detach()`，关闭标签或页面销毁时 `dispose()`。
  * 本模块不做重试、不盲目 rebind：`Object has been destroyed` 之后直接关闭绑定。
  */
+import { BROWSER_SCREENSHOT_MAX_EDGE } from "@answra/shared";
 import type { WebContents } from "electron";
 
 const CDP_PROTOCOL_VERSION = "1.3";
@@ -16,6 +17,12 @@ export interface BrowserCdpBinding {
   ensureAttached(): Promise<void>;
   /** 只读命令执行；未 attach 时先 attach。 */
   evaluate(expression: string): Promise<unknown>;
+  /** 等待 Promise / 异步表达式的求值；只供浏览器 JS 工具使用。 */
+  evaluateAsync(expression: string): Promise<unknown>;
+  /** 页面截图，返回 base64 jpeg 与像素尺寸；不写盘。 */
+  captureScreenshot(options: {
+    fullPage?: boolean;
+  }): Promise<{ data: string; width: number; height: number }>;
   /** 主动断开（导航前调用），之后仍可重新 attach。 */
   detach(): void;
   /** 永久关闭（标签关闭或页面销毁）；后续调用一律失败。 */
@@ -67,6 +74,10 @@ export function createBrowserCdpBinding(contents: WebContents): BrowserCdpBindin
   }
 
   async function evaluate(expression: string): Promise<unknown> {
+    return evaluateWith(expression, false);
+  }
+
+  async function evaluateWith(expression: string, awaitPromise: boolean): Promise<unknown> {
     await ensureAttached();
     if (disposed || contents.isDestroyed() || !contents.debugger.isAttached()) {
       dispose();
@@ -76,8 +87,15 @@ export function createBrowserCdpBinding(contents: WebContents): BrowserCdpBindin
       const response = await contents.debugger.sendCommand("Runtime.evaluate", {
         expression,
         returnByValue: true,
-        awaitPromise: false,
+        awaitPromise,
       });
+      const payload = response as { exceptionDetails?: unknown };
+      if (payload.exceptionDetails !== undefined) {
+        const detail = (
+          payload.exceptionDetails as { text?: string; exception?: { description?: string } }
+        ).exception?.description;
+        throw new Error(detail ?? "browser-eval-exception");
+      }
       return readRemoteValue(response);
     } catch (error) {
       if (isDestroyedError(error)) dispose();
@@ -85,7 +103,69 @@ export function createBrowserCdpBinding(contents: WebContents): BrowserCdpBindin
     }
   }
 
-  return { ensureAttached, evaluate, detach, dispose, isAttached };
+  async function evaluateAsync(expression: string): Promise<unknown> {
+    return evaluateWith(expression, true);
+  }
+
+  async function captureScreenshot(options: {
+    fullPage?: boolean;
+  }): Promise<{ data: string; width: number; height: number }> {
+    await ensureAttached();
+    if (disposed || contents.isDestroyed() || !contents.debugger.isAttached()) {
+      dispose();
+      throw new Error("browser-cdp-closed");
+    }
+    try {
+      const metrics = await contents.debugger.sendCommand("Page.getLayoutMetrics");
+      const layout = metrics as {
+        cssLayoutViewport?: { clientWidth?: number; clientHeight?: number };
+        cssContentSize?: { width?: number; height?: number };
+      };
+      const fullPage = options.fullPage === true;
+      const viewport = layout.cssLayoutViewport;
+      const content = layout.cssContentSize;
+      const width = Math.max(
+        1,
+        Math.round(
+          (fullPage ? content?.width : viewport?.clientWidth) ?? viewport?.clientWidth ?? 1,
+        ),
+      );
+      const height = Math.max(
+        1,
+        Math.round(
+          (fullPage ? content?.height : viewport?.clientHeight) ?? viewport?.clientHeight ?? 1,
+        ),
+      );
+      const scale = Math.min(1, BROWSER_SCREENSHOT_MAX_EDGE / Math.max(width, height));
+      const response = await contents.debugger.sendCommand("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 80,
+        captureBeyondViewport: fullPage,
+        clip: { x: 0, y: 0, width, height, scale },
+      });
+      const data = (response as { data?: unknown }).data;
+      if (typeof data !== "string" || data.length === 0)
+        throw new Error("browser-cdp-screenshot-empty");
+      return {
+        data,
+        width: Math.max(1, Math.round(width * scale)),
+        height: Math.max(1, Math.round(height * scale)),
+      };
+    } catch (error) {
+      if (isDestroyedError(error)) dispose();
+      throw toBrowserCdpError("screenshot-failed", error);
+    }
+  }
+
+  return {
+    ensureAttached,
+    evaluate,
+    evaluateAsync,
+    captureScreenshot,
+    detach,
+    dispose,
+    isAttached,
+  };
 }
 
 /** CDP 回包只取 `result.value`；结构不符交由 agent 的 probe 校验 fail-closed。 */

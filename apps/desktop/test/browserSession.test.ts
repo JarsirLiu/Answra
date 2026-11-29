@@ -52,10 +52,22 @@ function createView(initialUrl = "https://a.test/") {
     detach: vi.fn(() => {
       state.attached = false;
     }),
-    sendCommand: vi.fn(async (_method: string, params?: { expression?: string }) => {
+    sendCommand: vi.fn(async (method: string, params?: { expression?: string }) => {
+      if (method === "Page.getLayoutMetrics") {
+        return {
+          cssLayoutViewport: { clientWidth: 800, clientHeight: 600 },
+          cssContentSize: { width: 800, height: 1200 },
+        };
+      }
+      if (method === "Page.captureScreenshot") {
+        return { data: "aGVsbG8=" };
+      }
       const expression = params?.expression ?? "";
       if (expression.includes("findByRef")) {
         return { result: { value: { ok: true } } };
+      }
+      if (expression.includes("__browser_eval__")) {
+        return { result: { value: { title: "求值结果" } } };
       }
       return {
         result: {
@@ -330,6 +342,34 @@ describe("browser session", () => {
 
     expect(
       await session.execute({ method: "evaluate", tabId } as unknown as BrowserExecuteCommand),
+    ).toMatchObject({ ok: false, code: "invalid-command" });
+  });
+
+  it("evaluates page JS and captures bounded screenshots by tab id", async () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+    const tabId = parseBrowserTabId("tab_1");
+
+    expect(
+      await session.execute({ method: "evaluate", tabId, script: "__browser_eval__" }),
+    ).toMatchObject({ ok: true, kind: "evaluation", value: { title: "求值结果" } });
+    expect(view.debuggerApi.sendCommand).toHaveBeenCalledWith(
+      "Runtime.evaluate",
+      expect.objectContaining({ expression: "__browser_eval__", awaitPromise: true }),
+    );
+
+    expect(await session.execute({ method: "screenshot", tabId })).toMatchObject({
+      ok: true,
+      kind: "screenshot",
+      image: { mediaType: "image/jpeg", width: 800, height: 600 },
+    });
+    expect(await session.execute({ method: "screenshot", tabId, fullPage: true })).toMatchObject({
+      ok: true,
+      image: { width: 800, height: 1200 },
+    });
+    expect(
+      await session.execute({ method: "evaluate", tabId, script: "x".repeat(17_000) }),
     ).toMatchObject({ ok: false, code: "invalid-command" });
   });
 

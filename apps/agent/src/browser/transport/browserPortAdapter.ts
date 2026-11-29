@@ -9,6 +9,7 @@ import type {
   BrowserExecuteCommand,
   BrowserExecuteResult,
   BrowserPageSnapshot,
+  BrowserScreenshot,
   BrowserTabId,
 } from "@answra/shared/schema";
 import type { AgentCommand, AgentFrame } from "../../worker/protocol";
@@ -113,6 +114,24 @@ export function createBrowserPortBridge(transport: BrowserFrameTransport): Brows
         value,
         ...(label === undefined ? {} : { label }),
       }),
+    evaluate: async (tabId, script) => {
+      const result = await execute({ method: "evaluate", tabId, script });
+      if (!result.ok) throw new Error(`browser-${result.code}: ${result.message}`);
+      if (result.kind !== "evaluation")
+        throw new Error("browser-invalid-result: expected evaluation");
+      return result.value;
+    },
+    screenshot: async (tabId, fullPage) => {
+      const result = await execute({
+        method: "screenshot",
+        tabId,
+        ...(fullPage === undefined ? {} : { fullPage }),
+      });
+      if (!result.ok) throw new Error(`browser-${result.code}: ${result.message}`);
+      if (result.kind !== "screenshot")
+        throw new Error("browser-invalid-result: expected screenshot");
+      return result.image as BrowserScreenshot;
+    },
   };
 
   return {
