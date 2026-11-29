@@ -1,16 +1,89 @@
-/* 浏览器浮窗工具栏：原生页面区域从工具栏下沿开始，DOM 不覆盖 WebContentsView。 */
+/* 浏览器浮窗工具栏：原生页面区域从 DOM chrome 下沿开始，DOM 不覆盖 WebContentsView。
+   标签条与工具栏同属顶部 chrome，总高由 shared 的 BROWSER_CHROME_HEIGHT 对齐原生 bounds。 */
 .browser-window-root {
   box-sizing: border-box;
+  display: flex;
   width: 100%;
+  flex-direction: column;
   color: var(--ink);
   background: var(--panel);
+}
+
+.browser-tabstrip {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+  border-bottom: 1px solid var(--glass-line-soft);
+}
+
+/* 标签条只在标签过多时横向滚动；新建按钮留在滚动区外，始终可点。 */
+.browser-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* 标签条自身不显示滚动条：32px 高度里出现轨道会压掉标签命中区。 */
+.browser-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+/* 单标签是一行：选中按钮 + 关闭按钮并列，不把按钮嵌进按钮。 */
+.browser-tab {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 1 auto;
+  min-width: calc(var(--space-6) * 2);
+  max-width: var(--browser-tab-max-w);
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+  padding: 0 calc(var(--space-1) / 2);
+  border-radius: var(--ctl-radius);
+}
+
+/* 标题超长时只省略标题，不能把关闭按钮挤出标签外。 */
+.browser-tab-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-start;
+  overflow: hidden;
+  text-align: left;
+}
+
+.browser-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.browser-tab:hover {
+  background: var(--hover);
+}
+
+/* 活动标签用实底区分：hover 只做轻扫，选中态才允许更重一档。 */
+.browser-tab[data-active="true"] {
+  background: var(--field);
+}
+
+.browser-tab[data-active="true"] .browser-tab-select {
+  color: var(--ink);
 }
 
 .browser-toolbar {
   box-sizing: border-box;
   display: flex;
   width: 100%;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-2);

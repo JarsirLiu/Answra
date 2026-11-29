@@ -3,6 +3,10 @@ import type { BrowserTabId } from "../schema/browser";
 
 /** Toolbar height in CSS pixels; the native WebContentsView bounds use the same value. */
 export const BROWSER_TOOLBAR_HEIGHT = 48;
+/** Tab strip height in CSS pixels; the strip sits above the toolbar in the same DOM chrome. */
+export const BROWSER_TABSTRIP_HEIGHT = 32;
+/** Total DOM chrome height: the native WebContentsView starts below tab strip plus toolbar. */
+export const BROWSER_CHROME_HEIGHT = BROWSER_TABSTRIP_HEIGHT + BROWSER_TOOLBAR_HEIGHT;
 /** Maximum accepted address-bar input length in characters. */
 export const BROWSER_URL_MAX_LENGTH = 2_048;
 

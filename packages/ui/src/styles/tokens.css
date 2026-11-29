@@ -70,6 +70,8 @@
   --divider-h: 14px;
   --menu-w: 136px;
   --menu-item-h: 28px;
+  /* 浏览器标签条：单标签最大宽度；超出后省略标题，由标签条横向滚动兜底。 */
+  --browser-tab-max-w: 200px;
   --font-md: 12px;
   --font-sm: 11px;
   --font-xs: 10px;

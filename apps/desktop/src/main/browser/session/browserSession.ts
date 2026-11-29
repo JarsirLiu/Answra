@@ -13,7 +13,7 @@ import {
   closeBrowserTab,
 } from "@answra/agent";
 import {
-  BROWSER_TOOLBAR_HEIGHT,
+  BROWSER_CHROME_HEIGHT,
   type BrowserPageSnapshot,
   type BrowserTabId,
   type BrowserTabSummary,
@@ -294,9 +294,9 @@ export function createBrowserSession(
     if (!entry || entry.view.webContents.isDestroyed()) return;
     entry.view.setBounds({
       x: 0,
-      y: BROWSER_TOOLBAR_HEIGHT,
+      y: BROWSER_CHROME_HEIGHT,
       width: contentBounds.width,
-      height: Math.max(0, contentBounds.height - BROWSER_TOOLBAR_HEIGHT),
+      height: Math.max(0, contentBounds.height - BROWSER_CHROME_HEIGHT),
     });
   }
 

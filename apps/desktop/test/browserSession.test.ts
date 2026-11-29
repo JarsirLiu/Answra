@@ -1,4 +1,4 @@
-import { BROWSER_TOOLBAR_HEIGHT, parseBrowserTabId } from "@answra/shared";
+import { BROWSER_CHROME_HEIGHT, parseBrowserTabId } from "@answra/shared";
 import type { BrowserWindow } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -117,9 +117,9 @@ describe("browser session", () => {
     expect(window.contentView.addChildView).toHaveBeenCalledWith(views[0]?.view);
     expect(views[0]?.view.setBounds).toHaveBeenCalledWith({
       x: 0,
-      y: BROWSER_TOOLBAR_HEIGHT,
+      y: BROWSER_CHROME_HEIGHT,
       width: 1_000,
-      height: 700 - BROWSER_TOOLBAR_HEIGHT,
+      height: 700 - BROWSER_CHROME_HEIGHT,
     });
     expect(session.getTabsState()).toMatchObject({
       activeTabId: "tab_1",

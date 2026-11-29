@@ -1,11 +1,16 @@
 import {
-  BROWSER_TOOLBAR_HEIGHT,
+  BROWSER_CHROME_HEIGHT,
+  BROWSER_TAB_MAX_COUNT,
+  BROWSER_TABSTRIP_HEIGHT,
+  type BrowserTabSummary,
+  type BrowserTabsState,
   type BrowserWindowState,
   type DesktopBridge,
 } from "@answra/shared";
-import { ArrowLeft, ArrowRight, Maximize2, Minimize2, RotateCw, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Maximize2, Minimize2, Plus, RotateCw, X } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { IconButton } from "../components/controls/IconButton";
+import { SurfaceButton } from "../components/controls/SurfaceButton";
 import { loadColorGroups, useAppTheme } from "../theme";
 import "./BrowserWindow.css";
 
@@ -14,18 +19,28 @@ interface BrowserWindowAppProps {
   bridge?: DesktopBridge;
 }
 
-/** 浏览器浮窗的工具栏渲染器：原生 WebContentsView 占据下方区域，这里只画控件。 */
+/** 标签条文案：优先页面标题，其次地址，空白标签给固定占位。 */
+function tabLabel(tab: BrowserTabSummary): string {
+  return tab.title.trim() || tab.url || "新标签页";
+}
+
+/** 浏览器浮窗的工具栏渲染器：原生 WebContentsView 占据下方区域，这里只画标签条与控件。 */
 export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
   const platform = bridge ?? (globalThis as { answra?: DesktopBridge }).answra;
   const [state, setState] = useState<BrowserWindowState | null>(null);
+  const [tabs, setTabs] = useState<BrowserTabsState | null>(null);
   const [address, setAddress] = useState("");
   const [fullscreenBlocked, setFullscreenBlocked] = useState(false);
   useAppTheme(undefined, { ambientFollow: false, colorGroups: loadColorGroups() });
 
   useEffect(() => {
-    const unsubscribe = platform?.onBrowserState?.((next) => setState(next));
+    const stopState = platform?.onBrowserState?.((next) => setState(next));
+    const stopTabs = platform?.onBrowserTabs?.((next) => setTabs(next));
     platform?.requestBrowserState?.();
-    return unsubscribe;
+    return () => {
+      stopState?.();
+      stopTabs?.();
+    };
   }, [platform]);
 
   useEffect(() => {
@@ -43,8 +58,51 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
     setFullscreenBlocked(result?.blocked ?? false);
   }
 
+  const tabCount = tabs?.tabs.length ?? 0;
+
   return (
-    <main className="browser-window-root" style={{ height: BROWSER_TOOLBAR_HEIGHT }}>
+    <main className="browser-window-root" style={{ height: BROWSER_CHROME_HEIGHT }}>
+      <nav
+        aria-label="标签页"
+        className="browser-tabstrip"
+        style={{ height: BROWSER_TABSTRIP_HEIGHT }}
+      >
+        <div className="browser-tabs">
+          {tabs?.tabs.map((tab) => {
+            const label = tabLabel(tab);
+            const active = tab.tabId === tabs.activeTabId;
+            return (
+              <div className="browser-tab" data-active={active} key={tab.tabId}>
+                <SurfaceButton
+                  aria-current={active ? "page" : undefined}
+                  className="browser-tab-select"
+                  onClick={() => platform?.selectBrowserTab?.(tab.tabId)}
+                  size="sm"
+                  title={tab.url || label}
+                  variant="quiet"
+                >
+                  <span className="browser-tab-label">{label}</span>
+                </SurfaceButton>
+                <IconButton
+                  icon={X}
+                  label={`关闭标签页：${label}`}
+                  onClick={() => platform?.closeBrowserTab?.(tab.tabId)}
+                  size="sm"
+                  variant="quiet"
+                />
+              </div>
+            );
+          })}
+        </div>
+        <IconButton
+          disabled={tabCount >= BROWSER_TAB_MAX_COUNT}
+          icon={Plus}
+          label="新建标签页"
+          onClick={() => platform?.newBrowserTab?.()}
+          size="sm"
+          variant="quiet"
+        />
+      </nav>
       <form className="browser-toolbar" onSubmit={submit}>
         <IconButton
           icon={ArrowLeft}

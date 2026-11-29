@@ -27,6 +27,12 @@
    - 切片 2 不给 renderer 新增快照频道：快照是 desktop → agent 能力，由测试接口验证，切片 4 接 worker 时再定帧。
    - 快照 `generation` 在抓取**开始时**自增；导航后迟到的旧结果 generation 更小，由 `isNewerBrowserSnapshot` 丢弃。
    - `packages/desktop` 增加 `jsdom` devDependency（`packages/ui` 已在用），用 jsdom 单测覆盖探测脚本的可见性过滤与元素顺序。
+10. **标签条（实施第 4 步时确认，2026-11-29）**：
+    - 顶部 DOM chrome 分两行：标签条在上、工具栏在下。`channels/browser.ts` 增加 `BROWSER_TABSTRIP_HEIGHT = 32` 与 `BROWSER_CHROME_HEIGHT = 标签条 + 工具栏`；desktop 原生 view 的 `y` 与可视高度改用 `BROWSER_CHROME_HEIGHT`，renderer 用同一常量设根高，杜绝 CSS 与原生 bounds 各写一份高度。
+    - 标签条用 `nav[aria-label="标签页"]` + 普通按钮 `aria-current="page"` 表达活动标签，不声明 `role="tablist"/"tab"`：ARIA tab 语义要求 roving tabindex 与方向键，本轮不交付半成品键盘模型。
+    - 单个标签是一行 row（`.browser-tab`）：选中按钮与关闭按钮并列，不把按钮嵌进按钮；关闭按钮的可访问名带标签标题。
+    - 新建按钮固定在横向滚动区外，标签数达到 `BROWSER_TAB_MAX_COUNT`（8）时禁用；标签条仅在标签过多时横向滚动且不显示滚动条。
+    - 标签文案优先页面标题，其次地址，空白标签显示「新标签页」；最宽 200px，超长省略，不挤掉关闭按钮。
 
 ## 问题
 
@@ -48,7 +54,8 @@
   - `apps/desktop/src/main/browser/session/browserSession.ts`（新增）：标签生命周期唯一所有者（标签顺序、驻留、视图挂载、页面事实、快照入口）。
   - `apps/desktop/src/main/browser/cdp/`（新增）：`browserCdpBinding.ts`（attach/detach 单 flight、destroyed 清理）、`readPageProbeScript.ts`（唯一只读探测脚本）。
   - `packages/ui/src/surfaces/BrowserWindowApp.tsx`：标签条（新建/关闭/切换 tab）。
-  - `packages/shared/src/channels/browser.ts` + `bridge.ts` + preload：新增 tabs 相关频道与转发（来源校验沿用现有模式）。
+  - `packages/ui/src/surfaces/BrowserWindow.css` + `packages/ui/src/styles/tokens.css`：标签条/标签 row 样式与 `--browser-tab-max-w`。
+  - `packages/shared/src/channels/browser.ts` + `bridge.ts` + preload：新增 tabs 相关频道与转发（来源校验沿用现有模式）；chrome 高度常量也落在这里。
 - UI/进程/协议/持久化表面：无持久化（切片 2 不写盘）；不改 worker 线协议、不改 Turn/Step、不改 transcript、不改 tool-call 投影。
 - 相关 Note：
   - [总提案：内嵌浏览器浮窗面板](./2026-11-29-embedded-browser-panel.md)

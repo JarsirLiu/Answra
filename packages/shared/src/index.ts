@@ -38,6 +38,8 @@ export {
   type AuthQuotaInfo,
   type AuthStatus,
   authRequiredError,
+  BROWSER_CHROME_HEIGHT,
+  BROWSER_TABSTRIP_HEIGHT,
   BROWSER_TOOLBAR_HEIGHT,
   BROWSER_URL_MAX_LENGTH,
   type BrowserChannelMap,

@@ -1,4 +1,4 @@
-import { BROWSER_TOOLBAR_HEIGHT, BrowserChannels } from "@answra/shared";
+import { BROWSER_CHROME_HEIGHT, BrowserChannels } from "@answra/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 interface FakeContents {
@@ -155,9 +155,9 @@ describe("browser window controller", () => {
     expect(mocks.window.contentView.addChildView).toHaveBeenCalledWith(mocks.view);
     expect(mocks.view.setBounds).toHaveBeenCalledWith({
       x: 0,
-      y: BROWSER_TOOLBAR_HEIGHT,
+      y: BROWSER_CHROME_HEIGHT,
       width: 1_000,
-      height: 700 - BROWSER_TOOLBAR_HEIGHT,
+      height: 700 - BROWSER_CHROME_HEIGHT,
     });
     expect(mocks.window.loadFile).toHaveBeenCalled();
   });

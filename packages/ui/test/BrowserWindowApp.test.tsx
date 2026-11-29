@@ -1,4 +1,10 @@
-import type { BrowserWindowState, DesktopBridge } from "@answra/shared";
+import {
+  BROWSER_TAB_MAX_COUNT,
+  type BrowserTabsState,
+  type BrowserWindowState,
+  type DesktopBridge,
+  parseBrowserTabId,
+} from "@answra/shared";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { BrowserWindowApp } from "../src/surfaces/BrowserWindowApp";
@@ -11,18 +17,40 @@ const state: BrowserWindowState = {
   fullscreen: false,
 };
 
+function tabState(activeIndex: number, count = 2): BrowserTabsState {
+  const tabs = Array.from({ length: count }, (_, index) => ({
+    tabId: parseBrowserTabId(`tab_${index + 1}`),
+    title: `页面${index + 1}`,
+    url: `https://example.com/${index + 1}`,
+    loading: false,
+    active: index === activeIndex,
+  }));
+  return { tabs, activeTabId: parseBrowserTabId(`tab_${activeIndex + 1}`) };
+}
+
 function createBridge() {
-  let listener: ((next: BrowserWindowState) => void) | undefined;
+  const listeners: {
+    state?: (next: BrowserWindowState) => void;
+    tabs?: (next: BrowserTabsState) => void;
+  } = {};
+  const stopState = vi.fn(() => {
+    listeners.state = undefined;
+  });
+  const stopTabs = vi.fn(() => {
+    listeners.tabs = undefined;
+  });
   return {
     bridge: {
       close: vi.fn(),
       fitContent: vi.fn(),
       requestBrowserState: vi.fn(),
       onBrowserState: vi.fn((next: (nextState: BrowserWindowState) => void) => {
-        listener = next;
-        return () => {
-          listener = undefined;
-        };
+        listeners.state = next;
+        return stopState;
+      }),
+      onBrowserTabs: vi.fn((next: (nextState: BrowserTabsState) => void) => {
+        listeners.tabs = next;
+        return stopTabs;
       }),
       navigateBrowser: vi.fn(),
       browserBack: vi.fn(),
@@ -30,10 +58,18 @@ function createBridge() {
       browserReload: vi.fn(),
       closeBrowserWindow: vi.fn(),
       toggleBrowserFullscreen: vi.fn(() => Promise.resolve({ fullscreen: false, blocked: false })),
+      newBrowserTab: vi.fn(),
+      closeBrowserTab: vi.fn(),
+      selectBrowserTab: vi.fn(),
     } satisfies Partial<DesktopBridge>,
     emit: (next: BrowserWindowState) => {
-      act(() => listener?.(next));
+      act(() => listeners.state?.(next));
     },
+    emitTabs: (next: BrowserTabsState) => {
+      act(() => listeners.tabs?.(next));
+    },
+    stopState,
+    stopTabs,
   };
 }
 
@@ -94,5 +130,76 @@ describe("browser window app", () => {
       await Promise.resolve();
     });
     expect(screen.getByRole("status")).toHaveTextContent("隐身模式不支持全屏");
+  });
+
+  it("renders tab facts, marks the active tab and switches on click", () => {
+    const { bridge, emitTabs } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+
+    emitTabs(tabState(1));
+
+    expect(screen.getByRole("navigation", { name: "标签页" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "页面2" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "页面1" })).not.toHaveAttribute("aria-current");
+
+    fireEvent.click(screen.getByRole("button", { name: "页面1" }));
+    expect(bridge.selectBrowserTab).toHaveBeenCalledWith("tab_1");
+  });
+
+  it("closes tabs, opens new ones and stops at the tab limit", () => {
+    const { bridge, emitTabs } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+    expect(bridge.newBrowserTab).toHaveBeenCalledOnce();
+
+    emitTabs(tabState(0));
+    fireEvent.click(screen.getByRole("button", { name: "关闭标签页：页面1" }));
+    expect(bridge.closeBrowserTab).toHaveBeenCalledWith("tab_1");
+    expect(bridge.newBrowserTab).toHaveBeenCalledOnce();
+
+    emitTabs(tabState(0, BROWSER_TAB_MAX_COUNT));
+    expect(screen.getByRole("button", { name: "新建标签页" })).toBeDisabled();
+  });
+
+  it("falls back to the address and a placeholder for untitled tabs", () => {
+    const { bridge, emitTabs } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+
+    emitTabs({
+      activeTabId: parseBrowserTabId("tab_1"),
+      tabs: [
+        {
+          tabId: parseBrowserTabId("tab_1"),
+          title: "",
+          url: "https://docs.test/",
+          loading: false,
+          active: true,
+        },
+        {
+          tabId: parseBrowserTabId("tab_2"),
+          title: "",
+          url: "",
+          loading: false,
+          active: false,
+        },
+      ],
+    });
+
+    expect(screen.getByRole("button", { name: "https://docs.test/" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("button", { name: "新标签页" })).toBeInTheDocument();
+  });
+
+  it("unsubscribes both page and tab listeners on unmount", () => {
+    const { bridge, stopState, stopTabs } = createBridge();
+    const { unmount } = render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+
+    unmount();
+
+    expect(stopState).toHaveBeenCalledOnce();
+    expect(stopTabs).toHaveBeenCalledOnce();
   });
 });
