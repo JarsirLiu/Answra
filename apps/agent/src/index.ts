@@ -26,6 +26,7 @@ export {
   type AnswerAgentTransport,
   startAnswerAgentHost,
 } from "./answer/host";
+export * from "./browser";
 export {
   type AgentConnectionClient,
   type AgentConnectionPolicy,

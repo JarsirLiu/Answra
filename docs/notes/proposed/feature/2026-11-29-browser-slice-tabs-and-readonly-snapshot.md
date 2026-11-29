@@ -21,6 +21,8 @@
    - 标签条事实单独走 `BrowserTabsState`（`tabId`/`title`/`url`/`loading`/`active`）与 `BrowserChannels.Tabs`，与 `BrowserWindowState` 并列推送；两者都不含页面正文。
    - residency 状态机三种状态都实现为纯函数（可测），但切片 2 的 desktop 只实际产生 `active` / `background`；`suspended` 需释放 `webContents` 且会丢滚动与表单状态，等真实帧数压力出现再启用，本轮不释放。
    - 关闭最后一个标签页等同隐藏窗口，重新打开时新建空白标签；因此 `BrowserTabsState.tabs` 恒非空。
+   - 探测输出只含 `title` / `text` / `elements`，URL 由宿主从 `webContents` 读取后单独传入，不信任页面自报地址；元素是否可见由 desktop 的只读脚本判定，agent 只做校验、预算截断与 `ref` 分配。
+   - `truncated` 覆盖正文、标题、元素数量与元素标签四处预算；正文按 UTF-16 截断且不切断代理对。
 
 ## 问题
 
