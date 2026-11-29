@@ -10,12 +10,15 @@ CREATE TABLE sessions (
   message_count INTEGER NOT NULL DEFAULT 0,
   next_seq INTEGER NOT NULL DEFAULT 1,
   open_turn_id TEXT,
-  state_json TEXT NOT NULL
+  state_json TEXT NOT NULL,
+  mode TEXT
 );
 
 CREATE INDEX sessions_scope_updated ON sessions(scope, updated_at DESC);
 CREATE INDEX sessions_scope_workspace_updated
   ON sessions(scope, workspace_root, updated_at DESC, conversation_id ASC);
+CREATE INDEX sessions_scope_mode_updated
+  ON sessions(scope, mode, updated_at DESC, conversation_id ASC);
 
 CREATE TABLE session_items (
   conversation_id TEXT NOT NULL,

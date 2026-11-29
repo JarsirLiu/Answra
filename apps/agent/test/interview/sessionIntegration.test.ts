@@ -54,6 +54,7 @@ function makeApp({
     store,
     executor: makeExecutor(),
     authorAgentId: INTERVIEW_REHEARSAL_AGENT_ID,
+    mode: "rehearsal",
     requestAccessToken: async () => "token",
     sessionItems: items,
     ...(sessionFrames === undefined ? {} : { sessionFrames }),

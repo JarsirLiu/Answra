@@ -9,8 +9,8 @@ import type {
 export interface ConversationSessionQuery {
   scope?: ConversationSessionScope;
   workspaceRoot?: string;
-  /** 按会话当前作者 Agent 过滤；用于面试等一个 scope 内多角色共存的场景。 */
-  agentId?: string;
+  /** 按持久化的会话子模式过滤；用于面试等一个 scope 内多模式共存的场景。 */
+  mode?: string;
   cursor?: string;
   limit?: number;
 }

@@ -100,6 +100,18 @@ export class SqliteConversationStore
       const row = this.readSession(conversationId);
       if (row !== undefined) this.restoreFromRow(row);
     }
+    const existingSession = this.sessions.get(conversationId);
+    if (existingSession?.metadata !== undefined && metadata.mode !== undefined) {
+      const existingMode = existingSession.metadata.mode;
+      if (existingMode !== undefined && existingMode !== metadata.mode) {
+        throw new Error("会话模式不匹配");
+      }
+      if (existingMode === undefined) {
+        // 迁移未能判定的旧行在显式打开时补齐模式；补齐后才进入该模式的历史列表。
+        existingSession.metadata = { ...existingSession.metadata, mode: metadata.mode };
+        this.persist(existingSession);
+      }
+    }
     const snapshot = await super.create(conversationId, seed, metadata);
     await this.items.create(conversationId);
     return snapshot;
@@ -147,13 +159,14 @@ export class SqliteConversationStore
     const rows = listSessionRows(this.db, {
       ...(query.scope === undefined ? {} : { scope: query.scope }),
       ...(query.workspaceRoot === undefined ? {} : { workspaceRoot: query.workspaceRoot }),
-      ...(query.agentId === undefined ? {} : { agentId: query.agentId }),
+      ...(query.mode === undefined ? {} : { mode: query.mode }),
       ...(cursor === undefined ? {} : { cursor }),
       limit: limit + 1,
     });
     const items: ConversationSessionSummary[] = rows.slice(0, limit).map((row) => ({
       conversationId: row.conversationId,
       scope: row.scope,
+      ...(row.mode === undefined ? {} : { mode: row.mode }),
       title: row.title,
       messageCount: row.messageCount,
       createdAt: row.createdAt,
@@ -192,6 +205,7 @@ export class SqliteConversationStore
     return {
       conversationId: row.conversationId,
       scope: row.scope,
+      ...(row.mode === undefined ? {} : { mode: row.mode }),
       title: row.title,
       messageCount: row.messageCount,
       createdAt: row.createdAt,
@@ -273,6 +287,7 @@ export class SqliteConversationStore
     const input = {
       state,
       scope: session.metadata.scope,
+      ...(session.metadata.mode === undefined ? {} : { mode: session.metadata.mode }),
       ...(session.metadata.workspaceRoot === undefined
         ? {}
         : { workspaceRoot: session.metadata.workspaceRoot }),
@@ -333,6 +348,7 @@ export class SqliteConversationStore
       messages: this.foldMessages(row.conversationId),
       metadata: {
         scope: row.scope,
+        ...(row.mode === undefined ? {} : { mode: row.mode }),
         ...(row.workspaceRoot === undefined ? {} : { workspaceRoot: row.workspaceRoot }),
         title: row.title,
       },

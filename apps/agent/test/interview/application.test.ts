@@ -77,6 +77,7 @@ function createHarness({
     store,
     executor,
     authorAgentId: INTERVIEW_REHEARSAL_AGENT_ID,
+    mode: "rehearsal",
     requestAccessToken: vi.fn(async () => "token"),
     stepRunner,
     onSnapshot: async (snapshot) => {

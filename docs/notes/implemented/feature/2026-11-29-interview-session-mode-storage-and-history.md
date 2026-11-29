@@ -1,17 +1,17 @@
 # Note：面试会话按模式独立存储与历史列表
 
-状态：提案
+状态：已实施
 
 ## 问题
 
-面试演练、面试辅助和制作分身是三条独立的会话线，但现在只有三个写死的会话 ID：演练 `active-interview-conversation`、辅助 `interview-assist`、制作分身 `interview-intake`。演练和辅助只能沿同一份 transcript 继续，没有「新对话 / 清空 / 历史」，用户想重新面试只能污染旧上下文。
+面试演练、面试辅助和制作分身是三条独立的会话线，但原来只有三个写死的会话 ID：演练 `active-interview-conversation`、辅助 `interview-assist`、制作分身 `interview-intake`。演练和辅助只能沿同一份 transcript 继续，没有「新对话 / 清空 / 历史」，用户想重新面试只能污染旧上下文。
 
-[面试演练/辅助支持「新对话」「清空」与历史列表](../../implemented/feature/2026-11-29-interview-session-new-and-clear.md) 已落地新建、清空和按角色过滤的历史原型，但历史过滤依赖持久化快照里的 `activeAgentId`。这有两个问题：
+[面试演练/辅助支持「新对话」「清空」与历史列表](./2026-11-29-interview-session-new-and-clear.md) 先落地了新建、清空和按角色过滤的历史原型，但历史过滤依赖持久化快照里的 `activeAgentId`。这有两个问题：
 
 1. **模式是存储分类，不是运行时回复事实**。`activeAgentId` 在 Turn 开始后才稳定；空会话、打开失败、未跑完的 Turn、未来换执行 Agent 都会让归属漂移。用它过滤历史，等于把「这条会话属于哪个模式」交给运行时状态决定。
 2. **与既有红线冲突**。面试领域已经明确「不用会话 ID 前缀、不用 `activeAgentId` 猜领域」；历史过滤虽然只读，但仍在用运行时字段推断产品子模式。
 
-用户要求：演练、辅助是不同模式的会话，必须单独存。本提案把「模式」变成面试会话的显式持久化字段，历史列表按它分区；面试仍是一个产品 `scope`，不引入物理分库。
+用户要求：演练、辅助是不同模式的会话，必须单独存。本方案把「模式」变成面试会话的显式持久化字段，历史列表按它分区；面试仍是一个产品 `scope`，不引入物理分库。
 
 ## 涉及范围
 
@@ -19,26 +19,27 @@
   - `apps/agent/src/core/transcript/store.ts`：`ConversationSessionMetadata` 增加显式 `mode`。
   - `apps/agent/src/core/transcript/memoryStore.ts`：内存会话保存并返回 mode，作为 SQLite 与恢复的事实来源。
   - `apps/agent/src/core/transcript/persistence/sessionRecord.ts`、`sqlite/schema.ts`、`sqlite/sessionRows.ts`、`sqlite/sqliteConversationStore.ts`：`sessions.mode` 列、索引、读写、校验与查询过滤。
-  - `apps/agent/src/core/transcript/persistence/sqlite/migration/migrations/`：追加一条 migration，回填旧面试会话的 mode；同步 `registry.gen.ts`、`schema.snapshot.json` 与 `baseline` 口径（用 `pnpm db:generate`）。
-  - `apps/agent/src/core/transcript/catalog.ts`：`ConversationSessionQuery` 增加 `mode`。
+  - `apps/agent/src/core/transcript/persistence/sqlite/migration/migrations/20261129120000_interview_session_mode.ts`：新增列、索引与旧会话回填；`registry.gen.ts`、`schema.snapshot.json` 由 `pnpm db:generate` 同步。
+  - `apps/agent/src/core/transcript/catalog.ts`：`ConversationSessionQuery` 增加 `mode`，移除临时的 `agentId`。
   - `apps/agent/src/interview/application.ts`：构造时注入所属 mode；`createConversation` 写入 `scope: "interview"` + `mode`。
   - `apps/agent/src/host.ts`、`worker/protocol.ts`：`interview-session-list` / `interview-session-delete` 按 mode 查询与校验；`interview-start` 带显式角色并登记语音归属。
-  - `packages/shared/src/channels/interview.ts`、`bridge.ts`：面试历史频道、显式 `mode`/角色与 bridge 方法；`Start` 可带角色。
+  - `packages/shared/src/schema/session/summary.ts`：`ConversationSessionSummary` 增加可选 `mode`（字符串，不是枚举）。
+  - `packages/shared/src/channels/interview.ts`、`bridge.ts`：`InterviewSessionMode` 与面试历史频道/bridge；`Start` 可带角色。
   - `apps/desktop/src/main/agent/agentService.ts`、`interview/interviewIpc.ts`、`interview/interviewCaptureService.ts`、`preload/index.ts`：角色登记、历史转发、sender/ID/role/分页校验、麦克风启动带角色。
   - `packages/ui/src/app/useInterviewSessions.ts`：按模式的活动 ID、历史分页、新建/清空/继续/删除唯一 owner。
   - `packages/ui/src/app/InterviewFeaturePanel.tsx`、`interview/chat/InterviewTextChatPanel.tsx`：把当前模式的历史与会话动作注入 `ChatPanel`。
   - `packages/ui/src/components/panels/ChatPanel.tsx`、`ChatHistoryPanel.tsx`：复用历史面板；打开历史时通知调用方刷新一次。
 - UI/进程/协议/持久化表面：
   - 新增 `answra:interview:list-sessions`、`answra:interview:delete-session` 频道；会话 `Start` 增加可选角色。
-  - 持久化新增 `sessions.mode` 列与 `(scope, mode, updated_at)` 索引；不新增表、不改 `session_items`。
+  - 持久化新增 `sessions.mode` 列与 `sessions_scope_mode_updated` 索引；不新增表、不改 `session_items`、不写 `state_json`。
   - 历史查询只在 Agent 进程读 SQLite，renderer 只拿摘要；删除前由 Agent 校验归属。
 - 相关 Note：
-  - [面试演练/辅助支持「新对话」「清空」与历史列表](../../implemented/feature/2026-11-29-interview-session-new-and-clear.md)
-  - [面试演练与辅助双模式](../../implemented/feature/2026-11-27-interview-rehearsal-and-assist-modes.md)
-  - [CLI/桌面会话历史](../../implemented/architecture/2026-11-14-cli-desktop-session-history.md)
-  - [会话持久化契约](../architecture/2026-11-23-session-persistence-contract.md)
+  - [面试演练/辅助支持「新对话」「清空」与历史列表](./2026-11-29-interview-session-new-and-clear.md)
+  - [面试演练与辅助双模式](./2026-11-27-interview-rehearsal-and-assist-modes.md)
+  - [CLI/桌面会话历史](../architecture/2026-11-14-cli-desktop-session-history.md)
+  - [会话持久化契约](../../proposed/architecture/2026-11-23-session-persistence-contract.md)
 
-## 提案
+## 决定
 
 ### 1. 存储分区：`scope: "interview"` + 显式 `mode`
 
@@ -53,6 +54,7 @@
 - `mode` 在会话创建时由领域显式写入，不从 ID 前缀、`activeAgentId` 或默认值推断。
 - 制作分身固定使用 `mode: "intake"`，但不参与新建/清空/历史列表；它只是同一分区模型里的第三种模式。
 - 已有会话如果 `mode` 不一致，`SqliteConversationStore.create` 显式拒绝，避免同一 ID 被两个模式复用。
+- `mode` 为空（迁移无法判定）的旧会话在带模式显式打开时补齐归属，之后才进入该模式列表；不补写就永远不显示。
 
 不物理分库的原因：
 
@@ -63,15 +65,16 @@
 ### 2. 数据模型与迁移
 
 - `ConversationSessionMetadata` 增加 `mode?: string`；`InterviewApplication` 构造时接收 `mode`，`createConversation` 写入。
-- `sessions` 增加 `mode TEXT`（可空）与索引；`SessionRowInput` / `StoredSessionRow` / `SessionListRow` 同步。
+- `sessions` 增加 `mode TEXT`（可空）与索引；`SessionRowInput` / `StoredSessionRow` / `SessionListRow` 同步。会话行写入时 `mode = COALESCE(excluded.mode, sessions.mode)`，非面试会话不会把已有值写成 NULL。
 - `ConversationSessionSummary` 增加可选 `mode`；`ConversationSessionQuery` 增加可选 `mode` 过滤。
-- 追加 migration：
+- migration `20261129120000_interview_session_mode`：
   - `ALTER TABLE sessions ADD COLUMN mode TEXT;`
   - 建 `sessions_scope_mode_updated` 索引。
   - 回填 `scope = 'interview'` 的旧行：
     - 优先按 `json_extract(state_json, '$.snapshot.activeAgentId')` 映射 `interview.rehearsal → rehearsal`、`interview.coach → assist`、`interview.intake → intake`；
     - 没有跑过 Turn 的固定旧会话，按三个已知固定 ID 兜底；
     - 仍无法判定的行保持 `mode = NULL`，不进入任何模式列表。
+  - `json_valid` 保护损坏的 `state_json`，避免一行坏数据阻断整库升级；字面量冻结在迁移里，不随常量改名。
 - 不引入全局 `SCHEMA_VERSION`；只追加 migration 并同步 `registry.gen.ts`、`schema.snapshot.json`。迁移失败必须 fail-closed，由既有 ledger 阻止半迁移。
 
 ### 2.1 以后新增模式不再需要迁移
@@ -158,15 +161,6 @@
 - 不让制作分身参与新建/清空/历史。
 - 不把历史模式写进 conversation/CLI 的通用会话协议。
 
-### 10. 实施顺序
-
-1. 数据层：`sessions.mode` + 索引 + migration 回填 + store/catalog 查询与校验。
-2. Agent 层：`InterviewApplication` 写入 mode；`interview-session-list/delete` 按 mode；`interview-start` 角色登记。
-3. Desktop 层：专用频道、bridge、AgentService 与采集服务接线。
-4. UI 层：`useInterviewSessions` 历史分页、`ChatPanel` 历史面板接线。
-5. 测试与门禁：migration、store、agent、desktop、UI；`pnpm db:check`、`pnpm typecheck`、`pnpm verify`。
-6. 文档：本 Note 迁入 `implemented/`，并把[新对话/清空 Note](../../implemented/feature/2026-11-29-interview-session-new-and-clear.md)中依赖 `activeAgentId` 的历史描述替换为本方案。
-
 ## 影响表面
 
 - 用户行为：演练和辅助各自拥有独立的历史列表；新建、继续、清空、删除只影响当前模式。删掉当前会话后自动得到一条同角色新会话。
@@ -177,7 +171,7 @@
 
 ## 曾考虑的替代方案
 
-- **按 `state_json.snapshot.activeAgentId` 过滤历史（当前原型）**：舍弃。模式在 Turn 开始后才稳定；空会话、未跑完 Turn、未来换 Agent 都会漂移，且与「不用 activeAgentId 推断领域」的红线冲突。
+- **按 `state_json.snapshot.activeAgentId` 过滤历史（初版原型）**：舍弃。模式在 Turn 开始后才稳定；空会话、未跑完 Turn、未来换 Agent 都会漂移，且与「不用 activeAgentId 推断领域」的红线冲突。
 - **演练、辅助各一个数据库文件**：舍弃。需要多 store、多事务、多恢复链路，并在每次 store 调用前确定 mode；跨库分页/删除复杂度高，收益只是物理隔离。
 - **把 `scope` 拆成 `interview-rehearsal` / `interview-assist` / `interview-intake`**：舍弃。`scope` 是产品面枚举，改动会扩散到 shared schema、remote、CLI、worker 路由与所有 `scope === "interview"` 分支；子模式不该升级成产品面。
 - **继续用会话 ID 前缀区分模式**：舍弃。ID 前缀只是生成习惯，不是持久化事实；重启、远程客户端或恢复路径都会产生不带前缀的 ID，按前缀过滤必然漏会话。
@@ -185,30 +179,27 @@
 - **把两个模式的会话混在一个历史列表**：舍弃。演练/辅助由不同 Bot 回复，混列后点开另一角色会话会被当成当前模式打开。
 - **给 `sessions` 加 `agent_id` 列而不是 `mode`**：舍弃。`agent_id` 是执行者，不等于产品模式；未来同一模式换 Agent 会再次让历史过滤失效。`mode` 是稳定的存储分类。
 - **每个模式一张表（或每个模式一个 `scope`）**：舍弃。两者都把「加一个模式」变成 schema 变更或产品面枚举扩张，每加一次都要迁移/回归全线；单列 `mode` 让新增模式退化成纯代码改动。
+- **把模式塞进 `state_json`（免 DDL）**：舍弃。`state_json` 是跨域共享的 `ConversationSnapshot`，塞面试子模式会污染共享类型；列表只能 `json_extract`，用不上索引，而且每次整块覆盖快照都要保证字段不丢。
 - **本期同时做历史搜索与回收站**：暂缓。先把模式隔离与基本列表做对，搜索/恢复需要新的索引与权限边界。
 
-## 验收标准
+## 后果与防回退
 
-- Migration：旧库（含三个固定会话与任意新 ID 会话）升级后 `mode` 回填正确；`mode = NULL` 的旧行不出现在任何模式列表；重复升级幂等。
-- Store/catalog：创建会话写入 mode；`list({ scope: "interview", mode })` 只返回该模式；跨模式复用 ID 被拒绝；`mode` 索引参与查询计划。
-- Agent：`interview-session-list/delete` 必须带角色；删除跨模式会话被拒绝；`interview-start` 带角色时，新辅助会话的语音走教练 Bot 且不触发演练 TTS。
-- Desktop：list/delete 频道的 sender、ID、role、limit 校验；采集开始转发显式角色。
-- UI：演练/辅助各自新建、清空、历史刷新、翻页、继续、删除当前会话；活动回复中禁用历史/新建/删除；历史面板打开时刷新一次。
-- 真机（Windows）：演练新会话重新开场、辅助新会话空白、历史切回旧会话、删除当前会话后新建、清空后继续发送、旧会话语音输入。
-- 门禁：`pnpm db:check`、`pnpm typecheck`、`pnpm notes:check`、`pnpm verify` 全部通过。
-
-## 风险
-
-- Migration 必须 fail-closed；回填失败或半迁移会让会话从列表消失，必须依赖既有 migration ledger，不允许静默跳过。
+- Migration 必须 fail-closed；半迁移会让会话从列表消失，依赖既有 migration ledger，不允许静默跳过。回填逻辑用 `json_valid` 包住 JSON 读取，损坏行保留 `mode = NULL` 而不是阻断升级。
 - 所有面试创建入口都必须写 `mode`；漏写由 store 的 mode 校验暴露，而不是靠列表过滤兜底。
 - 不要给 `mode` 补 `CHECK` 约束或改成 `NOT NULL` 来「加强约束」：那会让每次新增模式都变成一次 SQLite 重建表迁移，违背本设计的目的；约束由 TypeScript 类型与 store 校验承担。
-- `mode = NULL` 的旧行不会显示，属于有意接受的代价；若用户需要捞回，需另立清理/修复入口。
+- `mode = NULL` 的旧行不会显示，属于有意接受的代价；它们只在带模式显式打开时补齐。若用户需要批量捞回，需另立清理/修复入口。
+- 更早的 JSON 会话导入（`legacySessionImport`）发生在 migration 之后，不在回填范围内；这些会话同样靠首次带模式打开补齐，导入路径不复刻作者推断。
 - 删除是物理删除，只有 `ChatHistoryPanel` 的二次点击确认；没有回收站。
 - 历史列表依赖 `message_count > 0`；新建未发消息、清空后尚未重建的会话暂时不可见，这是既有列表语义。
-- 角色仍由 renderer 发起并显式传递；Agent 只校验会话归属，不能证明用户本意。权限边界依赖 sender 校验与 role/scope 双校验，不依赖 UI。
+- 角色仍由 renderer 发起并显式传递；Agent 只校验会话归属，不能证明用户本意。权限边界依赖 sender 校验与 role/scope/mode 校验，不依赖 UI。
+- 新增面试历史入口不得再读 `state_json` 或 `activeAgentId` 判断模式；模式只能来自 `sessions.mode`。
 
-## 待确认
+## 验证
 
-- 历史是否保留「删除」：建议保留，二次确认。
-- 无用户消息的标题：建议沿用「未命名会话」。
-- 旧 `mode = NULL` 会话是否需要在下一版做一次显式清理：建议先不处理，避免和本次迁移耦合。
+- `apps/agent/test/core/transcript/interviewSessionModeMigration.test.ts`：回填优先作者 Agent、固定 ID 兜底、损坏 JSON 与非面试 scope 保持 `NULL`、索引创建。
+- `apps/agent/test/core/transcript/sqliteConversationStore.test.ts`：按 `mode` 分区列表、跨模式复用 ID 被拒绝、未判定模式的旧行不进入模式列表且显式打开后补齐。
+- `apps/agent/test/core/transcript/sessionItemsMigration.test.ts`：旧 schema 依次重放 session_items、删旧表和 mode migration 后与当前基线列一致。
+- `apps/agent/test/worker/host.test.ts`：新辅助会话的语音按显式角色走教练 Bot，不触发演练 TTS。
+- `apps/desktop/test/interviewIpc.test.ts`、`packages/ui/test/interview/useInterviewSessions.test.tsx`、`packages/ui/test/InterviewDualMode.test.tsx`：频道参数校验、按角色历史刷新/翻页/继续/删除当前会话。
+- `pnpm db:generate`、`pnpm db:check`、`pnpm typecheck`、`pnpm notes:check`、`pnpm verify` 全部通过（结果见提交记录）。
+- Windows 真机仍待验收：历史切回旧会话、删除当前会话后新建、清空后继续发送、旧会话语音输入、演练新会话重新开场、辅助新会话空白。

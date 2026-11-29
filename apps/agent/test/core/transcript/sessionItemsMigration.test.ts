@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { restoreConversationSnapshot } from "../../../src/core/transcript/persistence/restore";
 import { migration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261123120000_session_items";
 import { migration as dropLegacyMigration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261123130000_drop_legacy_session_tables";
+import { migration as modeMigration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261129120000_interview_session_mode";
 import { SESSION_SCHEMA_SQL } from "../../../src/core/transcript/persistence/sqlite/schema";
 import {
   insertSessionItemRow,
@@ -27,6 +28,8 @@ describe("session items migration", () => {
     const db = openDatabase();
     migration.up(db);
     dropLegacyMigration.up(db);
+    // 后续追加的迁移也要重放，断言才对齐“当前基线”。
+    modeMigration.up(db);
 
     const baseline = new DatabaseSync(":memory:");
     databases.push(baseline);

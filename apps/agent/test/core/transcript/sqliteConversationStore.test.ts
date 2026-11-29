@@ -87,33 +87,66 @@ describe("SQLite conversation store", () => {
     expect((await reloaded.list({ scope: "coding" })).items).toEqual([]);
   });
 
-  it("filters interview sessions by their persisted author agent", async () => {
+  it("filters interview sessions by their persisted mode", async () => {
     const root = await createRoot();
     const store = storeFor(root);
     await store.create(
       "iv-rehearsal",
       { activeAgentId: "interview.rehearsal", participantAgentIds: ["interview.rehearsal"] },
-      { scope: "interview" },
+      { scope: "interview", mode: "rehearsal" },
     );
     await appendUser(store, "iv-rehearsal", { id: "user-r", text: "练一下项目介绍" });
     await store.create(
       "iv-assist",
       { activeAgentId: "interview.coach", participantAgentIds: ["interview.coach"] },
-      { scope: "interview" },
+      { scope: "interview", mode: "assist" },
     );
     await appendUser(store, "iv-assist", { id: "user-a", text: "面试官问了什么" });
 
     const reloaded = storeFor(root);
     expect(
-      (await reloaded.list({ scope: "interview", agentId: "interview.coach" })).items.map(
+      (await reloaded.list({ scope: "interview", mode: "assist" })).items.map(
         (item) => item.conversationId,
       ),
     ).toEqual(["iv-assist"]);
     expect(
-      (await reloaded.list({ scope: "interview", agentId: "interview.rehearsal" })).items.map(
+      (await reloaded.list({ scope: "interview", mode: "rehearsal" })).items.map(
         (item) => item.conversationId,
       ),
     ).toEqual(["iv-rehearsal"]);
+    expect((await reloaded.getSession("iv-assist"))?.mode).toBe("assist");
+  });
+
+  it("rejects reusing one conversation id under another mode", async () => {
+    const root = await createRoot();
+    const store = storeFor(root);
+    await store.create("iv-shared", undefined, { scope: "interview", mode: "rehearsal" });
+
+    const reloaded = storeFor(root);
+    await expect(
+      reloaded.create("iv-shared", undefined, { scope: "interview", mode: "assist" }),
+    ).rejects.toThrow("会话模式不匹配");
+    expect((await reloaded.getSession("iv-shared"))?.mode).toBe("rehearsal");
+  });
+
+  it("keeps legacy interview sessions without a mode out of every mode list", async () => {
+    const root = await createRoot();
+    const store = storeFor(root);
+    await store.create("iv-legacy", undefined, { scope: "interview" });
+    await appendUser(store, "iv-legacy", { id: "user-l", text: "旧会话" });
+
+    const reloaded = storeFor(root);
+    expect((await reloaded.list({ scope: "interview" })).items).toHaveLength(1);
+    expect((await reloaded.list({ scope: "interview", mode: "rehearsal" })).items).toEqual([]);
+    expect((await reloaded.list({ scope: "interview", mode: "assist" })).items).toEqual([]);
+
+    // 显式带上模式打开后补齐归属，之后才进入该模式的历史列表。
+    await reloaded.create("iv-legacy", undefined, { scope: "interview", mode: "rehearsal" });
+    expect(
+      (await reloaded.list({ scope: "interview", mode: "rehearsal" })).items.map(
+        (item) => item.conversationId,
+      ),
+    ).toEqual(["iv-legacy"]);
   });
 
   it("restores an unfinished run as interrupted without an active run", async () => {

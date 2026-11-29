@@ -50,6 +50,12 @@ export type InterviewState = "connecting" | "listening" | "thinking" | "stopped"
 /** 可在面试面板内新建会话的两个子模式；制作分身保持固定会话，不在此列。 */
 export type InterviewChatRole = "rehearsal" | "assist";
 
+/**
+ * 面试会话的存储模式。比界面角色多一个 `intake`，用于让制作分身也有显式归属。
+ * 持久化层存字符串，新增模式不需要迁移；这里只收口当前已知取值。
+ */
+export type InterviewSessionMode = InterviewChatRole | "intake";
+
 export type InterviewChange =
   | { sessionId: string; type: "state"; state: InterviewState; message?: string }
   | {

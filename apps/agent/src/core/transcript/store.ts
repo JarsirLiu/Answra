@@ -18,6 +18,11 @@ export interface ConversationSessionSeed {
 /** 宿主写入的会话分类；不进入消息正文，也不由 conversationId 前缀推断。 */
 export interface ConversationSessionMetadata {
   scope: ConversationSessionScope;
+  /**
+   * 同一 scope 内的子模式（当前只有面试使用）。创建时显式写入，不从运行时
+   * `activeAgentId` 推断；取值由领域自己收口，持久化层只当作可选字符串。
+   */
+  mode?: string;
   workspaceRoot?: string;
   title?: string;
 }

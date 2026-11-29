@@ -12,6 +12,11 @@ export const conversationSessionScopeSchema = z.enum([
 export const conversationSessionSummarySchema = z.strictObject({
   conversationId: z.string(),
   scope: conversationSessionScopeSchema,
+  /**
+   * 会话子模式（当前仅面试使用：rehearsal / assist / intake）。
+   * 故意用字符串而不是枚举：新增模式只改代码，不触发数据库迁移。
+   */
+  mode: z.string().optional(),
   title: z.string(),
   messageCount: z.number().int().nonnegative(),
   createdAt: z.string().datetime(),

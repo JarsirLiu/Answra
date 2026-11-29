@@ -9,6 +9,8 @@ import type { SessionCursor } from "./sessionCursor";
 export interface SessionRowInput {
   state: SessionStatePayload;
   scope: ConversationSessionScope;
+  /** 同 scope 内的子模式；未提供时保留库里已有值。 */
+  mode?: string;
   workspaceRoot?: string;
   title: string;
   messageCount: number;
@@ -20,6 +22,7 @@ export interface StoredSessionRow {
   conversationId: string;
   state: SessionStatePayload;
   scope: ConversationSessionScope;
+  mode?: string;
   workspaceRoot?: string;
   title: string;
   createdAt: string;
@@ -29,6 +32,7 @@ export interface StoredSessionRow {
 export interface SessionListRow {
   conversationId: string;
   scope: ConversationSessionScope;
+  mode?: string;
   workspaceRoot?: string;
   createdAt: string;
   updatedAt: string;
@@ -54,23 +58,26 @@ export class SessionRecordParseError extends Error {
 /**
  * 写入会话元数据与 `state_json`。已存在的会话只更新这两类字段；`updated_at` /
  * `message_count` / `next_seq` / `open_turn_id` 由条目写入维护，不被本函数覆盖。
+ * `mode` 缺省时保留旧值：非面试会话不携带 mode，不能把它写成 NULL。
  */
 export function writeSessionRow(db: DatabaseSync, input: SessionRowInput): number {
   const result = db
     .prepare(`
       INSERT INTO sessions
-        (conversation_id, scope, workspace_root, created_at, updated_at,
+        (conversation_id, scope, mode, workspace_root, created_at, updated_at,
          title, message_count, state_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(conversation_id) DO UPDATE SET
         scope = excluded.scope,
         workspace_root = excluded.workspace_root,
         title = excluded.title,
-        state_json = excluded.state_json
+        state_json = excluded.state_json,
+        mode = COALESCE(excluded.mode, sessions.mode)
     `)
     .run(
       input.state.conversationId,
       input.scope,
+      input.mode ?? null,
       input.workspaceRoot ?? null,
       input.createdAt,
       input.updatedAt,
@@ -87,7 +94,7 @@ export function readSessionRow(
 ): StoredSessionRow | undefined {
   const row = db
     .prepare(`
-      SELECT conversation_id, scope, workspace_root, created_at, updated_at,
+      SELECT conversation_id, scope, mode, workspace_root, created_at, updated_at,
              title, state_json
       FROM sessions
       WHERE conversation_id = ?
@@ -106,6 +113,7 @@ export function readSessionRow(
       conversationId,
       state,
       scope: row.scope,
+      ...(row.mode === null ? {} : { mode: row.mode }),
       ...(row.workspace_root === null ? {} : { workspaceRoot: row.workspace_root }),
       title: row.title,
       createdAt: row.created_at,
@@ -122,7 +130,7 @@ export function readSessionSummaryRow(
 ): SessionListRow | undefined {
   const row = db
     .prepare(`
-      SELECT conversation_id, scope, workspace_root, created_at, updated_at,
+      SELECT conversation_id, scope, mode, workspace_root, created_at, updated_at,
              title, message_count
       FROM sessions
       WHERE conversation_id = ?
@@ -135,8 +143,8 @@ export function listSessionRows(
   db: DatabaseSync,
   filters: {
     scope?: ConversationSessionScope;
+    mode?: string;
     workspaceRoot?: string;
-    agentId?: string;
     cursor?: SessionCursor;
     limit: number;
   },
@@ -147,10 +155,9 @@ export function listSessionRows(
     clauses.push("scope = ?");
     parameters.push(filters.scope);
   }
-  if (filters.agentId !== undefined) {
-    // 作者 Agent 存在 state_json 的 snapshot 中；scope 已先收窄，JSON 抽取只作用于本页候选行。
-    clauses.push("json_extract(state_json, '$.snapshot.activeAgentId') = ?");
-    parameters.push(filters.agentId);
+  if (filters.mode !== undefined) {
+    clauses.push("mode = ?");
+    parameters.push(filters.mode);
   }
   if (filters.workspaceRoot !== undefined) {
     const workspaceRoot = workspaceStorageKey(filters.workspaceRoot);
@@ -172,7 +179,7 @@ export function listSessionRows(
   parameters.push(filters.limit);
   const rows = db
     .prepare(`
-      SELECT conversation_id, scope, workspace_root, created_at, updated_at,
+      SELECT conversation_id, scope, mode, workspace_root, created_at, updated_at,
              title, message_count
       FROM sessions
       WHERE ${clauses.join(" AND ")}
@@ -187,6 +194,7 @@ function toSessionListRow(row: StoredSummaryColumns): SessionListRow {
   return {
     conversationId: row.conversation_id,
     scope: row.scope,
+    ...(row.mode === null ? {} : { mode: row.mode }),
     ...(row.workspace_root === null ? {} : { workspaceRoot: row.workspace_root }),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -204,6 +212,7 @@ export function deleteSessionRow(db: DatabaseSync, conversationId: string): numb
 interface StoredSummaryColumns {
   conversation_id: string;
   scope: ConversationSessionScope;
+  mode: string | null;
   workspace_root: string | null;
   created_at: string;
   updated_at: string;
@@ -214,6 +223,7 @@ interface StoredSummaryColumns {
 interface StoredSessionColumns {
   conversation_id: string;
   scope: ConversationSessionScope;
+  mode: string | null;
   workspace_root: string | null;
   created_at: string;
   updated_at: string;

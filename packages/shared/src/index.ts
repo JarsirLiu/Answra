@@ -16,6 +16,7 @@ export type {
   InterviewProjectAddRequest,
   InterviewResumeImportRequest,
   InterviewResumePickResult,
+  InterviewSessionMode,
   InterviewSpeaker,
   InterviewState,
 } from "./channels";

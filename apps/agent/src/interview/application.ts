@@ -8,6 +8,7 @@ import type {
   ConversationMessage,
   ConversationSnapshot,
   InterviewProfileSeed,
+  InterviewSessionMode,
 } from "@answra/shared";
 import type { SessionFrame, TurnOutcome } from "@answra/shared/schema";
 import type { AgentExecutor, AgentId } from "../core/agent/definition";
@@ -39,6 +40,8 @@ export interface InterviewApplicationOptions {
   executor: AgentExecutor<InterviewAgentInput>;
   /** 面试演练回复的 assistant 消息归属。 */
   authorAgentId: AgentId;
+  /** 该 Application 所属的持久化模式；创建会话时显式写入 `sessions.mode`。 */
+  mode: InterviewSessionMode;
   requestAccessToken: () => Promise<string>;
   /** durable 会话条目；缺省使用内存实现，桌面宿主注入 SQLite 实现。 */
   sessionItems?: SessionItemStore;
@@ -59,6 +62,7 @@ export class InterviewApplication {
   private readonly agentRuntime: AgentRuntime;
   private readonly store: ConversationStore;
   private readonly authorAgentId: AgentId;
+  private readonly mode: InterviewSessionMode;
   private readonly requestAccessToken: () => Promise<string>;
   private readonly onSnapshot: (snapshot: ConversationSnapshot) => Promise<void>;
   private readonly onError: InterviewApplicationOptions["onError"];
@@ -82,6 +86,7 @@ export class InterviewApplication {
     this.agentRuntime = options.agentRuntime;
     this.store = options.store;
     this.authorAgentId = options.authorAgentId;
+    this.mode = options.mode;
     this.requestAccessToken = options.requestAccessToken;
     this.onSnapshot = options.onSnapshot;
     this.onError = options.onError;
@@ -303,6 +308,7 @@ export class InterviewApplication {
   async createConversation(conversationId: string): Promise<ConversationSnapshot> {
     await this.store.create(conversationId, undefined, {
       scope: "interview",
+      mode: this.mode,
       ...(this.workspaceRoot ? { workspaceRoot: this.workspaceRoot } : {}),
     });
     await this.sessionRuntime.createSession(asSessionId(conversationId));

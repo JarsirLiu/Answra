@@ -330,6 +330,7 @@ export class MemoryConversationStore implements ConversationStore {
 function cloneMetadata(metadata: ConversationSessionMetadata): ConversationSessionMetadata {
   return {
     scope: metadata.scope,
+    ...(metadata.mode === undefined ? {} : { mode: metadata.mode }),
     ...(metadata.workspaceRoot === undefined ? {} : { workspaceRoot: metadata.workspaceRoot }),
     ...(metadata.title === undefined ? {} : { title: metadata.title }),
   };

@@ -91,6 +91,7 @@ describe("InterviewApplication rehearsal speech", () => {
       store,
       executor,
       authorAgentId: INTERVIEW_REHEARSAL_AGENT_ID,
+      mode: "rehearsal",
       requestAccessToken: vi.fn(async () => "token"),
       stepRunner,
       onSnapshot: async () => undefined,
