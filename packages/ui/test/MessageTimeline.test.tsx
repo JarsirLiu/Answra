@@ -31,7 +31,7 @@ describe("MessageTimeline", () => {
   });
 
   it("renders text, tool, and text in their real event order", () => {
-    render(<MessageTimeline caret parts={PARTS} thinking={false} />);
+    render(<MessageTimeline parts={PARTS} thinking={false} />);
 
     const firstText = screen.getByText(/第一段/);
     const tool = screen.getByText("Mystery");

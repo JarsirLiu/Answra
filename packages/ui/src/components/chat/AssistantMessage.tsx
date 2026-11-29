@@ -15,8 +15,6 @@ interface AssistantMessageProps {
   thinking?: boolean;
   /** 本条消息仍在流式输出：操作条延迟到回复完毕后出现。 */
   streaming?: boolean;
-  /** 正文流式中：正文末尾显示输出光标。 */
-  caret?: boolean;
   /** 思考耗时（毫秒）。 */
   thinkingMs?: number;
   /** 回复完成时间，用于操作条的时间显示。 */
@@ -42,7 +40,6 @@ export function AssistantMessage({
   content,
   thinking = false,
   streaming = false,
-  caret = false,
   thinkingMs,
   sentAt,
   onCopy,
@@ -57,12 +54,7 @@ export function AssistantMessage({
   const done = !thinking && !streaming && Boolean(text);
   return (
     <div className={styles.stack}>
-      <MessageTimeline
-        caret={caret}
-        parts={timelineParts}
-        thinking={thinking}
-        thinkingMs={thinkingMs}
-      />
+      <MessageTimeline parts={timelineParts} thinking={thinking} thinkingMs={thinkingMs} />
       {children}
       {done ? (
         <MessageActions

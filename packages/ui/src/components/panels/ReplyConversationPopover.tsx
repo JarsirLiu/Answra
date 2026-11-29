@@ -108,7 +108,6 @@ export function ReplyConversationPopover({
               </div>
             ) : (
               <AssistantMessage
-                caret={isActive(message, activeMessageId) && hasStreamingText(message)}
                 content={textContent(message)}
                 reasoning={reasoningText(message)}
                 streaming={isActive(message, activeMessageId)}
@@ -167,11 +166,6 @@ function textContent(message: ReplyConversationMessage): string {
     .map((activity) => activity.text)
     .filter(Boolean);
   return parts.length ? parts.join("\n\n") : message.text;
-}
-
-function hasStreamingText(message: ReplyConversationMessage): boolean {
-  const last = message.activities[message.activities.length - 1];
-  return last?.kind === "text";
 }
 
 function ActivityCard({ activity }: { activity: ReplyBarActivity }) {

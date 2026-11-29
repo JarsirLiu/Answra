@@ -14,13 +14,11 @@ interface MessageTimelineProps {
   parts: readonly ConversationMessagePart[];
   thinking: boolean;
   thinkingMs?: number;
-  caret?: boolean;
 }
 
 /** Renders one assistant body in event order: thinking, text, and tool cards. */
-export function MessageTimeline({ parts, thinking, thinkingMs, caret }: MessageTimelineProps) {
+export function MessageTimeline({ parts, thinking, thinkingMs }: MessageTimelineProps) {
   const segments = groupMessageParts(parts);
-  const lastTextIndex = lastIndexOfKind(segments, "text");
   const lastReasoningIndex = lastIndexOfKind(segments, "reasoning");
   const hasReasoning = lastReasoningIndex >= 0;
 
@@ -47,13 +45,7 @@ export function MessageTimeline({ parts, thinking, thinkingMs, caret }: MessageT
           );
         }
         if (!segment.text.trim()) return null;
-        return (
-          <TextResponse
-            caret={caret && index === lastTextIndex}
-            key={segment.key}
-            text={segment.text}
-          />
-        );
+        return <TextResponse key={segment.key} text={segment.text} />;
       })}
     </div>
   );

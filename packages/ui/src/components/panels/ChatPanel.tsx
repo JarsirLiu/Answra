@@ -288,11 +288,6 @@ export function ChatPanel({
                         </div>
                       )}
                       <AssistantMessage
-                        caret={
-                          message.status === "streaming" &&
-                          message.id === messages.at(-1)?.id &&
-                          Boolean(message.text)
-                        }
                         content={message.text}
                         onAloud={onAloud ? (text) => onAloud(message.id, text) : undefined}
                         onFork={onFork}

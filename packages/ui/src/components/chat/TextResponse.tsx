@@ -68,9 +68,9 @@ const markdownComponents: Components = {
  * AI 正文：Markdown（GFM）+ KaTeX 行内/块级公式渲染，
  * 流式期间随文本增长实时重排；未闭合的 `$` 在闭合前保持原文。
  */
-export function TextResponse({ text, caret = false }: { text: string; caret?: boolean }) {
+export function TextResponse({ text }: { text: string }) {
   return (
-    <div className={styles.prose} data-caret={caret || undefined}>
+    <div className={styles.prose}>
       <ReactMarkdown
         components={markdownComponents}
         rehypePlugins={[[rehypeKatex, { strict: false }]]}

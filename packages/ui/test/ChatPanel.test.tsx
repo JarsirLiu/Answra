@@ -51,6 +51,14 @@ function renderChat(messages: ConversationViewMessage[], options: ChatRenderOpti
   );
 }
 
+describe("ChatPanel streaming caret", () => {
+  it("does not append a caret to a streaming message", () => {
+    renderChat([{ id: "run-1", role: "assistant", text: "正在输出", status: "streaming" }]);
+
+    expect(document.querySelector("[data-caret]")).toBeNull();
+  });
+});
+
 describe("ChatPanel model errors", () => {
   it("renders a failed turn's error with its message instead of as a tail note", () => {
     renderChat(

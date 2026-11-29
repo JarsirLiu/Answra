@@ -19,6 +19,12 @@ afterEach(() => {
 });
 
 describe("TextResponse markdown", () => {
+  it("does not render a streaming caret marker", () => {
+    const { container } = render(<TextResponse text="正在输出的正文" />);
+
+    expect(container.querySelector("[data-caret]")).toBeNull();
+  });
+
   it("renders GFM tables and fenced code blocks as markdown structures", () => {
     const { container } = render(
       <TextResponse
