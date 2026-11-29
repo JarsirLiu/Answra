@@ -74,6 +74,30 @@
     - 仍无法判定的行保持 `mode = NULL`，不进入任何模式列表。
 - 不引入全局 `SCHEMA_VERSION`；只追加 migration 并同步 `registry.gen.ts`、`schema.snapshot.json`。迁移失败必须 fail-closed，由既有 ledger 阻止半迁移。
 
+### 2.1 以后新增模式不再需要迁移
+
+`mode` 是**可空 TEXT 列，不加 `CHECK` 约束**，取值在 TypeScript 侧校验（与既有 `scope` 列的做法一致：`scope` 也没有 `CHECK`，靠 `ConversationSessionScope` 收口）。
+
+因此未来新增第四个、第五个模式（例如 `review`、`training`）只需要改代码：
+
+- 扩展 shared 的模式类型与频道角色枚举；
+- 给新领域注入自己的 `mode`、新增 Bot/profile/UI 入口；
+- 建会话时由 `createConversation` 写入该值。
+
+**不需要**新的 DDL、不需要回填、不需要新索引——新值自动落进同一条 `(scope, mode, updated_at, conversation_id)` 索引，历史查询 `WHERE scope = ? AND mode = ?` 直接可用。本次回填之所以存在，只是因为旧行早于这一列；此后的新会话在创建时就会写 mode，不会再出现「没有标签」的行。
+
+只有以下变更才需要再加迁移，且都与「加模式」本身无关：
+
+| 变更 | 是否需要迁移 |
+| --- | --- |
+| 新增一个模式取值 | 否，纯代码 |
+| 给 `mode` 加 `CHECK (mode IN (...))` | 需要（SQLite 改 CHECK 必须重建表），因此明确不加 |
+| 把 `mode` 改成 `NOT NULL` | 需要，且要先把 `NULL` 旧行处理完 |
+| 换索引或复合键 | 需要 |
+| 改成按模式物理分库 | 需要，属于架构变更，另立 Note |
+
+这也是选择「可空列」而不是「每模式一张表 / 每个模式一个 scope」的直接理由：后两者每加一个模式都要动 schema 或产品面枚举，前者只动代码。
+
 ### 3. 会话生命周期
 
 - **新建**：`answra:interview:new-conversation { conversationId, role }`
@@ -160,6 +184,7 @@
 - **放宽通用 `ListSessions / DeleteSession` 到 interview scope**：舍弃。会同时放开 renderer 删除 coding/answer 等其他域，违背既有权限红线。
 - **把两个模式的会话混在一个历史列表**：舍弃。演练/辅助由不同 Bot 回复，混列后点开另一角色会话会被当成当前模式打开。
 - **给 `sessions` 加 `agent_id` 列而不是 `mode`**：舍弃。`agent_id` 是执行者，不等于产品模式；未来同一模式换 Agent 会再次让历史过滤失效。`mode` 是稳定的存储分类。
+- **每个模式一张表（或每个模式一个 `scope`）**：舍弃。两者都把「加一个模式」变成 schema 变更或产品面枚举扩张，每加一次都要迁移/回归全线；单列 `mode` 让新增模式退化成纯代码改动。
 - **本期同时做历史搜索与回收站**：暂缓。先把模式隔离与基本列表做对，搜索/恢复需要新的索引与权限边界。
 
 ## 验收标准
@@ -176,6 +201,7 @@
 
 - Migration 必须 fail-closed；回填失败或半迁移会让会话从列表消失，必须依赖既有 migration ledger，不允许静默跳过。
 - 所有面试创建入口都必须写 `mode`；漏写由 store 的 mode 校验暴露，而不是靠列表过滤兜底。
+- 不要给 `mode` 补 `CHECK` 约束或改成 `NOT NULL` 来「加强约束」：那会让每次新增模式都变成一次 SQLite 重建表迁移，违背本设计的目的；约束由 TypeScript 类型与 store 校验承担。
 - `mode = NULL` 的旧行不会显示，属于有意接受的代价；若用户需要捞回，需另立清理/修复入口。
 - 删除是物理删除，只有 `ChatHistoryPanel` 的二次点击确认；没有回收站。
 - 历史列表依赖 `message_count > 0`；新建未发消息、清空后尚未重建的会话暂时不可见，这是既有列表语义。
