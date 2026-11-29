@@ -18,6 +18,7 @@ import type {
   DesktopAnnouncement,
   InterviewChange,
   InterviewChatOpenResult,
+  InterviewChatRole,
   InterviewIntakeOpenResult,
   InterviewOnboardingPatch,
   InterviewOnboardingState,
@@ -199,7 +200,8 @@ export interface DesktopBridge {
     conversationId: string,
     text: string,
   ) => Promise<ConversationSnapshot>;
-  cancelTurn?: (conversationId: string, turnId: string) => void;
+  /** 面试会话传显式 role，避免 Agent 侧按 activeAgentId 猜领域。 */
+  cancelTurn?: (conversationId: string, turnId: string, role?: InterviewChatRole) => void;
   /** 订阅 durable 事实帧；客户端按 `seq` 幂等折叠。 */
   onSessionFrame?: (listener: (frame: SessionFrame) => void) => () => void;
   /** 订阅 live 增量帧；允许丢失，不参与重放。 */
@@ -226,23 +228,44 @@ export interface DesktopBridge {
   getConversationApiKey?: () => Promise<{ apiKey: string | null }>;
   /** 清除本地端点与 Key，恢复云端订阅。 */
   clearConversationConfig?: () => Promise<ConversationModelSettingsView>;
-  startInterview?: (conversationId: string) => Promise<{ sessionId: string }>;
+  startInterview?: (
+    conversationId: string,
+    role?: InterviewChatRole,
+  ) => Promise<{ sessionId: string }>;
   sendInterviewMessage?: (
     conversationId: string,
     text: string,
   ) => Promise<{ turnId: string; snapshot: ConversationSnapshot }>;
-  /** 读取演练会话的权威 snapshot。 */
-  getInterviewRehearsalSnapshot?: () => Promise<ConversationSnapshot>;
-  /** 打开固定演练会话；空会话由面试官 Bot 先问一个问题。 */
-  openInterviewRehearsal?: () => Promise<InterviewChatOpenResult>;
-  /** 打开固定辅助会话；空会话由教练 Bot 先给出使用说明。 */
-  openInterviewAssist?: () => Promise<InterviewChatOpenResult>;
+  /** 读取演练会话的权威 snapshot；省略 ID 时使用固定演练会话。 */
+  getInterviewRehearsalSnapshot?: (conversationId?: string) => Promise<ConversationSnapshot>;
+  /** 打开演练会话；空会话由面试官 Bot 先问一个问题。 */
+  openInterviewRehearsal?: (conversationId?: string) => Promise<InterviewChatOpenResult>;
+  /** 打开辅助会话；空会话由教练 Bot 先给出使用说明。 */
+  openInterviewAssist?: (conversationId?: string) => Promise<InterviewChatOpenResult>;
   /** 发送辅助模式的面试官问题，由教练 Bot 给出回答建议。 */
   sendInterviewAssistMessage?: (
     text: string,
+    conversationId?: string,
   ) => Promise<{ turnId: string; snapshot: ConversationSnapshot }>;
-  /** 读取辅助会话的权威 snapshot。 */
-  getInterviewAssistSnapshot?: () => Promise<ConversationSnapshot>;
+  /** 读取辅助会话的权威 snapshot；省略 ID 时使用固定辅助会话。 */
+  getInterviewAssistSnapshot?: (conversationId?: string) => Promise<ConversationSnapshot>;
+  /** 新建可在面试面板进入的会话；演练重新开场，辅助保持空白。 */
+  newInterviewConversation?: (
+    conversationId: string,
+    role: InterviewChatRole,
+  ) => Promise<InterviewChatOpenResult>;
+  /** 清空当前面试会话消息；不删会话、不改另一模式、不弹确认。 */
+  clearInterviewConversation?: (
+    conversationId: string,
+    role: InterviewChatRole,
+  ) => Promise<ConversationSnapshot>;
+  /** 按显式角色列出面试历史；两个子模式各自分页，不混列。 */
+  listInterviewSessions?: (
+    role: InterviewChatRole,
+    query?: { cursor?: string; limit?: number },
+  ) => Promise<ConversationSessionPage>;
+  /** 删除一条面试历史会话；activity 中的会话由 Agent 拒绝。 */
+  deleteInterviewSession?: (conversationId: string, role: InterviewChatRole) => Promise<void>;
   /** 打开固定 intake 会话；空会话会启动一次开场回复，已有内容只返回快照。 */
   openInterviewIntake?: () => Promise<InterviewIntakeOpenResult>;
   /** 发送 intake 对话消息（文本与粘贴图片）；conversation ID 由主进程固定，不暴露给 renderer。 */

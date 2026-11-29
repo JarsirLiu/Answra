@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { INTERVIEW_AUDIO_CREDIT_WINDOW, type InterviewPcmFrame } from "@answra/shared";
+import {
+  INTERVIEW_AUDIO_CREDIT_WINDOW,
+  type InterviewChatRole,
+  type InterviewPcmFrame,
+} from "@answra/shared";
 import type { AgentService } from "../agent/agentService";
 
 interface ActiveCapture {
@@ -14,7 +18,7 @@ export class InterviewCaptureService {
 
   constructor(private readonly agent: AgentService) {}
 
-  async start(conversationId: string): Promise<{ sessionId: string }> {
+  async start(conversationId: string, role?: InterviewChatRole): Promise<{ sessionId: string }> {
     if (process.platform !== "win32") throw new Error("面试语音采集当前仅支持 Windows");
     if (this.active) throw new Error("面试语音采集已经启动");
 
@@ -25,7 +29,9 @@ export class InterviewCaptureService {
     };
     this.active = active;
     try {
-      await this.agent.startInterview(active.sessionId, active.conversationId);
+      if (role === undefined)
+        await this.agent.startInterview(active.sessionId, active.conversationId);
+      else await this.agent.startInterview(active.sessionId, active.conversationId, role);
       return { sessionId: active.sessionId };
     } catch (error) {
       if (this.active === active) this.active = undefined;

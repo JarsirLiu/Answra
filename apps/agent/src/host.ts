@@ -1,4 +1,4 @@
-import type { ConversationSnapshot, TtsSpeakIntent } from "@answra/shared";
+import type { ConversationSnapshot, InterviewChatRole, TtsSpeakIntent } from "@answra/shared";
 import {
   ActiveInterviewAssistConversationId,
   ActiveInterviewIntakeConversationId,
@@ -160,6 +160,11 @@ export function startAgentHost({
   });
   // 交接请求只在内存里过一手；工具提交，Turn 结束后宿主取走并切阶段。
   const profileReviewRequests = new InterviewProfileReviewRequests();
+  /**
+   * 面试会话的显式归属：VAD/ASR 结算按它选 Application，历史列表按它过滤作者 Agent。
+   * 新会话 ID 不携带领域语义，角色只能由命令登记，不能靠前缀猜。
+   */
+  const interviewRoles = new Map<string, InterviewChatRole | "intake">();
   tools.register(createInterviewProfileReviewTool(profileReviewRequests));
   const conversationBots = createConversationBots({
     agentRuntime,
@@ -269,10 +274,13 @@ export function startAgentHost({
   });
 
   const interviewRuntime = new InterviewRuntime({
-    // 语音按会话 ID 落到对应领域：制作分身 → intake，面试辅助 → coach，其余 → 演练官。
+    // 语音按显式登记的角色落到对应领域；未登记时只对三个固定 ID 兜底。
     resolveApplication: (conversationId) => {
-      if (conversationId === ActiveInterviewIntakeConversationId) return interviewIntake;
-      if (conversationId === ActiveInterviewAssistConversationId) return interviewCoach;
+      const role = interviewRoles.get(conversationId);
+      if (role === "intake" || (!role && conversationId === ActiveInterviewIntakeConversationId))
+        return interviewIntake;
+      if (role === "assist" || (!role && conversationId === ActiveInterviewAssistConversationId))
+        return interviewCoach;
       return interview;
     },
     vad,
@@ -455,6 +463,8 @@ export function startAgentHost({
   async function run(command: AgentCommand): Promise<unknown> {
     switch (command.type) {
       case "interview-start": {
+        // 语音会话不一定先经过 open；角色随启动命令一起登记，结算才能落对 Application。
+        if (command.role) interviewRoles.set(command.conversationId, command.role);
         await interviewRuntime.start(command.sessionId, command.conversationId);
         audioCreditSessionId = command.sessionId;
         uncreditedAudioFrames = 0;
@@ -496,25 +506,70 @@ export function startAgentHost({
         interviewCoach.setProfileReady(command.profileReady);
         return undefined;
       case "interview-message":
+        interviewRoles.set(command.conversationId, "rehearsal");
         return interview.sendText(command.conversationId, command.text);
       case "interview-snapshot":
+        interviewRoles.set(command.conversationId, "rehearsal");
         return interview.getSnapshot(command.conversationId);
       case "interview-rehearsal-open":
+        interviewRoles.set(command.conversationId, "rehearsal");
         return interview.open(command.conversationId);
       case "interview-assist-open":
+        interviewRoles.set(command.conversationId, "assist");
         return interviewCoach.open(command.conversationId);
       case "interview-assist-message":
+        interviewRoles.set(command.conversationId, "assist");
         return interviewCoach.sendText(command.conversationId, command.text);
       case "interview-assist-snapshot":
+        interviewRoles.set(command.conversationId, "assist");
         return interviewCoach.getSnapshot(command.conversationId);
+      case "interview-new-conversation": {
+        // 角色来自命令本身；不使用会话 ID 前缀或默认回落猜领域。
+        interviewRoles.set(command.conversationId, command.role);
+        const app = command.role === "assist" ? interviewCoach : interview;
+        // 演练空会话会由 open 自动开场；辅助新建保持空白，等用户输入。
+        return command.role === "assist"
+          ? { snapshot: await app.createConversation(command.conversationId) }
+          : app.open(command.conversationId);
+      }
+      case "interview-clear-conversation": {
+        interviewRoles.set(command.conversationId, command.role);
+        const app = command.role === "assist" ? interviewCoach : interview;
+        const snapshot = await app.clearConversation(command.conversationId);
+        emitConversationSnapshot(snapshot);
+        return snapshot;
+      }
+      case "interview-session-list": {
+        if (!catalog) throw new Error("面试会话历史不可用");
+        return catalog.list({
+          scope: "interview",
+          agentId: interviewAgentId(command.role),
+          ...(command.cursor === undefined ? {} : { cursor: command.cursor }),
+          ...(command.limit === undefined ? {} : { limit: command.limit }),
+        });
+      }
+      case "interview-session-delete": {
+        if (!catalog) throw new Error("面试会话历史不可用");
+        const scope = await store.scopeOf(command.conversationId);
+        const snapshot =
+          scope === "interview" ? await store.load(command.conversationId) : undefined;
+        if (snapshot?.activeAgentId !== interviewAgentId(command.role))
+          throw new Error("面试会话不存在或不属于当前模式");
+        await catalog.delete(command.conversationId);
+        interviewRoles.delete(command.conversationId);
+        return undefined;
+      }
       case "interview-intake-open":
+        interviewRoles.set(command.conversationId, "intake");
         return interviewIntake.open(command.conversationId);
       case "interview-intake-message":
+        interviewRoles.set(command.conversationId, "intake");
         return interviewIntake.sendMessage(command.conversationId, {
           text: command.text,
           images: command.images,
         });
       case "interview-intake-snapshot":
+        interviewRoles.set(command.conversationId, "intake");
         return interviewIntake.getSnapshot(command.conversationId);
       case "interview-intake-handoff":
         interviewIntake.setHandoffTask(command.conversationId, command.summary);
@@ -575,11 +630,17 @@ export function startAgentHost({
         // 会话所属领域唯一：scope 不明的取消直接忽略，避免为别人的会话创建 Scheduler。
         const scope = await store.scopeOf(command.conversationId);
         if (scope === "interview") {
-          const snapshot = await store.load(command.conversationId);
-          if (snapshot.activeAgentId === INTERVIEW_INTAKE_AGENT_ID) {
-            interviewIntake.cancel(command.conversationId, command.turnId);
-          } else {
+          if (command.role === "assist") {
+            interviewCoach.cancel(command.conversationId, command.turnId);
+          } else if (command.role === "rehearsal") {
             interview.cancel(command.conversationId, command.turnId);
+          } else {
+            const snapshot = await store.load(command.conversationId);
+            if (snapshot.activeAgentId === INTERVIEW_INTAKE_AGENT_ID) {
+              interviewIntake.cancel(command.conversationId, command.turnId);
+            } else {
+              interview.cancel(command.conversationId, command.turnId);
+            }
           }
         } else if (scope === "conversation") {
           runtime.cancel(command.conversationId, command.turnId);
@@ -617,4 +678,9 @@ export function startAgentHost({
     dispose,
     shutdown,
   };
+}
+
+/** 面试子模式与持久化作者的唯一映射；历史过滤与删除校验共用。 */
+function interviewAgentId(role: InterviewChatRole): string {
+  return role === "assist" ? INTERVIEW_COACH_AGENT_ID : INTERVIEW_REHEARSAL_AGENT_ID;
 }

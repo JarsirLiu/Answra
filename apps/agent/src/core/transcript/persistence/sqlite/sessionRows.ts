@@ -136,6 +136,7 @@ export function listSessionRows(
   filters: {
     scope?: ConversationSessionScope;
     workspaceRoot?: string;
+    agentId?: string;
     cursor?: SessionCursor;
     limit: number;
   },
@@ -145,6 +146,11 @@ export function listSessionRows(
   if (filters.scope !== undefined) {
     clauses.push("scope = ?");
     parameters.push(filters.scope);
+  }
+  if (filters.agentId !== undefined) {
+    // 作者 Agent 存在 state_json 的 snapshot 中；scope 已先收窄，JSON 抽取只作用于本页候选行。
+    clauses.push("json_extract(state_json, '$.snapshot.activeAgentId') = ?");
+    parameters.push(filters.agentId);
   }
   if (filters.workspaceRoot !== undefined) {
     const workspaceRoot = workspaceStorageKey(filters.workspaceRoot);

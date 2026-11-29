@@ -1,4 +1,4 @@
-import type { InterviewOnboardingState } from "@answra/shared";
+import { ActiveInterviewAssistConversationId, type InterviewOnboardingState } from "@answra/shared";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FloatingBarApp } from "../src/app/FloatingBarApp";
@@ -76,7 +76,10 @@ describe("interview rehearsal and assist modes", () => {
     fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
 
     await waitFor(() =>
-      expect(bridge.sendInterviewAssistMessage).toHaveBeenCalledWith("讲讲你做过的项目"),
+      expect(bridge.sendInterviewAssistMessage).toHaveBeenCalledWith(
+        "讲讲你做过的项目",
+        ActiveInterviewAssistConversationId,
+      ),
     );
     expect(bridge.sendInterviewMessage).not.toHaveBeenCalled();
   });
@@ -97,7 +100,10 @@ describe("interview rehearsal and assist modes", () => {
     fireEvent.change(input, { target: { value: "讲讲你做过的项目" } });
     fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
     await waitFor(() =>
-      expect(bridge.sendInterviewAssistMessage).toHaveBeenCalledWith("讲讲你做过的项目"),
+      expect(bridge.sendInterviewAssistMessage).toHaveBeenCalledWith(
+        "讲讲你做过的项目",
+        ActiveInterviewAssistConversationId,
+      ),
     );
     expect(bridge.sendInterviewMessage).not.toHaveBeenCalled();
 

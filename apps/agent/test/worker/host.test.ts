@@ -684,6 +684,79 @@ describe("agent worker host", () => {
     host.dispose();
   });
 
+  it("routes voice for a newly created assist session by explicit role", async () => {
+    const harness = createHarness();
+    const host = startAgentHost({
+      transport: harness.transport,
+      vad: scriptedVadEngine(hopProgram(138, [{ fromHop: 0, untilHop: 42 }])),
+      recognizer: scriptedRecognizer("这个新会话应该问教练"),
+      turnSettler: { settleMs: 0, minTurnChars: 2 },
+    });
+    const baseUrl = await startChatServer("新会话的回答建议");
+    host.runtime.configure({
+      chat: { baseUrl, model: "text.chat" },
+      answer: { baseUrl, model: "image.answer" },
+    });
+    const answeredTokens = new Set<string>();
+    const answerPendingTokens = async () => {
+      await vi.waitFor(() => {
+        for (const request of harness.tokenRequests()) {
+          if (answeredTokens.has(request.id)) continue;
+          answeredTokens.add(request.id);
+          harness.dispatch({ id: request.id, type: "token", accessToken: "fresh-token" });
+        }
+      });
+    };
+    const responseFor = (id: string) =>
+      harness.responses().find((frame) => frame.type === "response" && frame.id === id);
+    const conversationId = "iv-assist-new-session";
+
+    harness.dispatch({
+      id: "new-assist",
+      type: "interview-new-conversation",
+      conversationId,
+      role: "assist",
+    });
+    await vi.waitFor(() => expect(responseFor("new-assist")).toMatchObject({ ok: true }));
+
+    harness.dispatch({
+      id: "new-assist-start",
+      type: "interview-start",
+      sessionId: "capture-new-assist",
+      conversationId,
+      role: "assist",
+    });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(2));
+    harness.dispatch({
+      id: "new-assist-ready",
+      type: "interview-capture-ready",
+      sessionId: "capture-new-assist",
+    });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(3));
+
+    for (let index = 0; index < 23; index += 1) {
+      harness.dispatch({
+        type: "interview-audio-frame",
+        frame: {
+          ...makeFrame("candidate", index, TEST_FRAME_SAMPLES),
+          sessionId: "capture-new-assist",
+        },
+      });
+    }
+
+    await vi.waitFor(async () => {
+      await answerPendingTokens();
+      const snapshot = await host.runtime.getSnapshot(conversationId);
+      expect(snapshot.messages).toEqual([
+        expect.objectContaining({ role: "user", text: "这个新会话应该问教练" }),
+        expect.objectContaining({ role: "assistant", text: "新会话的回答建议" }),
+      ]);
+    });
+    // 新辅助会话若被按固定 ID 兜底成演练，会发 tts-speak；显式角色必须走 coach 静默回复。
+    expect(harness.frames.some((frame) => frame.type === "tts-speak")).toBe(false);
+    host.dispose();
+  });
+
   it("keeps sub-threshold short utterances out of the conversation", async () => {
     const harness = createHarness();
     const host = startAgentHost({

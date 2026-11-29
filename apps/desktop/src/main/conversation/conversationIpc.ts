@@ -7,6 +7,7 @@ import {
   type ConversationModelSettingsView,
   type ConversationSelection,
   type ConversationSendCommand,
+  type InterviewChatRole,
   MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS,
 } from "@answra/shared";
 import { ipcMain } from "electron";
@@ -164,14 +165,14 @@ export function registerConversationIpc(service: AgentService, deps: Conversatio
   );
   ipcMain.on(
     ConversationChannels.Cancel,
-    (event, payload: { conversationId: string; turnId: string }) => {
+    (event, payload: { conversationId: string; turnId: string; role?: InterviewChatRole }) => {
       if (
         !isWindowFromSender(getWindow(), event) ||
         !isValidConversationId(payload?.conversationId) ||
         typeof payload?.turnId !== "string"
       )
         return;
-      service.cancelTurn(payload.conversationId, payload.turnId);
+      service.cancelTurn(payload.conversationId, payload.turnId, payload.role);
     },
   );
   ipcMain.handle(ConversationChannels.GetConfig, async (event) => {

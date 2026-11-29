@@ -147,6 +147,7 @@ export class SqliteConversationStore
     const rows = listSessionRows(this.db, {
       ...(query.scope === undefined ? {} : { scope: query.scope }),
       ...(query.workspaceRoot === undefined ? {} : { workspaceRoot: query.workspaceRoot }),
+      ...(query.agentId === undefined ? {} : { agentId: query.agentId }),
       ...(cursor === undefined ? {} : { cursor }),
       limit: limit + 1,
     });

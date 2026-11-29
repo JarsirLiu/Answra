@@ -5,6 +5,7 @@ import type {
   ConversationModelConfig,
   ConversationSelection,
   ConversationSnapshot,
+  InterviewChatRole,
   InterviewPcmFrame,
   InterviewProfileSeed,
   TeamSendCommand,
@@ -120,10 +121,32 @@ export type InterviewWorkerEvent =
  * 仅云端访问令牌刷新使用专用反向请求帧。
  */
 export type AgentCommand =
-  | { id: string; type: "interview-start"; sessionId: string; conversationId: string }
+  | {
+      id: string;
+      type: "interview-start";
+      sessionId: string;
+      conversationId: string;
+      /** 语音会触发回复，必须与会话归属一起显式携带；缺省由固定 ID 兜底。 */
+      role?: InterviewChatRole;
+    }
   | { id: string; type: "interview-capture-ready"; sessionId: string }
   | { id: string; type: "interview-capture-failed"; sessionId: string }
   | { id: string; type: "interview-stop"; sessionId: string }
+  /** 面试历史按显式角色过滤作者 Agent，不与另一个子模式混列。 */
+  | {
+      id: string;
+      type: "interview-session-list";
+      role: InterviewChatRole;
+      cursor?: string;
+      limit?: number;
+    }
+  /** 删除前由 Agent 校验 scope 与作者 Agent，渲染层只提供最终确认。 */
+  | {
+      id: string;
+      type: "interview-session-delete";
+      conversationId: string;
+      role: InterviewChatRole;
+    }
   /** High-frequency audio frames are one-way to avoid a worker response per frame. */
   | { type: "interview-audio-frame"; frame: InterviewPcmFrame }
   | { id: string; type: "configure"; config: ConversationModelConfig }
@@ -142,6 +165,18 @@ export type AgentCommand =
   | { id: string; type: "interview-assist-open"; conversationId: string }
   | { id: string; type: "interview-assist-message"; conversationId: string; text: string }
   | { id: string; type: "interview-assist-snapshot"; conversationId: string }
+  | {
+      id: string;
+      type: "interview-new-conversation";
+      conversationId: string;
+      role: InterviewChatRole;
+    }
+  | {
+      id: string;
+      type: "interview-clear-conversation";
+      conversationId: string;
+      role: InterviewChatRole;
+    }
   | { id: string; type: "interview-intake-open"; conversationId: string }
   | {
       id: string;
@@ -185,8 +220,14 @@ export type AgentCommand =
       instructions?: string;
     }
   | { id: string; type: "append-user-message"; conversationId: string; text: string }
-  /** 取消指定 Turn；会话/面试/Coding/Answer 共用同一形状。 */
-  | { id: string; type: "cancel-turn"; conversationId: string; turnId: string }
+  /** 取消指定 Turn；会话/面试/Coding/Answer 共用同一形状，面试带显式角色。 */
+  | {
+      id: string;
+      type: "cancel-turn";
+      conversationId: string;
+      turnId: string;
+      role?: InterviewChatRole;
+    }
   | { id: string; type: "wait-queue"; conversationId: string; queueId: string }
   | { id: string; type: "wait-queue-start"; conversationId: string; queueId: string }
   | { id: string; type: "queue-position"; conversationId: string; queueId: string }

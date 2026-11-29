@@ -1,5 +1,5 @@
 import type { DesktopBridge } from "@answra/shared";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { SurfaceButton } from "../components/controls/SurfaceButton";
 import { PanelShell } from "../components/panels/PanelShell";
 import {
@@ -9,6 +9,7 @@ import {
 import { InterviewIntakePanel } from "../interview/intake/InterviewIntakePanel";
 import { InterviewOnboardingPanel } from "../interview/onboarding/InterviewOnboardingPanel";
 import { useInterviewOnboarding } from "../interview/onboarding/useInterviewOnboarding";
+import { useInterviewSessions } from "./useInterviewSessions";
 import "../interview/onboarding/onboarding.css";
 
 interface InterviewFeaturePanelProps {
@@ -26,6 +27,17 @@ export function InterviewFeaturePanel({
 }: InterviewFeaturePanelProps) {
   const onboarding = useInterviewOnboarding(platform);
   const [mode, setMode] = useState<InterviewTextChatMode>("rehearsal");
+  const sessions = useInterviewSessions(platform);
+  const refreshHistory = sessions.refreshHistory;
+  // 引导阶段还没有演练面板，不为了历史列表提前拉起 Agent worker。
+  const historyActive = Boolean(onboarding.state?.rehearsalStartedAt);
+
+  // 切到哪个子模式就预取哪个角色的历史；打开历史面板时还会再刷新一次。
+  useEffect(() => {
+    if (historyActive) void refreshHistory(mode);
+  }, [historyActive, mode, refreshHistory]);
+
+  const history = sessions.history(mode);
 
   if (onboarding.loading) {
     return <InterviewNotice message="正在读取面试引导…" onClose={onClose} />;
@@ -56,11 +68,23 @@ export function InterviewFeaturePanel({
   if (onboarding.state?.rehearsalStartedAt) {
     return (
       <InterviewTextChatPanel
-        key={mode}
+        key={`${mode}:${sessions.activeId(mode)}`}
         mode={mode}
+        conversationId={sessions.activeId(mode)}
         onClose={onClose}
         onModeChange={setMode}
         onConfigureModel={onConfigureModel}
+        onNewConversation={async () => {
+          await sessions.newConversation(mode);
+        }}
+        sessions={history.sessions}
+        historyError={history.error}
+        historyHasMore={history.nextCursor !== undefined}
+        historyLoading={history.loadingMore}
+        onHistoryOpen={() => void sessions.refreshHistory(mode)}
+        onLoadMoreHistory={() => void sessions.loadMoreHistory(mode)}
+        onResumeConversation={(conversationId) => sessions.resumeConversation(mode, conversationId)}
+        onDeleteConversation={(conversationId) => sessions.deleteConversation(mode, conversationId)}
         platform={platform}
       />
     );

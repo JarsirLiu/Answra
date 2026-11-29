@@ -166,6 +166,24 @@ describe("InterviewApplication", () => {
     ).rejects.toThrow("图片格式仅支持 PNG、JPEG、WebP 或 GIF");
   });
 
+  it("clears the session back to an empty snapshot and reopens with a fresh opening", async () => {
+    const { app, steps } = createHarness();
+
+    const first = await app.open("conversation-1");
+    await app.waitForTurn("conversation-1", first.turnId as string);
+    expect((await app.getSnapshot("conversation-1")).messages).toHaveLength(1);
+
+    const cleared = await app.clearConversation("conversation-1");
+    expect(cleared.messages).toEqual([]);
+    expect(cleared.lastSeq).toBe(0);
+
+    const second = await app.open("conversation-1");
+    expect(second.turnId).toBeDefined();
+    await app.waitForTurn("conversation-1", second.turnId as string);
+    expect(steps).toHaveLength(2);
+    expect(steps[1]).toEqual(expect.objectContaining({ source: "opening", index: 0 }));
+  });
+
   it("opens with an assistant placeholder and no user message", async () => {
     const { app, steps, release } = createHarness({ hold: true });
 

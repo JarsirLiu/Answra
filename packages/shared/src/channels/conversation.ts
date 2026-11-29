@@ -8,6 +8,7 @@ import type {
   SessionFrame,
   TurnOutcome,
 } from "../schema";
+import type { InterviewChatRole } from "./interview";
 
 export type {
   ContextCompactionStatus,
@@ -269,7 +270,7 @@ export interface ConversationChannelMap {
     response: ConversationSnapshot;
   };
   [ConversationChannels.Cancel]: {
-    request: { conversationId: string; turnId: string };
+    request: { conversationId: string; turnId: string; role?: InterviewChatRole };
     response: undefined;
   };
   [ConversationChannels.GetSnapshot]: {

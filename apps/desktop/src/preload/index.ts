@@ -20,6 +20,7 @@ import {
   type DesktopBridge,
   type InterviewChange,
   InterviewChannels,
+  type InterviewChatRole,
   type InterviewOnboardingPatch,
   type InterviewOnboardingState,
   type InterviewPcmFrame,
@@ -205,8 +206,8 @@ const bridge: DesktopBridge = {
     ipcRenderer.invoke(ConversationChannels.QueuePosition, { conversationId, queueId }),
   appendConversationUserMessage: (conversationId: string, text: string) =>
     ipcRenderer.invoke(ConversationChannels.AppendUserMessage, { conversationId, text }),
-  cancelTurn: (conversationId: string, turnId: string) =>
-    ipcRenderer.send(ConversationChannels.Cancel, { conversationId, turnId }),
+  cancelTurn: (conversationId: string, turnId: string, role?: InterviewChatRole) =>
+    ipcRenderer.send(ConversationChannels.Cancel, { conversationId, turnId, role }),
   onConversationSnapshot: (listener: (snapshot: ConversationSnapshot) => void) => {
     const wrapped = (_event: Electron.IpcRendererEvent, snapshot: ConversationSnapshot) =>
       listener(snapshot);
@@ -244,16 +245,40 @@ const bridge: DesktopBridge = {
     ipcRenderer.invoke(ConversationChannels.Configure, settings),
   getConversationApiKey: () => ipcRenderer.invoke(ConversationChannels.GetApiKey),
   clearConversationConfig: () => ipcRenderer.invoke(ConversationChannels.ClearConfig),
-  startInterview: (conversationId: string) =>
-    ipcRenderer.invoke(InterviewChannels.Start, { conversationId }),
+  startInterview: (conversationId: string, role?: InterviewChatRole) =>
+    ipcRenderer.invoke(InterviewChannels.Start, { conversationId, role }),
   sendInterviewMessage: (conversationId: string, text: string) =>
     ipcRenderer.invoke(InterviewChannels.Message, { conversationId, text }),
-  getInterviewRehearsalSnapshot: () => ipcRenderer.invoke(InterviewChannels.Snapshot),
-  openInterviewRehearsal: () => ipcRenderer.invoke(InterviewChannels.RehearsalOpen),
-  openInterviewAssist: () => ipcRenderer.invoke(InterviewChannels.AssistOpen),
-  sendInterviewAssistMessage: (text: string) =>
-    ipcRenderer.invoke(InterviewChannels.AssistMessage, { text }),
-  getInterviewAssistSnapshot: () => ipcRenderer.invoke(InterviewChannels.AssistSnapshot),
+  getInterviewRehearsalSnapshot: (conversationId?: string) =>
+    ipcRenderer.invoke(
+      InterviewChannels.Snapshot,
+      conversationId === undefined ? undefined : { conversationId },
+    ),
+  openInterviewRehearsal: (conversationId?: string) =>
+    ipcRenderer.invoke(
+      InterviewChannels.RehearsalOpen,
+      conversationId === undefined ? undefined : { conversationId },
+    ),
+  openInterviewAssist: (conversationId?: string) =>
+    ipcRenderer.invoke(
+      InterviewChannels.AssistOpen,
+      conversationId === undefined ? undefined : { conversationId },
+    ),
+  sendInterviewAssistMessage: (text: string, conversationId?: string) =>
+    ipcRenderer.invoke(InterviewChannels.AssistMessage, { text, conversationId }),
+  getInterviewAssistSnapshot: (conversationId?: string) =>
+    ipcRenderer.invoke(
+      InterviewChannels.AssistSnapshot,
+      conversationId === undefined ? undefined : { conversationId },
+    ),
+  newInterviewConversation: (conversationId: string, role: InterviewChatRole) =>
+    ipcRenderer.invoke(InterviewChannels.NewConversation, { conversationId, role }),
+  clearInterviewConversation: (conversationId: string, role: InterviewChatRole) =>
+    ipcRenderer.invoke(InterviewChannels.ClearConversation, { conversationId, role }),
+  listInterviewSessions: (role: InterviewChatRole, query?: { cursor?: string; limit?: number }) =>
+    ipcRenderer.invoke(InterviewChannels.ListSessions, { role, ...query }),
+  deleteInterviewSession: (conversationId: string, role: InterviewChatRole) =>
+    ipcRenderer.invoke(InterviewChannels.DeleteSession, { conversationId, role }),
   openInterviewIntake: () => ipcRenderer.invoke(InterviewChannels.IntakeOpen),
   sendInterviewIntakeMessage: (text: string, images: ConversationImage[]) =>
     ipcRenderer.invoke(InterviewChannels.IntakeMessage, { text, images }),

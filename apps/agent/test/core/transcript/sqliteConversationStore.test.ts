@@ -87,6 +87,35 @@ describe("SQLite conversation store", () => {
     expect((await reloaded.list({ scope: "coding" })).items).toEqual([]);
   });
 
+  it("filters interview sessions by their persisted author agent", async () => {
+    const root = await createRoot();
+    const store = storeFor(root);
+    await store.create(
+      "iv-rehearsal",
+      { activeAgentId: "interview.rehearsal", participantAgentIds: ["interview.rehearsal"] },
+      { scope: "interview" },
+    );
+    await appendUser(store, "iv-rehearsal", { id: "user-r", text: "练一下项目介绍" });
+    await store.create(
+      "iv-assist",
+      { activeAgentId: "interview.coach", participantAgentIds: ["interview.coach"] },
+      { scope: "interview" },
+    );
+    await appendUser(store, "iv-assist", { id: "user-a", text: "面试官问了什么" });
+
+    const reloaded = storeFor(root);
+    expect(
+      (await reloaded.list({ scope: "interview", agentId: "interview.coach" })).items.map(
+        (item) => item.conversationId,
+      ),
+    ).toEqual(["iv-assist"]);
+    expect(
+      (await reloaded.list({ scope: "interview", agentId: "interview.rehearsal" })).items.map(
+        (item) => item.conversationId,
+      ),
+    ).toEqual(["iv-rehearsal"]);
+  });
+
   it("restores an unfinished run as interrupted without an active run", async () => {
     const root = await createRoot();
     const store = storeFor(root);

@@ -1,4 +1,4 @@
-import type { ConversationSnapshot } from "../schema";
+import type { ConversationSessionPage, ConversationSnapshot } from "../schema";
 import type { ConversationImage } from "./conversation";
 
 /** 面试采集、音频流和回答状态的 IPC 频道和载荷契约。 */
@@ -28,6 +28,14 @@ export const InterviewChannels = {
   OnboardingSkip: "answra:interview:onboarding-skip",
   OnboardingReopen: "answra:interview:onboarding-reopen",
   RehearsalStart: "answra:interview:rehearsal-start",
+  /** 新建可在界面进入的面试会话；角色由请求显式给出，不靠 ID 推断。 */
+  NewConversation: "answra:interview:new-conversation",
+  /** 清空当前面试会话消息，保留 ID 与 scope。 */
+  ClearConversation: "answra:interview:clear-conversation",
+  /** 按显式角色列出演练/辅助历史；两个子模式不混列。 */
+  ListSessions: "answra:interview:list-sessions",
+  /** 删除一条历史面试会话；角色与 scope 由 Agent 侧校验。 */
+  DeleteSession: "answra:interview:delete-session",
   /** 主进程改写阶段后推送的最新引导状态；renderer 只订阅，不自行推演。 */
   OnboardingChanged: "answra:interview:onboarding-changed",
 } as const;
@@ -39,6 +47,8 @@ export const INTERVIEW_AUDIO_CREDIT_BATCH = 5;
 export type InterviewSpeaker = "interviewer" | "user";
 export type InterviewAudioSource = "interviewer" | "candidate";
 export type InterviewState = "connecting" | "listening" | "thinking" | "stopped" | "error";
+/** 可在面试面板内新建会话的两个子模式；制作分身保持固定会话，不在此列。 */
+export type InterviewChatRole = "rehearsal" | "assist";
 
 export type InterviewChange =
   | { sessionId: string; type: "state"; state: InterviewState; message?: string }
@@ -168,6 +178,17 @@ export function isInterviewOnboardingStatus(value: unknown): value is InterviewO
   );
 }
 
+/** 只校验会话 ID 的形状；领域归属始终由请求里的显式角色决定。 */
+export function isInterviewConversationId(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length > 0 && value.length <= 128 && /^[\w.:-]+$/.test(value)
+  );
+}
+
+export function isInterviewChatRole(value: unknown): value is InterviewChatRole {
+  return value === "rehearsal" || value === "assist";
+}
+
 /** Binary PCM IPC DTO. Provider and Agent domain types do not cross into shared. */
 export interface InterviewPcmFrame {
   sessionId: string;
@@ -182,7 +203,7 @@ export interface InterviewPcmFrame {
 
 export interface InterviewChannelMap {
   [InterviewChannels.Start]: {
-    request: { conversationId: string };
+    request: { conversationId: string; role?: InterviewChatRole };
     response: { sessionId: string };
   };
   [InterviewChannels.Message]: {
@@ -190,23 +211,23 @@ export interface InterviewChannelMap {
     response: { runId: string; snapshot: ConversationSnapshot };
   };
   [InterviewChannels.Snapshot]: {
-    request: undefined;
+    request: { conversationId?: string };
     response: ConversationSnapshot;
   };
   [InterviewChannels.RehearsalOpen]: {
-    request: undefined;
+    request: { conversationId?: string };
     response: InterviewChatOpenResult;
   };
   [InterviewChannels.AssistOpen]: {
-    request: undefined;
+    request: { conversationId?: string };
     response: InterviewChatOpenResult;
   };
   [InterviewChannels.AssistMessage]: {
-    request: { text: string };
+    request: { text: string; conversationId?: string };
     response: { turnId: string; snapshot: ConversationSnapshot };
   };
   [InterviewChannels.AssistSnapshot]: {
-    request: undefined;
+    request: { conversationId?: string };
     response: ConversationSnapshot;
   };
   [InterviewChannels.Stop]: { request: { sessionId: string }; response: undefined };
@@ -265,6 +286,22 @@ export interface InterviewChannelMap {
   [InterviewChannels.RehearsalStart]: {
     request: undefined;
     response: InterviewOnboardingState;
+  };
+  [InterviewChannels.NewConversation]: {
+    request: { conversationId: string; role: InterviewChatRole };
+    response: InterviewChatOpenResult;
+  };
+  [InterviewChannels.ClearConversation]: {
+    request: { conversationId: string; role: InterviewChatRole };
+    response: ConversationSnapshot;
+  };
+  [InterviewChannels.ListSessions]: {
+    request: { role: InterviewChatRole; cursor?: string; limit?: number };
+    response: ConversationSessionPage;
+  };
+  [InterviewChannels.DeleteSession]: {
+    request: { conversationId: string; role: InterviewChatRole };
+    response: undefined;
   };
   [InterviewChannels.OnboardingChanged]: {
     request: undefined;

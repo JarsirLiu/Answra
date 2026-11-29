@@ -38,6 +38,28 @@ const harness = vi.hoisted(() => {
       | ((credit: { sessionId: string; count: number }) => void)
       | undefined,
     startInterview: vi.fn(async () => undefined),
+    isInterviewConversation: vi.fn((conversationId: string, role?: string) => {
+      if (
+        ![
+          ActiveInterviewConversationId,
+          ActiveInterviewAssistConversationId,
+          "interview-intake",
+        ].includes(conversationId) &&
+        conversationId !== "iv-rehearsal-1234"
+      )
+        return false;
+      if (role === undefined) return true;
+      if (role === "rehearsal")
+        return (
+          conversationId === ActiveInterviewConversationId || conversationId === "iv-rehearsal-1234"
+        );
+      if (role === "assist") return conversationId === ActiveInterviewAssistConversationId;
+      return conversationId === "interview-intake";
+    }),
+    newInterviewConversation: vi.fn(async () => ({ snapshot: {} })),
+    clearInterviewConversation: vi.fn(async () => ({})),
+    listInterviewSessions: vi.fn(async () => ({ items: [] })),
+    deleteInterviewSession: vi.fn(async () => undefined),
     sendInterviewMessage: vi.fn(async () => ({ turnId: "turn-1", snapshot: {} })),
     openInterviewIntake: vi.fn(async () => ({ snapshot: { conversationId: "interview-intake" } })),
     sendInterviewIntakeMessage: vi.fn(async () => ({ turnId: "turn-2", snapshot: {} })),
@@ -104,6 +126,9 @@ describe("interview IPC", () => {
   it("authorizes microphone-only capture and forwards candidate PCM", async () => {
     const agent = {
       startInterview: harness.startInterview,
+      isInterviewConversation: harness.isInterviewConversation,
+      newInterviewConversation: harness.newInterviewConversation,
+      clearInterviewConversation: harness.clearInterviewConversation,
       sendInterviewMessage: harness.sendInterviewMessage,
       openInterviewIntake: harness.openInterviewIntake,
       sendInterviewIntakeMessage: harness.sendInterviewIntakeMessage,
@@ -126,10 +151,12 @@ describe("interview IPC", () => {
     if (!start) throw new Error("start handler not registered");
     const result = (await start(senderEvent, {
       conversationId: ActiveInterviewConversationId,
+      role: "rehearsal",
     })) as { sessionId: string };
     expect(agent.startInterview).toHaveBeenCalledWith(
       result.sessionId,
       ActiveInterviewConversationId,
+      "rehearsal",
     );
 
     const message = harness.handlers.get(InterviewChannels.Message);
@@ -287,6 +314,7 @@ describe("interview IPC", () => {
   it("accepts microphone capture for the assist conversation", async () => {
     const agent = {
       startInterview: harness.startInterview,
+      isInterviewConversation: harness.isInterviewConversation,
       sendInterviewPcmFrame: harness.sendInterviewPcmFrame,
       onInterviewAudioCredit: () => vi.fn(),
     } as unknown as AgentService;
@@ -301,6 +329,85 @@ describe("interview IPC", () => {
       result.sessionId,
       ActiveInterviewAssistConversationId,
     );
+    ipc.dispose();
+  });
+
+  it("lists and deletes interview sessions only with an explicit role", async () => {
+    const agent = {
+      isInterviewConversation: harness.isInterviewConversation,
+      startInterview: harness.startInterview,
+      onInterviewAudioCredit: () => vi.fn(),
+      onInterviewEvent: () => vi.fn(),
+      listInterviewSessions: harness.listInterviewSessions,
+      deleteInterviewSession: harness.deleteInterviewSession,
+    } as unknown as AgentService;
+    const ipc = registerInterviewIpc(agent);
+    const senderEvent = { sender: harness.window.webContents };
+
+    const list = harness.handlers.get(InterviewChannels.ListSessions);
+    if (!list) throw new Error("list-sessions handler not registered");
+    await list(senderEvent, { role: "rehearsal", cursor: "cursor-1", limit: 20 });
+    expect(harness.listInterviewSessions).toHaveBeenCalledWith("rehearsal", {
+      cursor: "cursor-1",
+      limit: 20,
+    });
+    await expect(list(senderEvent, { role: "intake" })).rejects.toThrow("面试会话历史无效");
+    await expect(list(senderEvent, { role: "rehearsal", limit: 0 })).rejects.toThrow(
+      "面试会话历史无效",
+    );
+    await expect(list({ sender: {} }, { role: "rehearsal" })).rejects.toThrow("非法调用");
+
+    const remove = harness.handlers.get(InterviewChannels.DeleteSession);
+    if (!remove) throw new Error("delete-session handler not registered");
+    await remove(senderEvent, { conversationId: "iv-rehearsal-1234", role: "rehearsal" });
+    expect(harness.deleteInterviewSession).toHaveBeenCalledWith("iv-rehearsal-1234", "rehearsal");
+    await expect(
+      remove(senderEvent, { conversationId: "iv-rehearsal-1234", role: "intake" }),
+    ).rejects.toThrow("删除面试会话无效");
+    await expect(
+      remove(senderEvent, { conversationId: "../escape", role: "rehearsal" }),
+    ).rejects.toThrow("删除面试会话无效");
+
+    ipc.dispose();
+  });
+
+  it("creates and clears interview sessions only with an explicit role", async () => {
+    const agent = {
+      isInterviewConversation: harness.isInterviewConversation,
+      startInterview: harness.startInterview,
+      onInterviewAudioCredit: () => vi.fn(),
+      onInterviewEvent: () => vi.fn(),
+      newInterviewConversation: harness.newInterviewConversation,
+      clearInterviewConversation: harness.clearInterviewConversation,
+      openInterviewRehearsal: vi.fn(async () => ({ snapshot: {} })),
+      openInterviewAssist: vi.fn(async () => ({ snapshot: {} })),
+      sendInterviewAssistMessage: vi.fn(async () => ({ turnId: "turn", snapshot: {} })),
+      getInterviewRehearsalSnapshot: vi.fn(async () => ({})),
+      getInterviewAssistSnapshot: vi.fn(async () => ({})),
+    } as unknown as AgentService;
+    const ipc = registerInterviewIpc(agent);
+    const senderEvent = { sender: harness.window.webContents };
+    const conversationId = "iv-rehearsal-1234";
+
+    const create = harness.handlers.get(InterviewChannels.NewConversation);
+    if (!create) throw new Error("new-conversation handler not registered");
+    await create(senderEvent, { conversationId, role: "rehearsal" });
+    expect(harness.newInterviewConversation).toHaveBeenCalledWith(conversationId, "rehearsal");
+    await expect(create(senderEvent, { conversationId, role: "intake" })).rejects.toThrow(
+      "新建面试会话无效",
+    );
+    await expect(
+      create(senderEvent, { conversationId: "../escape", role: "rehearsal" }),
+    ).rejects.toThrow("新建面试会话无效");
+
+    const clear = harness.handlers.get(InterviewChannels.ClearConversation);
+    if (!clear) throw new Error("clear-conversation handler not registered");
+    await clear(senderEvent, { conversationId, role: "rehearsal" });
+    expect(harness.clearInterviewConversation).toHaveBeenCalledWith(conversationId, "rehearsal");
+    await expect(clear(senderEvent, { conversationId, role: "assist" })).rejects.toThrow(
+      "清空面试会话无效",
+    );
+
     ipc.dispose();
   });
 });

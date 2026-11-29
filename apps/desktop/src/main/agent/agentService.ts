@@ -16,6 +16,7 @@ import {
   type ConversationSnapshot,
   emptyInterviewProfileSeed,
   type InterviewChatOpenResult,
+  type InterviewChatRole,
   type InterviewIntakeOpenResult,
   type InterviewPcmFrame,
   type InterviewProfileSeed,
@@ -58,6 +59,10 @@ export interface AgentServiceDeps {
 export class AgentService {
   private readonly workerHost: AgentWorkerProcess;
   private readonly knownConversationIds = new Set<string>();
+  /** 面试会话的显式领域归属；由 open/new/send 登记，不让 ID 前缀替我们判断。 */
+  private readonly interviewRoles = new Map<string, InterviewChatRole | "intake">();
+  /** 辅助新会话保持空白：首次 open 只读快照，不触发教练 Bot 的开场。 */
+  private readonly assistantBlankSessions = new Set<string>();
   private readonly connection: AgentConnectionSupervisor;
   private lastConnectionState?: AgentConnectionState;
   /** 已下发给 worker 的配置指纹；配置随登录态变化，按需重下发而不是外部驱动。 */
@@ -206,6 +211,7 @@ export class AgentService {
     if (!text.trim() || text.length > 32_000) throw new Error("演练消息无效或过长");
     // 新 run 开始：上一轮面试官的声音必须立刻停，不能和新回复叠在一起。
     this.deps.stopSpeaking?.(conversationId);
+    this.rememberInterviewRole(conversationId, "rehearsal");
     await this.start();
     this.trackConversation(conversationId);
     await this.prepareInterviewModel();
@@ -215,54 +221,136 @@ export class AgentService {
     })) as { turnId: string; snapshot: ConversationSnapshot };
   }
 
-  async getInterviewRehearsalSnapshot(): Promise<ConversationSnapshot> {
+  async getInterviewRehearsalSnapshot(
+    conversationId = ActiveInterviewConversationId,
+  ): Promise<ConversationSnapshot> {
+    this.rememberInterviewRole(conversationId, "rehearsal");
     await this.start();
-    this.trackConversation(ActiveInterviewConversationId);
+    this.trackConversation(conversationId);
     return (await this.workerHost.request("interview-snapshot", {
-      conversationId: ActiveInterviewConversationId,
+      conversationId,
     })) as ConversationSnapshot;
   }
 
-  async openInterviewRehearsal(): Promise<InterviewChatOpenResult> {
+  async openInterviewRehearsal(
+    conversationId = ActiveInterviewConversationId,
+  ): Promise<InterviewChatOpenResult> {
+    this.rememberInterviewRole(conversationId, "rehearsal");
     await this.start();
-    this.trackConversation(ActiveInterviewConversationId);
+    this.trackConversation(conversationId);
     await this.prepareInterviewContext();
     return (await this.workerHost.request("interview-rehearsal-open", {
-      conversationId: ActiveInterviewConversationId,
+      conversationId,
     })) as InterviewChatOpenResult;
   }
 
-  async openInterviewAssist(): Promise<InterviewChatOpenResult> {
+  async openInterviewAssist(
+    conversationId = ActiveInterviewAssistConversationId,
+  ): Promise<InterviewChatOpenResult> {
+    this.rememberInterviewRole(conversationId, "assist");
     await this.start();
-    this.trackConversation(ActiveInterviewAssistConversationId);
+    this.trackConversation(conversationId);
+    if (this.assistantBlankSessions.delete(conversationId)) {
+      return {
+        snapshot: (await this.workerHost.request("interview-assist-snapshot", {
+          conversationId,
+        })) as ConversationSnapshot,
+      };
+    }
     await this.prepareInterviewContext();
     return (await this.workerHost.request("interview-assist-open", {
-      conversationId: ActiveInterviewAssistConversationId,
+      conversationId,
     })) as InterviewChatOpenResult;
   }
 
   async sendInterviewAssistMessage(
     text: string,
+    conversationId = ActiveInterviewAssistConversationId,
   ): Promise<{ turnId: string; snapshot: ConversationSnapshot }> {
     if (!text.trim() || text.length > 32_000) throw new Error("面试辅助消息无效或过长");
+    this.rememberInterviewRole(conversationId, "assist");
     await this.start();
-    this.trackConversation(ActiveInterviewAssistConversationId);
+    this.trackConversation(conversationId);
     await this.prepareInterviewModel();
     return (await this.workerHost.request("interview-assist-message", {
-      conversationId: ActiveInterviewAssistConversationId,
+      conversationId,
       text,
     })) as { turnId: string; snapshot: ConversationSnapshot };
   }
 
-  async getInterviewAssistSnapshot(): Promise<ConversationSnapshot> {
+  async getInterviewAssistSnapshot(
+    conversationId = ActiveInterviewAssistConversationId,
+  ): Promise<ConversationSnapshot> {
+    this.rememberInterviewRole(conversationId, "assist");
     await this.start();
-    this.trackConversation(ActiveInterviewAssistConversationId);
+    this.trackConversation(conversationId);
     return (await this.workerHost.request("interview-assist-snapshot", {
-      conversationId: ActiveInterviewAssistConversationId,
+      conversationId,
     })) as ConversationSnapshot;
   }
 
+  async newInterviewConversation(
+    conversationId: string,
+    role: InterviewChatRole,
+  ): Promise<InterviewChatOpenResult> {
+    this.rememberInterviewRole(conversationId, role);
+    if (role === "assist") this.assistantBlankSessions.add(conversationId);
+    await this.start();
+    this.trackConversation(conversationId);
+    await this.prepareInterviewContext();
+    return (await this.workerHost.request("interview-new-conversation", {
+      conversationId,
+      role,
+    })) as InterviewChatOpenResult;
+  }
+
+  /** 按显式角色列出面试历史；Agent 端按持久化的作者 Agent 过滤，不与另一模式混列。 */
+  async listInterviewSessions(
+    role: InterviewChatRole,
+    query?: { cursor?: string; limit?: number },
+  ): Promise<ConversationSessionPage> {
+    await this.start();
+    return (await this.workerHost.request("interview-session-list", {
+      role,
+      ...(query?.cursor === undefined ? {} : { cursor: query.cursor }),
+      ...(query?.limit === undefined ? {} : { limit: query.limit }),
+    })) as ConversationSessionPage;
+  }
+
+  /** 删除前由 Agent 校验 scope 与作者 Agent；主进程移除本地登记，避免悬空角色。 */
+  async deleteInterviewSession(conversationId: string, role: InterviewChatRole): Promise<void> {
+    await this.start();
+    await this.workerHost.request("interview-session-delete", { conversationId, role });
+    this.interviewRoles.delete(conversationId);
+    this.assistantBlankSessions.delete(conversationId);
+    this.knownConversationIds.delete(conversationId);
+  }
+
+  async clearInterviewConversation(
+    conversationId: string,
+    role: InterviewChatRole,
+  ): Promise<ConversationSnapshot> {
+    this.rememberInterviewRole(conversationId, role);
+    await this.start();
+    this.trackConversation(conversationId);
+    return (await this.workerHost.request("interview-clear-conversation", {
+      conversationId,
+      role,
+    })) as ConversationSnapshot;
+  }
+
+  /** IPC 边界：只允许主进程已登记归属的面试会话参与采集/收发。 */
+  isInterviewConversation(conversationId: string, role?: InterviewChatRole | "intake"): boolean {
+    const known = this.interviewRoles.get(conversationId);
+    return known !== undefined && (role === undefined || known === role);
+  }
+
+  private rememberInterviewRole(conversationId: string, role: InterviewChatRole | "intake"): void {
+    this.interviewRoles.set(conversationId, role);
+  }
+
   async openInterviewIntake(): Promise<InterviewIntakeOpenResult> {
+    this.rememberInterviewRole(ActiveInterviewIntakeConversationId, "intake");
     await this.start();
     this.trackConversation(ActiveInterviewIntakeConversationId);
     await this.prepareInterviewContext();
@@ -277,6 +365,7 @@ export class AgentService {
   ): Promise<{ turnId: string; snapshot: ConversationSnapshot }> {
     if (text.length > 32_000 || (!text.trim() && images.length === 0))
       throw new Error("面试消息无效或过长");
+    this.rememberInterviewRole(ActiveInterviewIntakeConversationId, "intake");
     await this.start();
     this.trackConversation(ActiveInterviewIntakeConversationId);
     await this.prepareInterviewModel();
@@ -288,6 +377,7 @@ export class AgentService {
   }
 
   async getInterviewIntakeSnapshot(): Promise<ConversationSnapshot> {
+    this.rememberInterviewRole(ActiveInterviewIntakeConversationId, "intake");
     await this.start();
     this.trackConversation(ActiveInterviewIntakeConversationId);
     return (await this.workerHost.request("interview-intake-snapshot", {
@@ -308,10 +398,10 @@ export class AgentService {
     });
   }
 
-  /** 取消指定 Turn；会话/面试/Coding/Answer 共用。 */
-  cancelTurn(conversationId: string, turnId: string): void {
+  /** 取消指定 Turn；会话/面试/Coding/Answer 共用，面试带显式角色。 */
+  cancelTurn(conversationId: string, turnId: string, role?: InterviewChatRole): void {
     void this.workerHost
-      .request("cancel-turn", { conversationId, turnId })
+      .request("cancel-turn", { conversationId, turnId, role })
       .catch((error: unknown) => console.warn("[agent-service] cancel-turn failed", error));
   }
 
@@ -340,7 +430,7 @@ export class AgentService {
   async getSnapshot(conversationId: string): Promise<ConversationSnapshot> {
     await this.start();
     this.trackConversation(conversationId);
-    return (await this.workerHost.request(snapshotCommandFor(conversationId), {
+    return (await this.workerHost.request(this.snapshotCommandFor(conversationId), {
       conversationId,
     })) as ConversationSnapshot;
   }
@@ -396,13 +486,18 @@ export class AgentService {
     })) as SessionFrame[];
   }
 
-  async startInterview(sessionId: string, conversationId: string): Promise<void> {
+  async startInterview(
+    sessionId: string,
+    conversationId: string,
+    role?: InterviewChatRole,
+  ): Promise<void> {
     // 面试语音会直接触发模型回复：先按普通发送同一门禁准备端点与凭据。
     // 未登录/未配置时显式失败，不进入「只采集不回复」的降级状态。
+    if (role) this.rememberInterviewRole(conversationId, role);
     await this.start();
     this.trackConversation(conversationId);
     await this.prepareInterviewModel();
-    await this.workerHost.request("interview-start", { sessionId, conversationId });
+    await this.workerHost.request("interview-start", { sessionId, conversationId, role });
   }
 
   async markInterviewCaptureReady(sessionId: string): Promise<void> {
@@ -494,7 +589,7 @@ export class AgentService {
   private async refreshKnownSnapshots(): Promise<void> {
     for (const conversationId of [...this.knownConversationIds]) {
       try {
-        const snapshot = (await this.workerHost.request(snapshotCommandFor(conversationId), {
+        const snapshot = (await this.workerHost.request(this.snapshotCommandFor(conversationId), {
           conversationId,
         })) as ConversationSnapshot;
         this.workerHost.publishSnapshot(snapshot);
@@ -503,16 +598,15 @@ export class AgentService {
       }
     }
   }
-}
 
-/** 固定面试会话必须走所属领域的恢复；conversation 运行时不能替其他领域执行恢复。 */
-function snapshotCommandFor(conversationId: string) {
-  if (conversationId === ActiveInterviewConversationId) return "interview-snapshot" as const;
-  if (conversationId === ActiveInterviewAssistConversationId)
-    return "interview-assist-snapshot" as const;
-  if (conversationId === ActiveInterviewIntakeConversationId)
-    return "interview-intake-snapshot" as const;
-  return "snapshot" as const;
+  /** 面试会话必须走所属领域的恢复；归属来自显式登记，不从 ID 前缀推断。 */
+  private snapshotCommandFor(conversationId: string) {
+    const role = this.interviewRoles.get(conversationId);
+    if (role === "rehearsal") return "interview-snapshot" as const;
+    if (role === "assist") return "interview-assist-snapshot" as const;
+    if (role === "intake") return "interview-intake-snapshot" as const;
+    return "snapshot" as const;
+  }
 }
 
 function validateSendRequest(request: ConversationSendRequest): void {

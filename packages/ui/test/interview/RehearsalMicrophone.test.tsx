@@ -1,9 +1,11 @@
+import type { ConversationSessionSummary } from "@answra/shared";
 import {
   ActiveInterviewAssistConversationId,
+  ActiveInterviewConversationId,
   AUTH_REQUIRED_NOTICE,
   MODEL_REQUIRED_NOTICE,
 } from "@answra/shared";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InterviewTextChatPanel } from "../../src/interview/chat/InterviewTextChatPanel";
 import {
@@ -52,24 +54,54 @@ vi.mock("../../src/interview/voice/useInterviewMicrophone", () => ({
   }),
 }));
 
-function renderPanel(mode: "rehearsal" | "assist" = "rehearsal") {
+function renderPanel(
+  mode: "rehearsal" | "assist" = "rehearsal",
+  overrides: Partial<ReturnType<typeof historyProps>> = {},
+) {
+  const activeId =
+    mode === "rehearsal" ? ActiveInterviewConversationId : ActiveInterviewAssistConversationId;
   const bridge = {
     ...createConversationBridge(),
     stopTts: vi.fn(),
     speakTts: vi.fn(async () => ({ accepted: true })),
     loginAccount: vi.fn(async () => ({ opened: true })),
+    newInterviewConversation: vi.fn(async () => ({
+      snapshot: { conversationId: activeId, lastSeq: 0, messages: [] },
+    })),
+    clearInterviewConversation: vi.fn(async () => ({
+      conversationId: activeId,
+      lastSeq: 0,
+      messages: [],
+    })),
   };
   const onConfigureModel = vi.fn();
+  const onNewConversation = vi.fn(async () => undefined);
+  const history = { ...historyProps(), ...overrides };
   render(
     <InterviewTextChatPanel
+      {...history}
+      conversationId={activeId}
       mode={mode}
       onClose={() => undefined}
       onConfigureModel={onConfigureModel}
       onModeChange={() => undefined}
+      onNewConversation={onNewConversation}
       platform={bridge}
     />,
   );
-  return { bridge, onConfigureModel };
+  return { bridge, history, onConfigureModel, onNewConversation };
+}
+
+function historyProps() {
+  return {
+    sessions: [] as readonly ConversationSessionSummary[],
+    historyHasMore: false,
+    historyLoading: false,
+    onHistoryOpen: vi.fn(),
+    onLoadMoreHistory: vi.fn(),
+    onResumeConversation: vi.fn(),
+    onDeleteConversation: vi.fn(async () => undefined),
+  };
 }
 
 describe("rehearsal microphone", () => {
@@ -141,6 +173,43 @@ describe("rehearsal microphone", () => {
 
     screen.getByRole("button", { name: "停止监听（中断对话）" }).click();
     expect(mic.toggle).toHaveBeenCalledOnce();
+  });
+
+  it("offers new conversation and clear in the interview header", async () => {
+    const { bridge, onNewConversation } = renderPanel();
+
+    (await screen.findByRole("button", { name: "新建对话" })).click();
+    expect(onNewConversation).toHaveBeenCalledOnce();
+
+    screen.getByRole("button", { name: "清空对话历史" }).click();
+    await waitFor(() =>
+      expect(bridge.clearInterviewConversation).toHaveBeenCalledWith(
+        ActiveInterviewConversationId,
+        "rehearsal",
+      ),
+    );
+  });
+
+  it("lists role-scoped history and resumes a session", async () => {
+    const { history } = renderPanel("rehearsal", {
+      sessions: [
+        {
+          conversationId: "iv-rehearsal-old",
+          scope: "interview",
+          title: "上一次演练",
+          messageCount: 4,
+          createdAt: "2026-11-28T08:00:00.000Z",
+          updatedAt: "2026-11-28T09:00:00.000Z",
+        },
+      ],
+    });
+
+    (await screen.findByRole("button", { name: "查看会话历史" })).click();
+    expect(await screen.findByText("上一次演练")).toBeInTheDocument();
+    expect(history.onHistoryOpen).toHaveBeenCalledOnce();
+
+    screen.getByRole("button", { name: "继续会话 iv-rehearsal-old" }).click();
+    expect(history.onResumeConversation).toHaveBeenCalledWith("iv-rehearsal-old");
   });
 
   it("hides the text composer in rehearsal and keeps it in assist", async () => {

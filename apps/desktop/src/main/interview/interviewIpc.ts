@@ -1,9 +1,10 @@
 import {
   ActiveInterviewAssistConversationId,
   ActiveInterviewConversationId,
-  ActiveInterviewIntakeConversationId,
   InterviewChannels,
   type InterviewPcmFrame,
+  isInterviewChatRole,
+  isInterviewConversationId,
 } from "@answra/shared";
 import { type BrowserWindow, type IpcMainEvent, ipcMain, session } from "electron";
 import type { AgentService } from "../agent/agentService";
@@ -18,68 +19,128 @@ export function registerInterviewIpc(agent: AgentService) {
   ipcMain.handle(InterviewChannels.Start, async (event, payload: unknown) => {
     const window = getWindow();
     if (!isWindowFromSender(window, event)) throw new Error("非法调用方");
-    const conversationId =
-      typeof payload === "object" && payload !== null
-        ? (payload as { conversationId?: unknown }).conversationId
-        : undefined;
+    const body = typeof payload === "object" && payload !== null ? payload : undefined;
+    const conversationId = body ? (body as { conversationId?: unknown }).conversationId : undefined;
+    const role = body ? (body as { role?: unknown }).role : undefined;
     if (
-      conversationId !== ActiveInterviewConversationId &&
-      conversationId !== ActiveInterviewIntakeConversationId &&
-      conversationId !== ActiveInterviewAssistConversationId
+      !isInterviewConversationId(conversationId) ||
+      (role !== undefined && !isInterviewChatRole(role)) ||
+      !agent.isInterviewConversation(conversationId, role)
     )
       throw new Error("面试会话无效");
 
-    return capture.start(conversationId);
+    return capture.start(conversationId, role);
   });
 
   ipcMain.handle(InterviewChannels.Message, async (event, payload: unknown) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
+    const body = payload as { conversationId?: unknown; text?: unknown } | null;
+    const conversationId = body?.conversationId ?? ActiveInterviewConversationId;
     if (
-      typeof payload !== "object" ||
-      payload === null ||
-      (payload as { conversationId?: unknown }).conversationId !== ActiveInterviewConversationId ||
-      typeof (payload as { text?: unknown }).text !== "string" ||
-      !(payload as { text: string }).text.trim() ||
-      (payload as { text: string }).text.length > 32_000
+      !isInterviewConversationId(conversationId) ||
+      !agent.isInterviewConversation(conversationId, "rehearsal") ||
+      typeof body?.text !== "string" ||
+      !body.text.trim() ||
+      body.text.length > 32_000
     )
       throw new Error("演练消息无效");
-    return agent.sendInterviewMessage(
-      ActiveInterviewConversationId,
-      (payload as { text: string }).text,
-    );
+    return agent.sendInterviewMessage(conversationId, body.text);
   });
 
-  ipcMain.handle(InterviewChannels.Snapshot, async (event) => {
+  ipcMain.handle(InterviewChannels.Snapshot, async (event, payload: unknown) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
-    return agent.getInterviewRehearsalSnapshot();
+    const conversationId = readOptionalConversationId(payload) ?? ActiveInterviewConversationId;
+    if (!agent.isInterviewConversation(conversationId, "rehearsal"))
+      throw new Error("面试会话无效");
+    return agent.getInterviewRehearsalSnapshot(conversationId);
   });
 
-  ipcMain.handle(InterviewChannels.RehearsalOpen, async (event) => {
+  ipcMain.handle(InterviewChannels.RehearsalOpen, async (event, payload: unknown) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
-    return agent.openInterviewRehearsal();
+    const conversationId = readOptionalConversationId(payload) ?? ActiveInterviewConversationId;
+    return agent.openInterviewRehearsal(conversationId);
   });
 
-  ipcMain.handle(InterviewChannels.AssistOpen, async (event) => {
+  ipcMain.handle(InterviewChannels.AssistOpen, async (event, payload: unknown) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
-    return agent.openInterviewAssist();
+    const conversationId =
+      readOptionalConversationId(payload) ?? ActiveInterviewAssistConversationId;
+    return agent.openInterviewAssist(conversationId);
   });
 
   ipcMain.handle(InterviewChannels.AssistMessage, async (event, payload: unknown) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
+    const body = payload as { text?: unknown; conversationId?: unknown } | null;
+    const conversationId = body?.conversationId ?? ActiveInterviewAssistConversationId;
     if (
-      typeof payload !== "object" ||
-      payload === null ||
-      typeof (payload as { text?: unknown }).text !== "string" ||
-      !(payload as { text: string }).text.trim() ||
-      (payload as { text: string }).text.length > 32_000
+      !isInterviewConversationId(conversationId) ||
+      !agent.isInterviewConversation(conversationId, "assist") ||
+      typeof body?.text !== "string" ||
+      !body.text.trim() ||
+      body.text.length > 32_000
     )
       throw new Error("面试辅助消息无效");
-    return agent.sendInterviewAssistMessage((payload as { text: string }).text);
+    return agent.sendInterviewAssistMessage(body.text, conversationId);
   });
 
-  ipcMain.handle(InterviewChannels.AssistSnapshot, async (event) => {
+  ipcMain.handle(InterviewChannels.AssistSnapshot, async (event, payload: unknown) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
-    return agent.getInterviewAssistSnapshot();
+    const conversationId =
+      readOptionalConversationId(payload) ?? ActiveInterviewAssistConversationId;
+    if (!agent.isInterviewConversation(conversationId, "assist")) throw new Error("面试会话无效");
+    return agent.getInterviewAssistSnapshot(conversationId);
+  });
+
+  ipcMain.handle(InterviewChannels.NewConversation, async (event, payload: unknown) => {
+    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
+    const body = payload as { conversationId?: unknown; role?: unknown } | null;
+    const conversationId = body?.conversationId;
+    const role = body?.role;
+    if (!isInterviewConversationId(conversationId) || !isInterviewChatRole(role))
+      throw new Error("新建面试会话无效");
+    return agent.newInterviewConversation(conversationId, role);
+  });
+
+  ipcMain.handle(InterviewChannels.ClearConversation, async (event, payload: unknown) => {
+    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
+    const body = payload as { conversationId?: unknown; role?: unknown } | null;
+    const conversationId = body?.conversationId;
+    const role = body?.role;
+    if (
+      !isInterviewConversationId(conversationId) ||
+      !isInterviewChatRole(role) ||
+      !agent.isInterviewConversation(conversationId, role)
+    )
+      throw new Error("清空面试会话无效");
+    return agent.clearInterviewConversation(conversationId, role);
+  });
+
+  ipcMain.handle(InterviewChannels.ListSessions, async (event, payload: unknown) => {
+    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
+    const body = payload as { role?: unknown; cursor?: unknown; limit?: unknown } | null;
+    const role = body?.role;
+    if (!isInterviewChatRole(role)) throw new Error("面试会话历史无效");
+    if (body?.cursor !== undefined && typeof body.cursor !== "string")
+      throw new Error("面试会话历史无效");
+    if (
+      body?.limit !== undefined &&
+      (!Number.isInteger(body.limit) || (body.limit as number) < 1 || (body.limit as number) > 200)
+    )
+      throw new Error("面试会话历史无效");
+    return agent.listInterviewSessions(role, {
+      ...(body?.cursor === undefined ? {} : { cursor: body.cursor as string }),
+      ...(body?.limit === undefined ? {} : { limit: body.limit as number }),
+    });
+  });
+
+  ipcMain.handle(InterviewChannels.DeleteSession, async (event, payload: unknown) => {
+    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
+    const body = payload as { conversationId?: unknown; role?: unknown } | null;
+    const conversationId = body?.conversationId;
+    const role = body?.role;
+    if (!isInterviewConversationId(conversationId) || !isInterviewChatRole(role))
+      throw new Error("删除面试会话无效");
+    await agent.deleteInterviewSession(conversationId, role);
   });
 
   ipcMain.handle(InterviewChannels.IntakeOpen, async (event) => {
@@ -191,6 +252,10 @@ export function registerInterviewIpc(agent: AgentService) {
       ipcMain.removeHandler(InterviewChannels.IntakeOpen);
       ipcMain.removeHandler(InterviewChannels.IntakeMessage);
       ipcMain.removeHandler(InterviewChannels.IntakeSnapshot);
+      ipcMain.removeHandler(InterviewChannels.NewConversation);
+      ipcMain.removeHandler(InterviewChannels.ClearConversation);
+      ipcMain.removeHandler(InterviewChannels.ListSessions);
+      ipcMain.removeHandler(InterviewChannels.DeleteSession);
       ipcMain.removeHandler(InterviewChannels.CaptureReady);
       ipcMain.removeHandler(InterviewChannels.CaptureFailed);
       ipcMain.removeHandler(InterviewChannels.Stop);
@@ -198,6 +263,15 @@ export function registerInterviewIpc(agent: AgentService) {
       unsubscribeAudioCredits();
     },
   };
+}
+
+function readOptionalConversationId(payload: unknown): string | undefined {
+  if (payload === undefined) return undefined;
+  if (typeof payload !== "object" || payload === null) throw new Error("面试会话无效");
+  const conversationId = (payload as { conversationId?: unknown }).conversationId;
+  if (conversationId === undefined) return undefined;
+  if (!isInterviewConversationId(conversationId)) throw new Error("面试会话无效");
+  return conversationId;
 }
 
 function isSessionPayload(value: unknown): value is { sessionId: string } {

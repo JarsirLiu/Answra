@@ -2,7 +2,7 @@
  * 面试语音输入的 renderer 适配器：用户手势内申请麦克风，用 AudioWorklet 重采样成
  * 16 kHz PCM16 帧，再经 bridge 交给 main/Agent。凭证、会话 ID 与领域判断都在主进程。
  */
-import type { DesktopBridge, InterviewPcmFrame } from "@answra/shared";
+import type { DesktopBridge, InterviewChatRole, InterviewPcmFrame } from "@answra/shared";
 import { INTERVIEW_AUDIO_CREDIT_WINDOW } from "@answra/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toUserFacingFailure } from "../../modelFailure";
@@ -90,6 +90,8 @@ export function useInterviewMicrophone(
   conversationId: string,
   /** 演练是持续语音模式：进入即开麦；辅助保留手动点击。 */
   autoStart = false,
+  /** 面试子模式；语音结算靠它落回正确 Application，制作分身不传。 */
+  role?: InterviewChatRole,
 ): InterviewMicrophoneHandle {
   const [starting, setStarting] = useState(false);
   const [active, setActive] = useState(false);
@@ -301,7 +303,11 @@ export function useInterviewMicrophone(
 
     try {
       // 必须在用户手势内同时发起会话与麦克风申请：主进程只在 starting 态放开媒体权限。
-      run.sessionPromise = platform.startInterview(conversationId);
+      // 制作分身没有角色，不额外传 undefined；面试子模式显式携带角色。
+      run.sessionPromise =
+        role === undefined
+          ? platform.startInterview(conversationId)
+          : platform.startInterview(conversationId, role);
       const streamPromise = navigator.mediaDevices.getUserMedia({
         audio: { autoGainControl: true, echoCancellation: true, noiseSuppression: true },
         video: false,
@@ -380,6 +386,7 @@ export function useInterviewMicrophone(
     handleWorkletMessage,
     platform,
     publish,
+    role,
     scheduleCreditWatchdog,
   ]);
 

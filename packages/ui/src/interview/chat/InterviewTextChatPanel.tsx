@@ -1,9 +1,8 @@
 /** 面试演练（语音输入器占底部）/辅助（文字输入框 + 麦克风）共用的对话页；消息流复用 ChatPanel。 */
 
-import type { DesktopBridge } from "@answra/shared";
-import { ActiveInterviewAssistConversationId, ActiveInterviewConversationId } from "@answra/shared";
+import type { ConversationSessionSummary, DesktopBridge } from "@answra/shared";
 import { Bot, Mic, MicOff, Square, User } from "lucide-react";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { ChatPanel } from "../../components/panels/ChatPanel";
@@ -26,6 +25,19 @@ interface InterviewTextChatPanelProps {
   onModeChange: (mode: InterviewTextChatMode) => void;
   /** 本地模型可用时传入：登录失败提示里给出「配置本地模型」替代路径。 */
   onConfigureModel?: () => void;
+  /** 当前子模式的活动会话 ID；由面试会话 owner 提供。 */
+  conversationId: string;
+  /** 新建会话：owner 生成新 ID 并由 Agent 打开，演练会重新开场。 */
+  onNewConversation: () => Promise<void>;
+  /** 当前子模式的历史会话；由 owner 按角色分页，两个模式不混列。 */
+  sessions: readonly ConversationSessionSummary[];
+  historyError?: string;
+  historyHasMore: boolean;
+  historyLoading: boolean;
+  onHistoryOpen: () => void;
+  onLoadMoreHistory: () => void;
+  onResumeConversation: (conversationId: string) => void;
+  onDeleteConversation: (conversationId: string) => Promise<void>;
 }
 
 /** 波形槽位固定且顺序稳定，预生成稳定 key，避免用数组下标做元素身份。 */
@@ -50,9 +62,19 @@ const COPY = {
 export function InterviewTextChatPanel({
   platform,
   mode,
+  conversationId,
   onClose,
   onModeChange,
   onConfigureModel,
+  onNewConversation,
+  sessions,
+  historyError,
+  historyHasMore,
+  historyLoading,
+  onHistoryOpen,
+  onLoadMoreHistory,
+  onResumeConversation,
+  onDeleteConversation,
 }: InterviewTextChatPanelProps) {
   const { stop: stopPlayback, failure: ttsFailure, dismissFailure } = useTtsPlayback(platform);
   const stopSpeech = useCallback(
@@ -63,19 +85,14 @@ export function InterviewTextChatPanel({
     },
     [platform, stopPlayback],
   );
-  const chat = useInterviewTextChat(platform, mode, stopSpeech);
-  const microphoneConversationId =
-    mode === "rehearsal" ? ActiveInterviewConversationId : ActiveInterviewAssistConversationId;
-  const microphone = useInterviewMicrophone(
-    platform,
-    microphoneConversationId,
-    mode === "rehearsal",
-  );
+  const chat = useInterviewTextChat(platform, mode, conversationId, stopSpeech);
+  const microphone = useInterviewMicrophone(platform, conversationId, mode === "rehearsal", mode);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [actionError, setActionError] = useState<string>();
 
   function toggleMicrophone(): void {
     // 开麦即打断当前朗读；辅助不自动发声，本地 stop 仍是幂等的。
-    if (!microphone.active) stopSpeech(microphoneConversationId);
+    if (!microphone.active) stopSpeech(conversationId);
     microphone.toggle();
   }
 
@@ -83,7 +100,7 @@ export function InterviewTextChatPanel({
     // 演练是持续监听：波形右边的麦克风就是中断键，停监听同时收掉当前回复。
     // chat.cancel 内部会先停本地朗读；重新开麦时仍走原来的开麦打断路径。
     if (microphone.active) chat.cancel();
-    else stopSpeech(microphoneConversationId);
+    else stopSpeech(conversationId);
     microphone.toggle();
   }
 
@@ -181,14 +198,38 @@ export function InterviewTextChatPanel({
       </div>
     ) : undefined;
 
-  const notice = ttsFailure ? (
-    <div className="interview-tts-notice" role="status">
-      <span>{ttsFailure}</span>
-      <SurfaceButton onClick={dismissFailure} size="sm" variant="quiet">
-        知道了
-      </SurfaceButton>
-    </div>
-  ) : undefined;
+  function handleClear(): void {
+    setActionError(undefined);
+    void chat
+      .clear()
+      .catch((error: unknown) =>
+        setActionError(error instanceof Error ? error.message : "清空失败，请稍后再试"),
+      );
+  }
+
+  function handleNew(): void {
+    setActionError(undefined);
+    void onNewConversation().catch((error: unknown) =>
+      setActionError(error instanceof Error ? error.message : "新建会话失败，请稍后再试"),
+    );
+  }
+
+  const notice =
+    ttsFailure || actionError ? (
+      <div className="interview-tts-notice" role="status">
+        <span>{actionError ?? ttsFailure}</span>
+        <SurfaceButton
+          onClick={() => {
+            setActionError(undefined);
+            dismissFailure();
+          }}
+          size="sm"
+          variant="quiet"
+        >
+          知道了
+        </SurfaceButton>
+      </div>
+    ) : undefined;
 
   return (
     <ChatPanel
@@ -211,6 +252,25 @@ export function InterviewTextChatPanel({
       onAttachmentChange={() => undefined}
       onAttachmentRemove={() => undefined}
       onCancel={chat.cancel}
+      onClear={platform?.clearInterviewConversation ? handleClear : undefined}
+      clearDisabledReason={
+        chat.activeTurnId
+          ? "回复完成后才能清空"
+          : chat.messages.length === 0
+            ? "暂无可清空的对话"
+            : undefined
+      }
+      historyDisabledReason={chat.activeTurnId ? "回复完成后才能切换会话" : undefined}
+      historyError={historyError}
+      historyHasMore={historyHasMore}
+      historyLoading={historyLoading}
+      sessions={sessions}
+      activeConversationId={conversationId}
+      onDeleteConversation={onDeleteConversation}
+      onHistoryOpen={onHistoryOpen}
+      onLoadMoreHistory={onLoadMoreHistory}
+      onNewConversation={platform?.newInterviewConversation ? handleNew : undefined}
+      onResumeConversation={onResumeConversation}
       onClose={onClose}
       onSignIn={needsSignIn ? () => void chat.signIn() : undefined}
       onConfigureModel={needsSignIn || needsModelSetup ? onConfigureModel : undefined}

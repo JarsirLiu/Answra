@@ -2,12 +2,7 @@
  * 面试演练/辅助共用的文本会话入口：固定会话、显式命令，按 snapshot 与事实帧恢复。
  * 不读音频、不持有 prompt；两个模式只通过 conversationId 与 bridge 方法区分。
  */
-import {
-  ActiveInterviewAssistConversationId,
-  ActiveInterviewConversationId,
-  type ConversationSnapshot,
-  type DesktopBridge,
-} from "@answra/shared";
+import type { ConversationSnapshot, DesktopBridge } from "@answra/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConversationViewMessage } from "../../app/conversationView";
 import { useConversationView } from "../../app/useConversationView";
@@ -30,16 +25,18 @@ export interface InterviewTextChatHandle {
   setDraft: (value: string) => void;
   send: () => Promise<void>;
   cancel: () => void;
+  /** 清空当前会话消息；不删会话，不弹确认。 */
+  clear: () => Promise<void>;
 }
 
 export function useInterviewTextChat(
   platform: DesktopBridge | undefined,
   mode: InterviewTextChatMode,
+  /** 由会话 owner 注入的活动会话 ID；制作分身不经过这里。 */
+  conversationId: string,
   /** 由持有播放器的面板注入：同步停本地播放，再通知主进程停合成。 */
   onStopSpeech: (conversationId: string) => void,
 ): InterviewTextChatHandle {
-  const conversationId =
-    mode === "rehearsal" ? ActiveInterviewConversationId : ActiveInterviewAssistConversationId;
   const [initialSnapshot, setInitialSnapshot] = useState<ConversationSnapshot>();
   const [opening, setOpening] = useState(true);
   const [openFailure, setOpenFailure] = useState<UserFacingModelFailure>();
@@ -52,18 +49,25 @@ export function useInterviewTextChat(
   const getSnapshot = useCallback(async () => {
     if (mode === "rehearsal") {
       if (!platform?.getInterviewRehearsalSnapshot) throw new Error("当前版本不支持面试演练");
-      return platform.getInterviewRehearsalSnapshot();
+      return platform.getInterviewRehearsalSnapshot(conversationId);
     }
     if (!platform?.getInterviewAssistSnapshot) throw new Error("当前版本不支持面试辅助");
-    return platform.getInterviewAssistSnapshot();
-  }, [mode, platform]);
+    return platform.getInterviewAssistSnapshot(conversationId);
+  }, [conversationId, mode, platform]);
 
-  const { view, selectConversation, applySnapshot, reconcileSnapshot, waitForOutcome, getView } =
-    useConversationView(platform, initialSnapshot ? conversationId : undefined, {
-      enabled: Boolean(initialSnapshot),
-      create: false,
-      getSnapshot,
-    });
+  const {
+    view,
+    clear: clearView,
+    selectConversation,
+    applySnapshot,
+    reconcileSnapshot,
+    waitForOutcome,
+    getView,
+  } = useConversationView(platform, initialSnapshot ? conversationId : undefined, {
+    enabled: Boolean(initialSnapshot),
+    create: false,
+    getSnapshot,
+  });
 
   const open = useCallback(async () => {
     const generation = ++openGeneration.current;
@@ -79,7 +83,7 @@ export function useInterviewTextChat(
       return;
     }
     try {
-      const result = await openChat();
+      const result = await openChat(conversationId);
       if (generation !== openGeneration.current) return;
       setInitialSnapshot(result.snapshot);
       selectConversation(conversationId);
@@ -107,7 +111,7 @@ export function useInterviewTextChat(
     const sendMessage =
       mode === "rehearsal"
         ? (value: string) => platform?.sendInterviewMessage?.(conversationId, value)
-        : (value: string) => platform?.sendInterviewAssistMessage?.(value);
+        : (value: string) => platform?.sendInterviewAssistMessage?.(value, conversationId);
     if (!sendMessage) throw new Error("当前版本不支持发送面试消息");
     setSendPending(true);
     setSendFailure(undefined);
@@ -132,9 +136,20 @@ export function useInterviewTextChat(
   }, [conversationId, draft, getView, mode, platform, reconcileSnapshot, waitForOutcome]);
 
   const cancel = useCallback(() => {
-    if (view.activeTurnId) platform?.cancelTurn?.(conversationId, view.activeTurnId);
+    if (view.activeTurnId) platform?.cancelTurn?.(conversationId, view.activeTurnId, mode);
     onStopSpeech(conversationId);
-  }, [conversationId, onStopSpeech, platform, view.activeTurnId]);
+  }, [conversationId, mode, onStopSpeech, platform, view.activeTurnId]);
+
+  const clear = useCallback(async () => {
+    if (!platform?.clearInterviewConversation) throw new Error("当前宿主不支持清空面试会话");
+    const snapshot = await platform.clearInterviewConversation(conversationId, mode);
+    clearView();
+    selectConversation(conversationId);
+    setInitialSnapshot(snapshot);
+    await reconcileSnapshot(snapshot);
+    setDraft("");
+    setOpening(false);
+  }, [clearView, conversationId, mode, platform, reconcileSnapshot, selectConversation]);
 
   const signIn = useCallback(async () => {
     setAuthNotice(undefined);
@@ -164,5 +179,6 @@ export function useInterviewTextChat(
     setDraft,
     send,
     cancel,
+    clear,
   };
 }

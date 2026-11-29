@@ -309,6 +309,21 @@ export class InterviewApplication {
     return this.loadRecoveredSnapshot(conversationId);
   }
 
+  /**
+   * 清空本领域的会话：先取消活动 Turn、丢掉恢复标记，再清条目与 Scheduler。
+   * 不能委托 conversation runtime，否则面试自己的恢复游标会残留。
+   */
+  async clearConversation(conversationId: string): Promise<ConversationSnapshot> {
+    const session = await this.ensureRecovered(conversationId);
+    await this.sessionRuntime.cancelSession(session);
+    this.pendingHandoffs.delete(conversationId);
+    this.handoffTurns.delete(conversationId);
+    this.recovery.forget(session);
+    await this.store.clear(conversationId);
+    await this.sessionRuntime.clear(session);
+    return this.loadRecoveredSnapshot(conversationId);
+  }
+
   cancel(conversationId: string, turnId: string): void {
     void this.sessionRuntime
       .cancel(asSessionId(conversationId), asTurnId(turnId))
