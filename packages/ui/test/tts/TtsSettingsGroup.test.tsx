@@ -77,6 +77,8 @@ describe("TtsSettingsGroup", () => {
         apiKey: "mimo-key",
       },
     });
+    // 摘要不含 Key，保存后不能被 formOfProvider 把刚填的 Key 抹掉。
+    expect(screen.getByLabelText(/API Key/)).toHaveValue("mimo-key");
   });
 
   it("clears the configured provider", async () => {
@@ -85,19 +87,33 @@ describe("TtsSettingsGroup", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "清除" }));
     await waitFor(() => expect(saveTtsSettings).toHaveBeenCalledWith({ provider: null }));
+    expect(screen.getByLabelText(/API Key/)).toHaveValue("");
   });
 
-  it("reveals a saved key only after the explicit reveal action", async () => {
+  it("prefills the saved key masked on load and reveals plaintext only on demand", async () => {
     const { bridge } = createBridge(settingsView());
     render(<TtsSettingsGroup bridge={bridge} />);
 
     const input = await screen.findByLabelText(/API Key/);
+    await waitFor(() => expect(input).toHaveValue("sk-test"));
     expect(input).toHaveAttribute("type", "password");
+    expect(bridge.revealTtsApiKey).toHaveBeenCalledWith("minimax");
 
     fireEvent.click(screen.getByRole("button", { name: "显示密钥" }));
-    await waitFor(() => expect(bridge.revealTtsApiKey).toHaveBeenCalledWith("minimax"));
-    expect(input).toHaveValue("sk-test");
     expect(input).toHaveAttribute("type", "text");
+    expect(bridge.revealTtsApiKey).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole("button", { name: "隐藏密钥" }));
+    expect(input).toHaveAttribute("type", "password");
+  });
+
+  it("does not read a key when no provider is configured", async () => {
+    const { bridge } = createBridge(settingsView({ provider: null }));
+    render(<TtsSettingsGroup bridge={bridge} />);
+
+    await screen.findByLabelText("供应商");
+    expect(bridge.revealTtsApiKey).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/API Key/)).toHaveValue("");
   });
 
   it("keeps the protocol presets reachable from the custom vendor entry", async () => {

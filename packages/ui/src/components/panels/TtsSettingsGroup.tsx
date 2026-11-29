@@ -4,7 +4,7 @@
  * 与「模型」分组一致：直接展示供应商、模型、音色与 Key，不需要先「添加 provider」。
  * 没有独立开关：保存 provider 后演练模式自动朗读，未配置即保持文字模式。
  * 表单细节在 `TtsProviderForm`，本组件只持有设置视图与保存流程。
- * Key 明文仅在用户点「显示」时回填到掩码输入框。
+ * Key 明文在打开设置时回填到掩码输入框，点「显示」切换可见性。
  */
 import type { DesktopBridge, TtsSettingsPatch, TtsSettingsView } from "@answra/shared";
 import { useEffect, useState } from "react";
@@ -31,20 +31,32 @@ export function TtsSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
   useEffect(() => {
     if (!getSettings) return;
     let cancelled = false;
-    getSettings()
-      .then((next) => {
+    void (async () => {
+      try {
+        const next = await getSettings();
+        const provider = next.provider ?? null;
+        let nextForm = provider === null ? blankProviderForm() : formOfProvider(provider);
+        // 回填 Key 后再渲染表单，避免用户先看到空框再跳成有值。
+        if (provider !== null && revealApiKey) {
+          try {
+            const result = await revealApiKey(provider.id);
+            if (result.apiKey !== null) nextForm = { ...nextForm, apiKey: result.apiKey };
+          } catch (reason) {
+            if (!cancelled)
+              setError(reason instanceof Error ? reason.message : "无法读取已保存的 API Key");
+          }
+        }
         if (cancelled) return;
         setView(next);
-        const provider = next.provider ?? null;
-        setForm(provider === null ? blankProviderForm() : formOfProvider(provider));
-      })
-      .catch((reason: unknown) => {
+        setForm(nextForm);
+      } catch (reason) {
         if (!cancelled) setError(reason instanceof Error ? reason.message : "无法读取语音设置");
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [getSettings]);
+  }, [getSettings, revealApiKey]);
 
   if (!getSettings || !saveSettings) return null;
   if (view === undefined) {
@@ -79,8 +91,10 @@ export function TtsSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
 
   async function saveProvider(): Promise<void> {
     const next = await apply({ provider: draftOfForm(form) });
-    if (next === undefined || !next.provider) return;
-    setForm(formOfProvider(next.provider));
+    const saved = next?.provider;
+    if (saved == null) return;
+    // settings 摘要不含 Key，不能用它覆盖刚保存并回填的明文。
+    setForm((value) => ({ ...formOfProvider(saved), apiKey: value.apiKey }));
     setRevealed(false);
     setNotice("已保存");
   }
@@ -94,18 +108,24 @@ export function TtsSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
   }
 
   async function showApiKey(): Promise<void> {
-    if (!revealApiKey || savedProvider === null || revealed) {
-      setRevealed((value) => !value);
+    if (revealed) {
+      setRevealed(false);
+      return;
+    }
+    // 打开设置时已回填；只有回填失败或切换厂商导致空值才重新读 keychain。
+    if (form.apiKey !== "" || savedProvider === null || !revealApiKey) {
+      setRevealed(true);
       return;
     }
     setError("");
     try {
       const result = await revealApiKey(savedProvider.id);
-      if (result.apiKey === null) {
+      const key = result.apiKey;
+      if (key === null) {
         setError("没有已保存的 API Key");
         return;
       }
-      setForm((value) => ({ ...value, apiKey: result.apiKey ?? "" }));
+      setForm((value) => ({ ...value, apiKey: key }));
       setRevealed(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "无法读取已保存的 API Key");

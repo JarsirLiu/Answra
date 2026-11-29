@@ -10,7 +10,7 @@ import {
 /**
  * 设置表单状态。
  *
- * `apiKey` 只在渲染层内存里，保存后不回读；`presetId` 表示当前套用的目录项，
+ * `apiKey` 只在渲染层内存里，打开设置时由调用方回填、保存后保留；`presetId` 表示当前套用的目录项，
  * `null` 表示自定义（含已手改字段），仅用于展示与图标，不进入保存载荷。
  * `id` 是 keychain account 后缀，不在设置页展示；仅切换厂商时变化。
  */
@@ -108,7 +108,7 @@ export function matchPresetId(provider: TtsProviderConfig): string | null {
   return matched?.id ?? null;
 }
 
-/** 已保存 provider：字段回填，Key 不回读（留空表示沿用已保存的 Key）。 */
+/** 已保存 provider：字段回填；不含 Key，由调用方回填已保存的明文。 */
 export function formOfProvider(provider: TtsProviderConfig): TtsProviderFormState {
   return {
     id: provider.id,
