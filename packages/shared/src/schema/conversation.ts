@@ -61,6 +61,13 @@ export const conversationMessageSchema = z.strictObject({
   status: agentMessageStateSchema,
   parts: z.array(conversationMessagePartSchema).optional(),
   reasoning: z.string().optional(),
+  /**
+   * 该条 assistant 消息所属 Turn 的失败原因；由 `turn-end.errorText` 归位。
+   *
+   * 错误归属到消息而不是会话级状态：失败提示只属于发起请求的那一轮，
+   * 新消息或新一轮成功都不会把它带到别处。
+   */
+  errorText: z.string().optional(),
 });
 
 const conversationBotSchema = z.strictObject({

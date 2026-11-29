@@ -51,6 +51,8 @@ export function ReplyConversationPopover({
   const hasErrorActivity = messages.some((message) =>
     message.activities.some((activity) => activity.kind === "error"),
   );
+  // 失败原因已归位到具体消息时，本节不再重复会话级尾注。
+  const hasMessageError = messages.some((message) => message.errorText !== undefined);
   const failure = error;
   const connectionNotice = formatConnectionNotice(connection);
   const failureNeedsSignIn = isAuthRequiredError(failure ?? "");
@@ -67,7 +69,7 @@ export function ReplyConversationPopover({
   const contentKey = [
     ...messages.map(
       (message) =>
-        `${message.id}:${message.text.length}:${message.status}:${message.activities
+        `${message.id}:${message.text.length}:${message.status}:${message.errorText?.length ?? 0}:${message.activities
           .map((item) => `${item.kind}:${item.text.length}`)
           .join(",")}`,
     ),
@@ -117,13 +119,22 @@ export function ReplyConversationPopover({
                   .map((activity) => (
                     <ActivityCard activity={activity} key={`${activity.kind}:${activity.id}`} />
                   ))}
+                {message.errorText === undefined ? null : (
+                  <ModelErrorNotice
+                    message={message.errorText}
+                    onConfigureModel={
+                      isAuthRequiredError(message.errorText) ? onConfigureModel : undefined
+                    }
+                    onSignIn={isAuthRequiredError(message.errorText) ? signIn : undefined}
+                  />
+                )}
               </AssistantMessage>
             )}
           </article>
         ))}
         <ConnectionNotice state={connection} />
         {!connectionNotice && retry && <RetryNotice retry={retry} />}
-        {!connectionNotice && failure && !hasErrorActivity && (
+        {!connectionNotice && failure && !hasErrorActivity && !hasMessageError && (
           <ModelErrorNotice
             message={failure}
             onSignIn={failureNeedsSignIn ? signIn : undefined}

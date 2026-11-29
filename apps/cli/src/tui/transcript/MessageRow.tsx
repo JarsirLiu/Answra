@@ -5,6 +5,7 @@ import { Box, Text } from "ink";
 import { memo } from "react";
 import { TUI_THEME } from "../chrome/theme";
 import { MessageResponse } from "./MessageResponse";
+import { ModelErrorNotice } from "./ModelErrorNotice";
 import { MarkdownText } from "./markdown/MarkdownText";
 import { groupMessageParts } from "./tool/groups/groupToolCalls";
 import { ToolGroupRow } from "./tool/groups/ToolGroupRow";
@@ -36,6 +37,9 @@ export const MessageRow = memo(function MessageRow({
   return (
     <Box flexDirection="column" width="100%">
       {renderParts(message, expandThinking, showReasoning, expandedToolIds)}
+      {message.errorText === undefined ? null : (
+        <ModelErrorNotice error={message.errorText} expanded={expandThinking} />
+      )}
     </Box>
   );
 });

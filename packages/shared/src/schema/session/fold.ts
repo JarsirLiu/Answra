@@ -24,6 +24,8 @@ type TurnPhase = "open" | "complete" | "failed" | "interrupted" | "unattributed"
 
 interface FoldContext {
   turnPhases: ReadonlyMap<string, TurnPhase>;
+  /** 每个 Turn 的失败原因；只有该 Turn 的最后一条 assistant 消息承载。 */
+  turnErrors: ReadonlyMap<string, string>;
   /** 每个 Turn 里 seq 最大的 assistant 消息；只有它承载 Turn 终态。 */
   lastAssistantByTurn: ReadonlyMap<string, string>;
 }
@@ -73,11 +75,14 @@ export function foldSessionItems(
 
 function foldContext(ordered: readonly SessionItem[], openTurnId: string | undefined): FoldContext {
   const turnPhases = new Map<string, TurnPhase>();
+  const turnErrors = new Map<string, string>();
   const lastAssistantByTurn = new Map<string, string>();
 
   for (const item of ordered) {
     if (item.payload.kind === "turn-end") {
-      turnPhases.set(requireTurnId(item), item.status);
+      const turnId = requireTurnId(item);
+      turnPhases.set(turnId, item.status);
+      if (item.payload.errorText !== undefined) turnErrors.set(turnId, item.payload.errorText);
       continue;
     }
     if (item.payload.kind === "user") continue;
@@ -88,7 +93,7 @@ function foldContext(ordered: readonly SessionItem[], openTurnId: string | undef
   // 没有 turn-end 的 Turn 只有「仍是 openTurnId」才算运行中，其余按中断处理。
   if (openTurnId !== undefined && !turnPhases.has(openTurnId)) turnPhases.set(openTurnId, "open");
 
-  return { turnPhases, lastAssistantByTurn };
+  return { turnPhases, turnErrors, lastAssistantByTurn };
 }
 
 function turnPhaseOf(turnId: string | undefined, context: FoldContext): TurnPhase {
@@ -185,6 +190,10 @@ function assistantMessageOf(draft: AssistantDraft, context: FoldContext): Conver
     return { ...part, state: unresolvedToolState(phase) };
   });
   const reasoning = joinParts(parts, "reasoning");
+  const errorText =
+    draft.turnId !== undefined && isLastAssistantOfTurn(draft, context)
+      ? context.turnErrors.get(draft.turnId)
+      : undefined;
   return {
     id: draft.id,
     role: "assistant",
@@ -198,6 +207,7 @@ function assistantMessageOf(draft: AssistantDraft, context: FoldContext): Conver
     status: messageStatusOf(draft, parts, phase, context),
     parts,
     ...(reasoning ? { reasoning } : {}),
+    ...(errorText === undefined ? {} : { errorText }),
   };
 }
 
@@ -213,12 +223,15 @@ function messageStatusOf(
   phase: TurnPhase,
   context: FoldContext,
 ): AgentMessageState {
-  const isLastOfTurn =
-    draft.turnId !== undefined && context.lastAssistantByTurn.get(draft.turnId) === draft.id;
-  if (isLastOfTurn && phase !== "unattributed") return phase === "open" ? "streaming" : phase;
+  if (isLastAssistantOfTurn(draft, context) && phase !== "unattributed")
+    return phase === "open" ? "streaming" : phase;
   if (parts.some((part) => part.state === "failed")) return "failed";
   if (parts.some((part) => part.state === "interrupted")) return "interrupted";
   return "complete";
+}
+
+function isLastAssistantOfTurn(draft: AssistantDraft, context: FoldContext): boolean {
+  return draft.turnId !== undefined && context.lastAssistantByTurn.get(draft.turnId) === draft.id;
 }
 
 function unresolvedToolState(phase: TurnPhase): AgentToolCallState {

@@ -193,8 +193,9 @@ export class MemoryConversationStore implements ConversationStore {
     conversationId: string,
     messageId: string,
     outcome: TurnOutcome,
+    errorText?: string,
   ): Promise<void> {
-    this.finishAssistant(conversationId, messageId, outcome);
+    this.finishAssistant(conversationId, messageId, outcome, errorText);
     await this.afterMutation(conversationId, {
       kind: "run-finished",
       dirtyMessageIds: [messageId],
@@ -276,25 +277,19 @@ export class MemoryConversationStore implements ConversationStore {
 
   async close(): Promise<void> {}
 
-  private finishAssistant(conversationId: string, messageId: string, outcome: TurnOutcome): void {
+  private finishAssistant(
+    conversationId: string,
+    messageId: string,
+    outcome: TurnOutcome,
+    errorText?: string,
+  ): void {
     const session = this.requireSession(conversationId);
     if (!session.snapshot.messages.some((message) => message.id === messageId)) return;
     session.snapshot = {
       ...session.snapshot,
       ...(session.snapshot.activeMessageId === messageId ? { activeMessageId: undefined } : {}),
       messages: session.snapshot.messages.map((message) =>
-        message.id === messageId
-          ? {
-              ...message,
-              parts: settleInterruptedParts(message.parts, outcome),
-              status:
-                outcome === "completed"
-                  ? "complete"
-                  : outcome === "failed"
-                    ? "failed"
-                    : "interrupted",
-            }
-          : message,
+        message.id === messageId ? finishMessage(message, outcome, errorText) : message,
       ),
     };
   }
@@ -367,6 +362,23 @@ function settleInterruptedParts(
       return part;
     return { ...part, state };
   });
+}
+
+function finishMessage(
+  message: ConversationMessage,
+  outcome: TurnOutcome,
+  errorText: string | undefined,
+): ConversationMessage {
+  const settled: ConversationMessage = {
+    ...message,
+    parts: settleInterruptedParts(message.parts, outcome),
+    status: outcome === "completed" ? "complete" : outcome === "failed" ? "failed" : "interrupted",
+  };
+  if (outcome === "failed" && errorText !== undefined) return { ...settled, errorText };
+  // 成功或中断收口时清掉重试残留的旧失败原因。
+  if (settled.errorText === undefined) return settled;
+  const { errorText: _removed, ...rest } = settled;
+  return rest;
 }
 
 function createAssistantMessage(runId: string, authorAgentId?: string): ConversationMessage {

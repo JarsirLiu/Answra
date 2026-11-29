@@ -102,9 +102,11 @@ export function TranscriptTail({
   localError?: string;
   expanded?: boolean;
 }) {
+  // 失败原因已归位到具体消息时不再画会话尾注，避免同一条错误出现两次。
+  const messageHasError = view.messages.some((message) => message.errorText !== undefined);
   return (
     <ModelErrorNotice
-      error={view.error}
+      error={messageHasError ? undefined : view.error}
       expanded={expanded}
       localError={localError}
       retry={view.retry}

@@ -159,13 +159,15 @@ export function ChatPanel({
   const [historyOpen, setHistoryOpen] = useState(false);
   const connectionNotice = formatConnectionNotice(connection);
   const timeline = mergeCompactionBoundaries(messages, compactionBoundaries);
+  // 失败原因已归位到具体消息时，底部不再重复同一条会话级提示。
+  const messageHasError = messages.some((message) => message.errorText !== undefined);
 
   // 内容指纹：消息增减/正文与思维链流式增长都会变化，驱动 MessageStream 自动跟随；
   // 失败提示也算本轮结果，出现时要能滚到可见位置。
   const contentKey = [
     ...messages.map(
       (message) =>
-        `${message.id}:${message.text.length}:${message.reasoning?.length ?? 0}:${partsContentKey(message.parts)}`,
+        `${message.id}:${message.text.length}:${message.reasoning?.length ?? 0}:${partsContentKey(message.parts)}:${message.errorText?.length ?? 0}`,
     ),
     retry ? `retry:${retry.attempt}/${retry.maxRetries}` : "",
     error ? `error:${error}` : "",
@@ -294,6 +296,13 @@ export function ChatPanel({
                         thinking={message.thinking === true}
                         thinkingMs={thinkingMs}
                       />
+                      {message.errorText === undefined ? null : (
+                        <ModelErrorNotice
+                          message={message.errorText}
+                          onConfigureModel={onConfigureModel}
+                          onSignIn={onSignIn}
+                        />
+                      )}
                     </>
                   )}
                 </article>
@@ -302,7 +311,7 @@ export function ChatPanel({
             {contextCompaction && <ContextCompactionNotice status={contextCompaction} />}
             <ConnectionNotice state={connection} />
             {!connectionNotice && retry && <RetryNotice retry={retry} />}
-            {!connectionNotice && error && (
+            {!connectionNotice && !messageHasError && error && (
               <ModelErrorNotice
                 message={error}
                 onSignIn={onSignIn}

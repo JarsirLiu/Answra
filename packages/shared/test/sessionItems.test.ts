@@ -41,6 +41,7 @@ function turnEnd(
   seq: number,
   status: SessionItem["status"],
   interruption?: SessionItemInterruption,
+  errorText?: string,
 ): SessionItem {
   return item({
     seq,
@@ -52,6 +53,7 @@ function turnEnd(
       stepCount: 1,
       toolCalls: 0,
       ...(interruption === undefined ? {} : { interruption }),
+      ...(errorText === undefined ? {} : { errorText }),
     },
   });
 }
@@ -239,6 +241,31 @@ describe("foldSessionItems", () => {
 
   it("drops a turn that only produced a turn-end", () => {
     expect(foldSessionItems([turnEnd(1, "complete")])).toEqual([]);
+  });
+
+  it("attributes a failed turn's error to its assistant message", () => {
+    const messages = foldSessionItems([
+      userItem(1, "user-1", "再试一次"),
+      textItem(2, "text-1", "我先连一下模型"),
+      turnEnd(3, "failed", undefined, "Cannot connect to API"),
+    ]);
+
+    expect(messages[1]).toMatchObject({
+      id: MESSAGE,
+      role: "assistant",
+      status: "failed",
+      errorText: "Cannot connect to API",
+    });
+  });
+
+  it("keeps a successful turn free of a stale error", () => {
+    const messages = foldSessionItems([
+      userItem(1, "user-1", "再试一次"),
+      textItem(2, "text-1", "好了"),
+      turnEnd(3, "complete"),
+    ]);
+
+    expect(messages[1]).not.toHaveProperty("errorText");
   });
 });
 

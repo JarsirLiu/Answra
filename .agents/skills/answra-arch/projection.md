@@ -18,6 +18,7 @@
 - durable：帧只装 `session-item`；`seq === lastSeq + 1` 才折叠，`seq <= lastSeq` 丢弃；出现缺口置 resync，整段 `readAfter(lastSeq)` 重读。
 - snapshot：用 `lastSeq` 防 stale；切换会话 reset；断链 abort 所有等待者。
 - live：只覆盖当前消息的增量（含 `retry` / `error` 提示），不推进 `lastSeq`；正文与终态由 `text` / `turn-end` 条目定稿。
+- 失败原因归属消息：`turn-end.errorText` 由 `foldSessionItems` 折到该 Turn 最后一条 assistant 消息的 `errorText`；live `error` 同样写到 `frame.messageId`。`ConversationView.error` 只是找不到消息时的兼容兜底，渲染层优先消息级错误并去重。
 - 会话级状态（活动 Turn、用量、压缩）只从 snapshot 读；没有 durable 状态帧。
 
 ## 工具展示

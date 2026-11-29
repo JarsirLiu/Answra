@@ -118,24 +118,31 @@ function upsertToolResult(view: ConversationView, item: SessionItem): Conversati
 function settleTurn(view: ConversationView, item: SessionItem): ConversationView {
   const turnId = item.turnId;
   if (turnId === undefined) return view;
-  const target = lastMessageOfTurn(view.messages, turnId) ?? activeMessage(view);
+  const target =
+    lastMessageOfTurn(view.messages, turnId) ??
+    activeMessage(view) ??
+    lastAssistantMessage(view.messages);
+  const errorText = item.payload.kind === "turn-end" ? item.payload.errorText : undefined;
   if (target === undefined) {
     return {
       ...view,
       activeTurnId: view.activeTurnId === turnId ? undefined : view.activeTurnId,
       // 即使找不到消息，Turn 归因也必须以本条收口为准，否则上一轮错误会一直留着。
-      error: item.payload.kind === "turn-end" ? item.payload.errorText : view.error,
+      error: item.payload.kind === "turn-end" ? errorText : view.error,
     };
   }
   const messages = view.messages.map((message) =>
     message.id === target.id
-      ? {
-          ...message,
-          status: item.status,
-          thinking: false,
-          waitingForStream: false,
-          parts: settleUnresolvedParts(message.parts, item.status),
-        }
+      ? withErrorText(
+          {
+            ...message,
+            status: item.status,
+            thinking: false,
+            waitingForStream: false,
+            parts: settleUnresolvedParts(message.parts, item.status),
+          },
+          errorText,
+        )
       : message,
   );
   const retryBelongs = view.retryMessageId === target.id;
@@ -154,6 +161,17 @@ function settleTurn(view: ConversationView, item: SessionItem): ConversationView
           : view.retry,
     retryMessageId: retryBelongs && item.status !== "failed" ? undefined : view.retryMessageId,
   };
+}
+
+/** 把 Turn 失败原因归位到承载它的消息；成功收口时移除重试残留的旧值。 */
+function withErrorText(
+  message: ConversationViewMessage,
+  errorText: string | undefined,
+): ConversationViewMessage {
+  if (errorText !== undefined) return { ...message, errorText };
+  if (message.errorText === undefined) return message;
+  const { errorText: _removed, ...rest } = message;
+  return rest;
 }
 
 function updateMessage(
@@ -193,6 +211,17 @@ function lastMessageOfTurn(
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message?.turnId === turnId) return message;
+  }
+  return undefined;
+}
+
+/** snapshot 消息不带 turnId 时的回退：收口 Turn 的最后一条 assistant 消息。 */
+function lastAssistantMessage(
+  messages: readonly ConversationViewMessage[],
+): ConversationViewMessage | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "assistant") return message;
   }
   return undefined;
 }

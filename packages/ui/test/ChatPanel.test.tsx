@@ -51,6 +51,25 @@ function renderChat(messages: ConversationViewMessage[], options: ChatRenderOpti
   );
 }
 
+describe("ChatPanel model errors", () => {
+  it("renders a failed turn's error with its message instead of as a tail note", () => {
+    renderChat(
+      [
+        {
+          id: "run-1",
+          role: "assistant",
+          text: "",
+          status: "failed",
+          errorText: "Cannot connect to API",
+        },
+      ],
+      { error: "Cannot connect to API" },
+    );
+
+    expect(screen.getAllByText("Cannot connect to API")).toHaveLength(1);
+  });
+});
+
 describe("ChatPanel context compaction", () => {
   it("shows automatic compaction progress without a model error", () => {
     renderChat([], {

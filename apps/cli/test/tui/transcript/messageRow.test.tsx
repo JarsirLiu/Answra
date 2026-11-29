@@ -1,6 +1,8 @@
+import type { ConversationView } from "@answra/ui/conversation-view";
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 import { MessageRow } from "../../../src/tui/transcript/MessageRow";
+import { TranscriptTail } from "../../../src/tui/transcript/Transcript";
 
 const TOOL_ID = "tool-1";
 const TOOL_LABEL = "Read 1 line";
@@ -27,6 +29,45 @@ function readPart() {
 function textPart(id: string, text: string) {
   return { id, kind: "text" as const, text, state: "completed" as const };
 }
+
+describe("assistant message error", () => {
+  it("renders a failed turn's error inside its own message", () => {
+    const instance = render(
+      <MessageRow
+        message={{
+          id: "assistant-1",
+          role: "assistant",
+          text: "连一下模型",
+          status: "failed",
+          images: [],
+          parts: [textPart("text-1", "连一下模型")],
+          errorText: "Cannot connect to API",
+        }}
+      />,
+    );
+    expect(instance.lastFrame() ?? "").toContain("Cannot connect to API");
+    instance.unmount();
+  });
+  it("does not repeat a message-level error as a transcript tail", () => {
+    const view: ConversationView = {
+      lastSeq: 1,
+      error: "Cannot connect to API",
+      messages: [
+        {
+          id: "assistant-1",
+          role: "assistant",
+          text: "",
+          status: "failed",
+          images: [],
+          errorText: "Cannot connect to API",
+        },
+      ],
+    };
+    const instance = render(<TranscriptTail view={view} />);
+    expect(instance.lastFrame() ?? "").not.toContain("Cannot connect to API");
+    instance.unmount();
+  });
+});
 
 describe("assistant message spacing", () => {
   it("keeps one blank line on both sides of a tool call", () => {

@@ -157,7 +157,12 @@ export class SessionItemRecorder implements StepEventRecorder, TurnRecorder {
     await this.publishItems(sessionId, finished.items);
 
     if (activeMessageId !== undefined) {
-      await this.store.finishSessionAssistant(sessionId, activeMessageId, finish.outcome);
+      await this.store.finishSessionAssistant(
+        sessionId,
+        activeMessageId,
+        finish.outcome,
+        finish.errorText,
+      );
       // 正文此时已全部结算：通知领域「这条 assistant 消息已完成」，不在这里推导可读文本。
       if (finish.outcome === "completed" && activeMessage?.role === "assistant") {
         this.onAssistantMessageFinished?.(sessionId, activeMessage);

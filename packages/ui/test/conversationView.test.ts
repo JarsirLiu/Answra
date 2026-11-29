@@ -502,9 +502,33 @@ describe("conversation projection", () => {
       frame(2, turnEndItem("failed", { errorText: "Cannot connect to API" })),
     );
     expect(failed.error).toBe("Cannot connect to API");
+    expect(failed.messages[0]).toMatchObject({
+      id: "run-1",
+      status: "failed",
+      errorText: "Cannot connect to API",
+    });
 
     const recovered = foldConversationFrame(failed, frame(3, turnEndItem("complete")));
     expect(recovered.error).toBeUndefined();
+    expect(recovered.messages[0]?.errorText).toBeUndefined();
+  });
+
+  it("restores a message-level error from the snapshot", () => {
+    const view = applyConversationSnapshot(EMPTY_CONVERSATION_VIEW, {
+      conversationId: CONVERSATION,
+      lastSeq: 2,
+      messages: [
+        {
+          id: "run-1",
+          role: "assistant",
+          text: "",
+          images: [],
+          status: "failed",
+          errorText: "Cannot connect to API",
+        },
+      ],
+    });
+    expect(view.messages[0]?.errorText).toBe("Cannot connect to API");
   });
 
   it("keeps the failure text until the next user message arrives", () => {
@@ -524,6 +548,24 @@ describe("conversation projection", () => {
         payload: { kind: "user", text: "继续", images: [] },
       }),
     );
+    expect(next.error).toBeUndefined();
+  });
+
+  it("clears the failure text when a snapshot brings a new user message", () => {
+    const failed = foldConversationFrame(
+      streamingView(),
+      frame(2, turnEndItem("failed", { errorText: "Cannot connect to API" })),
+    );
+    expect(failed.error).toBe("Cannot connect to API");
+
+    const next = applyConversationSnapshot(failed, {
+      conversationId: CONVERSATION,
+      lastSeq: 2,
+      messages: [
+        { id: "run-1", role: "assistant", text: "", images: [], status: "failed" },
+        { id: "user-2", role: "user", text: "再试一次", images: [], status: "complete" },
+      ],
+    });
     expect(next.error).toBeUndefined();
   });
 
@@ -561,6 +603,18 @@ describe("conversation projection", () => {
       live({ type: "text-delta", partId: "text-1", delta: "重试后" }, "run-2"),
     );
     expect(next.error).toBeUndefined();
+  });
+
+  it("attributes a live model error to the message that requested it", () => {
+    const next = overlayLiveFrame(
+      streamingView(),
+      live({ type: "error", errorText: "Cannot connect to API" }),
+    );
+    expect(next.error).toBe("Cannot connect to API");
+    expect(next.messages[0]).toMatchObject({
+      id: "run-1",
+      errorText: "Cannot connect to API",
+    });
   });
 
   it("keeps the failure text through the settling snapshot", () => {

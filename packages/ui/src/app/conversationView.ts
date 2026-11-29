@@ -92,6 +92,11 @@ export function applyConversationSnapshot(
       contextPruning: snapshot.contextPruning,
     };
   const prior = new Map(view.messages.map((message) => [message.id, message]));
+  // 新用户消息代表上一轮错误已过期。durable 帧路径由 appendUser 清除；snapshot 路径
+  // 必须同样处理，否则重发时旧错误会挂在 transcript 尾部，直到首个文本增量才消失。
+  const hasNewUserMessage = snapshot.messages.some(
+    (message) => message.role === "user" && !prior.has(message.id),
+  );
   const keepRetry =
     snapshot.activeMessageId !== undefined && snapshot.activeMessageId === view.retryMessageId
       ? view.retry
@@ -111,7 +116,7 @@ export function applyConversationSnapshot(
     contextPruning: snapshot.contextPruning,
     // 失败原因来自 turn-end 条目，snapshot 不重复承载；保留到下一次用户消息再清除，
     // 否则收口后的 snapshot 会把用户刚看到的错误立刻擦掉。空快照表示会话已清空。
-    error: snapshot.messages.length === 0 ? undefined : view.error,
+    error: snapshot.messages.length === 0 || hasNewUserMessage ? undefined : view.error,
   };
 }
 
@@ -150,6 +155,8 @@ export function overlayLiveFrame(
       ...item,
       thinking: false,
       waitingForStream: false,
+      // live 错误同样归位到发起请求的那条消息；会话级 error 只作兼容兜底。
+      errorText: event.errorText,
     }));
     return { ...next, error: event.errorText };
   }
@@ -209,6 +216,7 @@ function toViewMessage(
     waitingForStream: prior?.thinking ? false : (prior?.waitingForStream ?? activeMessage),
     ...(reasoning === undefined ? {} : { reasoning }),
     ...(activities.length === 0 ? {} : { activities }),
+    ...(message.errorText === undefined ? {} : { errorText: message.errorText }),
   };
 }
 

@@ -22,6 +22,8 @@ export interface ConversationViewMessage {
   parts?: ConversationMessage["parts"];
   images?: ConversationMessage["images"];
   activities?: readonly ReplyBarActivity[];
+  /** 该条 assistant 消息那一轮的失败原因；归属消息，不随会话尾注漂移。 */
+  errorText?: string;
 }
 
 /** Content fingerprint for scroll following: text lengths plus every tool lifecycle state. */

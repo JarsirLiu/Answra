@@ -171,7 +171,8 @@ function useAiConversation(
     contextPruning: view.contextPruning,
     reconcileSnapshot,
     messages: view.messages,
-    replyError: sendError ?? view.error,
+    // 会话级 error 只在没有消息承载失败原因时兜底，避免与消息内提示重复。
+    replyError: sendError ?? (hasMessageError(view) ? undefined : view.error),
     replyPending: Boolean(view.activeTurnId || view.activeMessageId || sendPending),
     sendPending,
     replyActivities,
@@ -183,6 +184,11 @@ function useAiConversation(
 
 export function useGeneralChat(platform: DesktopBridge | undefined, conversationId: string) {
   return useAiConversation(platform, conversationId, "chat.send");
+}
+
+/** 失败原因已经归位到某条消息时，会话级尾注只保留本地发送错误。 */
+function hasMessageError(view: { messages: ReadonlyArray<{ errorText?: string }> }): boolean {
+  return view.messages.some((message) => message.errorText !== undefined);
 }
 
 export function useScreenshotAnswer(platform: DesktopBridge | undefined, conversationId: string) {

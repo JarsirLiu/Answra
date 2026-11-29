@@ -100,11 +100,12 @@ export interface ConversationStore {
     messageId: string,
     event: AgentStreamEvent,
   ): Promise<void>;
-  /** 新 Session 运行时：收口指定 assistant 消息。 */
+  /** 新 Session 运行时：收口指定 assistant 消息；失败原因归位到这条消息。 */
   finishSessionAssistant(
     conversationId: string,
     messageId: string,
     outcome: TurnOutcome,
+    errorText?: string,
   ): Promise<void>;
   /** 新 Session 运行时：Turn 结束时清空活动 Turn 与活动消息；不属于该 Turn 时 no-op。 */
   finishSessionTurn(conversationId: string, turnId: string): Promise<void>;
