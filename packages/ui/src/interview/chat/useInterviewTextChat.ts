@@ -35,6 +35,8 @@ export interface InterviewTextChatHandle {
 export function useInterviewTextChat(
   platform: DesktopBridge | undefined,
   mode: InterviewTextChatMode,
+  /** 由持有播放器的面板注入：同步停本地播放，再通知主进程停合成。 */
+  onStopSpeech: (conversationId: string) => void,
 ): InterviewTextChatHandle {
   const conversationId =
     mode === "rehearsal" ? ActiveInterviewConversationId : ActiveInterviewAssistConversationId;
@@ -95,9 +97,9 @@ export function useInterviewTextChat(
     return () => {
       openGeneration.current += 1;
       // 离开本模式（切换演练/辅助或关闭面板）必须立即停声，不能把上一模式的朗读留在后台。
-      platform?.stopTts?.({ conversationId });
+      onStopSpeech(conversationId);
     };
-  }, [open, platform, conversationId]);
+  }, [open, conversationId, onStopSpeech]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
@@ -131,8 +133,8 @@ export function useInterviewTextChat(
 
   const cancel = useCallback(() => {
     if (view.activeTurnId) platform?.cancelTurn?.(conversationId, view.activeTurnId);
-    platform?.stopTts?.({ conversationId });
-  }, [conversationId, platform, view.activeTurnId]);
+    onStopSpeech(conversationId);
+  }, [conversationId, onStopSpeech, platform, view.activeTurnId]);
 
   const signIn = useCallback(async () => {
     setAuthNotice(undefined);

@@ -70,13 +70,16 @@ export class TtsService {
   private manual?: AbortController;
   /** 意图按到达顺序串行处理：同一 messageId 的多帧不能各建一条合成流。 */
   private intentChain: Promise<void> = Promise.resolve();
+  /** stop() 的代际：排队中或读 keychain 途中的意图必须被丢弃，不能在开麦后补播。 */
+  private generation = 0;
 
   constructor(private readonly options: TtsServiceOptions) {}
 
   /** agent 的演练朗读意图；失败只推一条 visible 事件，绝不影响文字回复。 */
   handleIntent(intent: TtsSpeakIntent): Promise<void> {
+    const generation = this.generation;
     this.intentChain = this.intentChain
-      .then(() => this.processIntent(intent))
+      .then(() => this.processIntent(intent, generation))
       .catch((error: unknown) => {
         this.options.log?.("[tts] 朗读意图处理失败", error);
       });
@@ -115,6 +118,8 @@ export class TtsService {
 
   /** `conversationId: null` 停止全部；否则只停该会话的自动朗读，并广播给渲染层清队列。 */
   stop(payload: TtsStopPayload): void {
+    // 先升代际：stop 之后才轮到的排队意图不能新建合成流。
+    this.generation += 1;
     for (const [messageId, utterance] of this.auto) {
       if (payload.conversationId !== null && utterance.conversationId !== payload.conversationId) {
         continue;
@@ -131,6 +136,7 @@ export class TtsService {
   }
 
   dispose(): void {
+    this.generation += 1;
     for (const utterance of this.auto.values()) {
       utterance.controller.abort();
       utterance.channel.finish();
@@ -140,7 +146,8 @@ export class TtsService {
     this.manual = undefined;
   }
 
-  private async processIntent(intent: TtsSpeakIntent): Promise<void> {
+  private async processIntent(intent: TtsSpeakIntent, generation: number): Promise<void> {
+    if (generation !== this.generation) return;
     const settings = this.options.settings.read();
     // 未配置 provider 时保持文字模式：静默跳过，不把「没配语音」当错误刷到聊天里。
     if (settings.provider === null) return;
@@ -155,6 +162,8 @@ export class TtsService {
     let utterance = this.auto.get(intent.messageId);
     if (utterance === undefined) {
       const target = await this.resolveTargetFrom(settings);
+      // 读 keychain 期间用户可能已经开麦；过期意图不得在 stop 之后补播。
+      if (generation !== this.generation) return;
       if ("failure" in target) {
         // 多帧只在第一帧提示一次，避免同一条消息刷出一串失败。
         if (intent.sequence === 0) {

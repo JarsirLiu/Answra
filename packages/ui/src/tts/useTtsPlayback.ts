@@ -20,6 +20,8 @@ export type CreatePlayableAudio = (url: string) => PlayableAudio;
 export interface TtsPlayback {
   failure: string | undefined;
   dismissFailure: () => void;
+  /** 同步清空本地队列并暂停当前音频；打断场景必须先调它，不能等主进程回包。 */
+  stop: () => void;
 }
 
 function createAudioElement(url: string): PlayableAudio {
@@ -115,5 +117,5 @@ export function useTtsPlayback(
 
   const dismissFailure = useCallback(() => setFailure(undefined), []);
 
-  return { failure, dismissFailure };
+  return { failure, dismissFailure, stop };
 }

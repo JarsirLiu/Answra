@@ -162,6 +162,43 @@ describe("TtsService", () => {
     expect(audio).toHaveLength(0);
   });
 
+  it("drops a queued intent when stop happens during the keychain read", async () => {
+    const fetchMock = stubMinimaxAudio();
+    let releaseKey: ((key: string) => void) | undefined;
+    const keychain = new Promise<string>((resolve) => {
+      releaseKey = resolve;
+    });
+    const audio: TtsAudioFrame[] = [];
+    const service = new TtsService({
+      settings: {
+        read: () => createConfig(),
+        readApiKey: () => keychain,
+      },
+      emit: {
+        audio: (frame) => audio.push(frame),
+        failed: () => undefined,
+        stopped: () => undefined,
+      },
+    });
+
+    const pending = service.handleIntent({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      sequence: 0,
+      delta: "开麦后不应补播。",
+      final: true,
+    });
+    // 让 processIntent 走到 keychain 的 await 上，再触发开麦侧的 stop。
+    await drain();
+    service.stop({ conversationId: "conversation-1" });
+    releaseKey?.("test-key");
+    await pending;
+    await drain();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(audio).toHaveLength(0);
+  });
+
   it("reads a manual request once with the whole-text strategy", async () => {
     const fetchMock = stubMinimaxAudio("aa");
     const { service, audio } = createService();

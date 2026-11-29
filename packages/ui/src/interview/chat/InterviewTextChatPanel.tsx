@@ -3,7 +3,7 @@
 import type { DesktopBridge } from "@answra/shared";
 import { ActiveInterviewConversationId } from "@answra/shared";
 import { Bot, Mic, MicOff, User } from "lucide-react";
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { ChatPanel } from "../../components/panels/ChatPanel";
@@ -42,15 +42,23 @@ export function InterviewTextChatPanel({
   onModeChange,
   onConfigureModel,
 }: InterviewTextChatPanelProps) {
-  const chat = useInterviewTextChat(platform, mode);
-  const tts = useTtsPlayback(platform);
+  const { stop: stopPlayback, failure: ttsFailure, dismissFailure } = useTtsPlayback(platform);
+  const stopSpeech = useCallback(
+    (id: string) => {
+      // stopTts 要等 IPC 回包才生效，开麦不能等：先同步停本地播放，再让主进程停合成。
+      stopPlayback();
+      platform?.stopTts?.({ conversationId: id });
+    },
+    [platform, stopPlayback],
+  );
+  const chat = useInterviewTextChat(platform, mode, stopSpeech);
   const microphone = useInterviewMicrophone(platform, ActiveInterviewConversationId);
   const copy = COPY[mode];
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   function toggleMicrophone(): void {
     // 开麦即打断面试官朗读；辅助模式没有麦克风按钮，不会插话。
-    if (!microphone.active) platform?.stopTts?.({ conversationId: ActiveInterviewConversationId });
+    if (!microphone.active) stopSpeech(ActiveInterviewConversationId);
     microphone.toggle();
   }
 
@@ -106,10 +114,10 @@ export function InterviewTextChatPanel({
     ? microphone.needsModelSetup
     : chat.needsModelSetup;
 
-  const notice = tts.failure ? (
+  const notice = ttsFailure ? (
     <div className="interview-tts-notice" role="status">
-      <span>{tts.failure}</span>
-      <SurfaceButton onClick={tts.dismissFailure} size="sm" variant="quiet">
+      <span>{ttsFailure}</span>
+      <SurfaceButton onClick={dismissFailure} size="sm" variant="quiet">
         知道了
       </SurfaceButton>
     </div>

@@ -8,6 +8,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InterviewTextChatPanel } from "../../src/interview/chat/InterviewTextChatPanel";
 import { createConversationBridge, resetFloatingBarTestState } from "../support/floatingBarHarness";
 
+const tts = vi.hoisted(() => ({
+  stop: vi.fn(),
+  failure: undefined as string | undefined,
+  dismissFailure: vi.fn(),
+}));
+
+vi.mock("../../src/tts/useTtsPlayback", () => ({
+  useTtsPlayback: () => tts,
+}));
+
 const mic = vi.hoisted(() => ({
   toggle: vi.fn(),
   stop: vi.fn(async () => undefined),
@@ -56,6 +66,9 @@ function renderPanel(mode: "rehearsal" | "assist" = "rehearsal") {
 describe("rehearsal microphone", () => {
   beforeEach(() => {
     resetFloatingBarTestState();
+    tts.stop.mockReset();
+    tts.failure = undefined;
+    tts.dismissFailure.mockReset();
     mic.active = false;
     mic.starting = false;
     mic.error = undefined;
@@ -77,6 +90,11 @@ describe("rehearsal microphone", () => {
     expect(bridge.stopTts).toHaveBeenCalledWith({
       conversationId: ActiveInterviewConversationId,
     });
+    expect(tts.stop).toHaveBeenCalledOnce();
+    // 本地停播必须同步发生在 IPC 之前，否则开麦时主进程仍在推已合成的音频。
+    expect(tts.stop.mock.invocationCallOrder[0]).toBeLessThan(
+      bridge.stopTts.mock.invocationCallOrder[0] as number,
+    );
     expect(mic.toggle).toHaveBeenCalledOnce();
   });
 
