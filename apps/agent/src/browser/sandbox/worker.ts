@@ -19,6 +19,11 @@ import type {
 const SYNC_TIMEOUT_MS = 5_000;
 /** 单次 wait 的上限，避免模型无限轮询。 */
 const MAX_WAIT_MS = 10_000;
+/**
+ * 模型代码直接写 `new Promise(r => setTimeout(r, ...))` 是常态，所以沙盒要提供 timer。
+ * 返回自增数字 id，不让 Node 的 Timeout 对象逃逸；延迟有上限，Worker 还有 30s 硬超时兜底。
+ */
+const MAX_TIMER_MS = 10_000;
 
 export function runBrowserJsWorker(): void {
   const parent = parentPort;
@@ -96,8 +101,43 @@ export function runBrowserJsWorker(): void {
     error: () => undefined,
   };
 
+  const timers = new Map<number, ReturnType<typeof setTimeout>>();
+  let timerSequence = 0;
+
+  function schedule(fn: unknown, ms: unknown, repeat: boolean): number {
+    if (typeof fn !== "function") throw new TypeError("定时器需要函数参数");
+    const callback = fn as () => void;
+    const delay =
+      typeof ms === "number" && Number.isFinite(ms) ? Math.min(Math.max(ms, 0), MAX_TIMER_MS) : 0;
+    timerSequence += 1;
+    const id = timerSequence;
+    const handle = repeat
+      ? setInterval(callback, delay)
+      : setTimeout(() => {
+          timers.delete(id);
+          callback();
+        }, delay);
+    timers.set(id, handle);
+    return id;
+  }
+
+  function cancel(id: unknown): void {
+    if (typeof id !== "number") return;
+    const handle = timers.get(id);
+    if (handle === undefined) return;
+    clearTimeout(handle);
+    timers.delete(id);
+  }
+
   const context = createContext(
-    { browser, console: safeConsole },
+    {
+      browser,
+      console: safeConsole,
+      setTimeout: (fn: unknown, ms?: unknown) => schedule(fn, ms, false),
+      clearTimeout: cancel,
+      setInterval: (fn: unknown, ms?: unknown) => schedule(fn, ms, true),
+      clearInterval: cancel,
+    },
     { codeGeneration: { strings: false, wasm: false } },
   );
 

@@ -52,6 +52,20 @@ describe("browser JS sandbox", () => {
     );
   });
 
+  it("provides bounded timers so model scripts can wait without a ReferenceError", async () => {
+    const port = await setup();
+    const result = await runBrowserJs({
+      port,
+      workerPath: workerEntry,
+      signal: signal(),
+      code: [
+        "await new Promise((resolve) => setTimeout(resolve, 10));",
+        'return [typeof setTimeout, typeof clearTimeout, typeof setInterval, typeof clearInterval].join(",");',
+      ].join("\n"),
+    });
+    expect(result.text).toBe("function,function,function,function");
+  });
+
   it("hard-stops a synchronous infinite loop", async () => {
     const port = await setup();
     await expect(
