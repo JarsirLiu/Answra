@@ -152,6 +152,13 @@ export class TtsService {
     // 未配置 provider 时保持文字模式：静默跳过，不把「没配语音」当错误刷到聊天里。
     if (settings.provider === null) return;
 
+    // 中止的 Turn 只关流、不朗读：正常收口会让 chunker 把缓冲尾巴合成出来，
+    // 被打断的回复不该继续读（airi 的 interrupt 同样只静音、不补读）。
+    if (intent.aborted === true) {
+      this.abortUtterance(intent);
+      return;
+    }
+
     const existing = this.auto.get(intent.messageId);
     if (existing !== undefined && existing.conversationId !== intent.conversationId) {
       existing.controller.abort();
@@ -179,6 +186,18 @@ export class TtsService {
     }
     utterance.channel.push(intent.delta);
     if (intent.final) utterance.channel.finish();
+  }
+
+  /** 停掉一条消息的合成与已排队音频；不新建 utterance，也不 flush 缓冲。 */
+  private abortUtterance(intent: TtsSpeakIntent): void {
+    const utterance = this.auto.get(intent.messageId);
+    if (utterance !== undefined) {
+      utterance.controller.abort();
+      utterance.channel.finish();
+      this.auto.delete(intent.messageId);
+    }
+    // 渲染层队列里可能还有这条回复已合成的音频；按会话广播停止，让下一条回复从安静开始。
+    this.options.emit.stopped({ conversationId: intent.conversationId });
   }
 
   private startAuto(intent: TtsSpeakIntent, target: ResolvedTarget): AutoUtterance {

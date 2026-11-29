@@ -94,6 +94,58 @@ describe("TtsService", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
+  it("flushes the buffered tail only when the turn completes", async () => {
+    const fetchMock = stubMinimaxAudio("00ff");
+    const { service, audio, stopped } = createService();
+
+    await service.handleIntent({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      sequence: 0,
+      delta: "能再",
+      final: false,
+    });
+    await service.handleIntent({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      sequence: 1,
+      delta: "",
+      final: true,
+    });
+
+    await vi.waitFor(() => expect(audio).toHaveLength(1));
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(stopped).toHaveLength(0);
+  });
+
+  it("drops the buffered tail of an aborted turn instead of reading it", async () => {
+    const fetchMock = stubMinimaxAudio("00ff");
+    const { service, audio, stopped } = createService();
+
+    await service.handleIntent({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      sequence: 0,
+      delta: "能再",
+      final: false,
+    });
+    // 被打断的回复：Turn 中止，只关流、不朗读缓冲里的半句。
+    await service.handleIntent({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      sequence: 1,
+      delta: "",
+      final: true,
+      aborted: true,
+    });
+    await drain();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(audio).toHaveLength(0);
+    // 渲染层可能还有已合成音频，必须按会话广播停止。
+    expect(stopped).toEqual([{ conversationId: "conversation-1" }]);
+  });
+
   it("stays silent when no provider is saved", async () => {
     const fetchMock = stubMinimaxAudio();
     const { service, audio, failures } = createService({

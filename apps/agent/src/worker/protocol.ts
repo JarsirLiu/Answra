@@ -9,6 +9,7 @@ import type {
   InterviewPcmFrame,
   InterviewProfileSeed,
   TeamSendCommand,
+  TtsSpeakIntent,
 } from "@answra/shared";
 import type {
   BrowserExecuteCommand,
@@ -257,15 +258,7 @@ export type AgentFrame =
   /** Worker DTOs cross to desktop-main for projection into renderer contracts. */
   | { version: 1; type: "interview-event"; event: InterviewWorkerEvent }
   /** 演练回复的可朗读文本增量；切句与合成归桌面宿主，agent 不持凭证。 */
-  | {
-      version: 1;
-      type: "tts-speak";
-      conversationId: string;
-      messageId: string;
-      sequence: number;
-      delta: string;
-      final: boolean;
-    }
+  | ({ version: 1; type: "tts-speak" } & TtsSpeakIntent)
   /** A batch acknowledgment releases a bounded number of renderer audio frames. */
   | { version: 1; type: "interview-audio-credit"; sessionId: string; count: number }
   /**

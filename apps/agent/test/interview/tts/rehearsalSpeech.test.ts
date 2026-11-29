@@ -7,6 +7,8 @@ import type { InterviewRehearsalInput } from "../../../src/interview/agent";
 import { INTERVIEW_REHEARSAL_AGENT_ID } from "../../../src/interview/agent";
 import { InterviewApplication } from "../../../src/interview/application";
 import {
+  rehearsalSpeechAbort,
+  rehearsalSpeechClose,
   rehearsalSpeechDelta,
   rehearsalSpeechFinal,
 } from "../../../src/interview/tts/rehearsalSpeech";
@@ -34,6 +36,33 @@ describe("rehearsalSpeechFinal", () => {
       delta: "",
       final: true,
     });
+  });
+});
+
+describe("rehearsalSpeechAbort", () => {
+  it("closes the stream with aborted so the host drops the buffered tail", () => {
+    expect(rehearsalSpeechAbort("conversation-1", "message-1", 5)).toEqual({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      sequence: 5,
+      delta: "",
+      final: true,
+      aborted: true,
+    });
+  });
+});
+
+describe("rehearsalSpeechClose", () => {
+  it("flushes only a completed turn", () => {
+    expect(rehearsalSpeechClose("conversation-1", "message-1", 6, "completed")).toEqual(
+      rehearsalSpeechFinal("conversation-1", "message-1", 6),
+    );
+    expect(rehearsalSpeechClose("conversation-1", "message-1", 6, "aborted")).toEqual(
+      rehearsalSpeechAbort("conversation-1", "message-1", 6),
+    );
+    expect(rehearsalSpeechClose("conversation-1", "message-1", 6, "failed")).toEqual(
+      rehearsalSpeechAbort("conversation-1", "message-1", 6),
+    );
   });
 });
 

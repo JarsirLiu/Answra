@@ -98,6 +98,26 @@ describe("agent worker host", () => {
     return `http://127.0.0.1:${address.port}/v1`;
   }
 
+  /** 先吐第一条增量再挂住：给测试留出「回复还没说完就打断」的窗口。 */
+  async function startSlowChatServer(text: string): Promise<string> {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      const [head, ...tail] = streamBody(text)
+        .split("\n\n")
+        .filter((part) => part !== "");
+      response.write(`${head}\n\n`);
+      setTimeout(() => {
+        if (response.writableEnded || response.destroyed) return;
+        response.end(tail.map((part) => `${part}\n\n`).join(""));
+      }, 200);
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("test server did not bind");
+    return `http://127.0.0.1:${address.port}/v1`;
+  }
+
   it("publishes typed interview domain events over the worker transport", () => {
     const harness = createHarness();
     const host = startAgentHost({
@@ -847,6 +867,66 @@ describe("agent worker host", () => {
     const closing = stream.at(-1);
     expect(closing).toMatchObject({ delta: "", final: true });
     expect(closing?.messageId).toBe(deltas[0]?.messageId);
+    host.dispose();
+  });
+
+  it("stops reading a rehearsal reply that was interrupted before it finished", async () => {
+    const harness = createHarness();
+    const host = startAgentHost({
+      transport: harness.transport,
+      vad: silenceVadSource(),
+      recognizer: scriptedRecognizer(""),
+      turnSettler: { settleMs: 0, minTurnChars: 2 },
+    });
+    const baseUrl = await startSlowChatServer("这是被打断的开场白。");
+    host.runtime.configure({
+      chat: { baseUrl, model: "text.chat" },
+      answer: { baseUrl, model: "image.answer" },
+    });
+    const answeredTokens = new Set<string>();
+    const answerPendingTokens = async () => {
+      await vi.waitFor(() => {
+        for (const request of harness.tokenRequests()) {
+          if (answeredTokens.has(request.id)) continue;
+          answeredTokens.add(request.id);
+          harness.dispatch({ id: request.id, type: "token", accessToken: "fresh-token" });
+        }
+      });
+    };
+
+    const conversationId = "iv-rehearsal-interrupted";
+    harness.dispatch({
+      id: "new-interrupted",
+      type: "interview-new-conversation",
+      conversationId,
+      role: "rehearsal",
+    });
+    // 等到回复确实已经在朗读（有增量帧），再打断：这才是用户遇到的「读了一半被打断」。
+    await vi.waitFor(async () => {
+      await answerPendingTokens();
+      expect(harness.frames.some((frame) => frame.type === "tts-speak" && !frame.final)).toBe(true);
+    });
+
+    harness.dispatch({
+      id: "clear-interrupted",
+      type: "interview-clear-conversation",
+      conversationId,
+      role: "rehearsal",
+    });
+
+    const abortedFrames = () =>
+      harness.frames.filter(
+        (frame): frame is Extract<AgentFrame, { type: "tts-speak" }> =>
+          frame.type === "tts-speak" && frame.aborted === true,
+      );
+    await vi.waitFor(() => expect(abortedFrames()).toHaveLength(1));
+    // 中止收口只关流：不带文本尾巴，且必须指向同一条消息流。
+    expect(abortedFrames()[0]).toMatchObject({
+      conversationId,
+      delta: "",
+      final: true,
+      aborted: true,
+    });
     host.dispose();
   });
 

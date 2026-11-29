@@ -143,7 +143,9 @@ export interface TtsSettingsPatch {
  *
  * - `sequence` 在同一 `messageId` 内从 0 递增；
  * - 首版可以只在文本结算时发一条 `{ delta: 全文, final: true }`，之后改逐帧不需要改协议；
- * - `conversationId` 由 agent 在落账处提供，desktop 用它做取消分代与音频帧归属。
+ * - `conversationId` 由 agent 在落账处提供，desktop 用它做取消分代与音频帧归属；
+ * - `aborted` 只出现在 `final` 帧：该条回复的 Turn 中止或失败，桌面必须丢弃未合成
+ *   文本与已排队音频，不能像正常收口那样把缓冲尾巴合成出来。
  */
 export interface TtsSpeakIntent {
   readonly conversationId: string;
@@ -151,6 +153,7 @@ export interface TtsSpeakIntent {
   readonly sequence: number;
   readonly delta: string;
   readonly final: boolean;
+  readonly aborted?: boolean;
 }
 
 /** 渲染层手动朗读：不绑定会话生命周期，取消时按全局停止处理。 */

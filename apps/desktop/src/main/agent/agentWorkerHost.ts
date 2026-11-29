@@ -244,7 +244,14 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
     if (frame.type === "tts-speak") {
       const { conversationId, messageId, sequence, delta, final } = frame;
       for (const listener of this.ttsSpeakListeners) {
-        listener({ conversationId, messageId, sequence, delta, final });
+        listener({
+          conversationId,
+          messageId,
+          sequence,
+          delta,
+          final,
+          ...(frame.aborted === true ? { aborted: true } : {}),
+        });
       }
       return;
     }

@@ -32,7 +32,11 @@ import { InterviewRuntime } from "./interview/runtime";
 import { InterviewProfileReviewRequests } from "./interview/tools/profileReviewRequests";
 import { createInterviewProfileReviewTool } from "./interview/tools/profileReviewTool";
 import type { RecognizerSource } from "./interview/transcription/local/recognizerPort";
-import { rehearsalSpeechDelta, rehearsalSpeechFinal } from "./interview/tts/rehearsalSpeech";
+import {
+  rehearsalSpeechClose,
+  rehearsalSpeechDelta,
+  rehearsalSpeechFinal,
+} from "./interview/tts/rehearsalSpeech";
 import type { TenVadSource } from "./interview/vad/tenVadEngine";
 import { toInterviewWorkerEvent } from "./interview/workerProjection";
 import type { AgentCommand, AgentFrame } from "./worker/protocol";
@@ -251,12 +255,13 @@ export function startAgentHost({
       emitTtsSpeak(rehearsalSpeechFinal(conversationId, message.id, sequence));
     },
     onTurnFinished: (conversationId, outcome) => {
-      // 中止/失败不会走 onAssistantReply，仍要给已开的朗读流补 final，否则桌面
-      // 的 utterance 会挂在 auto map 里永不关闭。
+      // 中止/失败不会走 onAssistantReply，仍要给已开的朗读流收口，否则桌面
+      // 的 utterance 会挂在 auto map 里永不关闭；但只能丢弃缓冲，不能 flush
+      // 尾巴——否则被打断那半句还会被合成出来读给用户。
       const byMessage = ttsSequences.get(conversationId);
       if (byMessage !== undefined) {
         for (const [messageId, sequence] of byMessage) {
-          emitTtsSpeak(rehearsalSpeechFinal(conversationId, messageId, sequence));
+          emitTtsSpeak(rehearsalSpeechClose(conversationId, messageId, sequence, outcome));
         }
         ttsSequences.delete(conversationId);
       }
