@@ -184,7 +184,8 @@ describe("interview onboarding panel", () => {
     const secondProject = checkboxes[1];
     if (!secondProject) throw new Error("second project checkbox missing");
     fireEvent.click(secondProject);
-    await waitFor(() => expect(secondProject).not.toBeChecked());
+    // 不持有点击前的节点引用：effect/重渲染可能替换节点，轮询时重新查询。
+    await waitFor(() => expect(screen.getAllByRole("checkbox")[1]).not.toBeChecked());
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
 
     await waitFor(() =>

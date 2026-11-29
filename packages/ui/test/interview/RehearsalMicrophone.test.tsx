@@ -181,7 +181,8 @@ describe("rehearsal microphone", () => {
     (await screen.findByRole("button", { name: "新建对话" })).click();
     expect(onNewConversation).toHaveBeenCalledOnce();
 
-    screen.getByRole("button", { name: "清空对话历史" }).click();
+    // 开场消息加载后按钮名才从「暂无可清空的对话」变回「清空对话历史」。
+    (await screen.findByRole("button", { name: "清空对话历史" })).click();
     await waitFor(() =>
       expect(bridge.clearInterviewConversation).toHaveBeenCalledWith(
         ActiveInterviewConversationId,

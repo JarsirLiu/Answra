@@ -5,7 +5,7 @@ import type {
   InterviewResumeImportRequest,
 } from "@answra/shared";
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { InterviewOnboardingProjectsStep } from "./steps/InterviewOnboardingProjectsStep";
@@ -45,8 +45,25 @@ export function InterviewOnboardingPanel({
   const [pasteText, setPasteText] = useState("");
   const [selected, setSelected] = useState<Set<string>>(() => new Set(state.selectedProjectIds));
   const [targetRole, setTargetRole] = useState(state.targetRole);
+  // 挂载时 useState 已用同一份 props 初始化；只在 props 真正变化时同步，
+  // 避免迟到的 passive effect 把用户刚改过的本地选择写回旧值。
+  const syncedRef = useRef({
+    selectedProjectIds: state.selectedProjectIds,
+    targetRole: state.targetRole,
+  });
 
   useEffect(() => {
+    const synced = syncedRef.current;
+    if (
+      synced.selectedProjectIds === state.selectedProjectIds &&
+      synced.targetRole === state.targetRole
+    ) {
+      return;
+    }
+    syncedRef.current = {
+      selectedProjectIds: state.selectedProjectIds,
+      targetRole: state.targetRole,
+    };
     setSelected(new Set(state.selectedProjectIds));
     setTargetRole(state.targetRole);
   }, [state.selectedProjectIds, state.targetRole]);
