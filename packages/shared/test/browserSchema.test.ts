@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { normalizeBrowserUrl, parseBrowserUrl } from "../src/channels/browser";
+import {
+  BROWSER_SEARCH_BASE_URL,
+  normalizeBrowserUrl,
+  parseBrowserUrl,
+  resolveBrowserAddress,
+} from "../src/channels/browser";
 import {
   BROWSER_SNAPSHOT_ELEMENT_MAX_COUNT,
   BROWSER_SNAPSHOT_TEXT_MAX_CHARS,
@@ -110,5 +115,23 @@ describe("browser address normalization", () => {
     expect(normalizeBrowserUrl("user:pass@example.com")).toBeUndefined();
     expect(normalizeBrowserUrl("今天天气怎么样")).toBeUndefined();
     expect(normalizeBrowserUrl("   ")).toBeUndefined();
+  });
+
+  it("routes non-URL address-bar input to the fixed Bing search endpoint", () => {
+    expect(resolveBrowserAddress("今天天气怎么样")).toBe(
+      `${BROWSER_SEARCH_BASE_URL}${encodeURIComponent("今天天气怎么样")}`,
+    );
+    expect(resolveBrowserAddress("web components")).toBe(
+      `${BROWSER_SEARCH_BASE_URL}web%20components`,
+    );
+    expect(resolveBrowserAddress("example.com")).toBe("https://example.com");
+    expect(resolveBrowserAddress("localhost:5173")).toBe("http://localhost:5173");
+  });
+
+  it("never turns an explicit non-network protocol into a search query", () => {
+    expect(resolveBrowserAddress("javascript:alert(1)")).toBeUndefined();
+    expect(resolveBrowserAddress("data:text/html,x")).toBeUndefined();
+    expect(resolveBrowserAddress("user:pass@example.com")).toBeUndefined();
+    expect(resolveBrowserAddress("   ")).toBeUndefined();
   });
 });

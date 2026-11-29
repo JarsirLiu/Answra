@@ -1,0 +1,67 @@
+# Note：浏览器外壳改为完整浏览器布局并接入必应搜索
+
+状态：已实施
+
+## 问题
+
+修复外壳宽度与默认菜单后，浏览器仍不像用户能正常使用的浏览器：
+
+- 页签只是两个并列按钮，没有 favicon、页签形状与「活动页签接入工具栏」的视觉，用户觉得「很难看」。
+- 工具栏极简，没有普通浏览器的「后退 / 前进 / 刷新 + 搜索或输入 Web 地址」omnibox 语义。
+- 新标签页是一张纯白 `about:blank`，没有搜索框和常用站点，用户不知道能干什么。
+- 地址栏只认网址；输入「今天天气怎么样」这类搜索词被静默拒绝。
+
+用户给出目标布局（Edge/Chrome 风格），并明确两项选择：搜索默认走**必应**、**不显示书签栏**（项目也不导入真实 Chrome 收藏夹）。本 Note 记录这次 UI 与搜索入口的决策。
+
+## 涉及范围
+
+- 代码/模块：
+  - `packages/shared/src/channels/browser.ts`：页签条高度由 32 调为 40；新增 `BROWSER_SEARCH_BASE_URL` 与 `resolveBrowserAddress`；保留 `parseBrowserUrl` 作为 IPC/导航的安全校验。
+  - `apps/desktop/src/main/browser/session/newTabPage.ts`（新增）：内置新标签页的 data URL，含 Bing 搜索表单与静态常用站点，无脚本、无本地数据读取。
+  - `apps/desktop/src/main/browser/session/browserSession.ts`：无地址新标签页加载内置页；地址栏/页签/快照中的内置页 URL 显示为空串。
+  - `packages/ui/src/surfaces/BrowserWindowApp.tsx`：页签首字图标、真实页签 DOM、导航键 + 带搜索图标的 omnibox，提交时走 `resolveBrowserAddress`。
+  - `packages/ui/src/surfaces/BrowserWindow.css`、`packages/ui/src/styles/tokens.css`：页签形状、 omnibox 胶囊与圆角令牌。
+  - `packages/shared/test/browserSchema.test.ts`、`packages/ui/test/BrowserWindowApp.test.tsx`、`apps/desktop/test/browserSession.test.ts`、`apps/desktop/test/browserWindowController.test.ts`：搜索路由、新标签页加载与事实显示。
+- 不触及：窗口所有权、`WebContentsView` 载体、CDP 绑定、快照 schema、IPC 频道、Agent 工具与领域、preload 方法；不升级 Electron。
+
+## 影响表面
+
+- **用户行为**：打开浏览器即看到带 Bing 搜索框的新标签页；地址栏输入搜索词会打开必应结果页，输入裸域名或 `localhost:3000` 仍走网址导航；页签有首字 favicon、标题省略、关闭按钮与活动态。
+- **隐私**：搜索词只发往 `www.bing.com`，不扩散到其他第三方；新标签页站点入口是静态链接，不读取用户 Chrome 收藏夹、cookie 或历史。
+- **几何**：页签条 40px + 工具栏 48px，原生 `WebContentsView` 仍按同一个 `BROWSER_CHROME_HEIGHT` 从 88px 开始布局，resize/全屏路径不变。
+- **不触及**：浏览器仍不是 Agent 工具，不产生 tool-call 条目；不给 renderer 页面正文；书签栏按用户选择隐藏。
+
+## 决定
+
+1. 搜索固定为必应，域名写死在 shared 常量里；地址栏与新标签页共用同一目标，避免两套搜索配置漂移。
+2. 地址栏解析分两层：`resolveBrowserAddress` 负责把用户输入解析成完整 URL（网址或搜索），`parseBrowserUrl` 继续作为 IPC 与导航的唯一安全校验；显式非 http(s) 协议、凭据与空输入仍拒绝。
+3. 新标签页是 `data:` URL 的静态 HTML，不新增打包资源、不引入脚本；这样 guest 生命周期最简单，也避免为「起始页」单独建频道。
+4. 新标签页的 URL 在地址栏、页签与快照里统一显示为空串，避免把 data URL 泄漏给模型或展示给用户。
+5. 页签 favicon 用标题首字，不做网络 favicon 抓取：抓 favicon 会把用户访问过的域名发给第三方，与隐私边界冲突。
+6. 不显示书签栏；用户明确选择隐藏，且导入 Chrome 收藏夹本来就与项目边界冲突。
+7. 不引入 ZCode 的 `<webview>`：它的 guest claim/release/rebind 是已记录的事故源，本仓库仍用 `WebContentsView`。
+
+## 曾考虑的替代方案
+
+- **地址栏搜索走 `@answra/agent` 的 WebSearch 工具**：舍弃。那是 CLI coding 的 HTTP 搜索工具，返回文本结果而非浏览器页面；用户在浏览器地址栏搜索应留在浏览器里。
+- **新标签页用本地 HTML 文件 + `file://`**：舍弃。需要新增打包资源与路径注入；data URL 同样能承载静态表单与链接，且不碰文件系统。
+- **抓取站点 favicon（如 `google.com/s2/favicons`）**：舍弃。会把用户访问过的域名发给第三方；首字图标零网络开销。
+- **ZCode 的 React DOM `<webview>` 方案**：舍弃。本仓库明确不用 `<webview>`，且原生 view 才能保证页面与 Agent CDP 的单一所有权。
+- **把搜索词直接交给模型或 agent 决定引擎**：舍弃。多一次模型往返且引入不确定性；用户已指定引擎。
+
+## 后果与防回退
+
+- 搜索引擎常量只有一处：将来换引擎必须改 `BROWSER_SEARCH_BASE_URL` 与新标签页 HTML 的 `action`，并同步更新 Note；不能让两处各写各的。
+- `resolveBrowserAddress` 现在会把无协议文本变成搜索 URL，因此「地址栏输入被拒绝」只保留给显式非网络协议与凭据；任何把 `parseBrowserUrl` 当作「用户输入合法性」判断的地方都要重新审视，真正的安全门是 `parseBrowserUrl` 对最终 URL 的校验。
+- data URL 新标签页没有脚本，不能承载「添加快捷方式」等交互；若将来要可编辑快捷入口，必须另立 Note 并加持久化契约，不能偷偷塞脚本进页面。
+- 页签条高度进入 shared 常量后，DOM 高度与原生 bounds 必须同时改；只改 CSS 会让页面区域被多盖或少留 8px。
+- 不导入 Chrome 收藏夹是有意边界；不要为了「像截图」加书签栏又从浏览器配置里读数据。
+
+## 验证
+
+- 自动化：
+  - `packages/shared/test/browserSchema.test.ts`：搜索词 → 必应 URL、裸域名/本机地址仍走网址、非网络协议与凭据仍拒绝。
+  - `packages/ui/test/BrowserWindowApp.test.tsx`：地址栏占位文案「搜索或输入 Web 地址」、搜索词经 bridge 导航到 Bing URL；原有导航/标签/全屏断言保持通过。
+  - `apps/desktop/test/browserSession.test.ts`：新标签页加载 data URL、URL 事实为空、bounds 随 shared 高度；`browserWindowController.test.ts`：非网络地址仍被拒绝。
+  - 全量测试、`pnpm tokens:check`、`pnpm architecture:check`、`pnpm notes:check --warn` 通过。
+- 实机（Windows 11 + Electron 35.0.0）：待用户重启 dev 后核对——新标签页出现搜索框与快捷入口，输入「今天天气怎么样」回车能看到必应结果页，页签形状与地址栏符合预期；异常记录在本小节后随修复更新。

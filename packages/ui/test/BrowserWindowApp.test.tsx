@@ -106,6 +106,20 @@ describe("browser window app", () => {
     expect(screen.getByRole("status")).toHaveTextContent("加载失败");
   });
 
+  it("routes search words to the fixed search endpoint and shows a browser-style placeholder", () => {
+    const { bridge } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+
+    const address = screen.getByRole("textbox", { name: "地址栏" });
+    expect(address).toHaveAttribute("placeholder", "搜索或输入 Web 地址");
+
+    fireEvent.change(address, { target: { value: "今天天气怎么样" } });
+    fireEvent.submit(address.closest("form") as HTMLFormElement);
+    expect(bridge.navigateBrowser).toHaveBeenCalledWith(
+      `https://www.bing.com/search?q=${encodeURIComponent("今天天气怎么样")}`,
+    );
+  });
+
   it("toggles fullscreen and reports stealth refusal", async () => {
     const { bridge, emit } = createBridge();
     render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);

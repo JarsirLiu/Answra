@@ -179,6 +179,8 @@ describe("browser window controller", () => {
   it("rejects non-network addresses and publishes navigation facts", () => {
     const controller = createBrowserWindowController(createHost());
     controller.open();
+    // 打开窗口会先加载内置新标签页，清掉这次内部导航再看用户输入是否被拒绝。
+    mocks.view.webContents.loadURL.mockClear();
 
     controller.navigate("javascript:alert(1)");
     expect(mocks.view.webContents.loadURL).not.toHaveBeenCalled();

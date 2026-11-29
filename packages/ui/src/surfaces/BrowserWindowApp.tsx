@@ -6,8 +6,18 @@ import {
   type BrowserTabsState,
   type BrowserWindowState,
   type DesktopBridge,
+  resolveBrowserAddress,
 } from "@answra/shared";
-import { ArrowLeft, ArrowRight, Maximize2, Minimize2, Plus, RotateCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Maximize2,
+  Minimize2,
+  Plus,
+  RotateCw,
+  Search,
+  X,
+} from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { IconButton } from "../components/controls/IconButton";
 import { SurfaceButton } from "../components/controls/SurfaceButton";
@@ -24,7 +34,15 @@ function tabLabel(tab: BrowserTabSummary): string {
   return tab.title.trim() || tab.url || "新标签页";
 }
 
-/** 浏览器浮窗的工具栏渲染器：原生 WebContentsView 占据下方区域，这里只画标签条与控件。 */
+/** 没有站点 favicon 契约时，用标题首字做一个稳定的页签图标。 */
+function tabGlyph(tab: BrowserTabSummary): string {
+  return tabLabel(tab).trim().charAt(0).toUpperCase();
+}
+
+/**
+ * 浏览器浮窗的工具栏渲染器：原生 WebContentsView 占据下方区域，这里只画标签条与控件。
+ * 布局参考普通浏览器：页签条 → 导航键 + 地址栏 → 页面区域。
+ */
 export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
   const platform = bridge ?? (globalThis as { answra?: DesktopBridge }).answra;
   const [state, setState] = useState<BrowserWindowState | null>(null);
@@ -50,7 +68,9 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const trimmed = address.trim();
-    if (trimmed) platform?.navigateBrowser?.(trimmed);
+    if (!trimmed) return;
+    const resolved = resolveBrowserAddress(trimmed);
+    if (resolved) platform?.navigateBrowser?.(resolved);
   }
 
   async function toggleFullscreen(): Promise<void> {
@@ -81,6 +101,9 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
                   title={tab.url || label}
                   variant="quiet"
                 >
+                  <span aria-hidden="true" className="browser-tab-favicon">
+                    {tabGlyph(tab)}
+                  </span>
                   <span className="browser-tab-label">{label}</span>
                 </SurfaceButton>
                 <IconButton
@@ -104,42 +127,40 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
         />
       </nav>
       <form className="browser-toolbar" onSubmit={submit}>
-        <IconButton
-          icon={ArrowLeft}
-          label="后退"
-          onClick={() => platform?.browserBack?.()}
-          size="sm"
-          variant="quiet"
-        />
-        <IconButton
-          icon={ArrowRight}
-          label="前进"
-          onClick={() => platform?.browserForward?.()}
-          size="sm"
-          variant="quiet"
-        />
-        <IconButton
-          icon={RotateCw}
-          label="刷新"
-          onClick={() => platform?.browserReload?.()}
-          size="sm"
-          variant="quiet"
-        />
-        <IconButton
-          icon={state?.fullscreen ? Minimize2 : Maximize2}
-          label={state?.fullscreen ? "退出全屏" : "进入全屏"}
-          onClick={() => void toggleFullscreen()}
-          size="sm"
-          variant="quiet"
-        />
-        <input
-          aria-label="地址栏"
-          className="browser-address surface-interactive"
-          onChange={(event) => setAddress(event.target.value)}
-          placeholder="输入网址"
-          spellCheck={false}
-          value={address}
-        />
+        <div className="browser-nav-buttons">
+          <IconButton
+            icon={ArrowLeft}
+            label="后退"
+            onClick={() => platform?.browserBack?.()}
+            size="sm"
+            variant="quiet"
+          />
+          <IconButton
+            icon={ArrowRight}
+            label="前进"
+            onClick={() => platform?.browserForward?.()}
+            size="sm"
+            variant="quiet"
+          />
+          <IconButton
+            icon={RotateCw}
+            label="刷新"
+            onClick={() => platform?.browserReload?.()}
+            size="sm"
+            variant="quiet"
+          />
+        </div>
+        <div className="browser-omnibox">
+          <Search aria-hidden="true" className="browser-omnibox-icon" size={14} strokeWidth={1.8} />
+          <input
+            aria-label="地址栏"
+            className="browser-address"
+            onChange={(event) => setAddress(event.target.value)}
+            placeholder="搜索或输入 Web 地址"
+            spellCheck={false}
+            value={address}
+          />
+        </div>
         {fullscreenBlocked ? (
           <span className="browser-error" role="status">
             隐身模式不支持全屏
@@ -149,6 +170,13 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
             加载失败
           </span>
         ) : null}
+        <IconButton
+          icon={state?.fullscreen ? Minimize2 : Maximize2}
+          label={state?.fullscreen ? "退出全屏" : "进入全屏"}
+          onClick={() => void toggleFullscreen()}
+          size="sm"
+          variant="quiet"
+        />
         <IconButton
           icon={X}
           label="关闭浏览器面板"

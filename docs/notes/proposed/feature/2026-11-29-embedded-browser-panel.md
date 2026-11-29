@@ -10,6 +10,8 @@
 
 四次修订（2026-11-29）：实机发现浏览器外壳只占左上角约 500px、顶部露出 Electron 默认菜单、地址栏拒绝裸域名，已单独修复，见 [浏览器浮窗恢复为可用的普通窗口 UI](../../implemented/bug-fix/2026-11-29-browser-normal-window-ui.md)。载体、CDP 与 Agent 边界不变。
 
+五次修订（2026-11-29）：按用户给出的 Edge/Chrome 布局重做页签条、导航键 + 搜索/地址 omnibox 与内置新标签页，搜索固定必应、不显示书签栏，见 [浏览器外壳改为完整浏览器布局并接入必应搜索](../../implemented/feature/2026-11-29-browser-chrome-and-search.md)。
+
 ## 问题
 
 Answra 目前没有浏览器能力：桌面只有自己的 Electron 窗口（主浮窗、回复条、surface、截图框选），渲染页加载本地 renderer；`WebFetch` 只是 agent 进程里的 HTTP 请求，`WebSearch` 只返回搜索结果。用户希望有一个**独立的浏览器浮窗面板**，与对话面板并排：用户能像普通浏览器一样在里面浏览、登录、操作；AI 也能在同一个页面上读快照、点击、填写并执行受控命令。

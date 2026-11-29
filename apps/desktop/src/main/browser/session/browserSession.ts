@@ -24,6 +24,7 @@ import {
 import { type BrowserWindow, WebContentsView } from "electron";
 import { type BrowserCdpBinding, createBrowserCdpBinding } from "../cdp/browserCdpBinding";
 import { READ_PAGE_PROBE_SCRIPT } from "../cdp/readPageProbeScript";
+import { BROWSER_NEW_TAB_URL, displayBrowserUrl } from "./newTabPage";
 
 const BROWSER_PARTITION = "persist:answra-browser";
 /** Chromium 的 `did-fail-load` 用 -3 表示主动取消，不算导航失败。 */
@@ -174,7 +175,7 @@ export function createBrowserSession(
     entries.set(tabId, entry);
     layout = result.tabs;
     mountActive();
-    if (url !== undefined) navigateIn(entry, url);
+    navigateIn(entry, url ?? BROWSER_NEW_TAB_URL);
     notify();
     return true;
   }
@@ -324,7 +325,7 @@ export function createBrowserSession(
       };
     }
     return {
-      url: contents.getURL(),
+      url: displayBrowserUrl(contents.getURL()),
       canGoBack: contents.canGoBack(),
       canGoForward: contents.canGoForward(),
       loading: entry.loading,
@@ -342,7 +343,7 @@ export function createBrowserSession(
       return {
         tabId: slot.tabId,
         title: entry?.title ?? "",
-        url: contents && !contents.isDestroyed() ? contents.getURL() : "",
+        url: contents && !contents.isDestroyed() ? displayBrowserUrl(contents.getURL()) : "",
         loading: entry?.loading ?? false,
         active: slot.tabId === activeId,
       };
@@ -358,7 +359,7 @@ export function createBrowserSession(
 
     const generation = entry.generation + 1;
     entry.generation = generation;
-    const url = contents.getURL();
+    const url = displayBrowserUrl(contents.getURL());
     const probe = await entry.cdp.evaluate(READ_PAGE_PROBE_SCRIPT);
     const built = buildBrowserPageSnapshot({ tabId: entry.tabId, generation, url, probe });
     if (!built.ok) throw new Error(`browser-snapshot-invalid: ${built.reason}`);

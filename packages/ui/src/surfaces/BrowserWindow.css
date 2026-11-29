@@ -1,5 +1,5 @@
-/* 浏览器浮窗工具栏：原生页面区域从 DOM chrome 下沿开始，DOM 不覆盖 WebContentsView。
-   标签条与工具栏同属顶部 chrome，总高由 shared 的 BROWSER_CHROME_HEIGHT 对齐原生 bounds。 */
+/* 浏览器浮窗外壳：顶部 DOM chrome 分「页签条 / 导航 + 地址栏」两行，
+   下方留给原生 WebContentsView。总高由 shared 的 BROWSER_CHROME_HEIGHT 对齐原生 bounds。 */
 .browser-window-root {
   box-sizing: border-box;
   display: flex;
@@ -9,17 +9,16 @@
   background: var(--panel);
 }
 
-/* 标签条用比工具栏略深的底色，像普通浏览器一样把「页签」和「地址栏」分成两层。 */
+/* 页签条与工具栏各占一行，活动页签下沿直接接到工具栏，像普通浏览器一样连成一体。 */
 .browser-tabstrip {
   box-sizing: border-box;
   display: flex;
   width: 100%;
   flex: none;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--space-1);
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-2);
   background: var(--panel);
-  border-bottom: 1px solid var(--glass-line-soft);
 }
 
 /* 标签条只在标签过多时横向滚动；新建按钮留在滚动区外，始终可点。 */
@@ -27,13 +26,13 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--space-1);
   overflow-x: auto;
   overflow-y: hidden;
 }
 
-/* 标签条自身不显示滚动条：32px 高度里出现轨道会压掉标签命中区。 */
+/* 标签条自身不显示滚动条：40px 高度里出现轨道会压掉标签命中区。 */
 .browser-tabs::-webkit-scrollbar {
   display: none;
 }
@@ -42,43 +41,60 @@
 .browser-tab {
   box-sizing: border-box;
   display: flex;
+  height: 100%;
   flex: 0 1 auto;
   min-width: calc(var(--space-6) * 2);
   max-width: var(--browser-tab-max-w);
   align-items: center;
   gap: calc(var(--space-1) / 2);
-  padding: 0 calc(var(--space-1) / 2);
-  border-radius: var(--ctl-radius);
-}
-
-/* 标题超长时只省略标题，不能把关闭按钮挤出标签外。 */
-.browser-tab-select {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 100%;
-  justify-content: flex-start;
-  overflow: hidden;
-  text-align: left;
-}
-
-.browser-tab-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--glass-line-soft);
+  border-bottom: 0;
+  border-radius: var(--ctl-radius) var(--ctl-radius) 0 0;
+  background: var(--panel);
 }
 
 .browser-tab:hover {
   background: var(--hover);
 }
 
-/* 活动标签用不透明纸色和顶部分隔线模拟浏览器页签；非活动标签保持透明。 */
+.browser-tab-select {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  overflow: hidden;
+  text-align: left;
+}
+
+/* 活动页签用不透明纸色，与下方工具栏连成一片；非活动页签保持面板底色。 */
 .browser-tab[data-active="true"] {
+  border-color: var(--glass-line);
   background: var(--paper);
-  box-shadow: inset 0 1px 0 var(--glass-line-soft);
 }
 
 .browser-tab[data-active="true"] .browser-tab-select {
   color: var(--ink);
+}
+
+.browser-tab-favicon {
+  display: grid;
+  flex: none;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  place-items: center;
+  border-radius: var(--ctl-radius-sm);
+  color: var(--ink);
+  background: var(--field);
+  font-size: var(--control-font-xs);
+  line-height: 1;
+}
+
+.browser-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .browser-toolbar {
@@ -94,27 +110,52 @@
   border-bottom: 1px solid var(--glass-line);
 }
 
-/* 地址栏用胶囊形状，宽度随窗口铺满；聚焦时用主题描边而不是外发光。 */
-.browser-address {
+.browser-nav-buttons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* 地址栏胶囊：搜索图标固定在左侧，输入框占满剩余宽度。 */
+.browser-omnibox {
   box-sizing: border-box;
-  height: var(--ctl-h);
+  display: flex;
+  height: var(--control-h-lg);
   flex: 1;
   min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
   padding: 0 var(--space-3);
   border: 1px solid var(--glass-line);
   border-radius: var(--ctl-radius-pill);
-  color: var(--ink);
   background: var(--field);
+}
+
+.browser-omnibox:focus-within {
+  border-color: var(--focus-ring);
+  background: var(--paper);
+}
+
+.browser-omnibox-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.browser-address {
+  box-sizing: border-box;
+  height: 100%;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  color: var(--ink);
+  background: transparent;
   font-size: var(--control-font-md);
 }
 
 .browser-address::placeholder {
   color: var(--muted);
-}
-
-.browser-address:focus {
-  border-color: var(--focus-ring);
-  background: var(--paper);
 }
 
 .browser-error {

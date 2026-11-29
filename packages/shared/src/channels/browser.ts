@@ -4,11 +4,13 @@ import type { BrowserTabId } from "../schema/browser";
 /** Toolbar height in CSS pixels; the native WebContentsView bounds use the same value. */
 export const BROWSER_TOOLBAR_HEIGHT = 48;
 /** Tab strip height in CSS pixels; the strip sits above the toolbar in the same DOM chrome. */
-export const BROWSER_TABSTRIP_HEIGHT = 32;
+export const BROWSER_TABSTRIP_HEIGHT = 40;
 /** Total DOM chrome height: the native WebContentsView starts below tab strip plus toolbar. */
 export const BROWSER_CHROME_HEIGHT = BROWSER_TABSTRIP_HEIGHT + BROWSER_TOOLBAR_HEIGHT;
 /** Maximum accepted address-bar input length in characters. */
 export const BROWSER_URL_MAX_LENGTH = 2_048;
+/** 地址栏与新标签页共用的搜索端点；搜索词只发往这里，不扩散到其他第三方。 */
+export const BROWSER_SEARCH_BASE_URL = "https://www.bing.com/search?q=";
 
 export const BrowserChannels = {
   /** 主窗口渲染器请求打开或聚焦浏览器浮窗。 */
@@ -105,6 +107,21 @@ export function normalizeBrowserUrl(raw: string): string | undefined {
 /** IPC 与导航的统一校验入口；返回的总是可直接 loadURL 的完整地址。 */
 export function parseBrowserUrl(raw: string): string | undefined {
   return normalizeBrowserUrl(raw);
+}
+
+/**
+ * 地址栏输入解析：能识别为网址时补全协议并校验，否则当作搜索词走固定引擎。
+ * 仍拒绝任何非 http(s) 协议与凭据，避免把地址栏变成任意协议入口。
+ */
+export function resolveBrowserAddress(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > BROWSER_URL_MAX_LENGTH) return undefined;
+  const url = normalizeBrowserUrl(trimmed);
+  if (url !== undefined) return url;
+  if (EXPLICIT_SCHEME_PATTERN.test(trimmed) || /^[a-z][a-z0-9+.-]*:/i.test(trimmed))
+    return undefined;
+  if (/[\\@]/.test(trimmed)) return undefined;
+  return `${BROWSER_SEARCH_BASE_URL}${encodeURIComponent(trimmed)}`;
 }
 
 export interface BrowserChannelMap {

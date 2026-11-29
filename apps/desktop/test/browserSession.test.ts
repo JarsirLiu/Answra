@@ -33,6 +33,7 @@ vi.mock("electron", () => ({
 }));
 
 import { createBrowserSession } from "../src/main/browser/session/browserSession";
+import { BROWSER_NEW_TAB_URL } from "../src/main/browser/session/newTabPage";
 
 function createView(initialUrl = "https://a.test/") {
   const listeners = new Map<string, ((...args: unknown[]) => void)[]>();
@@ -103,6 +104,7 @@ function setup(viewCount = 1) {
   const session = createBrowserSession(window, host);
   session.setContentBounds({ width: 1_000, height: 700 });
   session.ensureTab();
+  views[0]?.emit("did-finish-load");
   return { session, host, window, views };
 }
 
@@ -111,10 +113,11 @@ describe("browser session", () => {
     mocks.views.length = 0;
   });
 
-  it("creates one blank tab, mounts it and applies toolbar bounds", () => {
+  it("creates one new-tab page, mounts it and applies toolbar bounds", () => {
     const { session, host, window, views } = setup();
 
     expect(window.contentView.addChildView).toHaveBeenCalledWith(views[0]?.view);
+    expect(views[0]?.contents.loadURL).toHaveBeenCalledWith(BROWSER_NEW_TAB_URL);
     expect(views[0]?.view.setBounds).toHaveBeenCalledWith({
       x: 0,
       y: BROWSER_CHROME_HEIGHT,
@@ -123,8 +126,9 @@ describe("browser session", () => {
     });
     expect(session.getTabsState()).toMatchObject({
       activeTabId: "tab_1",
-      tabs: [{ tabId: "tab_1", url: "https://a0.test/", active: true, loading: false }],
+      tabs: [{ tabId: "tab_1", url: "", active: true, loading: false }],
     });
+    expect(session.getActiveFacts()?.url).toBe("");
     expect(host.onChanged).toHaveBeenCalled();
     expect(host.onEmpty).not.toHaveBeenCalled();
   });
@@ -160,7 +164,7 @@ describe("browser session", () => {
 
     expect(window.contentView.removeChildView).toHaveBeenLastCalledWith(views[1]?.view);
     expect(window.contentView.addChildView).toHaveBeenLastCalledWith(views[0]?.view);
-    expect(session.getActiveFacts()?.url).toBe("https://a0.test/");
+    expect(session.getActiveFacts()?.url).toBe("");
   });
 
   it("closes tabs, closes their pages and hides on the last one", () => {
@@ -224,10 +228,7 @@ describe("browser session", () => {
     expect(session.getTabsState()?.tabs).toHaveLength(1);
 
     expect(handler({ url: "https://popup.test/" })).toEqual({ action: "deny" });
-    expect(session.getTabsState()?.tabs.map((tab) => tab.url)).toEqual([
-      "https://a0.test/",
-      "https://popup.test/",
-    ]);
+    expect(session.getTabsState()?.tabs.map((tab) => tab.url)).toEqual(["", "https://popup.test/"]);
   });
 
   it("builds a bounded snapshot with a per-tab generation", async () => {
@@ -238,7 +239,7 @@ describe("browser session", () => {
 
     expect(first).toMatchObject({
       tabId: "tab_1",
-      url: "https://a0.test/",
+      url: "",
       title: "页面",
       text: "正文",
       generation: 1,
