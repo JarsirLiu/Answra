@@ -118,6 +118,7 @@ const bridge: DesktopBridge = {
   browserReload: () => {
     ipcRenderer.send(BrowserChannels.Reload);
   },
+  toggleBrowserFullscreen: () => ipcRenderer.invoke(BrowserChannels.Fullscreen),
   showSurface: (presetId: SurfacePresetId) =>
     ipcRenderer.invoke(SurfaceChannels.Show, { presetId }),
   onSurfaceState: (listener: (state: SurfaceWindowState) => void) => {

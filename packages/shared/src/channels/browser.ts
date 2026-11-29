@@ -20,6 +20,8 @@ export const BrowserChannels = {
   Forward: "answra:browser:forward",
   /** 浏览器浮窗渲染器请求刷新。 */
   Reload: "answra:browser:reload",
+  /** 浏览器浮窗渲染器请求切换遮蔽式全屏；隐身模式下主进程拒绝。 */
+  Fullscreen: "answra:browser:fullscreen",
   /** 主进程把当前页面事实推给浏览器浮窗渲染器。 */
   State: "answra:browser:state",
 } as const;
@@ -31,6 +33,8 @@ export interface BrowserWindowState {
   canGoBack: boolean;
   canGoForward: boolean;
   loading: boolean;
+  /** 当前窗口是否处于遮蔽式全屏；由主进程窗口事件同步。 */
+  fullscreen: boolean;
   /** 稳定错误码；导航失败时由主进程写入。 */
   error?: "navigation-failed";
 }
@@ -54,5 +58,9 @@ export interface BrowserChannelMap {
   [BrowserChannels.Back]: { request: undefined; response: undefined };
   [BrowserChannels.Forward]: { request: undefined; response: undefined };
   [BrowserChannels.Reload]: { request: undefined; response: undefined };
+  [BrowserChannels.Fullscreen]: {
+    request: undefined;
+    response: { fullscreen: boolean; blocked: boolean };
+  };
   [BrowserChannels.State]: { request: BrowserWindowState; response: undefined };
 }

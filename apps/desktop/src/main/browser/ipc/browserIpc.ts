@@ -12,7 +12,8 @@ import {
   navigateBrowser,
   openBrowserWindow,
   sendBrowserState,
-} from "../window";
+  toggleBrowserFullscreen,
+} from "../../window";
 
 export function registerBrowserIpc(): void {
   ipcMain.handle(BrowserChannels.Open, (event) => {
@@ -48,6 +49,11 @@ export function registerBrowserIpc(): void {
   ipcMain.on(BrowserChannels.Reload, (event) => {
     if (!isBrowserWindowFromSender(event)) return;
     browserReload();
+  });
+
+  ipcMain.handle(BrowserChannels.Fullscreen, (event) => {
+    if (!isBrowserWindowFromSender(event)) throw new Error("非法调用");
+    return toggleBrowserFullscreen();
   });
 }
 

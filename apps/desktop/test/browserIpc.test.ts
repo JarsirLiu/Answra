@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, payload?: unknown) => unknown>(),
   openBrowserWindow: vi.fn(() => ({ opened: true })),
   navigateBrowser: vi.fn(),
+  toggleBrowserFullscreen: vi.fn(() => ({ fullscreen: true, blocked: false })),
 }));
 
 vi.mock("electron", () => ({
@@ -28,16 +29,18 @@ vi.mock("../src/main/window", () => ({
   browserBack: vi.fn(),
   browserForward: vi.fn(),
   browserReload: vi.fn(),
+  toggleBrowserFullscreen: mocks.toggleBrowserFullscreen,
   sendBrowserState: vi.fn(),
 }));
 
-import { registerBrowserIpc } from "../src/main/browser/browserIpc";
+import { registerBrowserIpc } from "../src/main/browser/ipc/browserIpc";
 
 describe("browser IPC", () => {
   beforeEach(() => {
     mocks.handlers.clear();
     mocks.openBrowserWindow.mockClear();
     mocks.navigateBrowser.mockClear();
+    mocks.toggleBrowserFullscreen.mockClear();
     registerBrowserIpc();
   });
 
@@ -57,5 +60,12 @@ describe("browser IPC", () => {
 
     navigate?.({ sender: "browser" }, { url: "https://example.com/" });
     expect(mocks.navigateBrowser).toHaveBeenCalledWith("https://example.com/");
+  });
+
+  it("allows only the browser window to toggle fullscreen", () => {
+    const fullscreen = mocks.handlers.get(BrowserChannels.Fullscreen);
+    expect(() => fullscreen?.({ sender: "main" })).toThrow("非法调用");
+    expect(fullscreen?.({ sender: "browser" })).toEqual({ fullscreen: true, blocked: false });
+    expect(mocks.toggleBrowserFullscreen).toHaveBeenCalledOnce();
   });
 });

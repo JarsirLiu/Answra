@@ -8,6 +8,7 @@ const state: BrowserWindowState = {
   canGoBack: true,
   canGoForward: false,
   loading: false,
+  fullscreen: false,
 };
 
 function createBridge() {
@@ -28,6 +29,7 @@ function createBridge() {
       browserForward: vi.fn(),
       browserReload: vi.fn(),
       closeBrowserWindow: vi.fn(),
+      toggleBrowserFullscreen: vi.fn(() => Promise.resolve({ fullscreen: false, blocked: false })),
     } satisfies Partial<DesktopBridge>,
     emit: (next: BrowserWindowState) => {
       act(() => listener?.(next));
@@ -66,5 +68,31 @@ describe("browser window app", () => {
 
     emit({ ...state, error: "navigation-failed" });
     expect(screen.getByRole("status")).toHaveTextContent("加载失败");
+  });
+
+  it("toggles fullscreen and reports stealth refusal", async () => {
+    const { bridge, emit } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+    emit(state);
+
+    fireEvent.click(screen.getByRole("button", { name: "进入全屏" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bridge.toggleBrowserFullscreen).toHaveBeenCalledOnce();
+
+    emit({ ...state, fullscreen: true });
+    fireEvent.click(screen.getByRole("button", { name: "退出全屏" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(bridge.toggleBrowserFullscreen).toHaveBeenCalledTimes(2);
+
+    bridge.toggleBrowserFullscreen.mockResolvedValueOnce({ fullscreen: false, blocked: true });
+    fireEvent.click(screen.getByRole("button", { name: "退出全屏" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("隐身模式不支持全屏");
   });
 });

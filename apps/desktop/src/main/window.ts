@@ -24,7 +24,7 @@ import {
 } from "@answra/shared";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { app, type BrowserWindow } from "electron";
-import { createBrowserWindowController } from "./browser/browserWindowController";
+import { createBrowserWindowController } from "./browser/window/browserWindowController";
 import { createMainWindowController } from "./mainWindowController";
 import { createReplyBarWindowController } from "./replyBarWindowController";
 import { createSurfaceService } from "./surface/surfaceService";
@@ -78,6 +78,7 @@ function ensureControllers(): void {
   browserController = createBrowserWindowController({
     registerWindowSurface,
     prepareWindowToShow,
+    isStealthEnabled,
   });
   stealthController = createWindowStealthController({
     getMainWindow: () => windowController.getWindow(),
@@ -293,6 +294,10 @@ export function browserForward(): void {
 export function browserReload(): void {
   ensureControllers();
   browserController.reload();
+}
+export function toggleBrowserFullscreen(): { fullscreen: boolean; blocked: boolean } {
+  ensureControllers();
+  return browserController.toggleFullScreen();
 }
 export function sendBrowserState(): void {
   ensureControllers();

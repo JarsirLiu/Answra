@@ -30,6 +30,8 @@ interface FakeWindow {
   getContentBounds: () => { x: number; y: number; width: number; height: number };
   isVisible: () => boolean;
   isDestroyed: () => boolean;
+  isFullScreen: () => boolean;
+  setFullScreen: ReturnType<typeof vi.fn>;
   show: ReturnType<typeof vi.fn>;
   focus: ReturnType<typeof vi.fn>;
   hide: ReturnType<typeof vi.fn>;
@@ -54,7 +56,7 @@ vi.mock("electron", () => ({
   }),
 }));
 
-import { createBrowserWindowController } from "../src/main/browser/browserWindowController";
+import { createBrowserWindowController } from "../src/main/browser/window/browserWindowController";
 
 function createView(): FakeView {
   const listeners = mocks.listeners;
@@ -79,6 +81,7 @@ function createView(): FakeView {
 
 function createWindow(): FakeWindow {
   let visible = false;
+  let fullscreen = false;
   const onceListeners = new Map<string, () => void>();
   return {
     webContents: { send: vi.fn() },
@@ -92,6 +95,10 @@ function createWindow(): FakeWindow {
     getContentBounds: () => ({ x: 0, y: 0, width: 1_000, height: 700 }),
     isVisible: () => visible,
     isDestroyed: () => false,
+    isFullScreen: () => fullscreen,
+    setFullScreen: vi.fn((value: boolean) => {
+      fullscreen = value;
+    }),
     show: vi.fn(() => {
       visible = true;
     }),
@@ -109,6 +116,7 @@ function createHost() {
   return {
     registerWindowSurface: vi.fn(),
     prepareWindowToShow: vi.fn(() => true),
+    isStealthEnabled: vi.fn(() => false),
   };
 }
 
@@ -192,5 +200,18 @@ describe("browser window controller", () => {
       BrowserChannels.State,
       expect.objectContaining({ url: "" }),
     );
+  });
+
+  it("refuses fullscreen under stealth and toggles in normal mode", () => {
+    const host = createHost();
+    const controller = createBrowserWindowController(host);
+    controller.open();
+
+    expect(controller.toggleFullScreen()).toEqual({ fullscreen: true, blocked: false });
+    expect(mocks.window.setFullScreen).toHaveBeenCalledWith(true);
+
+    host.isStealthEnabled.mockReturnValue(true);
+    expect(controller.toggleFullScreen()).toEqual({ fullscreen: true, blocked: true });
+    expect(mocks.window.setFullScreen).toHaveBeenCalledTimes(1);
   });
 });

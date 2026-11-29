@@ -4,6 +4,8 @@
 
 修订记录（2026-11-29）：初稿把浏览器动作写成「agent 声明工具、desktop 执行」，与 `AGENTS.md`「工具在 Agent 进程执行、desktop 不代执行或反向 RPC」冲突。本版改为「desktop 独立能力流 + agent 平级领域」：浏览器命令不是 Agent 工具，不写 tool-call/result 条目，不新增反向请求帧。依据是 [coding 免密钥网页搜索与抓取](../../implemented/feature/2026-11-28-coding-web-search-and-fetch.md) 的防回退条款与 [产品方向与 Agent 底座](../architecture/2026-10-20-product-direction-and-agent-foundation.md) 的 token-request 边界。
 
+二次修订（2026-11-29）：架构组织由「desktop/browser/ 平铺多文件」改为三层——`apps/agent/src/browser/` 平台无关核心 + 平级领域、`apps/desktop/src/main/browser/` 桌面薄适配、`packages/ui` 渲染，均按子目录聚合；核心不新增包，通过 `@answra/agent` 公开入口供 desktop 复用。窗口增加遮蔽式全屏，隐身模式下禁止进入全屏（隐身有自己的安全策略，两者互斥）。理由：浏览器是大模块，平铺散放不可维护；CDP 的协议/快照/状态机/权限是平台无关后端能力，不独属于桌面端，真正需要 Electron 的只有 attach/execute 那几行。
+
 ## 问题
 
 Answra 目前没有浏览器能力：桌面只有自己的 Electron 窗口（主浮窗、回复条、surface、截图框选），渲染页加载本地 renderer；`WebFetch` 只是 agent 进程里的 HTTP 请求，`WebSearch` 只返回搜索结果。用户希望有一个**独立的浏览器浮窗面板**，与对话面板并排：用户能像普通浏览器一样在里面浏览、登录、操作；AI 也能在同一个页面上读快照、点击、填写并执行受控命令。
@@ -15,7 +17,8 @@ Answra 目前没有浏览器能力：桌面只有自己的 Electron 窗口（主
 ## 涉及范围
 
 - 代码/模块：
-  - 新增 `apps/desktop/src/main/browser/`：`browserWindowController.ts`、`browserSession.ts`、`browserCdp.ts`、`browserTabState.ts`、`browserCommandRouter.ts`、`browserPermissionPolicy.ts`。
+  - `apps/agent/src/browser/`：平台无关核心与平级领域，按子目录聚合 `protocol/`（命令 DTO/白名单）、`snapshot/`（有界快照）、`action/`（动作校验）、`tabs/`（tab 状态机）、`permission/`（origin 权限）、`queue/`（串行队列）、`ports/`（执行端口）、`testing/`（fake），加领域 `agent.ts`/`prompt.ts`；不新增包，通过 `@answra/agent` 公开入口供 desktop 复用。
+  - `apps/desktop/src/main/browser/`：桌面薄适配，按子目录聚合 `window/`（BrowserWindow + WebContentsView）、`ipc/`（来源校验）、`activation/`（快捷键与全屏）、`cdp/`（实现 ports，绑 `webContents.debugger`）、`permission/`（确认卡通道）；这里保留唯一的 CDP 物理执行端，不在适配层复制核心逻辑。
   - `apps/desktop/src/main/windowSurfaceRegistry.ts`：新增 `WindowRole = "browser"` 及其策略；不改现有四类窗口。
   - `apps/desktop/src/main/ipc/`：按领域新增 browser handler，复用 `isWindowFromSender` 校验。
   - `packages/shared/src/channels/browser.ts`：频道常量与请求/响应映射；`packages/shared/src/channels.ts` 聚合。
@@ -34,16 +37,16 @@ Answra 目前没有浏览器能力：桌面只有自己的 Electron 窗口（主
 
 ## 影响表面
 
-- **窗口：** 新增第五类原生窗口，语义是「用户可交互的普通窗口」——可聚焦、可缩放、不透明；不与 `main` / `reply-bar` / `surface` 共用无边框透明浮层策略，也不因隐身开启变成不可聚焦。首版入口是主进程全局快捷键 `Ctrl+Shift+B`（macOS 为 `Command+Shift+B`）打开/聚焦，不占 renderer 发布功能位；将来接悬浮条按钮时另立 Note。
-- **用户行为：** 用户可在面板中导航、登录、刷新、开/关标签页、正常输入；AI 操作期间显示明确的活动标记；AI 创建的标签页放进独立标签组，便于识别和清理。
+- **窗口：** 新增第五类原生窗口，语义是「用户可交互的普通窗口」——可聚焦、可缩放、不透明；不与 `main` / `reply-bar` / `surface` 共用无边框透明浮层策略，也不因隐身开启变成不可聚焦。首版入口是主进程全局快捷键 `Ctrl+Shift+B`（macOS 为 `Command+Shift+B`）打开/聚焦，不占 renderer 发布功能位；将来接悬浮条按钮时另立 Note。支持遮蔽式全屏（窗口 `setFullScreen`，占满屏幕），工具栏提供切换按钮；隐身模式下禁止进入全屏（隐身有自己的安全策略，两者互斥），请求在窗口策略层拒绝并给出明确提示。
+- **用户行为：** 用户可在面板中导航、登录、刷新、开/关标签页、正常输入，并可切换全屏；AI 操作期间显示明确的活动标记；AI 创建的标签页放进独立标签组，便于识别和清理。
 - **Agent 行为：** 新增平级 `browser` 领域：接收有界页面快照，输出经校验的动作意图，经单向帧交给 desktop 执行；下一轮快照回灌形成后续 Turn。它不是工具，对话里只有普通文本摘要与浏览器面板活动标记，不出现 tool-call 卡片。
 - **登录态：** 面板使用自己的持久化 partition，用户需要在面板里登录一次；**不会自动继承用户 Chrome 的登录态**，也不导入其 cookie。
 - **不触及：** 不新增 CLI 浏览器工具、不新增移动端浏览器能力、不改 WebSearch/WebFetch 的现有语义。
 
 ## 模块边界
 
-- `desktop/main` 是浏览器会话、标签页、WebContentsView 与 CDP 绑定的**唯一所有者**：创建/销毁、attach/detach、导航、截图、权限决策都在这里；它执行的是平台能力，不是 Agent 工具。
-- `apps/agent/src/browser` 是平级领域：拥有 prompt、动作计划校验与 Generation；只读快照输入，只发单向意图帧；不 import Electron/Node，不持有 `webContents`，不复制窗口状态。
+- `apps/agent/src/browser` 是**平台无关核心 + 平级领域**：`protocol/`、`snapshot/`、`action/`、`tabs/`、`permission/`、`queue/`、`ports/` 是可复用的后端能力（CDP 命令语义、有界快照、动作校验、tab 状态机、origin 权限、串行队列），不 import Electron/Node/React、不持有 `webContents`、不复制窗口状态；`agent.ts`/`prompt.ts` 消费快照、输出单向意图帧。核心经 `@answra/agent` 公开入口暴露给 desktop，因此不独属于桌面端。
+- `apps/desktop/src/main/browser` 是**薄适配**：BrowserWindow/WebContentsView 生命周期、来源校验 IPC、快捷键与全屏切换，以及实现 `ports/` 把 CDP 绑到 `webContents.debugger` 的唯一物理执行端（Electron 限制：debugger 只在主进程可用）。窗口与原生 view 的拥有权在这里，但它执行的是平台能力，不是 Agent 工具；不在适配层复制快照/权限/状态机逻辑。
 - `packages/shared` 只放通道常量、快照/动作 DTO 与事件 payload；不放 Electron 类型或执行逻辑。
 - renderer 只画工具栏、标签条、活动标记与确认卡；不解析页面内容、不判断 Agent 事件语义。
 - 不建立通用插件/DI 框架，不引入独立 Node sidecar；不新增 ToolId、不改 ToolRegistry、不产 tool-call/result 条目；不把 `token-request` 或任何带 id 的反向请求泛化为动作执行通道。
@@ -139,6 +142,7 @@ ZCode 的事故根因是「guest 销毁时 CDP 绑定还挂着，detach 清理�
 - **CDP 直连用户默认 Chrome profile：** Chrome 136+ 禁止对默认 profile 使用 `--remote-debugging-port`；只能得到无登录态的独立 profile，等于没有解决问题。舍弃。
 - **OS 层 UI 自动化（Codex computer-use）：** 能操作任意应用，但没有 DOM 语义、脆弱且慢，不适合作为浏览器面板的主通道。只作为非浏览器应用的兜底，本次不做。
 - **升级到 Electron 44：** ZCode 用 44，但我们所需 API（`WebContentsView`、partition、debugger、权限 handler）在 35 已全部具备；升级还会触发已实测的捕获保护重验。舍弃。
+- **隐身模式下允许全屏：** 舍弃。隐身有自己的安全策略（窗口不可聚焦、捕获保护），全屏会遮蔽对话与危险操作确认卡，破坏隐身边界；两者互斥，隐身下全屏请求直接 fail-closed 拒绝。
 
 ## 验收标准
 
@@ -147,6 +151,7 @@ ZCode 的事故根因是「guest 销毁时 CDP 绑定还挂着，detach 清理�
   - Agent 能发出 `navigate/snapshot/click/fill` 动作意图，desktop 在同一面板执行；页面变化实时发生在用户可见的标签页上，对话里出现文本摘要与活动标记而非 tool-call 卡片。
   - Agent 操作期间有可见标记；用户关闭被 Agent 碰过的标签页不会导致应用崩溃。
   - 隐身开启/关闭时窗口行为符合窗口策略注册表的声明，不出现「用户点不动」或「隐藏后仍被捕获」。
+  - 遮蔽式全屏在普通模式可切换，原生 view bounds 随全屏正确重算；隐身模式下全屏请求被拒绝且有明确提示。
 - 自动化验证：
   - tab residency 状态机、单 flight attach、destroyed 异常处理、命令串行队列的单元测试。
   - 权限策略的 default-deny、per-origin 持久化、静默白名单与设备权限不静默授权测试。

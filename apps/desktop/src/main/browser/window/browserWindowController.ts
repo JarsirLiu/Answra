@@ -11,7 +11,7 @@ import {
 } from "@answra/shared";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { app, BrowserWindow, screen, WebContentsView } from "electron";
-import type { WindowSurfaceDescriptor } from "../windowSurfaceRegistry";
+import type { WindowSurfaceDescriptor } from "../../windowSurfaceRegistry";
 
 const DEFAULT_WIDTH = 1_080;
 const DEFAULT_HEIGHT = 720;
@@ -25,6 +25,8 @@ const ERR_ABORTED = -3;
 export interface BrowserWindowControllerHost {
   registerWindowSurface: (window: BrowserWindow, descriptor: WindowSurfaceDescriptor) => () => void;
   prepareWindowToShow: (window: BrowserWindow) => boolean;
+  /** 隐身开启时禁止进入遮蔽式全屏；唯一来源是桌面宿主。 */
+  isStealthEnabled: () => boolean;
 }
 
 const INITIAL_STATE: BrowserWindowState = {
@@ -32,6 +34,7 @@ const INITIAL_STATE: BrowserWindowState = {
   canGoBack: false,
   canGoForward: false,
   loading: false,
+  fullscreen: false,
 };
 
 /** 首版只有一个标签页；用户导航、前进后退与刷新都落在这个原生 view 上。 */
@@ -125,6 +128,15 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
     view.webContents.reload();
   }
 
+  /** 遮蔽式全屏；隐身开启时 fail-closed 拒绝，返回 blocked 给 UI 提示。 */
+  function toggleFullScreen(): { fullscreen: boolean; blocked: boolean } {
+    const window = getWindow();
+    if (!window) return { fullscreen: false, blocked: false };
+    if (host.isStealthEnabled()) return { fullscreen: window.isFullScreen(), blocked: true };
+    window.setFullScreen(!window.isFullScreen());
+    return { fullscreen: window.isFullScreen(), blocked: false };
+  }
+
   function markNavigationFailed(): void {
     publish({ ...state, loading: false, error: "navigation-failed" });
   }
@@ -138,6 +150,7 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
       canGoForward: view.webContents.canGoForward(),
       loading: state.loading,
       error: state.error,
+      fullscreen: state.fullscreen,
     });
   }
 
@@ -196,6 +209,8 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
     readyToShow = false;
     state = INITIAL_STATE;
     created.on("resize", () => syncViewBounds(created, view));
+    created.on("enter-full-screen", () => publish({ ...state, fullscreen: true }));
+    created.on("leave-full-screen", () => publish({ ...state, fullscreen: false }));
     created.once("ready-to-show", () => {
       readyToShow = true;
       if (rendererReady) showWhenReady();
@@ -243,6 +258,7 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
     open,
     reload,
     sendState,
+    toggleFullScreen,
   };
 }
 

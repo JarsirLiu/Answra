@@ -17,8 +17,11 @@ import { FileAuthCredentialStore } from "./auth/credentialStore";
 import { resolveDeviceDescriptor } from "./auth/deviceInfo";
 import { registerAuthLifecycle } from "./auth/lifecycle";
 import { FilePendingAuthStore } from "./auth/pendingAuthStore";
-import { registerBrowserShortcut, unregisterBrowserShortcut } from "./browser/browserActivation";
-import { registerBrowserIpc } from "./browser/browserIpc";
+import {
+  registerBrowserShortcut,
+  unregisterBrowserShortcut,
+} from "./browser/activation/browserActivation";
+import { registerBrowserIpc } from "./browser/ipc/browserIpc";
 import { registerCaptureIpc } from "./capture/captureIpc";
 import { configureChromiumCompatibility } from "./chromiumCompatibility";
 import { registerConnectionIpc } from "./connection/connectionIpc";

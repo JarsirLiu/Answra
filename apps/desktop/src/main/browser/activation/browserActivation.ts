@@ -1,6 +1,6 @@
 /** 浏览器浮窗的首版入口：主进程全局快捷键，不占用 renderer 的发布功能位。 */
 import { globalShortcut } from "electron";
-import { openBrowserWindow } from "../window";
+import { openBrowserWindow } from "../../window";
 
 const BROWSER_SHORTCUT = "CommandOrControl+Shift+B";
 

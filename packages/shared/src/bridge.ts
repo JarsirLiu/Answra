@@ -99,6 +99,8 @@ export interface DesktopBridge {
   browserBack?: () => void;
   browserForward?: () => void;
   browserReload?: () => void;
+  /** 切换遮蔽式全屏；隐身模式下被拒绝，blocked=true。 */
+  toggleBrowserFullscreen?: () => Promise<{ fullscreen: boolean; blocked: boolean }>;
   // ---- 声明式浮窗（产品内置 preset；浏览器预览/测试环境可未实现） ----
   /** 产品代码请求主进程显示一个内置浮窗。 */
   showSurface?: (presetId: SurfacePresetId) => Promise<{ shown: boolean }>;
