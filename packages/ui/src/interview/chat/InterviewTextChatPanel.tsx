@@ -10,6 +10,7 @@ import { ChatPanel } from "../../components/panels/ChatPanel";
 import { ICON } from "../../tokens";
 import { useTtsPlayback } from "../../tts/useTtsPlayback";
 import {
+  INTERVIEW_INPUT_LEVEL_GAIN,
   INTERVIEW_INPUT_LEVEL_WINDOW,
   useInterviewMicrophone,
 } from "../voice/useInterviewMicrophone";
@@ -32,6 +33,11 @@ const WAVE_BAR_KEYS = Array.from(
   { length: INTERVIEW_INPUT_LEVEL_WINDOW },
   (_, index) => `wave-${index}`,
 );
+
+/** 真实 RMS 经显示增益后映射到槽位高度；静默槽位就是 0，不再另画一条说明文字。 */
+function waveBarHeight(level: number): string {
+  return `${Math.round(Math.min(1, level * INTERVIEW_INPUT_LEVEL_GAIN) * 100)}%`;
+}
 
 const COPY = {
   rehearsal: { title: "面试演练" },
@@ -70,6 +76,14 @@ export function InterviewTextChatPanel({
   function toggleMicrophone(): void {
     // 开麦即打断当前朗读；辅助不自动发声，本地 stop 仍是幂等的。
     if (!microphone.active) stopSpeech(microphoneConversationId);
+    microphone.toggle();
+  }
+
+  function toggleRehearsalMicrophone(): void {
+    // 演练是持续监听：波形右边的麦克风就是中断键，停监听同时收掉当前回复。
+    // chat.cancel 内部会先停本地朗读；重新开麦时仍走原来的开麦打断路径。
+    if (microphone.active) chat.cancel();
+    else stopSpeech(microphoneConversationId);
     microphone.toggle();
   }
 
@@ -136,20 +150,10 @@ export function InterviewTextChatPanel({
     ? microphone.needsModelSetup
     : chat.needsModelSetup;
 
-  // 演练底部输入框位置是常驻波形：进入即监听，48 槽位不足时左侧补静默。
+  // 演练底部输入框位置只有一条常驻波形和右侧中断按钮：进入即监听，48 槽位不足时左侧补静默。
   const voiceComposer =
     mode === "rehearsal" ? (
       <div className="interview-voice-composer input-surface">
-        <div className="interview-voice-composer-head">
-          <Mic aria-hidden="true" className="interview-voice-composer-icon" size={ICON} />
-          <span className="interview-voice-composer-copy">
-            {microphone.active
-              ? "正在聆听，说完自动发送给面试官…"
-              : microphone.starting
-                ? "正在准备麦克风…"
-                : "语音输入未启动"}
-          </span>
-        </div>
         <div aria-label="麦克风实时音量" className="interview-audio-wave" role="img">
           {Array.from({ length: INTERVIEW_INPUT_LEVEL_WINDOW }, (_, index) => {
             const offset = INTERVIEW_INPUT_LEVEL_WINDOW - microphone.levels.length;
@@ -159,11 +163,21 @@ export function InterviewTextChatPanel({
                 aria-hidden="true"
                 className="interview-audio-wave-bar"
                 key={WAVE_BAR_KEYS[index]}
-                style={{ height: `${Math.round(level * 100)}%` }}
+                style={{ height: waveBarHeight(level) }}
               />
             );
           })}
         </div>
+        {/* 持续监听中随时点这里中断：停下来才能和面试官对话。 */}
+        <IconButton
+          aria-pressed={microphone.active}
+          disabled={microphone.starting}
+          icon={microphone.active ? MicOff : Mic}
+          label={microphone.active ? "停止监听（中断对话）" : "开始监听"}
+          onClick={toggleRehearsalMicrophone}
+          size="md"
+          variant="quiet"
+        />
       </div>
     ) : undefined;
 

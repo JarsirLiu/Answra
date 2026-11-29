@@ -11,6 +11,11 @@ const AUDIO_CREDIT_TIMEOUT_MS = 3_000;
 const MAX_FRAME_BYTES = 3_200;
 /** 波形槽位数：采集侧按它保留最近电平，展示侧按同一数量铺满输入区。 */
 export const INTERVIEW_INPUT_LEVEL_WINDOW = 48;
+/**
+ * 显示增益：worklet 给出的是原始 RMS，日常说话只有零点零几，直接画高度几乎是一条直线。
+ * 波形按原始值放大后再映射到槽位高度，数据本身仍是真实电平，便于其他消费者复用。
+ */
+export const INTERVIEW_INPUT_LEVEL_GAIN = 12;
 const WORKLET_NAME = "answra-pcm16-capture";
 
 interface WorkletFrameMessage {

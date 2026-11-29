@@ -6,7 +6,10 @@ import {
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InterviewTextChatPanel } from "../../src/interview/chat/InterviewTextChatPanel";
-import { INTERVIEW_INPUT_LEVEL_WINDOW } from "../../src/interview/voice/useInterviewMicrophone";
+import {
+  INTERVIEW_INPUT_LEVEL_GAIN,
+  INTERVIEW_INPUT_LEVEL_WINDOW,
+} from "../../src/interview/voice/useInterviewMicrophone";
 import { createConversationBridge, resetFloatingBarTestState } from "../support/floatingBarHarness";
 
 const tts = vi.hoisted(() => ({
@@ -34,6 +37,7 @@ const mic = vi.hoisted(() => ({
 
 vi.mock("../../src/interview/voice/useInterviewMicrophone", () => ({
   INTERVIEW_INPUT_LEVEL_WINDOW: 48,
+  INTERVIEW_INPUT_LEVEL_GAIN: 12,
   useInterviewMicrophone: () => ({
     active: mic.active,
     starting: mic.starting,
@@ -86,41 +90,57 @@ describe("rehearsal microphone", () => {
     mic.stop.mockReset().mockResolvedValue(undefined);
   });
 
-  it("keeps a full level wave visible without a manual start button in rehearsal", async () => {
+  it("shows only a full level wave with an interrupt mic, no narration text", async () => {
     renderPanel();
 
-    expect(await screen.findByText("语音输入未启动")).toBeInTheDocument();
+    expect(await screen.findByRole("img", { name: "麦克风实时音量" })).toBeInTheDocument();
+    expect(screen.queryByText(/正在聆听/u)).not.toBeInTheDocument();
+    expect(screen.queryByText(/语音输入未启动/u)).not.toBeInTheDocument();
     const wave = screen.getByRole("img", { name: "麦克风实时音量" });
     expect(wave.children).toHaveLength(INTERVIEW_INPUT_LEVEL_WINDOW);
-    expect(screen.queryByRole("button", { name: "开始语音输入" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "开始监听" })).toBeInTheDocument();
   });
 
-  it("fills the wave from the level window while listening", async () => {
+  it("amplifies raw RMS so the wave visibly moves while listening", async () => {
     mic.active = true;
-    mic.levels = [0.2, 0.8];
+    mic.levels = [0.02, 0.08];
     renderPanel();
 
-    expect(await screen.findByText("正在聆听，说完自动发送给面试官…")).toBeInTheDocument();
-    const wave = screen.getByRole("img", { name: "麦克风实时音量" });
+    const wave = await screen.findByRole("img", { name: "麦克风实时音量" });
     const bars = [...wave.children] as HTMLElement[];
+    const height = (level: number) =>
+      `${Math.round(Math.min(1, level * INTERVIEW_INPUT_LEVEL_GAIN) * 100)}%`;
     expect(bars.at(0)?.style.height).toBe("0%");
-    expect(bars.at(-2)?.style.height).toBe("20%");
-    expect(bars.at(-1)?.style.height).toBe("80%");
+    expect(bars.at(-2)?.style.height).toBe(height(0.02));
+    expect(bars.at(-1)?.style.height).toBe(height(0.08));
+    expect(bars.at(-1)?.style.height).not.toBe(bars.at(-2)?.style.height);
   });
 
-  it("keeps the wave in the bottom composer and the header free of a mic button", async () => {
+  it("puts the interrupt mic to the right of the wave, not in the header", async () => {
+    mic.active = true;
     renderPanel();
 
     const composer = document.querySelector(".interview-voice-composer");
     expect(composer).not.toBeNull();
-    expect(
-      within(composer as HTMLElement).getByRole("img", { name: "麦克风实时音量" }),
-    ).toBeInTheDocument();
+    const wave = within(composer as HTMLElement).getByRole("img", { name: "麦克风实时音量" });
+    const button = within(composer as HTMLElement).getByRole("button", {
+      name: "停止监听（中断对话）",
+    });
+    expect(wave.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
     const header = document.querySelector(".interview-mode-actions");
     expect(header).not.toBeNull();
     expect(
-      within(header as HTMLElement).queryByRole("button", { name: "开始语音输入" }),
+      within(header as HTMLElement).queryByRole("button", { name: "停止监听（中断对话）" }),
     ).toBeNull();
+  });
+
+  it("stops listening and cancels the current reply when the interrupt mic is clicked", async () => {
+    mic.active = true;
+    renderPanel();
+
+    screen.getByRole("button", { name: "停止监听（中断对话）" }).click();
+    expect(mic.toggle).toHaveBeenCalledOnce();
   });
 
   it("hides the text composer in rehearsal and keeps it in assist", async () => {
