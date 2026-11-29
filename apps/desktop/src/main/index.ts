@@ -6,7 +6,7 @@ import {
   type InterviewProfileSeed,
   type ReleaseManifest,
 } from "@answra/shared";
-import { app, type BrowserWindow, shell } from "electron";
+import { app, type BrowserWindow, Menu, shell } from "electron";
 import { AgentService } from "./agent/agentService";
 import { createAmbientThemeController } from "./ambient";
 import { registerAuthIpc } from "./auth/authIpc";
@@ -204,6 +204,9 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(async () => {
+    // 浏览器是有框普通窗口，Electron 默认菜单会在它上面露出 File/Edit/... 一整条，
+    // 不像浏览器；浮窗本来也不需要应用菜单，统一关掉。
+    Menu.setApplicationMenu(null);
     // 上次下载好的更新在启动时安装：此时系统稳定，不会撞上“关闭后立刻关机”的窗口。
     if (
       app.isPackaged &&

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { normalizeBrowserUrl, parseBrowserUrl } from "../src/channels/browser";
 import {
   BROWSER_SNAPSHOT_ELEMENT_MAX_COUNT,
   BROWSER_SNAPSHOT_TEXT_MAX_CHARS,
@@ -82,5 +83,32 @@ describe("browser page snapshot schema", () => {
     expect(browserPageSnapshotSchema.safeParse(createSnapshot({ generation: 1.5 })).success).toBe(
       false,
     );
+  });
+});
+
+describe("browser address normalization", () => {
+  it("completes bare public domains as https and local addresses as http", () => {
+    expect(normalizeBrowserUrl("example.com")).toBe("https://example.com");
+    expect(normalizeBrowserUrl(" zh.wikipedia.org/wiki/首页 ")).toBe(
+      "https://zh.wikipedia.org/wiki/首页",
+    );
+    expect(normalizeBrowserUrl("localhost:3000/path")).toBe("http://localhost:3000/path");
+    expect(normalizeBrowserUrl("127.0.0.1:8080")).toBe("http://127.0.0.1:8080");
+    expect(normalizeBrowserUrl("192.168.1.10:9000")).toBe("http://192.168.1.10:9000");
+  });
+
+  it("keeps already qualified http(s) addresses unchanged", () => {
+    expect(parseBrowserUrl("https://example.com/a?q=1#f")).toBe("https://example.com/a?q=1#f");
+    expect(parseBrowserUrl("http://localhost:5173")).toBe("http://localhost:5173");
+  });
+
+  it("rejects non-network protocols, credentials, search words and blank input", () => {
+    expect(normalizeBrowserUrl("javascript:alert(1)")).toBeUndefined();
+    expect(normalizeBrowserUrl("data:text/html,x")).toBeUndefined();
+    expect(normalizeBrowserUrl("file:///C:/x")).toBeUndefined();
+    expect(normalizeBrowserUrl("ftp://example.com")).toBeUndefined();
+    expect(normalizeBrowserUrl("user:pass@example.com")).toBeUndefined();
+    expect(normalizeBrowserUrl("今天天气怎么样")).toBeUndefined();
+    expect(normalizeBrowserUrl("   ")).toBeUndefined();
   });
 });

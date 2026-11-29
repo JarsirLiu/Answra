@@ -73,10 +73,38 @@ export interface BrowserWindowState {
  * shared 的编译目标没有 DOM/Node 类型，不能在这里用全局 URL 做归一化。
  */
 const BROWSER_URL_PATTERN = /^https?:\/\/[^\s/?#:@\\]+(?::\d{1,5})?(?:[/?#][^\s\\]*)?$/i;
+/** 无协议输入只接受 host（含可选端口）与路径，不能带 scheme 或凭据。 */
+const BARE_HOST_PATTERN = /^[^\s/?#:@\\]+(?::\d{1,5})?(?:[/?#][^\s\\]*)?$/;
+const EXPLICIT_SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i;
+const LOCAL_HOST_PATTERN = /^(?:localhost|127(?:\.\d{1,3}){3}|\[?::1\]?)(?::\d{1,5})?$/i;
+const CUSTOM_PORT_PATTERN = /:\d{1,5}(?:[/?#]|$)/;
+const DEFAULT_PORT_PATTERN = /:(?:80|443)(?:[/?#]|$)/;
 
+/**
+ * 按浏览器地址栏习惯补全协议：公网域名走 https，本机与显式非默认端口走 http。
+ * 拒绝非 http(s) 协议、凭据和搜索词，避免把普通输入变成任意协议导航。
+ */
+export function normalizeBrowserUrl(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > BROWSER_URL_MAX_LENGTH) return undefined;
+  if (EXPLICIT_SCHEME_PATTERN.test(trimmed)) {
+    if (!/^https?:\/\//i.test(trimmed)) return undefined;
+    return BROWSER_URL_PATTERN.test(trimmed) ? trimmed : undefined;
+  }
+  // javascript:/data:/file: 等没有 `//` 的协议也不能漏过去。
+  if (!BARE_HOST_PATTERN.test(trimmed)) return undefined;
+  const host = trimmed.split(/[/?#]/)[0] ?? "";
+  if (!host.includes(".") && !LOCAL_HOST_PATTERN.test(host)) return undefined;
+  const preferHttp =
+    LOCAL_HOST_PATTERN.test(host) ||
+    (CUSTOM_PORT_PATTERN.test(host) && !DEFAULT_PORT_PATTERN.test(host));
+  const normalized = `${preferHttp ? "http" : "https"}://${trimmed}`;
+  return BROWSER_URL_PATTERN.test(normalized) ? normalized : undefined;
+}
+
+/** IPC 与导航的统一校验入口；返回的总是可直接 loadURL 的完整地址。 */
 export function parseBrowserUrl(raw: string): string | undefined {
-  if (raw.length === 0 || raw.length > BROWSER_URL_MAX_LENGTH) return undefined;
-  return BROWSER_URL_PATTERN.test(raw) ? raw : undefined;
+  return normalizeBrowserUrl(raw);
 }
 
 export interface BrowserChannelMap {

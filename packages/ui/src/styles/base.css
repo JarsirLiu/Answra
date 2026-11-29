@@ -36,6 +36,16 @@ body {
   background: transparent;
   font-family: var(--app-ui-font-family);
 }
+/* 浏览器是填满整窗的普通页面，不能沿用浮窗的 fit-content 外壳：
+   100% 让顶层 chrome 铺满窗口宽度，下面的 WebContentsView 才能与之对齐。
+   只作用于浏览器 surface，主浮窗/回复条仍按内容自适应。 */
+html[data-surface="browser"],
+html[data-surface="browser"] body,
+html[data-surface="browser"] #root {
+  width: 100%;
+  height: 100%;
+  background: var(--panel);
+}
 button,
 textarea,
 input {

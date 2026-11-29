@@ -64,6 +64,8 @@
   --ctl-h: var(--control-h-md);
   --ctl-min-w: var(--control-h-md);
   --ctl-radius: 7px;
+  /* 胶囊控件（浏览器地址栏等）的圆角档：足够大以形成半圆端头。 */
+  --ctl-radius-pill: 999px;
   --ctl-pad-x: var(--control-pad-md);
   --ctl-gap: 4px;
   --seg-gap: 6px;

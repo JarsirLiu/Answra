@@ -102,6 +102,7 @@ export {
   isInterviewOnboardingStep,
   isModelRequiredError,
   MODEL_REQUIRED_NOTICE,
+  normalizeBrowserUrl,
   parseBrowserUrl,
   type RegionCaptureOptions,
   type RegionRect,
