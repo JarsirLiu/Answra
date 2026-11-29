@@ -71,6 +71,8 @@ export class InterviewApplication {
   private workspaceRoot: string | null = null;
   private interviewDataRoot: string | null = null;
   private profileSeed: InterviewProfileSeed | null = null;
+  /** 画像是否就绪（引导已完成）；演练/辅助打开时据此决定是否自动开场。 */
+  private profileReady = true;
   /** 等待下一次 opening Turn 消费的交接说明；只按会话记录，不落库。 */
   private readonly pendingHandoffs = new Map<string, string>();
   /** 已消费交接说明的会话；opening Turn 结束后连同说明一起丢弃。 */
@@ -203,6 +205,10 @@ export class InterviewApplication {
     this.profileSeed = seed;
   }
 
+  setProfileReady(ready: boolean): void {
+    this.profileReady = ready;
+  }
+
   /**
    * 记录一次交接任务，交给该会话下一次 opening Turn 消费。
    * 传 `null` 取消尚未消费的任务；已开始的 Turn 不受影响。
@@ -232,6 +238,11 @@ export class InterviewApplication {
       return { snapshot };
     }
     if (snapshot.messages.length > 0 && !hasHandoff) {
+      return { snapshot };
+    }
+    // 引导未完成时打开不自动请求：让用户输入后再走发送路径调用模型。
+    // 交接是内部阶段切换，即使画像尚未标记就绪也必须开场。
+    if (!hasHandoff && !this.profileReady) {
       return { snapshot };
     }
     // 先标记这一轮 opening 消费交接，再提交：opening 可能在任何 await 之后立刻开始准备。

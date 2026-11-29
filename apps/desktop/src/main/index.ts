@@ -88,6 +88,7 @@ let bindInterviewWindow: (window: BrowserWindow) => void = () => undefined;
 let getWorkspaceRoot: () => string | null = () => null;
 let readInterviewProfileSeed: () => Promise<InterviewProfileSeed> = async () =>
   emptyInterviewProfileSeed();
+let isInterviewProfileReady: () => Promise<boolean> = async () => true;
 let disposeWorkspace: (() => void) | undefined;
 let updateController: ReturnType<typeof createUpdateController> | undefined;
 let disposeUpdateIpc: (() => void) | undefined;
@@ -153,6 +154,7 @@ const agentService = new AgentService({
   getWorkspaceRoot: () => getWorkspaceRoot(),
   getInterviewDataRoot: () => interviewDataRoot,
   readInterviewProfileSeed: () => readInterviewProfileSeed(),
+  isInterviewProfileReady: () => isInterviewProfileReady(),
   stopSpeaking: (conversationId) => ttsService.stop({ conversationId }),
   log: (message, error) => console.warn(message, error),
 });
@@ -228,6 +230,10 @@ if (!app.requestSingleInstanceLock()) {
       const interview = registerInterviewIpc(agentService);
       const onboardingStore = createInterviewOnboardingStore({ dataRoot: interviewDataRoot });
       readInterviewProfileSeed = () => onboardingStore.readSeed();
+      isInterviewProfileReady = async () => {
+        const state = await onboardingStore.read();
+        return state.status === "completed" || state.status === "skipped";
+      };
       const onboarding = registerInterviewOnboardingIpc({
         store: onboardingStore,
         pickResumeFile: () => pickInterviewResume(getWindow() ?? null),

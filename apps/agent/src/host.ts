@@ -480,10 +480,13 @@ export function startAgentHost({
       case "interview-context":
         interview.setInterviewDataRoot(command.root);
         interview.setProfileSeed(command.seed);
+        interview.setProfileReady(command.profileReady);
         interviewIntake.setInterviewDataRoot(command.root);
         interviewIntake.setProfileSeed(command.seed);
+        // 制作分身本身就是引导阶段，不受 profileReady 影响，仍会主动开场。
         interviewCoach.setInterviewDataRoot(command.root);
         interviewCoach.setProfileSeed(command.seed);
+        interviewCoach.setProfileReady(command.profileReady);
         return undefined;
       case "interview-message":
         return interview.sendText(command.conversationId, command.text);

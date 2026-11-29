@@ -7,6 +7,7 @@ import {
   INTERVIEW_INTAKE_AGENT_ID,
 } from "../../src/interview/intake/agent";
 import { INTERVIEW_INTAKE_OPENING_PROMPT } from "../../src/interview/intake/profile";
+import { INTERVIEW_REHEARSAL_OPENING_PROMPT } from "../../src/interview/rehearsal/profile";
 import { InterviewProfileReviewRequests } from "../../src/interview/tools/profileReviewRequests";
 import { createInterviewProfileReviewTool } from "../../src/interview/tools/profileReviewTool";
 
@@ -77,6 +78,32 @@ describe("interview intake agent", () => {
 });
 
 describe("interview rehearsal agent", () => {
+  it("adds a concrete first-opening prompt without writing a user message", async () => {
+    const store = new MemoryConversationStore();
+    await store.create("conversation-1");
+    const tools = createTools();
+    const agent = createInterviewRehearsalAgent({ store, tools });
+
+    const request = await agent.prepare(
+      {
+        conversationId: "conversation-1",
+        runId: "run-1",
+        workspaceRoot: null,
+        interviewDataRoot: "C:/data/interview",
+        profileSeed: null,
+        opening: true,
+        handoffTask: null,
+      },
+      new AbortController().signal,
+    );
+
+    expect(request.messages).toEqual([
+      { role: "user", content: INTERVIEW_REHEARSAL_OPENING_PROMPT },
+    ]);
+    expect(await store.load("conversation-1")).toEqual(expect.objectContaining({ messages: [] }));
+    await tools.dispose();
+  });
+
   it("references the private memory path without injecting its contents", async () => {
     const store = new MemoryConversationStore();
     await store.create("conversation-1");

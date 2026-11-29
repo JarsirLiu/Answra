@@ -44,6 +44,8 @@ export interface AgentServiceDeps {
   getInterviewDataRoot: () => string;
   /** 读取最近一次引导输入；画像由 Agent 维护，这里只提供只读种子。 */
   readInterviewProfileSeed?: () => Promise<InterviewProfileSeed>;
+  /** 面试引导是否走完；未完成时演练/辅助只恢复空会话，不自动请求模型。 */
+  isInterviewProfileReady?: () => Promise<boolean>;
   /** 新输入开始前停止该会话正在播放的朗读；TTS 归宿主，这里只发通知。 */
   stopSpeaking?: (conversationId: string) => void;
   log?: (message: string, error?: unknown) => void;
@@ -450,9 +452,13 @@ export class AgentService {
   /** 演练记忆目录由桌面组合根注入；Agent 只拿路径，不自行猜 userData。 */
   private async sendInterviewContext(): Promise<void> {
     const seed = await this.readProfileSeed();
+    const profileReady = this.deps.isInterviewProfileReady
+      ? await this.deps.isInterviewProfileReady()
+      : true;
     await this.workerHost.request("interview-context", {
       root: this.deps.getInterviewDataRoot(),
       seed,
+      profileReady,
     });
   }
 

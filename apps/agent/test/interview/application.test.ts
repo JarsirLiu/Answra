@@ -233,4 +233,27 @@ describe("InterviewApplication", () => {
     expect(result.snapshot.messages).toEqual([]);
     expect(steps).toHaveLength(0);
   });
+
+  it("waits for the user instead of opening when the profile is not ready", async () => {
+    const { app, steps } = createHarness();
+    app.setProfileReady(false);
+
+    const result = await app.open("conversation-1");
+
+    expect(result.turnId).toBeUndefined();
+    expect(result.snapshot.messages).toEqual([]);
+    expect(steps).toHaveLength(0);
+  });
+
+  it("still replies to a user message when the profile is not ready", async () => {
+    const { app, steps } = createHarness();
+    app.setProfileReady(false);
+    await app.createConversation("conversation-1");
+
+    const reply = await app.sendText("conversation-1", "你好");
+    await app.waitForTurn("conversation-1", reply.turnId);
+
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toEqual(expect.objectContaining({ source: "reply" }));
+  });
 });

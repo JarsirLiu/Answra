@@ -272,4 +272,25 @@ describe("AgentService connection lifecycle", () => {
     );
     await service.stop();
   });
+
+  it("passes onboarding readiness to the agent so it can gate the opening turn", async () => {
+    const service = new AgentService({
+      resolveModel: async () => ({
+        config: {
+          chat: { baseUrl: "http://127.0.0.1/v1", model: "chat" },
+          answer: { baseUrl: "http://127.0.0.1/v1", model: "chat" },
+        },
+        accessToken: "",
+      }),
+      getWorkspaceRoot: () => null,
+      getInterviewDataRoot: () => "C:/data/interview",
+      isInterviewProfileReady: async () => false,
+    });
+    await service.openInterviewRehearsal();
+
+    expect(lastWorker().postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "interview-context", profileReady: false }),
+    );
+    await service.stop();
+  });
 });

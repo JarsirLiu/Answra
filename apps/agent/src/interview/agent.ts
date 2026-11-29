@@ -2,7 +2,11 @@
 import { agentId } from "../core/agent/definition";
 import { createInterviewAgent } from "./agentFactory";
 import type { InterviewAgentInput } from "./contracts";
-import { INTERVIEW_REHEARSAL_SYSTEM_PROMPT, INTERVIEW_REHEARSAL_TOOLS } from "./rehearsal/profile";
+import {
+  INTERVIEW_REHEARSAL_OPENING_PROMPT,
+  INTERVIEW_REHEARSAL_SYSTEM_PROMPT,
+  INTERVIEW_REHEARSAL_TOOLS,
+} from "./rehearsal/profile";
 
 export type InterviewRehearsalInput = InterviewAgentInput;
 
@@ -18,4 +22,5 @@ export const createInterviewRehearsalAgent = createInterviewAgent({
   },
   systemPrompt: INTERVIEW_REHEARSAL_SYSTEM_PROMPT,
   tools: INTERVIEW_REHEARSAL_TOOLS,
+  openingPrompt: INTERVIEW_REHEARSAL_OPENING_PROMPT,
 });

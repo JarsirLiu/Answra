@@ -128,7 +128,14 @@ export type AgentCommand =
   | { type: "interview-audio-frame"; frame: InterviewPcmFrame }
   | { id: string; type: "configure"; config: ConversationModelConfig }
   | { id: string; type: "workspace-context"; root: string | null }
-  | { id: string; type: "interview-context"; root: string | null; seed: InterviewProfileSeed }
+  | {
+      id: string;
+      type: "interview-context";
+      root: string | null;
+      seed: InterviewProfileSeed;
+      /** 面试引导是否走完；未完成时演练/辅助打开只恢复空会话，等用户发消息。 */
+      profileReady: boolean;
+    }
   | { id: string; type: "interview-message"; conversationId: string; text: string }
   | { id: string; type: "interview-snapshot"; conversationId: string }
   | { id: string; type: "interview-rehearsal-open"; conversationId: string }
