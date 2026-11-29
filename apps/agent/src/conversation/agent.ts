@@ -1,5 +1,6 @@
 /** Conversation Agent 定义：组装对话 profile、transcript 上下文和授权工具集。 */
 import type { ConversationSendRequest } from "@answra/shared";
+import { CHAT_PROFILES, type ChatProfile } from "../bots/general/profile";
 import type {
   AgentDefinition,
   AgentId,
@@ -16,7 +17,6 @@ import { renderSkillIndex, selectSkills } from "../core/skill/guidance";
 import type { ToolRegistry } from "../core/tool";
 import { SKILL_TOOL_ID } from "../core/tool/ids";
 import type { ConversationStore } from "../core/transcript/store";
-import { CHAT_PROFILES, type ChatProfile } from "./profiles/registry";
 import { buildEnvironmentSystemContext, readRuntimeEnvironment } from "./turn/environmentContext";
 import { buildModelMessages } from "./turn/modelMessages";
 import { buildWorkspaceSystemContext } from "./turn/workspaceContext";

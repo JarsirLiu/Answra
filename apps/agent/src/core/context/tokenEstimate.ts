@@ -69,10 +69,6 @@ export function estimateMessageTokens(message: ConversationMessage): number {
   return tokens + estimateTextTokens(message.text);
 }
 
-export function estimateMessagesTokens(messages: readonly ConversationMessage[]): number {
-  return messages.reduce((total, message) => total + estimateMessageTokens(message), 0);
-}
-
 /** 估算最终模型请求；system 与 tools 只在这里计入一次，不再加固定开销。 */
 export function estimateContextRequestTokens(request: ContextModelRequest): number {
   return (

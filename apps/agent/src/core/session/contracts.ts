@@ -90,22 +90,6 @@ export interface TurnProjection {
   finishedAt?: string;
 }
 
-export interface StepProjection {
-  stepId: StepId;
-  sessionId: SessionId;
-  turnId: TurnId;
-  messageId?: string;
-  index: number;
-  agentId?: string;
-  modelId?: string;
-  status: "running" | StepOutcome;
-  finishReason?: string;
-  usage?: AgentUsage;
-  errorText?: string;
-  startedAt: string;
-  finishedAt?: string;
-}
-
 /** 运行状态只存在内存；重启后从条目还原 Turn 与待续跑队列。 */
 export interface SessionProjection {
   sessionId: SessionId;

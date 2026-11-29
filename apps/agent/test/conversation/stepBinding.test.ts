@@ -2,8 +2,8 @@ import type { AgentStreamEvent } from "@answra/shared/schema";
 import type { TextStreamPart, ToolSet } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import type { ConversationAgentInput } from "../../src/bots/general/agent";
+import { CHAT_PROFILES } from "../../src/bots/general/profile";
 import type { ConversationBot } from "../../src/conversation/bots/types";
-import { CHAT_PROFILES } from "../../src/conversation/profiles/registry";
 import {
   type ConversationStepBindingOptions,
   createConversationStepBinding,

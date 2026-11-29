@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { CHAT_PROFILES } from "../../src/bots/general/profile";
 import { ConversationApplication } from "../../src/conversation/application";
 import type { ConversationBot } from "../../src/conversation/bots/types";
-import { CHAT_PROFILES } from "../../src/conversation/profiles/registry";
 import { agentId } from "../../src/core/agent/definition";
 import type { AgentRuntime } from "../../src/core/agent/runtime";
 import { createBotCatalog } from "../../src/core/bot/catalog";

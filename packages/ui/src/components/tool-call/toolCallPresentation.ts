@@ -13,8 +13,6 @@ export const TOOL_CALL_STATE_LABEL: Record<AgentToolCallState, string> = {
 };
 
 export const MAX_TOOL_VALUE_CHARS = 8_000;
-export const MAX_TOOL_STREAM_CHARS = 6_000;
-export const MAX_TOOL_PREVIEW_LINES = 200;
 export const TOOL_INPUT_SIZE_STEP_CHARS = 100;
 export const TOOL_INPUT_SIZE_KB = 1024;
 
@@ -70,25 +68,6 @@ export function directoryName(path: string): string | undefined {
 export function firstLine(text: string): string {
   const line = text.split(/\r?\n/).find((value) => value.trim().length > 0);
   return (line ?? text).trim();
-}
-
-export function formatExitCode(exitCode: number | null | undefined): string | undefined {
-  return exitCode === null || exitCode === undefined ? undefined : `退出码 ${exitCode}`;
-}
-
-export function sessionStatusLabel(status: string): string {
-  switch (status) {
-    case "running":
-      return "会话运行中";
-    case "completed":
-      return "会话完成";
-    case "timed_out":
-      return "会话超时";
-    case "killed":
-      return "会话已终止";
-    default:
-      return status;
-  }
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | undefined {

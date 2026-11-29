@@ -13,6 +13,7 @@ import type {
 } from "@answra/shared";
 import type { SessionFrame, TurnOutcome } from "@answra/shared/schema";
 import type { ConversationAgentInput } from "../bots/general/agent";
+import { CHAT_PROFILES, type ChatProfileId } from "../bots/general/profile";
 import { type AgentId, agentId } from "../core/agent/definition";
 import { ProviderStepRunner } from "../core/agent/providerStepRunner";
 import type { AgentRuntime } from "../core/agent/runtime";
@@ -52,7 +53,6 @@ import type {
 } from "../core/transcript/store";
 import { CONVERSATION_AGENT_ID, CONVERSATION_TEAM_ID } from "./agent";
 import type { ConversationBot, ConversationBotCatalog } from "./bots/types";
-import { CHAT_PROFILES, type ChatProfileId } from "./profiles/registry";
 import { createConversationStepBinding } from "./stepBinding";
 
 const MAX_USER_MESSAGE_CHARS = 32_000;

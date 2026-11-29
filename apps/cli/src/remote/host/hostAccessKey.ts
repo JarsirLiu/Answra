@@ -67,16 +67,3 @@ export async function ensureActiveHostAccessKey({
   const created = await createHostAccessKey({ hostKeys, now });
   return { record: created.record, created };
 }
-
-export function formatCreatedHostAccessKey(created: CreatedHostAccessKey): string {
-  return [
-    "远程访问密钥已生成（只显示这一次）：",
-    created.generated.key,
-    "",
-    `Key ID: ${created.record.keyId}`,
-    `Expires: ${created.record.expiresAt}`,
-    "",
-    "在 controller 应用中输入此连接码。",
-    "",
-  ].join("\n");
-}
