@@ -184,4 +184,55 @@ describe("ConversationApplication session integration", () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+
+  it("settles a turn sent immediately after clearing a persisted conversation", async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), "answra-conversation-clear-send-"));
+    const conversationId = "chat-clear-and-send";
+    try {
+      const store = new SqliteConversationStore(root);
+      try {
+        const sessionFrames = new SessionFrameBus();
+        const frames: SessionFrame[] = [];
+        sessionFrames.subscribe({
+          onFrame: (frame) => frames.push(frame),
+          onLiveFrame: () => undefined,
+        });
+        const runner: StepRunner = {
+          async run(_step, context) {
+            await context.events.append({ type: "text-start", partId: "text" });
+            await context.events.append({
+              type: "text-delta",
+              partId: "text",
+              delta: "清空后仍能回复",
+            });
+            await context.events.append({ type: "text-end", partId: "text" });
+            return { outcome: "completed", finishReason: "stop" };
+          },
+        };
+        const app = makeApp({ store, items: store.items, sessionFrames, runner });
+        await app.createConversation(conversationId, undefined);
+        await app.clearConversation(conversationId);
+
+        const result = await app.send(
+          undefined,
+          conversationId,
+          { text: "继续", images: [] },
+          "token",
+        );
+        await app.waitForTurn(conversationId, result.turnId);
+
+        const terminal = frames.find(
+          (frame) =>
+            frame.event.type === "session-item" &&
+            frame.event.item.payload.kind === "turn-end" &&
+            frame.event.item.status === "complete",
+        );
+        expect(terminal).toBeDefined();
+      } finally {
+        await store.close();
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });

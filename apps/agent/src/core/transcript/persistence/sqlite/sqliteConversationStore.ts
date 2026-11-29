@@ -113,6 +113,11 @@ export class SqliteConversationStore
       }
     }
     const snapshot = await super.create(conversationId, seed, metadata);
+    // 清空会删掉 sessions 行但保留内存会话；下一次 create 必须补回行，
+    // 否则 items.create 读不到游标，新 Turn 会在写第一条事实前失败。
+    if (this.readSession(conversationId) === undefined) {
+      this.persist(this.requireSession(conversationId));
+    }
     await this.items.create(conversationId);
     return snapshot;
   }

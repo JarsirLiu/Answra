@@ -469,6 +469,23 @@ describe("SQLite conversation store", () => {
     expect((await store.list({ scope: "coding" })).items).toHaveLength(1);
   });
 
+  it("recreates the session row so the next send can initialize items after clear", async () => {
+    const root = await createRoot();
+    const store = storeFor(root);
+    await store.create("chat-clear-send", undefined, { scope: "conversation" });
+    await appendUser(store, "chat-clear-send", { id: "user-1", text: "第一条消息" });
+
+    await store.clear("chat-clear-send");
+    await store.create("chat-clear-send", undefined, { scope: "conversation" });
+    await expect(store.items.create("chat-clear-send")).resolves.toBeUndefined();
+    await appendUser(store, "chat-clear-send", { id: "user-2", text: "清空后重写" });
+
+    expect((await store.list({ scope: "conversation" })).items).toHaveLength(1);
+    expect((await store.load("chat-clear-send")).messages.map((message) => message.text)).toEqual([
+      "清空后重写",
+    ]);
+  });
+
   it("finds a session by exact id without going through the list page", async () => {
     const root = await createRoot();
     const store = storeFor(root);

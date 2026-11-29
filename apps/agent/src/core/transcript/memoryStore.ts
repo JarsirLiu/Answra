@@ -320,7 +320,7 @@ export class MemoryConversationStore implements ConversationStore {
     this.sessions.set(record.snapshot.conversationId, cloneRecord(record));
   }
 
-  private requireSession(conversationId: string): Session {
+  protected requireSession(conversationId: string): Session {
     const session = this.sessions.get(conversationId);
     if (!session) throw new Error("会话不存在");
     return session;
