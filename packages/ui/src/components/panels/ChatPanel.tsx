@@ -46,6 +46,8 @@ interface ChatPanelProps {
   variant?: "chat" | "interview";
   inputLabel?: string;
   placeholder?: string;
+  /** 纯语音模式不渲染输入框；停止回复的入口由调用方放在 header。 */
+  showComposer?: boolean;
   showAttachments?: boolean;
   headerAction?: ReactNode;
   onDraftChange: (value: string) => void;
@@ -118,6 +120,7 @@ export function ChatPanel({
   variant = "chat",
   inputLabel = "补充问题",
   placeholder,
+  showComposer = true,
   showAttachments = true,
   headerAction,
   onDraftChange,
@@ -320,53 +323,55 @@ export function ChatPanel({
             )}
           </MessageStream>
           {notice}
-          <ConversationComposer
-            inputLabel={inputLabel}
-            inputRef={composerInputRef}
-            onAddAttachment={showAttachments ? () => fileInputRef.current?.click() : undefined}
-            onPasteImages={(files) => {
-              if (showAttachments && files[0]) onAttachmentChange(files[0]);
-            }}
-            onStop={onCancel}
-            onSubmit={onSend}
-            onValueChange={onDraftChange}
-            placeholder={
-              placeholder ??
-              (attachments.length ? "补充问题或说明…" : "输入问题，或先从模式功能添加截图…")
-            }
-            showAttachmentButton={showAttachments}
-            streaming={streaming}
-            disabled={sending}
-            submitDisabled={!draft.trim() && attachments.length === 0}
-            value={draft}
-          >
-            {showAttachments ? (
-              <input
-                accept="image/*"
-                aria-label="选择截图图片"
-                className="file-input-hidden"
-                onChange={(event) => {
-                  onAttachmentChange(event.target.files?.[0] ?? null);
-                  event.target.value = "";
-                }}
-                ref={fileInputRef}
-                type="file"
-              />
-            ) : null}
-            {attachments.map((att) => (
-              <div className="attachment-preview" key={att.id}>
-                <img alt="待发送截图预览" src={att.previewUrl} />
-                <span>{att.name}</span>
-                <button
-                  aria-label="移除截图"
-                  onClick={() => onAttachmentRemove(att.id)}
-                  type="button"
-                >
-                  <X aria-hidden="true" size={ICON_SM} />
-                </button>
-              </div>
-            ))}
-          </ConversationComposer>
+          {showComposer ? (
+            <ConversationComposer
+              inputLabel={inputLabel}
+              inputRef={composerInputRef}
+              onAddAttachment={showAttachments ? () => fileInputRef.current?.click() : undefined}
+              onPasteImages={(files) => {
+                if (showAttachments && files[0]) onAttachmentChange(files[0]);
+              }}
+              onStop={onCancel}
+              onSubmit={onSend}
+              onValueChange={onDraftChange}
+              placeholder={
+                placeholder ??
+                (attachments.length ? "补充问题或说明…" : "输入问题，或先从模式功能添加截图…")
+              }
+              showAttachmentButton={showAttachments}
+              streaming={streaming}
+              disabled={sending}
+              submitDisabled={!draft.trim() && attachments.length === 0}
+              value={draft}
+            >
+              {showAttachments ? (
+                <input
+                  accept="image/*"
+                  aria-label="选择截图图片"
+                  className="file-input-hidden"
+                  onChange={(event) => {
+                    onAttachmentChange(event.target.files?.[0] ?? null);
+                    event.target.value = "";
+                  }}
+                  ref={fileInputRef}
+                  type="file"
+                />
+              ) : null}
+              {attachments.map((att) => (
+                <div className="attachment-preview" key={att.id}>
+                  <img alt="待发送截图预览" src={att.previewUrl} />
+                  <span>{att.name}</span>
+                  <button
+                    aria-label="移除截图"
+                    onClick={() => onAttachmentRemove(att.id)}
+                    type="button"
+                  >
+                    <X aria-hidden="true" size={ICON_SM} />
+                  </button>
+                </div>
+              ))}
+            </ConversationComposer>
+          ) : null}
         </>
       )}
     </PanelShell>

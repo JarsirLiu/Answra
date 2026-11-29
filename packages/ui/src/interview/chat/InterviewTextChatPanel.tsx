@@ -1,8 +1,8 @@
-/** 面试演练/辅助共用的文本对话页；消息流与输入框复用 ChatPanel，不复制投影。 */
+/** 面试演练（纯语音）/辅助（语音输入、文本回复）共用的对话页；消息流复用 ChatPanel。 */
 
 import type { DesktopBridge } from "@answra/shared";
-import { ActiveInterviewConversationId } from "@answra/shared";
-import { Bot, Mic, MicOff, User } from "lucide-react";
+import { ActiveInterviewAssistConversationId, ActiveInterviewConversationId } from "@answra/shared";
+import { Bot, Mic, MicOff, Square, User } from "lucide-react";
 import { useCallback, useRef } from "react";
 import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
@@ -25,12 +25,9 @@ interface InterviewTextChatPanelProps {
 }
 
 const COPY = {
-  rehearsal: {
-    placeholder: "回答演练官的问题，或输入想练的面试题型…",
-    title: "面试演练",
-  },
+  rehearsal: { title: "面试演练" },
   assist: {
-    placeholder: "粘贴面试官的问题，获取基于本人经历的回答建议…",
+    placeholder: "说出面试官的问题，或输入文字获取回答建议…",
     title: "面试辅助",
   },
 } as const;
@@ -52,35 +49,42 @@ export function InterviewTextChatPanel({
     [platform, stopPlayback],
   );
   const chat = useInterviewTextChat(platform, mode, stopSpeech);
-  const microphone = useInterviewMicrophone(platform, ActiveInterviewConversationId);
-  const copy = COPY[mode];
+  const microphoneConversationId =
+    mode === "rehearsal" ? ActiveInterviewConversationId : ActiveInterviewAssistConversationId;
+  const microphone = useInterviewMicrophone(platform, microphoneConversationId);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   function toggleMicrophone(): void {
-    // 开麦即打断面试官朗读；辅助模式没有麦克风按钮，不会插话。
-    if (!microphone.active) stopSpeech(ActiveInterviewConversationId);
+    // 开麦即打断当前朗读；辅助不自动发声，本地 stop 仍是幂等的。
+    if (!microphone.active) stopSpeech(microphoneConversationId);
     microphone.toggle();
   }
 
   const headerAction = (
     <div className="interview-mode-actions">
-      {mode === "rehearsal" ? (
-        <>
-          <IconButton
-            aria-pressed={microphone.active}
-            disabled={microphone.starting}
-            icon={microphone.active ? MicOff : Mic}
-            label={microphone.active ? "停止语音输入" : "开始语音输入"}
-            onClick={toggleMicrophone}
-            size="sm"
-            variant="quiet"
-          />
-          {microphone.active ? (
-            <span aria-hidden="true" className="interview-mic-level">
-              <span style={{ width: `${Math.round(microphone.level * 100)}%` }} />
-            </span>
-          ) : null}
-        </>
+      <IconButton
+        aria-pressed={microphone.active}
+        disabled={microphone.starting}
+        icon={microphone.active ? MicOff : Mic}
+        label={microphone.active ? "停止语音输入" : "开始语音输入"}
+        onClick={toggleMicrophone}
+        size="sm"
+        variant="quiet"
+      />
+      {microphone.active ? (
+        <span aria-hidden="true" className="interview-mic-level">
+          <span style={{ width: `${Math.round(microphone.level * 100)}%` }} />
+        </span>
+      ) : null}
+      {/* 演练隐藏了输入框，停止回复的入口必须单独保留在 header。 */}
+      {mode === "rehearsal" && chat.activeTurnId ? (
+        <IconButton
+          icon={Square}
+          label="停止回复"
+          onClick={chat.cancel}
+          size="sm"
+          variant="quiet"
+        />
       ) : null}
       <fieldset aria-label="面试模式" className="interview-mode-switch">
         <SurfaceButton
@@ -135,7 +139,7 @@ export function InterviewTextChatPanel({
       messages={chat.messages}
       notice={notice}
       onAloud={
-        platform?.speakTts
+        mode === "rehearsal" && platform?.speakTts
           ? (messageId, text) => {
               void platform.speakTts?.({ messageId, text });
             }
@@ -151,12 +155,13 @@ export function InterviewTextChatPanel({
       onSend={() => {
         void chat.send().catch(() => undefined);
       }}
-      placeholder={copy.placeholder}
+      placeholder={mode === "assist" ? COPY.assist.placeholder : undefined}
       sending={chat.opening || (chat.sendPending && !chat.activeMessageId)}
       showAttachments={false}
+      showComposer={mode === "assist"}
       stealth={false}
       streaming={Boolean(chat.activeMessageId)}
-      title={copy.title}
+      title={COPY[mode].title}
       variant="interview"
     />
   );

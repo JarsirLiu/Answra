@@ -1,5 +1,9 @@
 import type { ConversationSnapshot, TtsSpeakIntent } from "@answra/shared";
-import { ActiveInterviewIntakeConversationId, INTERVIEW_AUDIO_CREDIT_BATCH } from "@answra/shared";
+import {
+  ActiveInterviewAssistConversationId,
+  ActiveInterviewIntakeConversationId,
+  INTERVIEW_AUDIO_CREDIT_BATCH,
+} from "@answra/shared";
 import type { TurnOutcome } from "@answra/shared/schema";
 import { screenshotAnswerAgent } from "./answer/agent";
 import { AnswerApplication } from "./answer/application";
@@ -265,9 +269,12 @@ export function startAgentHost({
   });
 
   const interviewRuntime = new InterviewRuntime({
-    // 只有资料整理会话走 intake；其余语音仍归演练官。
-    resolveApplication: (conversationId) =>
-      conversationId === ActiveInterviewIntakeConversationId ? interviewIntake : interview,
+    // 语音按会话 ID 落到对应领域：制作分身 → intake，面试辅助 → coach，其余 → 演练官。
+    resolveApplication: (conversationId) => {
+      if (conversationId === ActiveInterviewIntakeConversationId) return interviewIntake;
+      if (conversationId === ActiveInterviewAssistConversationId) return interviewCoach;
+      return interview;
+    },
     vad,
     recognizer,
     turnSettler,

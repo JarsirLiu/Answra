@@ -1,9 +1,10 @@
 import {
+  ActiveInterviewAssistConversationId,
   ActiveInterviewConversationId,
   AUTH_REQUIRED_NOTICE,
   MODEL_REQUIRED_NOTICE,
 } from "@answra/shared";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InterviewTextChatPanel } from "../../src/interview/chat/InterviewTextChatPanel";
 import { createConversationBridge, resetFloatingBarTestState } from "../support/floatingBarHarness";
@@ -48,6 +49,7 @@ function renderPanel(mode: "rehearsal" | "assist" = "rehearsal") {
   const bridge = {
     ...createConversationBridge(),
     stopTts: vi.fn(),
+    speakTts: vi.fn(async () => ({ accepted: true })),
     loginAccount: vi.fn(async () => ({ opened: true })),
   };
   const onConfigureModel = vi.fn();
@@ -111,13 +113,40 @@ describe("rehearsal microphone", () => {
     expect(mic.toggle).toHaveBeenCalledOnce();
   });
 
-  it("does not narrate or expose a microphone in assist mode", async () => {
+  it("hides the text composer in rehearsal and keeps it in assist", async () => {
+    renderPanel();
+    expect(await screen.findByText("面试演练")).toBeInTheDocument();
+    expect(screen.queryByLabelText("输入消息")).not.toBeInTheDocument();
+
+    renderPanel("assist");
+    expect(await screen.findByText("面试辅助")).toBeInTheDocument();
+    expect(screen.getByLabelText("输入消息")).toBeInTheDocument();
+  });
+
+  it("lets assist speak through the microphone without any narration action", async () => {
     const { bridge } = renderPanel("assist");
 
-    await screen.findByText("面试辅助");
-    expect(screen.queryByRole("button", { name: "开始语音输入" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "停止语音输入" })).not.toBeInTheDocument();
-    expect(bridge.stopTts).not.toHaveBeenCalled();
+    const button = await screen.findByRole("button", { name: "开始语音输入" });
+    button.click();
+    expect(bridge.stopTts).toHaveBeenCalledWith({
+      conversationId: ActiveInterviewAssistConversationId,
+    });
+    expect(mic.toggle).toHaveBeenCalledOnce();
+    expect(bridge.speakTts).not.toHaveBeenCalled();
+  });
+
+  it("offers manual narration only in rehearsal", async () => {
+    renderPanel();
+    await screen.findByText("我们先从自我介绍开始，请讲讲你最近负责的项目。");
+    fireEvent.click(screen.getAllByRole("button", { name: "更多操作" })[0] as HTMLElement);
+    expect(screen.getByRole("menuitem", { name: "朗读" })).toBeInTheDocument();
+  });
+
+  it("does not offer narration in assist", async () => {
+    renderPanel("assist");
+    await screen.findByText("说出面试官的问题，我会给你回答建议。");
+    fireEvent.click(screen.getAllByRole("button", { name: "更多操作" })[0] as HTMLElement);
+    expect(screen.queryByRole("menuitem", { name: "朗读" })).not.toBeInTheDocument();
   });
 
   it("surfaces microphone errors alongside chat errors", async () => {
@@ -125,7 +154,7 @@ describe("rehearsal microphone", () => {
     renderPanel();
 
     expect(await screen.findByText("未找到麦克风设备")).toBeInTheDocument();
-    expect(screen.getByLabelText("输入消息")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "开始语音输入" })).toBeInTheDocument();
   });
 
   it("offers sign-in and model setup instead of an IPC error when not logged in", async () => {

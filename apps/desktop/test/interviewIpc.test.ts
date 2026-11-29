@@ -1,4 +1,8 @@
-import { ActiveInterviewConversationId, InterviewChannels } from "@answra/shared";
+import {
+  ActiveInterviewAssistConversationId,
+  ActiveInterviewConversationId,
+  InterviewChannels,
+} from "@answra/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const originalPlatform = process.platform;
@@ -277,6 +281,26 @@ describe("interview IPC", () => {
     expect(agent.sendInterviewPcmFrame).toHaveBeenCalledOnce();
 
     await ipc.stopActive();
+    ipc.dispose();
+  });
+
+  it("accepts microphone capture for the assist conversation", async () => {
+    const agent = {
+      startInterview: harness.startInterview,
+      sendInterviewPcmFrame: harness.sendInterviewPcmFrame,
+      onInterviewAudioCredit: () => vi.fn(),
+    } as unknown as AgentService;
+    const ipc = registerInterviewIpc(agent);
+    const start = harness.handlers.get(InterviewChannels.Start);
+    if (!start) throw new Error("start handler not registered");
+    const result = (await start(
+      { sender: harness.window.webContents },
+      { conversationId: ActiveInterviewAssistConversationId },
+    )) as { sessionId: string };
+    expect(agent.startInterview).toHaveBeenCalledWith(
+      result.sessionId,
+      ActiveInterviewAssistConversationId,
+    );
     ipc.dispose();
   });
 });

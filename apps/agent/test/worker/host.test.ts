@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AgentCommand, AgentFrame, AgentTransport, TenVadSource } from "@answra/agent";
 import { startAgentHost } from "@answra/agent";
+import { ActiveInterviewAssistConversationId } from "@answra/shared";
 import type { SessionFrame } from "@answra/shared/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { conversationId, sessionId, utteranceId } from "../../src/interview/contracts";
@@ -619,6 +620,67 @@ describe("agent worker host", () => {
         expect.objectContaining({ role: "user", text: "请介绍一下你负责的项目" }),
       ]);
     });
+    host.dispose();
+  });
+
+  it("routes assist speech to a silent coach reply instead of the rehearsal bot", async () => {
+    const harness = createHarness();
+    const host = startAgentHost({
+      transport: harness.transport,
+      vad: scriptedVadEngine(hopProgram(138, [{ fromHop: 0, untilHop: 42 }])),
+      recognizer: scriptedRecognizer("面试官问我项目难点"),
+      turnSettler: { settleMs: 0, minTurnChars: 2 },
+    });
+    const baseUrl = await startChatServer("基于本人经历的回答建议");
+    host.runtime.configure({
+      chat: { baseUrl, model: "text.chat" },
+      answer: { baseUrl, model: "image.answer" },
+    });
+    const answeredTokens = new Set<string>();
+    const answerPendingTokens = async () => {
+      await vi.waitFor(() => {
+        for (const request of harness.tokenRequests()) {
+          if (answeredTokens.has(request.id)) continue;
+          answeredTokens.add(request.id);
+          harness.dispatch({ id: request.id, type: "token", accessToken: "fresh-token" });
+        }
+      });
+    };
+
+    harness.dispatch({
+      id: "assist-voice-start",
+      type: "interview-start",
+      sessionId: "capture-assist",
+      conversationId: ActiveInterviewAssistConversationId,
+    });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(1));
+    harness.dispatch({
+      id: "assist-voice-ready",
+      type: "interview-capture-ready",
+      sessionId: "capture-assist",
+    });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(2));
+
+    for (let index = 0; index < 23; index += 1) {
+      harness.dispatch({
+        type: "interview-audio-frame",
+        frame: {
+          ...makeFrame("candidate", index, TEST_FRAME_SAMPLES),
+          sessionId: "capture-assist",
+        },
+      });
+    }
+
+    await vi.waitFor(async () => {
+      await answerPendingTokens();
+      const snapshot = await host.runtime.getSnapshot(ActiveInterviewAssistConversationId);
+      expect(snapshot.messages).toEqual([
+        expect.objectContaining({ role: "user", text: "面试官问我项目难点" }),
+        expect.objectContaining({ role: "assistant", text: "基于本人经历的回答建议" }),
+      ]);
+    });
+    // 落到演练 Bot 就会发 tts-speak；辅助语音必须走 coach 的静默文本回复。
+    expect(harness.frames.some((frame) => frame.type === "tts-speak")).toBe(false);
     host.dispose();
   });
 

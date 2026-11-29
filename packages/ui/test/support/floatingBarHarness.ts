@@ -483,7 +483,7 @@ export function createConversationBridge() {
           {
             id: "assist-opening",
             role: "assistant",
-            text: "把面试官的问题粘贴进来，我会给你回答建议。",
+            text: "说出面试官的问题，我会给你回答建议。",
             images: [],
             status: "complete",
           },

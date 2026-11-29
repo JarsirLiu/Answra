@@ -1,4 +1,5 @@
 import {
+  ActiveInterviewAssistConversationId,
   ActiveInterviewConversationId,
   ActiveInterviewIntakeConversationId,
   InterviewChannels,
@@ -23,7 +24,8 @@ export function registerInterviewIpc(agent: AgentService) {
         : undefined;
     if (
       conversationId !== ActiveInterviewConversationId &&
-      conversationId !== ActiveInterviewIntakeConversationId
+      conversationId !== ActiveInterviewIntakeConversationId &&
+      conversationId !== ActiveInterviewAssistConversationId
     )
       throw new Error("面试会话无效");
 

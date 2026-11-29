@@ -1,5 +1,4 @@
 import type { InterviewOnboardingState } from "@answra/shared";
-import { ActiveInterviewConversationId } from "@answra/shared";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FloatingBarApp } from "../src/app/FloatingBarApp";
@@ -87,20 +86,24 @@ describe("interview rehearsal and assist modes", () => {
     render(<FloatingBarApp bridge={bridge} />);
     openInterview();
 
-    await screen.findByText("面试演练");
-    const rehearsalInput = await screen.findByLabelText("输入消息");
-    fireEvent.change(rehearsalInput, { target: { value: "开始演练" } });
-    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
-    await waitFor(() =>
-      expect(bridge.sendInterviewMessage).toHaveBeenCalledWith(
-        ActiveInterviewConversationId,
-        "开始演练",
-      ),
-    );
+    // 演练是纯语音开场，不再通过输入框发消息。
+    expect(
+      await screen.findByText("我们先从自我介绍开始，请讲讲你最近负责的项目。"),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "候选者模式：面试辅助" }));
     expect(await screen.findByText("面试辅助")).toBeInTheDocument();
-    expect(screen.queryByText("开始演练")).not.toBeInTheDocument();
+    const input = await screen.findByLabelText("输入消息");
+    fireEvent.change(input, { target: { value: "讲讲你做过的项目" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() =>
+      expect(bridge.sendInterviewAssistMessage).toHaveBeenCalledWith("讲讲你做过的项目"),
+    );
+    expect(bridge.sendInterviewMessage).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "面试官模式：面试演练" }));
+    expect(await screen.findByText("面试演练")).toBeInTheDocument();
+    expect(screen.queryByText("讲讲你做过的项目")).not.toBeInTheDocument();
   });
 
   it("switches back to intake when the main process ends the rehearsal", async () => {
@@ -125,16 +128,18 @@ describe("interview rehearsal and assist modes", () => {
 
   it("shows a clean sign-in notice instead of the raw IPC error when cloud send needs login", async () => {
     const bridge = createDualModeBridge();
-    vi.mocked(bridge.sendInterviewMessage).mockRejectedValueOnce(
+    vi.mocked(bridge.sendInterviewAssistMessage).mockRejectedValueOnce(
       new Error(
-        "Error invoking remote method 'answra:interview:rehearsal-message': Error: auth-required: 请先登录后再使用（设置 → 账户）",
+        "Error invoking remote method 'answra:interview:assist-message': Error: auth-required: 请先登录后再使用（设置 → 账户）",
       ),
     );
     render(<FloatingBarApp bridge={bridge} />);
     openInterview();
 
+    await screen.findByText("面试演练");
+    fireEvent.click(screen.getByRole("button", { name: "候选者模式：面试辅助" }));
     const input = await screen.findByLabelText("输入消息");
-    fireEvent.change(input, { target: { value: "开始演练" } });
+    fireEvent.change(input, { target: { value: "面试官问了什么" } });
     // 打开面试是异步的：未结束前发送按钮禁用，负载下要等它可用再点。
     const sendButton = screen.getByRole("button", { name: "发送消息" });
     await waitFor(() => expect(sendButton).toBeEnabled());
@@ -159,16 +164,18 @@ describe("interview rehearsal and assist modes", () => {
         configured: false,
       })),
     };
-    vi.mocked(bridge.sendInterviewMessage).mockRejectedValueOnce(
+    vi.mocked(bridge.sendInterviewAssistMessage).mockRejectedValueOnce(
       new Error(
-        "Error invoking remote method 'answra:interview:rehearsal-message': Error: auth-required: 请先登录后再使用（设置 → 账户）",
+        "Error invoking remote method 'answra:interview:assist-message': Error: auth-required: 请先登录后再使用（设置 → 账户）",
       ),
     );
     render(<FloatingBarApp bridge={bridge} />);
     openInterview();
 
+    await screen.findByText("面试演练");
+    fireEvent.click(screen.getByRole("button", { name: "候选者模式：面试辅助" }));
     const input = await screen.findByLabelText("输入消息");
-    fireEvent.change(input, { target: { value: "开始演练" } });
+    fireEvent.change(input, { target: { value: "面试官问了什么" } });
     const sendButton = screen.getByRole("button", { name: "发送消息" });
     await waitFor(() => expect(sendButton).toBeEnabled());
     fireEvent.click(sendButton);
