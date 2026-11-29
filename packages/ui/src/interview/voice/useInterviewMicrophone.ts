@@ -9,6 +9,8 @@ import { toUserFacingFailure } from "../../modelFailure";
 
 const AUDIO_CREDIT_TIMEOUT_MS = 3_000;
 const MAX_FRAME_BYTES = 3_200;
+/** 波形槽位数：采集侧按它保留最近电平，展示侧按同一数量铺满输入区。 */
+export const INTERVIEW_INPUT_LEVEL_WINDOW = 48;
 const WORKLET_NAME = "answra-pcm16-capture";
 
 interface WorkletFrameMessage {
@@ -55,8 +57,10 @@ export interface InterviewMicrophoneHandle {
   modelFailure: boolean;
   needsSignIn: boolean;
   needsModelSetup: boolean;
-  /** 来自 worklet 的 0..1 输入电平，供后续波形展示使用。 */
+  /** 来自 worklet 的最新 0..1 输入电平。 */
   level: number;
+  /** 最近的输入电平窗口（0..1），供底部波形按槽位展示。 */
+  levels: readonly number[];
   toggle: () => void;
   stop: () => Promise<void>;
 }
@@ -64,7 +68,14 @@ export interface InterviewMicrophoneHandle {
 type MicrophonePatch = Partial<
   Pick<
     InterviewMicrophoneHandle,
-    "active" | "starting" | "error" | "level" | "modelFailure" | "needsSignIn" | "needsModelSetup"
+    | "active"
+    | "starting"
+    | "error"
+    | "level"
+    | "levels"
+    | "modelFailure"
+    | "needsSignIn"
+    | "needsModelSetup"
   >
 >;
 
@@ -72,6 +83,8 @@ type MicrophonePatch = Partial<
 export function useInterviewMicrophone(
   platform: DesktopBridge | undefined,
   conversationId: string,
+  /** 演练是持续语音模式：进入即开麦；辅助保留手动点击。 */
+  autoStart = false,
 ): InterviewMicrophoneHandle {
   const [starting, setStarting] = useState(false);
   const [active, setActive] = useState(false);
@@ -80,6 +93,8 @@ export function useInterviewMicrophone(
   const [needsSignIn, setNeedsSignIn] = useState(false);
   const [needsModelSetup, setNeedsModelSetup] = useState(false);
   const [level, setLevel] = useState(0);
+  const [levels, setLevels] = useState<readonly number[]>([]);
+  const levelsRef = useRef<readonly number[]>([]);
   const runRef = useRef<CaptureRun | undefined>(undefined);
   const mountedRef = useRef(true);
 
@@ -89,6 +104,10 @@ export function useInterviewMicrophone(
     if (patch.active !== undefined) setActive(patch.active);
     if (patch.error !== undefined) setError(patch.error);
     if (patch.level !== undefined) setLevel(patch.level);
+    if (patch.levels !== undefined) {
+      levelsRef.current = patch.levels;
+      setLevels(patch.levels);
+    }
     if (patch.modelFailure !== undefined) setModelFailure(patch.modelFailure);
     if (patch.needsSignIn !== undefined) setNeedsSignIn(patch.needsSignIn);
     if (patch.needsModelSetup !== undefined) setNeedsModelSetup(patch.needsModelSetup);
@@ -138,6 +157,7 @@ export function useInterviewMicrophone(
             modelFailure: true,
             needsSignIn: failure.needsSignIn,
             needsModelSetup: failure.needsModelSetup,
+            levels: [],
           });
         } else {
           publish({
@@ -147,6 +167,7 @@ export function useInterviewMicrophone(
             modelFailure: false,
             needsSignIn: false,
             needsModelSetup: false,
+            levels: [],
           });
         }
       }
@@ -179,7 +200,8 @@ export function useInterviewMicrophone(
       if (run.cancelled || runRef.current !== run) return;
       if (message.type === "level") {
         const level = Number.isFinite(message.level) ? Math.min(1, Math.max(0, message.level)) : 0;
-        publish({ level });
+        const nextLevels = [...levelsRef.current, level].slice(-INTERVIEW_INPUT_LEVEL_WINDOW);
+        publish({ level, levels: nextLevels });
         return;
       }
       if (
@@ -214,7 +236,7 @@ export function useInterviewMicrophone(
     if (run.stopPromise) return run.stopPromise;
     run.cancelled = true;
     run.stopPromise = (async () => {
-      publish({ starting: false, active: false, level: 0 });
+      publish({ starting: false, active: false, level: 0, levels: [] });
       await cleanup(run);
       if (run.sessionId) await platform?.stopInterview?.(run.sessionId).catch(() => undefined);
       if (runRef.current === run) runRef.current = undefined;
@@ -238,6 +260,7 @@ export function useInterviewMicrophone(
         modelFailure: false,
         needsSignIn: false,
         needsModelSetup: false,
+        levels: [],
       });
       return;
     }
@@ -249,6 +272,7 @@ export function useInterviewMicrophone(
         modelFailure: false,
         needsSignIn: false,
         needsModelSetup: false,
+        levels: [],
       });
       return;
     }
@@ -264,6 +288,7 @@ export function useInterviewMicrophone(
       active: false,
       error: undefined,
       level: 0,
+      levels: [],
       modelFailure: false,
       needsSignIn: false,
       needsModelSetup: false,
@@ -387,6 +412,11 @@ export function useInterviewMicrophone(
     else void start();
   }, [start, stop]);
 
+  // 演练是持续语音模式：进入即开麦，不等用户点按钮；门禁失败走 error 呈现。
+  useEffect(() => {
+    if (autoStart && !runRef.current) void start();
+  }, [autoStart, start]);
+
   return {
     active,
     starting,
@@ -395,6 +425,7 @@ export function useInterviewMicrophone(
     needsSignIn,
     needsModelSetup,
     level,
+    levels,
     toggle,
     stop,
   };

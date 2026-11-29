@@ -1,12 +1,12 @@
 import {
   ActiveInterviewAssistConversationId,
-  ActiveInterviewConversationId,
   AUTH_REQUIRED_NOTICE,
   MODEL_REQUIRED_NOTICE,
 } from "@answra/shared";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InterviewTextChatPanel } from "../../src/interview/chat/InterviewTextChatPanel";
+import { INTERVIEW_INPUT_LEVEL_WINDOW } from "../../src/interview/voice/useInterviewMicrophone";
 import { createConversationBridge, resetFloatingBarTestState } from "../support/floatingBarHarness";
 
 const tts = vi.hoisted(() => ({
@@ -29,9 +29,11 @@ const mic = vi.hoisted(() => ({
   needsSignIn: false,
   needsModelSetup: false,
   level: 0,
+  levels: [] as number[],
 }));
 
 vi.mock("../../src/interview/voice/useInterviewMicrophone", () => ({
+  INTERVIEW_INPUT_LEVEL_WINDOW: 48,
   useInterviewMicrophone: () => ({
     active: mic.active,
     starting: mic.starting,
@@ -40,6 +42,7 @@ vi.mock("../../src/interview/voice/useInterviewMicrophone", () => ({
     needsSignIn: mic.needsSignIn,
     needsModelSetup: mic.needsModelSetup,
     level: mic.level,
+    levels: mic.levels,
     toggle: mic.toggle,
     stop: mic.stop,
   }),
@@ -78,39 +81,46 @@ describe("rehearsal microphone", () => {
     mic.needsSignIn = false;
     mic.needsModelSetup = false;
     mic.level = 0;
+    mic.levels = [];
     mic.toggle.mockReset();
     mic.stop.mockReset().mockResolvedValue(undefined);
   });
 
-  it("interrupts narration and starts capture from the rehearsal header", async () => {
-    const { bridge } = renderPanel();
-
-    const button = await screen.findByRole("button", { name: "开始语音输入" });
-    expect(button).toHaveAttribute("aria-pressed", "false");
-    button.click();
-
-    expect(bridge.stopTts).toHaveBeenCalledWith({
-      conversationId: ActiveInterviewConversationId,
-    });
-    expect(tts.stop).toHaveBeenCalledOnce();
-    // 本地停播必须同步发生在 IPC 之前，否则开麦时主进程仍在推已合成的音频。
-    expect(tts.stop.mock.invocationCallOrder[0]).toBeLessThan(
-      bridge.stopTts.mock.invocationCallOrder[0] as number,
-    );
-    expect(mic.toggle).toHaveBeenCalledOnce();
-  });
-
-  it("shows a stop action and the real input level while capturing", async () => {
-    mic.active = true;
-    mic.level = 0.75;
+  it("keeps a full level wave visible without a manual start button in rehearsal", async () => {
     renderPanel();
 
-    const button = await screen.findByRole("button", { name: "停止语音输入" });
-    expect(button).toHaveAttribute("aria-pressed", "true");
-    expect(document.querySelector(".interview-mic-level > span")).toHaveStyle({ width: "75%" });
+    expect(await screen.findByText("语音输入未启动")).toBeInTheDocument();
+    const wave = screen.getByRole("img", { name: "麦克风实时音量" });
+    expect(wave.children).toHaveLength(INTERVIEW_INPUT_LEVEL_WINDOW);
+    expect(screen.queryByRole("button", { name: "开始语音输入" })).not.toBeInTheDocument();
+  });
 
-    button.click();
-    expect(mic.toggle).toHaveBeenCalledOnce();
+  it("fills the wave from the level window while listening", async () => {
+    mic.active = true;
+    mic.levels = [0.2, 0.8];
+    renderPanel();
+
+    expect(await screen.findByText("正在聆听，说完自动发送给面试官…")).toBeInTheDocument();
+    const wave = screen.getByRole("img", { name: "麦克风实时音量" });
+    const bars = [...wave.children] as HTMLElement[];
+    expect(bars.at(0)?.style.height).toBe("0%");
+    expect(bars.at(-2)?.style.height).toBe("20%");
+    expect(bars.at(-1)?.style.height).toBe("80%");
+  });
+
+  it("keeps the wave in the bottom composer and the header free of a mic button", async () => {
+    renderPanel();
+
+    const composer = document.querySelector(".interview-voice-composer");
+    expect(composer).not.toBeNull();
+    expect(
+      within(composer as HTMLElement).getByRole("img", { name: "麦克风实时音量" }),
+    ).toBeInTheDocument();
+    const header = document.querySelector(".interview-mode-actions");
+    expect(header).not.toBeNull();
+    expect(
+      within(header as HTMLElement).queryByRole("button", { name: "开始语音输入" }),
+    ).toBeNull();
   });
 
   it("hides the text composer in rehearsal and keeps it in assist", async () => {
@@ -154,7 +164,7 @@ describe("rehearsal microphone", () => {
     renderPanel();
 
     expect(await screen.findByText("未找到麦克风设备")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "开始语音输入" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "麦克风实时音量" })).toBeInTheDocument();
   });
 
   it("offers sign-in and model setup instead of an IPC error when not logged in", async () => {

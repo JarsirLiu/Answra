@@ -1,4 +1,4 @@
-/** 面试演练（纯语音）/辅助（语音输入、文本回复）共用的对话页；消息流复用 ChatPanel。 */
+/** 面试演练（语音输入器占底部）/辅助（文字输入框 + 麦克风）共用的对话页；消息流复用 ChatPanel。 */
 
 import type { DesktopBridge } from "@answra/shared";
 import { ActiveInterviewAssistConversationId, ActiveInterviewConversationId } from "@answra/shared";
@@ -9,7 +9,10 @@ import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { ChatPanel } from "../../components/panels/ChatPanel";
 import { ICON } from "../../tokens";
 import { useTtsPlayback } from "../../tts/useTtsPlayback";
-import { useInterviewMicrophone } from "../voice/useInterviewMicrophone";
+import {
+  INTERVIEW_INPUT_LEVEL_WINDOW,
+  useInterviewMicrophone,
+} from "../voice/useInterviewMicrophone";
 import { type InterviewTextChatMode, useInterviewTextChat } from "./useInterviewTextChat";
 import "./chat.css";
 
@@ -23,6 +26,12 @@ interface InterviewTextChatPanelProps {
   /** 本地模型可用时传入：登录失败提示里给出「配置本地模型」替代路径。 */
   onConfigureModel?: () => void;
 }
+
+/** 波形槽位固定且顺序稳定，预生成稳定 key，避免用数组下标做元素身份。 */
+const WAVE_BAR_KEYS = Array.from(
+  { length: INTERVIEW_INPUT_LEVEL_WINDOW },
+  (_, index) => `wave-${index}`,
+);
 
 const COPY = {
   rehearsal: { title: "面试演练" },
@@ -51,7 +60,11 @@ export function InterviewTextChatPanel({
   const chat = useInterviewTextChat(platform, mode, stopSpeech);
   const microphoneConversationId =
     mode === "rehearsal" ? ActiveInterviewConversationId : ActiveInterviewAssistConversationId;
-  const microphone = useInterviewMicrophone(platform, microphoneConversationId);
+  const microphone = useInterviewMicrophone(
+    platform,
+    microphoneConversationId,
+    mode === "rehearsal",
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   function toggleMicrophone(): void {
@@ -62,19 +75,24 @@ export function InterviewTextChatPanel({
 
   const headerAction = (
     <div className="interview-mode-actions">
-      <IconButton
-        aria-pressed={microphone.active}
-        disabled={microphone.starting}
-        icon={microphone.active ? MicOff : Mic}
-        label={microphone.active ? "停止语音输入" : "开始语音输入"}
-        onClick={toggleMicrophone}
-        size="sm"
-        variant="quiet"
-      />
-      {microphone.active ? (
-        <span aria-hidden="true" className="interview-mic-level">
-          <span style={{ width: `${Math.round(microphone.level * 100)}%` }} />
-        </span>
+      {/* 辅助保留文字输入，麦克风仍在 header；演练的麦克风放到底部语音条。 */}
+      {mode === "assist" ? (
+        <>
+          <IconButton
+            aria-pressed={microphone.active}
+            disabled={microphone.starting}
+            icon={microphone.active ? MicOff : Mic}
+            label={microphone.active ? "停止语音输入" : "开始语音输入"}
+            onClick={toggleMicrophone}
+            size="sm"
+            variant="quiet"
+          />
+          {microphone.active ? (
+            <span aria-hidden="true" className="interview-mic-level">
+              <span style={{ width: `${Math.round(microphone.level * 100)}%` }} />
+            </span>
+          ) : null}
+        </>
       ) : null}
       {/* 演练隐藏了输入框，停止回复的入口必须单独保留在 header。 */}
       {mode === "rehearsal" && chat.activeTurnId ? (
@@ -117,6 +135,37 @@ export function InterviewTextChatPanel({
   const needsModelSetup = microphone.modelFailure
     ? microphone.needsModelSetup
     : chat.needsModelSetup;
+
+  // 演练底部输入框位置是常驻波形：进入即监听，48 槽位不足时左侧补静默。
+  const voiceComposer =
+    mode === "rehearsal" ? (
+      <div className="interview-voice-composer input-surface">
+        <div className="interview-voice-composer-head">
+          <Mic aria-hidden="true" className="interview-voice-composer-icon" size={ICON} />
+          <span className="interview-voice-composer-copy">
+            {microphone.active
+              ? "正在聆听，说完自动发送给面试官…"
+              : microphone.starting
+                ? "正在准备麦克风…"
+                : "语音输入未启动"}
+          </span>
+        </div>
+        <div aria-label="麦克风实时音量" className="interview-audio-wave" role="img">
+          {Array.from({ length: INTERVIEW_INPUT_LEVEL_WINDOW }, (_, index) => {
+            const offset = INTERVIEW_INPUT_LEVEL_WINDOW - microphone.levels.length;
+            const level = index < offset ? 0 : (microphone.levels[index - offset] ?? 0);
+            return (
+              <span
+                aria-hidden="true"
+                className="interview-audio-wave-bar"
+                key={WAVE_BAR_KEYS[index]}
+                style={{ height: `${Math.round(level * 100)}%` }}
+              />
+            );
+          })}
+        </div>
+      </div>
+    ) : undefined;
 
   const notice = ttsFailure ? (
     <div className="interview-tts-notice" role="status">
@@ -163,6 +212,7 @@ export function InterviewTextChatPanel({
       streaming={Boolean(chat.activeMessageId)}
       title={COPY[mode].title}
       variant="interview"
+      voiceComposer={voiceComposer}
     />
   );
 }

@@ -8,15 +8,18 @@
 
 ## 影响表面
 
-- 演练面板不再渲染文本输入框；停止回复的入口移到 header。
+- 演练面板不再渲染文本输入框，原位置改为常驻波形音频输入框（48 槽位实时电平 + 状态文案），说话后自动发送；停止回复的入口仍在 header。
+- 演练进入即自动开麦并持续监听，不再需要手动点麦克风；辅助保留点击开麦与文字输入框。
+- header 里不再放演练的麦克风图标；辅助保留 header 麦克风与文字输入框。
 - 辅助面板新增麦克风按钮，语音经同一采集/VAD/ASR 管线进入 `interview.coach`；保留文本输入与文本回复。
 - 辅助不产生任何朗读：既没有自动 TTS 意图，也不显示「朗读」菜单项。
 - 采集仍是单活动会话、仅 Windows；演练与辅助不会同时开麦。
 
 ## 涉及范围
 
-- `packages/ui/src/components/panels/ChatPanel.tsx`：新增 `showComposer`，纯语音模式不渲染输入框。
-- `packages/ui/src/interview/chat/InterviewTextChatPanel.tsx`：麦克风按会话 ID 路由；演练隐藏输入框并在 header 提供停止；`onAloud` 只在演练传入；提示文案更新为口述场景。
+- `packages/ui/src/components/panels/ChatPanel.tsx`：新增 `showComposer`，纯语音模式不渲染输入框；新增 `voiceComposer` 插槽承接底部音频输入框。
+- `packages/ui/src/interview/chat/InterviewTextChatPanel.tsx`：麦克风按会话 ID 路由；演练隐藏文字输入框、在底部渲染波形音频输入框，并在 header 提供停止；`onAloud` 只在演练传入；提示文案更新为口述场景。
+- `packages/ui/src/interview/voice/useInterviewMicrophone.ts`：新增 `levels` 滚动窗口、`INTERVIEW_INPUT_LEVEL_WINDOW` 常量与 `autoStart`。
 - `apps/desktop/src/main/interview/interviewIpc.ts`：`Start` 白名单加入 `ActiveInterviewAssistConversationId`。
 - `apps/agent/src/host.ts`：`InterviewRuntime.resolveApplication` 把辅助会话映射到 `interviewCoach`。
 - 测试：`RehearsalMicrophone.test.tsx`（输入框显隐、辅助开麦、朗读菜单只在演练）、`interviewIpc.test.ts`（辅助会话允许采集）、`host.test.ts`（辅助语音落到 coach 而非演练 Bot）。
@@ -29,6 +32,9 @@
 3. **辅助加语音但保持静默**：语音只进不出；`onAssistantReply` 仍只接在演练 application 上，UI 也不给辅助传 `onAloud`，两条路都保证「AI 文本回复」。
 4. **语音会话按 ID 路由领域**：`interview-start` 带会话 ID，由 `resolveApplication` 决定落到 intake / coach / 演练；此前 coach 只在文本命令路径可达，语音路径会误落演练。
 5. **复用同一采集管线**：辅助不另建 VAD/ASR/turn 链路，只放宽 IPC 白名单并改路由；单活动采集约束保留。
+6. **音频输入框占底部位置**：`ChatPanel` 新增 `voiceComposer` 插槽，演练把 48 槽位波形和状态文案放进这个插槽，和辅助的文字输入框出现在同一位置；header 只留停止回复与模式切换。用户不需要猜 header 里的小麦克风图标是干什么的。
+7. **恢复被删掉的波形**：`6f721a3` 的全宽电平波形在 `3f9e8a2` 重做引导时被连带删除，只剩瞬时 `level`。现在 `useInterviewMicrophone` 按唯一常量 `INTERVIEW_INPUT_LEVEL_WINDOW` 维护滚动窗口，底部波形按同一常量铺满，不足时左侧补静默槽位。
+8. **演练自动开麦**：hook 的 `autoStart` 在演练挂载时直接 `start()`，语音模式是持续监听而不是「点一下开始」；门禁失败由 error 提示呈现，辅助仍走手动点击。
 
 ## 曾考虑的替代方案
 
@@ -37,17 +43,22 @@
 - **辅助保留手动朗读按钮**：舍弃。用户选择「完全不发声」，连手动入口一并移除。
 - **为辅助另建一套语音管线**：舍弃。采集/VAD/ASR/turn 已经按会话 ID 泛化，复制一套会产生双真相源和第二个单活动冲突点。
 - **把辅助语音伪装成演练消息**：舍弃。会让 `interview.coach` 的 prompt 与工具授权失效，回答不再是「基于本人经历的建议」。
+- **麦克风留在 header、底部留空**：舍弃。用户看不出 header 图标的用途，底部空白又让人以为不能语音对话；音频输入框必须出现在原本输入框的位置。
+- **手动点麦克风再开始监听**：舍弃。用户要的是进入演练就一直听；语音模式里的手动步骤是多余的。
+- **只显示瞬时电平条**：舍弃。`3f9e8a2` 删掉波形后只剩一个瞬时值，看不到声音起伏；波动必须来自 48 槽位滚动窗口。
 
 ## 后果与防回退
 
-- 隐藏输入框后，任何依赖 composer 的交互（引用回复、附件、清空入口）在演练都不可用；后续要给演练加这类能力必须显式放回 header，不能假设输入框还在。
+- 隐藏输入框后，任何依赖 composer 的交互（引用回复、附件、清空入口）在演练都不可用；后续要给演练加这类能力必须显式放在 `voiceComposer` 插槽或 header，不能假设输入框还在。
+- 演练底部语音条由 `ChatPanel` 的 `voiceComposer` 插槽渲染；新增纯语音面板必须传该插槽，否则底部会空白。
 - 辅助的「不发声」靠两处共同保证：Agent 不发 TTS 意图、UI 不传 `onAloud`。只改其中一处会重新出声。
 - `interview-start` 的白名单按会话 ID 控制；新增可语音的面试会话必须同时更新白名单与 `resolveApplication`，否则会被拒或落错领域。
 - 语音启用的是既有 hash 资源与 Windows-only 采集；打包版入口刚打开，worklet 路径、48 kHz 设备与 VAD 阈值仍未真机验收。
 
 ## 验证
 
-- `packages/ui/test/interview/RehearsalMicrophone.test.tsx`：演练无「输入消息」输入框、辅助有；辅助开麦时用辅助会话 ID 调 `stopTts`；朗读菜单项只在演练出现。
+- `packages/ui/test/interview/RehearsalMicrophone.test.tsx`：演练无「输入消息」输入框、辅助有；演练底部常驻 48 槽位波形、无手动按钮；辅助开麦时用辅助会话 ID 调 `stopTts`；朗读菜单项只在演练出现。
+- `packages/ui/test/interview/useInterviewMicrophone.test.tsx`：`autoStart` 自动开麦；电平窗口有界并丢最旧样本。
 - `apps/desktop/test/interviewIpc.test.ts`：辅助会话 ID 通过 `Start` 白名单并转给 `agent.startInterview`。
 - `apps/agent/test/worker/host.test.ts`：辅助会话的语音转写落到 `interview.coach`，不落演练 Bot。
 - `pnpm notes:check` 与 `pnpm verify` 结果见提交记录；实机语音效果仍需 Windows + 真实 Key 验收。

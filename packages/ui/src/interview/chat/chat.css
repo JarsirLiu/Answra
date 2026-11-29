@@ -55,6 +55,56 @@
   background: var(--mint);
 }
 
+/* 演练底部音频输入框：占辅助文字输入框的同一位置，常驻实时波形。 */
+.interview-voice-composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0 var(--space-3) var(--space-3);
+  padding: var(--space-2);
+}
+
+.interview-voice-composer.input-surface {
+  background: transparent;
+}
+
+.interview-voice-composer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.interview-voice-composer-icon {
+  color: var(--icon);
+}
+
+.interview-voice-composer-copy {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--font-sm);
+}
+
+/* 48 槽位电平波形：条高来自 RMS，条幅随剩余宽度伸展；不足时左侧补静默槽位。 */
+.interview-audio-wave {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--space-1) / 2);
+  width: 100%;
+  height: calc(var(--space-6) * 2);
+  color: var(--icon);
+}
+
+.interview-audio-wave-bar {
+  flex: 1 1 0;
+  min-width: 2px;
+  min-height: calc(var(--space-1) / 2);
+  border-radius: var(--ctl-radius-sm);
+  background: currentColor;
+}
+
 /* 语音合成失败：不阻塞文字回复，只给一条可关闭的窄提示。 */
 .interview-tts-notice {
   display: flex;

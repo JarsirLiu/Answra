@@ -7,7 +7,10 @@ import {
 } from "@answra/shared";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useInterviewMicrophone } from "../../src/interview/voice/useInterviewMicrophone";
+import {
+  INTERVIEW_INPUT_LEVEL_WINDOW,
+  useInterviewMicrophone,
+} from "../../src/interview/voice/useInterviewMicrophone";
 
 class FakePort {
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -216,6 +219,43 @@ describe("useInterviewMicrophone", () => {
       worklets[0]?.port.emit({ type: "level", level: 0.75 });
     });
     expect(result.current.level).toBe(0.75);
+  });
+
+  it("starts listening automatically when autoStart is set", async () => {
+    const bridge = createBridge();
+    const { result } = renderHook(() =>
+      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId, true),
+    );
+
+    await waitFor(() => expect(result.current.active).toBe(true));
+    expect(bridge.startInterview).toHaveBeenCalledWith(ActiveInterviewIntakeConversationId);
+    expect(worklets).toHaveLength(1);
+  });
+
+  it("keeps a bounded rolling window of input levels for the wave", async () => {
+    const bridge = createBridge();
+    const { result } = renderHook(() =>
+      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
+    );
+    await act(async () => {
+      result.current.toggle();
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+
+    act(() => {
+      for (const level of [0.1, 0.4, 0.9]) {
+        worklets[0]?.port.emit({ type: "level", level });
+      }
+    });
+    expect(result.current.levels).toEqual([0.1, 0.4, 0.9]);
+
+    act(() => {
+      for (let index = 0; index < INTERVIEW_INPUT_LEVEL_WINDOW; index += 1) {
+        worklets[0]?.port.emit({ type: "level", level: 0.5 });
+      }
+    });
+    expect(result.current.levels).toHaveLength(INTERVIEW_INPUT_LEVEL_WINDOW);
+    expect(result.current.levels.at(0)).toBe(0.5);
   });
 
   it("stops tracks, closes context and ends the agent session", async () => {

@@ -48,6 +48,8 @@ interface ChatPanelProps {
   placeholder?: string;
   /** 纯语音模式不渲染输入框；停止回复的入口由调用方放在 header。 */
   showComposer?: boolean;
+  /** 隐藏输入框时占据同一位置的语音输入器（如演练的语音条）。 */
+  voiceComposer?: ReactNode;
   showAttachments?: boolean;
   headerAction?: ReactNode;
   onDraftChange: (value: string) => void;
@@ -121,6 +123,7 @@ export function ChatPanel({
   inputLabel = "补充问题",
   placeholder,
   showComposer = true,
+  voiceComposer,
   showAttachments = true,
   headerAction,
   onDraftChange,
@@ -371,6 +374,8 @@ export function ChatPanel({
                 </div>
               ))}
             </ConversationComposer>
+          ) : voiceComposer ? (
+            voiceComposer
           ) : null}
         </>
       )}
