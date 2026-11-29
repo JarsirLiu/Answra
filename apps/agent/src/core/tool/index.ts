@@ -15,6 +15,7 @@ export {
   type AnyToolEntry,
   defineTool,
   isToolHandlerFailure,
+  MODEL_TOOL_NAME_PATTERN,
   type ToolContext,
   type ToolEntry,
   type ToolFailure,

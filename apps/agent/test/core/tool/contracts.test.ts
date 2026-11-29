@@ -29,6 +29,21 @@ describe("tool contracts", () => {
     expect(defineTool(entry)).toBe(entry);
   });
 
+  it("rejects tool names that providers cannot accept", () => {
+    expect(() =>
+      defineTool({
+        ...entry,
+        metadata: { ...entry.metadata, name: "interview.request-profile-review" },
+      }),
+    ).toThrow("工具名只能包含字母、数字、下划线和连字符");
+    expect(() =>
+      defineTool({
+        ...entry,
+        metadata: { ...entry.metadata, name: "中文工具名" },
+      }),
+    ).toThrow("工具名只能包含字母、数字、下划线和连字符");
+  });
+
   it("detects handler failures by their explicit ok marker", () => {
     expect(isToolHandlerFailure({ ok: false, code: "invalid-input", message: "bad" })).toBe(true);
     expect(isToolHandlerFailure({ ok: true })).toBe(false);

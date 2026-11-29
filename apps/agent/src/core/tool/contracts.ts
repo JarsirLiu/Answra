@@ -10,6 +10,13 @@ export function toolId(value: string): ToolId {
   return value as ToolId;
 }
 
+/**
+ * 模型请求对工具名的硬约束：ToolSet 的键会原样发给 provider，
+ * provider 只接受字母、数字、下划线和连字符。本地校验让非法名字在启动期失败，
+ * 而不是等模型请求返回 `tools[n].name` 这类晦涩错误。
+ */
+export const MODEL_TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
+
 export type ToolSideEffectScope =
   | "none"
   | "workspace"
@@ -112,6 +119,9 @@ export type AnyToolEntry = ToolEntry<unknown, unknown>;
 export function defineTool<Input, Output>(
   entry: ToolEntry<Input, Output>,
 ): ToolEntry<Input, Output> {
+  if (!MODEL_TOOL_NAME_PATTERN.test(entry.metadata.name)) {
+    throw new Error(`工具名只能包含字母、数字、下划线和连字符：${entry.metadata.name}`);
+  }
   return entry;
 }
 

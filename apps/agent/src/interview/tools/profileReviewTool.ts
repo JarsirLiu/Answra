@@ -8,7 +8,8 @@ import {
 } from "./profileReviewRequests";
 
 export const INTERVIEW_PROFILE_REVIEW_TOOL_ID = toolId("interview.request-profile-review");
-export const INTERVIEW_PROFILE_REVIEW_TOOL_NAME = "interview.request-profile-review";
+/** 对模型暴露的名字不能带点号：provider 只接受 [a-zA-Z0-9_-]，点号会让整次请求被拒。 */
+export const INTERVIEW_PROFILE_REVIEW_TOOL_NAME = "interview_request_profile_review";
 export const INTERVIEW_PROFILE_REVIEW_SUMMARY_MAX_CHARS = 2_000;
 
 interface ProfileReviewInput {

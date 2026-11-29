@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ToolContext } from "../../src/core/tool";
+import { MODEL_TOOL_NAME_PATTERN, type ToolContext } from "../../src/core/tool";
 import { InterviewProfileReviewRequests } from "../../src/interview/tools/profileReviewRequests";
 import {
   createInterviewProfileReviewTool,
@@ -19,6 +19,10 @@ function context(sessionId = "active-interview-conversation"): ToolContext {
 }
 
 describe("interview.request-profile-review", () => {
+  it("exposes a provider-safe name to the model", () => {
+    expect(INTERVIEW_PROFILE_REVIEW_TOOL_NAME).toMatch(MODEL_TOOL_NAME_PATTERN);
+  });
+
   it("records the request without changing any stage state", async () => {
     const requests = new InterviewProfileReviewRequests();
     const tool = createInterviewProfileReviewTool(requests);
