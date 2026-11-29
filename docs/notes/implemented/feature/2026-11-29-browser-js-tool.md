@@ -86,7 +86,7 @@
 
 - 自动化（2026-11-29，本地 `pnpm.cmd verify` 全绿）：
   - `packages/shared`：9 个文件 / 92 例通过，覆盖 evaluate / screenshot 命令与结果 schema 往返、拒绝任意 CDP 方法与非 http(s) URL、超长脚本。
-  - `apps/agent`：120 个文件 / 912 例通过。新增 `browserJsTool.test.ts`（5 例：空代码与缺 worker 拒绝、单次运行格式化、唯一工具注册、截图收集、截图队列上限）与 `browserJsSandbox.test.ts`（5 例：无 `require`/`process`/`fetch`/`Buffer`、`Function`/`eval` 被禁用、受控 timer 可用、同步死循环 5s 内被 terminate、未知 helper 明确报错、helper 映射与截图收集）。
+  - `apps/agent`：120 个文件 / 913 例通过。新增 `browserJsTool.test.ts`（5 例：空代码与缺 worker 拒绝、单次运行格式化、唯一工具注册、截图收集、截图队列上限）、`browserJsSandbox.test.ts`（5 例：无 `require`/`process`/`fetch`/`Buffer`、`Function`/`eval` 被禁用、受控 timer 可用、同步死循环 5s 内被 terminate、未知 helper 明确报错、helper 映射与截图收集），并在 `providerStepRunner.test.ts` 增加一例证明截图在 context 准备之后注入 `messages`、不写进事件、取走即清空。
   - `apps/desktop`：62 个文件 / 447 例通过，覆盖 `browserSession.execute` 的 evaluate / screenshot 分支、tabId 校验、截图字节上限。
   - 其余包测试、`ui` typecheck、biome、`tokens:check`、`architecture:check`、`profiles:check`、`notes:check` 均通过。
 - 实机验证：用户在 Windows 11 + Electron 35.0.0 上发现 `ReferenceError: setTimeout is not defined`（见下节），已修复；其余项（必应搜索、多标签、截图读图、取消 Turn）仍待用户复验。
