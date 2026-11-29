@@ -5,6 +5,11 @@ export interface ContextCheckpoint {
   summary: string;
   /** 摘要覆盖的最后一条 transcript 消息 ID。 */
   throughMessageId: string;
+  /**
+   * 边界相对锚点消息的展示侧。压缩时该消息仍在流式增长时必须为 `before`，
+   * 否则边界会被钉在 transcript 末尾；旧检查点缺省 `after`。
+   */
+  anchorSide?: "after" | "before";
   createdAt: string;
   /** 摘要覆盖的累计消息数，用于诊断和后续归档。 */
   messageCount: number;

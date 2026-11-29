@@ -42,6 +42,23 @@ describe("context checkpoints", () => {
 });
 
 describe("context boundaries", () => {
+  it("projects the anchor side so an active-message boundary is shown before it", () => {
+    expect(
+      compactionBoundaries({
+        checkpoints: [{ ...checkpoint("m2"), anchorSide: "before" }],
+      }),
+    ).toEqual([
+      {
+        id: "compaction:2026-11-14T10:00:00.000Z:m2",
+        throughMessageId: "m2",
+        anchorSide: "before",
+        createdAt: "2026-11-14T10:00:00.000Z",
+        summary: "旧摘要",
+        summarizedMessages: 2,
+      },
+    ]);
+  });
+
   it("projects the summary and message count for transcript display", () => {
     expect(
       compactionBoundaries({

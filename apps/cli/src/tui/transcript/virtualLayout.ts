@@ -3,13 +3,7 @@ import type { ConversationMessagePart } from "@answra/shared";
 import type { ConversationViewMessage } from "@answra/ui/conversation-view";
 import { isToolRunning, presentToolCall } from "@answra/ui/tool-presentation";
 import stringWidth from "string-width";
-import { hasCompactionMetadata, type TuiCompactionBoundary } from "./compactionBoundary";
-import {
-  COMPACTION_SUMMARY_FALLBACK_HINT,
-  COMPACTION_SUMMARY_HINT,
-  compactionContextText,
-  compactionSummaryCountText,
-} from "./compactionText";
+import type { TuiCompactionBoundary } from "./compactionBoundary";
 import { parseMarkdownBlocks } from "./markdown/blocks";
 import { layoutMarkdownTable, TABLE_MIN_WIDTH, TABLE_SAFETY_MARGIN } from "./markdown/table";
 import { groupMessageParts, type ToolGroup } from "./tool/groups/groupToolCalls";
@@ -76,24 +70,14 @@ export function estimateCompactionBoundaryHeight(
   columns: number,
   expanded: boolean,
 ): number {
-  if (boundary.summary === undefined) return COMPACTION_BOUNDARY_BASE_LINES;
+  if (boundary.summary === undefined || !expanded) return COMPACTION_BOUNDARY_BASE_LINES;
   const width = Math.max(8, columns - COMPACTION_SUMMARY_INDENT);
-  const base =
+  return (
     COMPACTION_BOUNDARY_BASE_LINES +
     COMPACTION_SUMMARY_MARGIN_LINES +
-    COMPACTION_SUMMARY_HEADER_LINES;
-  if (expanded) return base + countTextLines(boundary.summary, width);
-  if (!hasCompactionMetadata(boundary)) {
-    return base + countTextLines(COMPACTION_SUMMARY_FALLBACK_HINT, width);
-  }
-  let height = base;
-  if (boundary.summarizedMessages !== undefined) {
-    height += countTextLines(compactionSummaryCountText(boundary.summarizedMessages), width);
-  }
-  if (boundary.instructions !== undefined) {
-    height += countTextLines(compactionContextText(boundary.instructions), width);
-  }
-  return height + countTextLines(COMPACTION_SUMMARY_HINT, width);
+    COMPACTION_SUMMARY_HEADER_LINES +
+    countTextLines(boundary.summary, width)
+  );
 }
 
 export function countTextLines(text: string, columns: number): number {

@@ -93,6 +93,9 @@ export class ContextCompactor {
     const snapshot = await this.store.load(conversationId);
     const view: CompactionView = {
       messages: snapshot.messages,
+      ...(snapshot.activeMessageId === undefined
+        ? {}
+        : { activeMessageId: snapshot.activeMessageId }),
       finalRequestTokens,
       prunedToolCallIds: new Set(prunedToolCallIds),
     };

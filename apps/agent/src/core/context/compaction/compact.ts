@@ -102,6 +102,7 @@ export async function compactContext({
     previous,
     summarized: plan.messagesToSummarize,
     retainedUserMessages: plan.retainedUserMessages,
+    ...(view.activeMessageId === undefined ? {} : { activeMessageId: view.activeMessageId }),
     ...(instructions ? { instructions } : {}),
     now,
   });
@@ -161,6 +162,7 @@ function createCheckpoint({
   previous,
   summarized,
   retainedUserMessages,
+  activeMessageId,
   instructions,
   now,
 }: {
@@ -168,14 +170,18 @@ function createCheckpoint({
   previous: ContextCheckpoint | undefined;
   summarized: readonly ConversationMessage[];
   retainedUserMessages: readonly ConversationMessage[];
+  /** 压缩时仍在流式写入的消息：边界必须显示在它之前，否则会钉在 transcript 末尾。 */
+  activeMessageId?: string;
   instructions?: string;
   now: () => Date;
 }): ContextCheckpoint {
   const last = summarized.at(-1);
   if (!last) throw new Error("没有可摘要的消息");
+  const boundaryBeforeActive = activeMessageId !== undefined && activeMessageId === last.id;
   return cloneContextCheckpoint({
     summary,
     throughMessageId: last.id,
+    ...(boundaryBeforeActive ? { anchorSide: "before" as const } : {}),
     createdAt: now().toISOString(),
     messageCount: (previous?.messageCount ?? 0) + summarized.length,
     ...(retainedUserMessages.length > 0 ? { retainedUserMessages: [...retainedUserMessages] } : {}),

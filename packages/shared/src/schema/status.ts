@@ -116,8 +116,13 @@ export interface ManualCompactionResult {
 /** 已成功摘要的边界；可回放给 transcript 展示摘要正文。 */
 export const contextCompactionBoundarySchema = z.strictObject({
   id: z.string(),
-  /** 摘要覆盖的最后一条 transcript 消息；边界显示在它之后。 */
+  /** 摘要覆盖的最后一条 transcript 消息。 */
   throughMessageId: z.string(),
+  /**
+   * 边界相对锚点消息的展示侧。压缩发生在仍在增长的活跃消息上时为 `before`，
+   * 否则为 `after`；旧边界缺省 `after`。
+   */
+  anchorSide: z.enum(["after", "before"]).optional(),
   createdAt: z.string().datetime(),
   /** synthetic user message 使用的摘要正文；随边界下发并只在展开时展示。 */
   summary: z.string(),

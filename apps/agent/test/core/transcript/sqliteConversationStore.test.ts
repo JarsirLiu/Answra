@@ -173,6 +173,7 @@ describe("SQLite conversation store", () => {
         {
           summary: "旧摘要",
           throughMessageId: "user-1",
+          anchorSide: "before",
           createdAt: "2026-11-20T10:00:00.000Z",
           messageCount: 1,
           retainedUserMessages: [
@@ -191,10 +192,11 @@ describe("SQLite conversation store", () => {
     const reloaded = storeFor(root);
     await reloaded.load("coding-retained");
 
-    expect(
-      (await reloaded.loadContextState("coding-retained"))?.checkpoints.at(-1)
-        ?.retainedUserMessages,
-    ).toEqual([
+    const reloadedCheckpoint = (await reloaded.loadContextState("coding-retained"))?.checkpoints.at(
+      -1,
+    );
+    expect(reloadedCheckpoint?.anchorSide).toBe("before");
+    expect(reloadedCheckpoint?.retainedUserMessages).toEqual([
       {
         id: "user-1",
         role: "user",

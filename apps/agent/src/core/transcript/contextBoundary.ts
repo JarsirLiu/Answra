@@ -6,6 +6,7 @@ export function compactionBoundaries(state: ContextState | undefined): ContextCo
   return (state?.checkpoints ?? []).map((checkpoint) => ({
     id: `compaction:${checkpoint.createdAt}:${checkpoint.throughMessageId}`,
     throughMessageId: checkpoint.throughMessageId,
+    ...(checkpoint.anchorSide === undefined ? {} : { anchorSide: checkpoint.anchorSide }),
     createdAt: checkpoint.createdAt,
     summary: checkpoint.summary,
     summarizedMessages: checkpoint.messageCount,

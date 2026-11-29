@@ -23,6 +23,7 @@ const retainedUserMessageSchema = conversationMessageSchema.refine(
 const checkpointSchema = z.strictObject({
   summary: z.string(),
   throughMessageId: z.string(),
+  anchorSide: z.enum(["after", "before"]).optional(),
   createdAt: z.string().datetime(),
   messageCount: z.number().int().nonnegative(),
   retainedUserMessages: z.array(retainedUserMessageSchema).optional(),

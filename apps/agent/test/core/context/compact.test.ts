@@ -13,18 +13,21 @@ type CompactContextInput = Omit<Parameters<typeof compactContextUseCase>[0], "vi
   messages: readonly ConversationMessage[];
   finalRequestTokens?: number;
   prunedToolCallIds?: readonly string[];
+  activeMessageId?: string;
 };
 
 function compactContext({
   messages,
   finalRequestTokens = TRIGGER_TOKENS,
   prunedToolCallIds = [],
+  activeMessageId,
   ...input
 }: CompactContextInput) {
   return compactContextUseCase({
     ...input,
     view: {
       messages,
+      ...(activeMessageId === undefined ? {} : { activeMessageId }),
       finalRequestTokens,
       prunedToolCallIds: new Set(prunedToolCallIds),
     },
@@ -94,6 +97,34 @@ describe("context compaction", () => {
       messageCount: 3,
       retainedUserMessages: [{ id: "m1" }, { id: "m3" }],
     });
+  });
+
+  it("marks the boundary before the anchor when compacting a still-streaming assistant message", async () => {
+    const result = await compactContext({
+      messages: [message("m1", "旧需求"), message("m2", "工具循环仍在进行", "assistant")],
+      activeMessageId: "m2",
+      state: undefined,
+      triggerTokens: TRIGGER_TOKENS,
+      generate: async () => "摘要",
+    });
+
+    if (result.status !== "compacted") throw new Error("expected compaction");
+    expect(result.state.checkpoints.at(-1)).toMatchObject({
+      throughMessageId: "m2",
+      anchorSide: "before",
+    });
+  });
+
+  it("keeps the boundary after the anchor once the summarized message is complete", async () => {
+    const result = await compactContext({
+      messages: [message("m1", "旧需求"), message("m2", "已完成的回答", "assistant")],
+      state: undefined,
+      triggerTokens: TRIGGER_TOKENS,
+      generate: async () => "摘要",
+    });
+
+    if (result.status !== "compacted") throw new Error("expected compaction");
+    expect(result.state.checkpoints.at(-1)).not.toHaveProperty("anchorSide");
   });
 
   it("includes assistant tool calls and tool results in the summary input", async () => {

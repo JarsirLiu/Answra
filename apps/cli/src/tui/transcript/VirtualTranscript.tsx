@@ -340,28 +340,40 @@ function mergeCompactionBoundaries(
   boundaries: readonly TuiCompactionBoundary[],
 ): VirtualItem[] {
   const leading: TuiCompactionBoundary[] = [];
+  const unanchored: TuiCompactionBoundary[] = [];
+  const before = new Map<string, TuiCompactionBoundary[]>();
   const after = new Map<string, TuiCompactionBoundary[]>();
+  const messageIds = new Set(messages.map((message) => message.id));
   for (const boundary of boundaries) {
     if (boundary.afterMessageId === undefined) {
       leading.push(boundary);
       continue;
     }
-    const anchored = after.get(boundary.afterMessageId);
-    if (anchored === undefined) after.set(boundary.afterMessageId, [boundary]);
-    else anchored.push(boundary);
+    if (!messageIds.has(boundary.afterMessageId)) {
+      unanchored.push(boundary);
+      continue;
+    }
+    const anchored = boundary.anchorSide === "before" ? before : after;
+    const siblings = anchored.get(boundary.afterMessageId);
+    if (siblings === undefined) anchored.set(boundary.afterMessageId, [boundary]);
+    else siblings.push(boundary);
   }
 
   const items: VirtualItem[] = leading.map(boundaryItem);
   for (const message of messages) {
+    const preceding = before.get(message.id);
+    if (preceding !== undefined) {
+      before.delete(message.id);
+      for (const boundary of preceding) items.push(boundaryItem(boundary));
+    }
     items.push({ kind: "message", id: message.id, message });
-    const anchored = after.get(message.id);
-    if (anchored === undefined) continue;
-    after.delete(message.id);
-    for (const boundary of anchored) items.push(boundaryItem(boundary));
+    const following = after.get(message.id);
+    if (following !== undefined) {
+      after.delete(message.id);
+      for (const boundary of following) items.push(boundaryItem(boundary));
+    }
   }
-  for (const anchored of after.values()) {
-    for (const boundary of anchored) items.push(boundaryItem(boundary));
-  }
+  for (const boundary of unanchored) items.push(boundaryItem(boundary));
   return items;
 }
 

@@ -295,6 +295,40 @@ describe("TuiViewStore", () => {
     store.dispose();
   });
 
+  it("keeps the anchor side when a boundary arrives on the active message", () => {
+    const store = new TuiViewStore();
+    const activeSnapshot: ConversationSnapshot = {
+      conversationId: "conversation-1",
+      lastSeq: 0,
+      activeMessageId: "message-2",
+      messages: [
+        {
+          id: "message-2",
+          role: "assistant",
+          text: "继续工作",
+          images: [],
+          status: "streaming",
+        },
+      ],
+      contextCompactionBoundaries: [
+        {
+          id: "compaction:auto:message-2",
+          throughMessageId: "message-2",
+          anchorSide: "before",
+          createdAt: "2026-11-29T10:00:01.000Z",
+          summary: "压缩摘要",
+          summarizedMessages: 8,
+        },
+      ],
+    };
+    store.initialize(activeSnapshot);
+    expect(store.getSnapshot().compactionBoundaries[0]?.anchorSide).toBe("before");
+
+    store.applySnapshot({ ...activeSnapshot, activeMessageId: undefined });
+    expect(store.getSnapshot().compactionBoundaries[0]?.anchorSide).toBe("before");
+    store.dispose();
+  });
+
   it("tracks phase and local errors separately from transcript state", () => {
     const store = new TuiViewStore();
 

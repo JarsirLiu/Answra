@@ -404,13 +404,21 @@ function boundariesFromSnapshot(
   current: readonly TuiCompactionBoundary[],
 ): readonly TuiCompactionBoundary[] {
   if (snapshot.contextCompactionBoundaries !== undefined) {
-    return snapshot.contextCompactionBoundaries.map((boundary) => ({
-      id: boundary.id,
-      afterMessageId: boundary.throughMessageId,
-      summary: boundary.summary,
-      summarizedMessages: boundary.summarizedMessages,
-      ...(boundary.instructions === undefined ? {} : { instructions: boundary.instructions }),
-    }));
+    const previousSides = new Map(current.map((boundary) => [boundary.id, boundary.anchorSide]));
+    return snapshot.contextCompactionBoundaries.map((boundary): TuiCompactionBoundary => {
+      // 锚点侧在边界首次到达时确定：活跃消息会在压缩后继续增长，回合结束或重启都不改。
+      const anchorSide =
+        previousSides.get(boundary.id) ??
+        (snapshot.activeMessageId === boundary.throughMessageId ? "before" : undefined);
+      return {
+        id: boundary.id,
+        afterMessageId: boundary.throughMessageId,
+        ...(anchorSide === undefined ? {} : { anchorSide }),
+        summary: boundary.summary,
+        summarizedMessages: boundary.summarizedMessages,
+        ...(boundary.instructions === undefined ? {} : { instructions: boundary.instructions }),
+      };
+    });
   }
   // 兼容尚未携带边界列表的旧 snapshot：只在成功状态出现时补一条。
   const next = snapshot.contextCompaction;
