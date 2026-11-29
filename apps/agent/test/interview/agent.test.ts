@@ -104,6 +104,32 @@ describe("interview rehearsal agent", () => {
     await tools.dispose();
   });
 
+  it("drives answer-aware follow-ups and defers STAR scoring to review", async () => {
+    const store = new MemoryConversationStore();
+    await store.create("conversation-1");
+    const tools = createTools();
+    const agent = createInterviewRehearsalAgent({ store, tools });
+
+    const request = await agent.prepare(
+      {
+        conversationId: "conversation-1",
+        runId: "run-1",
+        workspaceRoot: null,
+        interviewDataRoot: null,
+        profileSeed: null,
+        opening: false,
+        handoffTask: null,
+      },
+      new AbortController().signal,
+    );
+
+    expect(request.system).toContain("不要自问自答");
+    expect(request.system).toContain("每个主问题后做 1-3 轮追问");
+    expect(request.system).toContain("复盘评分（仅用户要求时）");
+    expect(request.system).toContain("STAR 四维");
+    await tools.dispose();
+  });
+
   it("references the private memory path without injecting its contents", async () => {
     const store = new MemoryConversationStore();
     await store.create("conversation-1");
