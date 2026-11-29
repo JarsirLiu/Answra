@@ -1,4 +1,5 @@
 /** 浏览器浮窗的 IPC 频道与载荷契约；不含 Electron 类型与执行逻辑。 */
+import type { BrowserTabId } from "../schema/browser";
 
 /** Toolbar height in CSS pixels; the native WebContentsView bounds use the same value. */
 export const BROWSER_TOOLBAR_HEIGHT = 48;
@@ -22,9 +23,33 @@ export const BrowserChannels = {
   Reload: "answra:browser:reload",
   /** 浏览器浮窗渲染器请求切换遮蔽式全屏；隐身模式下主进程拒绝。 */
   Fullscreen: "answra:browser:fullscreen",
+  /** 浏览器浮窗渲染器请求新建标签页；未给地址时打开空白页。 */
+  NewTab: "answra:browser:new-tab",
+  /** 浏览器浮窗渲染器请求关闭指定标签页。 */
+  CloseTab: "answra:browser:close-tab",
+  /** 浏览器浮窗渲染器请求切换到指定标签页。 */
+  SelectTab: "answra:browser:select-tab",
+  /** 主进程把标签页事实推给浏览器浮窗渲染器。 */
+  Tabs: "answra:browser:tabs",
   /** 主进程把当前页面事实推给浏览器浮窗渲染器。 */
   State: "answra:browser:state",
 } as const;
+
+/** 标签条展示所需的单个标签事实；不含页面正文。 */
+export interface BrowserTabSummary {
+  tabId: BrowserTabId;
+  title: string;
+  url: string;
+  loading: boolean;
+  /** 是否当前挂载并接收导航的标签页；同一时刻只有一个。 */
+  active: boolean;
+}
+
+/** 标签条完整事实；`activeTabId` 必然存在于 `tabs` 中。 */
+export interface BrowserTabsState {
+  tabs: readonly BrowserTabSummary[];
+  activeTabId: BrowserTabId;
+}
 
 /** 浏览器浮窗展示所需的页面事实；不含页面正文，正文只经 agent 的有界快照进入模型。 */
 export interface BrowserWindowState {
@@ -62,5 +87,9 @@ export interface BrowserChannelMap {
     request: undefined;
     response: { fullscreen: boolean; blocked: boolean };
   };
+  [BrowserChannels.NewTab]: { request: { url?: string }; response: undefined };
+  [BrowserChannels.CloseTab]: { request: { tabId: BrowserTabId }; response: undefined };
+  [BrowserChannels.SelectTab]: { request: { tabId: BrowserTabId }; response: undefined };
+  [BrowserChannels.Tabs]: { request: BrowserTabsState; response: undefined };
   [BrowserChannels.State]: { request: BrowserWindowState; response: undefined };
 }

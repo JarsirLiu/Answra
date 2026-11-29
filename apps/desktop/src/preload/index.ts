@@ -5,6 +5,8 @@ import {
   AuthChannels,
   type AuthStatus,
   BrowserChannels,
+  type BrowserTabId,
+  type BrowserTabsState,
   type BrowserWindowState,
   CaptureChannels,
   ConnectionChannels,
@@ -122,6 +124,20 @@ const bridge: DesktopBridge = {
     ipcRenderer.send(BrowserChannels.Reload);
   },
   toggleBrowserFullscreen: () => ipcRenderer.invoke(BrowserChannels.Fullscreen),
+  onBrowserTabs: (listener: (state: BrowserTabsState) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: BrowserTabsState) => listener(state);
+    ipcRenderer.on(BrowserChannels.Tabs, wrapped);
+    return () => ipcRenderer.removeListener(BrowserChannels.Tabs, wrapped);
+  },
+  newBrowserTab: (url?: string) => {
+    ipcRenderer.send(BrowserChannels.NewTab, { url });
+  },
+  closeBrowserTab: (tabId: BrowserTabId) => {
+    ipcRenderer.send(BrowserChannels.CloseTab, { tabId });
+  },
+  selectBrowserTab: (tabId: BrowserTabId) => {
+    ipcRenderer.send(BrowserChannels.SelectTab, { tabId });
+  },
   showSurface: (presetId: SurfacePresetId) =>
     ipcRenderer.invoke(SurfaceChannels.Show, { presetId }),
   onSurfaceState: (listener: (state: SurfaceWindowState) => void) => {

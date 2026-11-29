@@ -42,6 +42,8 @@ export {
   BROWSER_URL_MAX_LENGTH,
   type BrowserChannelMap,
   BrowserChannels,
+  type BrowserTabSummary,
+  type BrowserTabsState,
   type BrowserWindowState,
   type CaptureChannelMap,
   CaptureChannels,
@@ -188,6 +190,7 @@ export {
   isAgentServiceDisconnectedError,
   MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS,
 } from "./schema";
+export * from "./schema/browser";
 export * from "./schema/remote";
 export * from "./surfaces";
 export * from "./tts";

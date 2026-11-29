@@ -16,6 +16,11 @@
 6. **窗口**：独立 `BrowserWindow` + `WebContentsView`，`WindowRole = "browser"`，可聚焦、不进 topmost 组、隐身下仍可操作、捕获保护失败 fail-closed 隐藏。遮蔽式全屏已实现，隐身模式下禁止全屏。
 7. **审批（危险操作用户确认卡）延后**，不在本轮实施；切片 2 是只读快照，不触及审批。动作执行阶段是否保留 origin 白名单与确认卡另立决策，本 Note 的风险边界不视为已实现。
 8. **已完成的代码**（勿重做）：切片 1 窗口 + 地址栏 + 导航/前进/后退/刷新 + 快捷键 `Ctrl/Command+Shift+B`；`browser/window/`、`browser/ipc/`、`browser/activation/` 子目录聚合；`answra:browser:*` 频道 + preload 转发 + 来源校验；`BrowserWindowApp` 工具栏与全屏按钮。目录结构见下方「涉及范围」。
+9. **契约补全（实施第 1 步时确认，2026-11-29）**：
+   - `BrowserTabId` 品牌类型与校验放 `packages/shared/src/schema/browser.ts`。原提案写在 `agent/browser/tabs`，但快照 DTO 在 `shared` 且要引用它，而依赖方向是 agent → shared，`shared` 不能反向依赖 agent。
+   - 标签条事实单独走 `BrowserTabsState`（`tabId`/`title`/`url`/`loading`/`active`）与 `BrowserChannels.Tabs`，与 `BrowserWindowState` 并列推送；两者都不含页面正文。
+   - residency 状态机三种状态都实现为纯函数（可测），但切片 2 的 desktop 只实际产生 `active` / `background`；`suspended` 需释放 `webContents` 且会丢滚动与表单状态，等真实帧数压力出现再启用，本轮不释放。
+   - 关闭最后一个标签页等同隐藏窗口，重新打开时新建空白标签；因此 `BrowserTabsState.tabs` 恒非空。
 
 ## 问题
 

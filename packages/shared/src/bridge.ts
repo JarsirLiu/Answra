@@ -3,6 +3,7 @@ import type {
   AmbientColorPayload,
   AuthLoginResult,
   AuthStatus,
+  BrowserTabsState,
   BrowserWindowState,
   ContentSize,
   ConversationImage,
@@ -40,7 +41,13 @@ import type {
   WorkspaceFileContent,
   WorkspaceNode,
 } from "./channels";
-import type { BotSummary, LiveFrame, ManualCompactionResult, SessionFrame } from "./schema";
+import type {
+  BotSummary,
+  BrowserTabId,
+  LiveFrame,
+  ManualCompactionResult,
+  SessionFrame,
+} from "./schema";
 import type { SurfacePresetId } from "./surfaces";
 import type {
   TtsAudioFrame,
@@ -101,6 +108,14 @@ export interface DesktopBridge {
   browserReload?: () => void;
   /** 切换遮蔽式全屏；隐身模式下被拒绝，blocked=true。 */
   toggleBrowserFullscreen?: () => Promise<{ fullscreen: boolean; blocked: boolean }>;
+  /** 浏览器浮窗渲染器订阅标签条事实；不含页面正文。 */
+  onBrowserTabs?: (listener: (state: BrowserTabsState) => void) => () => void;
+  /** 新建标签页；达到上限时主进程拒绝。 */
+  newBrowserTab?: (url?: string) => void;
+  /** 关闭指定标签页；关闭最后一个标签页等同隐藏窗口。 */
+  closeBrowserTab?: (tabId: BrowserTabId) => void;
+  /** 切换活动标签页。 */
+  selectBrowserTab?: (tabId: BrowserTabId) => void;
   // ---- 声明式浮窗（产品内置 preset；浏览器预览/测试环境可未实现） ----
   /** 产品代码请求主进程显示一个内置浮窗。 */
   showSurface?: (presetId: SurfacePresetId) => Promise<{ shown: boolean }>;
