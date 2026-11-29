@@ -4,7 +4,7 @@ import {
   ActiveInterviewIntakeConversationId,
   INTERVIEW_AUDIO_CREDIT_BATCH,
 } from "@answra/shared";
-import type { TurnOutcome } from "@answra/shared/schema";
+import type { LiveFrame, TurnOutcome } from "@answra/shared/schema";
 import { screenshotAnswerAgent } from "./answer/agent";
 import { AnswerApplication } from "./answer/application";
 import { BROWSER_CHAT_PROFILE } from "./bots/general/profile";
@@ -32,7 +32,7 @@ import { InterviewRuntime } from "./interview/runtime";
 import { InterviewProfileReviewRequests } from "./interview/tools/profileReviewRequests";
 import { createInterviewProfileReviewTool } from "./interview/tools/profileReviewTool";
 import type { RecognizerSource } from "./interview/transcription/local/recognizerPort";
-import { rehearsalSpeechIntent } from "./interview/tts/rehearsalSpeech";
+import { rehearsalSpeechDelta, rehearsalSpeechFinal } from "./interview/tts/rehearsalSpeech";
 import type { TenVadSource } from "./interview/vad/tenVadEngine";
 import { toInterviewWorkerEvent } from "./interview/workerProjection";
 import type { AgentCommand, AgentFrame } from "./worker/protocol";
@@ -234,10 +234,25 @@ export function startAgentHost({
     onSnapshot: async (snapshot) => emitConversationSnapshot(snapshot),
     onTurnCommitted: (turn) => emitInterviewEvent({ type: "turn-committed", turn }),
     onAssistantReply: (conversationId, message) => {
-      const intent = rehearsalSpeechIntent(conversationId, message);
-      if (intent !== undefined) emitTtsSpeak(intent);
+      const byMessage = ttsSequences.get(conversationId);
+      const sequence = byMessage?.get(message.id);
+      // 没有产出过正文增量（空回复或被抑制）时无需关流。
+      if (sequence === undefined) return;
+      byMessage?.delete(message.id);
+      emitTtsSpeak(rehearsalSpeechFinal(conversationId, message.id, sequence));
     },
-    onTurnFinished: (conversationId, outcome) => finishProfileReview(conversationId, outcome),
+    onTurnFinished: (conversationId, outcome) => {
+      // 中止/失败不会走 onAssistantReply，仍要给已开的朗读流补 final，否则桌面
+      // 的 utterance 会挂在 auto map 里永不关闭。
+      const byMessage = ttsSequences.get(conversationId);
+      if (byMessage !== undefined) {
+        for (const [messageId, sequence] of byMessage) {
+          emitTtsSpeak(rehearsalSpeechFinal(conversationId, messageId, sequence));
+        }
+        ttsSequences.delete(conversationId);
+      }
+      finishProfileReview(conversationId, outcome);
+    },
     onError: (stage, error) => {
       console.warn("[interview-reply] failed", {
         stage,
@@ -314,6 +329,34 @@ export function startAgentHost({
   }
 
   /**
+   * 朗读序号按会话 + 消息分组，Turn 结束时整组丢弃：
+   * final 帧和增量帧共用同一 sequence 空间，桌面按 messageId 归并即可。
+   */
+  const ttsSequences = new Map<string, Map<string, number>>();
+
+  function nextTtsSequence(conversationId: string, messageId: string): number {
+    let byMessage = ttsSequences.get(conversationId);
+    if (byMessage === undefined) {
+      byMessage = new Map();
+      ttsSequences.set(conversationId, byMessage);
+    }
+    const sequence = byMessage.get(messageId) ?? 0;
+    byMessage.set(messageId, sequence + 1);
+    return sequence;
+  }
+
+  /** 演练正文增量走 live 通道；丢帧只少读几个字，不能改走 durable 等收口。 */
+  function handleLiveFrameForTts(frame: LiveFrame): void {
+    if (disposed) return;
+    if (frame.event.type !== "text-delta") return;
+    if (interviewRoles.get(frame.sessionId) !== "rehearsal") return;
+    const sequence = nextTtsSequence(frame.sessionId, frame.messageId);
+    emitTtsSpeak(
+      rehearsalSpeechDelta(frame.sessionId, frame.messageId, sequence, frame.event.delta),
+    );
+  }
+
+  /**
    * Turn 正常收口后才兑现交接：失败或中止的回合不切阶段，也丢弃残留请求。
    * 工具只提交请求，阶段事实仍由桌面宿主在收到事件后改写。
    */
@@ -353,6 +396,8 @@ export function startAgentHost({
       transport.send({ version: 1, type: "live-frame", frame });
     },
   });
+  // TTS 单独订阅 live 增量：只读演练正文，不参与帧转发与渲染层的序号语义。
+  sessionFrames.subscribe({ onLiveFrame: (frame) => handleLiveFrameForTts(frame) });
 
   function dispose(): void {
     if (disposed) return;

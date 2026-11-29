@@ -77,7 +77,7 @@
 ## 实施进度
 
 - 已落：`packages/shared` 的 `answra:tts:*` 频道、`TtsSpeakIntent` 增量形状、provider 视图与策略枚举；`packages/config` 独立 `tts` 段（只有单一 provider，旧列表格式读取时迁移）；`packages/credentials` 的 `tts-api-key:<providerId>`。
-- 已落：`packages/tts`（adapter + 切句净化 + 两种策略 + speaker）、`apps/agent`（仅演练发正文增量）、`apps/desktop/src/main/tts`（设置/keychain/合成/取消/IPC）、`packages/ui`（播放去重、`onAloud` 菜单、设置分组）。
+- 已落：`packages/tts`（adapter + 切句净化 + 两种策略 + speaker）、`apps/agent`（仅演练发正文增量；2026-11-29 起从「收口发整段」改为 `text-delta` 逐帧，见 [演练朗读改为逐帧增量](../../implemented/bug-fix/2026-11-29-rehearsal-tts-streaming-delta.md)）、`apps/desktop/src/main/tts`（设置/keychain/合成/取消/IPC）、`packages/ui`（播放去重、`onAloud` 菜单、设置分组）。
 - 已落：取消路径覆盖「切换模式」「发送新消息」「点停止」；失败只给一条可关闭提示，文字回复不受影响。
 - 已落：`chat-audio` 协议 + `mimo` 预设（小米 MiMo TTS，限时免费），作为首个实机验证目标；设置页切协议自动回填端点与默认音色。
 - 已落：厂商目录 `TTS_PROVIDER_CATALOG`（MiniMax / MiMo / OpenAI）；设置页用带品牌图标的供应商下拉直接展示单一 provider 表单，与「模型」分组一致。预设厂商不显示端点，协议与端点只作为自定义入口保留；API Key 字段带厂商控制台的「获取 API Key」跳转；保存 provider 即自动朗读，没有单独开关。配置形状、图标与字段取舍见 `docs/notes/implemented/feature/2026-11-28-tts-provider-settings.md`。

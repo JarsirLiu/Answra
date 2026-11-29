@@ -1,37 +1,26 @@
 /**
- * 演练朗读意图：只把已收口的 assistant 正文投影成 `TtsSpeakIntent`。
+ * 演练朗读意图投影：只把 assistant 正文增量转成 `TtsSpeakIntent`。
  *
  * 不切句、不做 Markdown 净化、不判断 provider；那些属于 `@answra/tts` 与桌面宿主。
- * 首版在 Turn 收口时发一条整段增量，之后改逐帧只需改这里，协议不变。
+ * `sequence` 由宿主按会话 + 消息分配，`final` 只关流、不携带文本。
  */
-import type { ConversationMessage, ConversationMessagePart, TtsSpeakIntent } from "@answra/shared";
+import type { TtsSpeakIntent } from "@answra/shared";
 
-/** 只有 assistant 正文可朗读；思维链、工具调用与用户消息都不进入朗读。 */
-export function rehearsalSpeechIntent(
+/** 一条正文增量；同一 messageId 内 sequence 必须递增。 */
+export function rehearsalSpeechDelta(
   conversationId: string,
-  message: ConversationMessage,
-): TtsSpeakIntent | undefined {
-  if (message.role !== "assistant") return undefined;
-  const text = speakableText(message);
-  if (text === "") return undefined;
-  return {
-    conversationId,
-    messageId: message.id,
-    sequence: 0,
-    delta: text,
-    final: true,
-  };
+  messageId: string,
+  sequence: number,
+  delta: string,
+): TtsSpeakIntent {
+  return { conversationId, messageId, sequence, delta, final: false };
 }
 
-/** 拼接全部 text part；没有 parts 时退回消息正文（迁移历史与兼容路径）。 */
-export function speakableText(message: ConversationMessage): string {
-  const parts = message.parts;
-  if (parts === undefined || parts.length === 0) return message.text.trim();
-  return parts
-    .filter(
-      (part): part is Extract<ConversationMessagePart, { kind: "text" }> => part.kind === "text",
-    )
-    .map((part) => part.text.trim())
-    .filter((text) => text !== "")
-    .join("\n");
+/** 正文收口或中止：空 delta 关闭宿主侧增量通道，让 chunker 用 flush 吐出尾部。 */
+export function rehearsalSpeechFinal(
+  conversationId: string,
+  messageId: string,
+  sequence: number,
+): TtsSpeakIntent {
+  return { conversationId, messageId, sequence, delta: "", final: true };
 }

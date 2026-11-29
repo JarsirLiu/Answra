@@ -1,71 +1,53 @@
-import type { ConversationMessage } from "@answra/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentExecutor, AgentModelRequest } from "../../../src/core/agent/definition";
 import type { StepRunner } from "../../../src/core/session/contracts";
+import { SessionFrameBus } from "../../../src/core/session/sessionFrameBus";
 import { MemoryConversationStore } from "../../../src/core/transcript/memoryStore";
 import type { InterviewRehearsalInput } from "../../../src/interview/agent";
 import { INTERVIEW_REHEARSAL_AGENT_ID } from "../../../src/interview/agent";
 import { InterviewApplication } from "../../../src/interview/application";
-import { rehearsalSpeechIntent, speakableText } from "../../../src/interview/tts/rehearsalSpeech";
+import {
+  rehearsalSpeechDelta,
+  rehearsalSpeechFinal,
+} from "../../../src/interview/tts/rehearsalSpeech";
 
 const MODEL_REQUEST: AgentModelRequest = { system: "interview", messages: [] };
 
-function assistant(parts: ConversationMessage["parts"], text = ""): ConversationMessage {
-  return {
-    id: "message-1",
-    role: "assistant",
-    text,
-    images: [],
-    status: "complete",
-    ...(parts === undefined ? {} : { parts }),
-  };
-}
-
-describe("rehearsalSpeechIntent", () => {
-  it("turns a completed assistant text into a single final delta", () => {
-    const intent = rehearsalSpeechIntent(
-      "conversation-1",
-      assistant([
-        { id: "p1", kind: "text", state: "completed", text: "第一段。" },
-        { id: "p2", kind: "text", state: "completed", text: "第二段。" },
-      ]),
-    );
-
-    expect(intent).toEqual({
+describe("rehearsalSpeechDelta", () => {
+  it("keeps each text delta as a non-final intent with an explicit sequence", () => {
+    expect(rehearsalSpeechDelta("conversation-1", "message-1", 3, "你好。")).toEqual({
       conversationId: "conversation-1",
       messageId: "message-1",
-      sequence: 0,
-      delta: "第一段。\n第二段。",
-      final: true,
+      sequence: 3,
+      delta: "你好。",
+      final: false,
     });
   });
+});
 
-  it("never reads reasoning, tools, or user messages", () => {
-    expect(
-      rehearsalSpeechIntent(
-        "conversation-1",
-        assistant([
-          { id: "p1", kind: "reasoning", state: "completed", text: "先想一想。" },
-          { id: "p2", kind: "text", state: "completed", text: "正式回答。" },
-        ]),
-      )?.delta,
-    ).toBe("正式回答。");
-
-    expect(rehearsalSpeechIntent("conversation-1", { ...assistant([]), role: "user" })).toBe(
-      undefined,
-    );
-    expect(rehearsalSpeechIntent("conversation-1", assistant([]))).toBe(undefined);
-  });
-
-  it("falls back to the message text when parts are absent", () => {
-    expect(speakableText(assistant(undefined, " 历史正文 "))).toBe("历史正文");
+describe("rehearsalSpeechFinal", () => {
+  it("closes the stream without appending any text", () => {
+    expect(rehearsalSpeechFinal("conversation-1", "message-1", 4)).toEqual({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      sequence: 4,
+      delta: "",
+      final: true,
+    });
   });
 });
 
 describe("InterviewApplication rehearsal speech", () => {
-  it("reports the settled assistant message exactly once", async () => {
+  it("reports a settled assistant message with the same id as its live text deltas", async () => {
     const store = new MemoryConversationStore();
-    const replies: Array<{ conversationId: string; message: ConversationMessage }> = [];
+    const sessionFrames = new SessionFrameBus();
+    const liveMessageIds = new Set<string>();
+    sessionFrames.subscribe({
+      onLiveFrame: (frame) => {
+        if (frame.event.type === "text-delta") liveMessageIds.add(frame.messageId);
+      },
+    });
+    const replies: Array<{ conversationId: string; messageId: string }> = [];
     const stepRunner: StepRunner = {
       async run(_step, context) {
         const partId = "part-1";
@@ -93,10 +75,13 @@ describe("InterviewApplication rehearsal speech", () => {
       authorAgentId: INTERVIEW_REHEARSAL_AGENT_ID,
       mode: "rehearsal",
       requestAccessToken: vi.fn(async () => "token"),
+      sessionItems: undefined,
+      sessionFrames,
       stepRunner,
       onSnapshot: async () => undefined,
       onTurnCommitted: vi.fn(),
-      onAssistantReply: (conversationId, message) => replies.push({ conversationId, message }),
+      onAssistantReply: (conversationId, message) =>
+        replies.push({ conversationId, messageId: message.id }),
       onError: vi.fn(),
     });
 
@@ -107,12 +92,8 @@ describe("InterviewApplication rehearsal speech", () => {
     expect(replies).toHaveLength(1);
     const reply = replies[0];
     if (reply === undefined) throw new Error("assistant reply was not reported");
-    expect(rehearsalSpeechIntent(reply.conversationId, reply.message)).toEqual({
-      conversationId: "conversation-1",
-      messageId: result.snapshot.activeMessageId,
-      sequence: 0,
-      delta: "你好，我们先从自我介绍开始。",
-      final: true,
-    });
+    expect(reply.conversationId).toBe("conversation-1");
+    // 收口 final 必须命中同一条流；否则桌面会同时留下未关闭的旧流和新流。
+    expect([...liveMessageIds]).toEqual([reply.messageId]);
   });
 });

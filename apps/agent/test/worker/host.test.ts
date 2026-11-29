@@ -775,6 +775,81 @@ describe("agent worker host", () => {
     host.dispose();
   });
 
+  it("streams rehearsal text deltas to tts-speak and closes the same stream at turn end", async () => {
+    const harness = createHarness();
+    const host = startAgentHost({
+      transport: harness.transport,
+      vad: silenceVadSource(),
+      recognizer: scriptedRecognizer(""),
+      turnSettler: { settleMs: 0, minTurnChars: 2 },
+    });
+    const replyText = "你好，我们先从自我介绍开始。";
+    const baseUrl = await startChatServer(replyText);
+    host.runtime.configure({
+      chat: { baseUrl, model: "text.chat" },
+      answer: { baseUrl, model: "image.answer" },
+    });
+    const answeredTokens = new Set<string>();
+    const answerPendingTokens = async () => {
+      await vi.waitFor(() => {
+        for (const request of harness.tokenRequests()) {
+          if (answeredTokens.has(request.id)) continue;
+          answeredTokens.add(request.id);
+          harness.dispatch({ id: request.id, type: "token", accessToken: "fresh-token" });
+        }
+      });
+    };
+    const responseFor = (id: string) =>
+      harness.responses().find((frame) => frame.type === "response" && frame.id === id);
+
+    const conversationId = "iv-rehearsal-stream";
+    harness.dispatch({
+      id: "new-rehearsal",
+      type: "interview-new-conversation",
+      conversationId,
+      role: "rehearsal",
+    });
+    await vi.waitFor(async () => {
+      await answerPendingTokens();
+      expect(responseFor("new-rehearsal")).toMatchObject({ ok: true });
+      expect(harness.frames.some((frame) => frame.type === "tts-speak" && frame.final)).toBe(true);
+    });
+
+    harness.dispatch({
+      id: "send-rehearsal",
+      type: "interview-message",
+      conversationId,
+      text: "开始演练",
+    });
+    await vi.waitFor(async () => {
+      await answerPendingTokens();
+      expect(responseFor("send-rehearsal")).toMatchObject({ ok: true });
+      expect(harness.frames.some((frame) => frame.type === "tts-speak" && frame.final)).toBe(true);
+    });
+
+    const speaks = harness.frames.filter(
+      (frame): frame is Extract<AgentFrame, { type: "tts-speak" }> => frame.type === "tts-speak",
+    );
+    const groups = new Map<string, typeof speaks>();
+    for (const frame of speaks) {
+      const group = groups.get(frame.messageId) ?? [];
+      group.push(frame);
+      groups.set(frame.messageId, group);
+    }
+    // 取最后一条助手消息：开场消息可能先产生一组，不能把两组混在一起断言。
+    const stream = [...groups.values()].at(-1);
+    expect(stream).toBeDefined();
+    if (stream === undefined) throw new Error("rehearsal speech stream was not emitted");
+    const deltas = stream.filter((frame) => !frame.final);
+    expect(deltas.length).toBeGreaterThan(0);
+    expect(deltas.map((frame) => frame.sequence)).toEqual(deltas.map((_frame, index) => index));
+    expect(deltas.map((frame) => frame.delta).join("")).toBe(replyText);
+    const closing = stream.at(-1);
+    expect(closing).toMatchObject({ delta: "", final: true });
+    expect(closing?.messageId).toBe(deltas[0]?.messageId);
+    host.dispose();
+  });
+
   it("keeps sub-threshold short utterances out of the conversation", async () => {
     const harness = createHarness();
     const host = startAgentHost({
