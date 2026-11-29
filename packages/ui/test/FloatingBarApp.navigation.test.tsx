@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { FloatingBarApp } from "../src/app/FloatingBarApp";
 import { ICON } from "../src/tokens";
-import { resetFloatingBarTestState } from "./support/floatingBarHarness";
+import { createConversationBridge, resetFloatingBarTestState } from "./support/floatingBarHarness";
 
 describe("floating bar navigation and shell", () => {
   beforeEach(resetFloatingBarTestState);
@@ -132,5 +132,17 @@ describe("floating bar navigation and shell", () => {
     expect(screen.queryByRole("heading", { name: "笔记本 / 资料" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "关闭应用" }));
     expect(bridge.close).toHaveBeenCalled();
+  });
+
+  it("opens the browser window from the utility segment when the desktop provides it", () => {
+    const bridge = {
+      ...createConversationBridge(),
+      openBrowserWindow: vi.fn(() => Promise.resolve({ opened: true })),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "打开浏览器" }));
+
+    expect(bridge.openBrowserWindow).toHaveBeenCalledOnce();
   });
 });

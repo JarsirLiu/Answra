@@ -18,6 +18,8 @@ interface FloatingBarProps {
   onModeAction: (action: ModeAction) => void;
   onTogglePanel: (panel: Exclude<Panel, "closed">) => void;
   onClose: () => void;
+  /** 桌面提供浏览器浮窗入口时传入；缺省时第三段不出现浏览器按钮。 */
+  onOpenBrowser?: (() => void) | undefined;
   /**
    * 功能槽占用态：提供时，导航条右侧（模式功能段 + 工作区段）整体替换为该内容，
    * 只保留左侧模式选择。用于回复工作流等需要就地接管功能区的场景。
@@ -41,6 +43,7 @@ export function FloatingBar({
   onModeAction,
   onTogglePanel,
   onClose,
+  onOpenBrowser,
   featureSlot,
 }: FloatingBarProps) {
   const stackRef = useRef<HTMLDivElement>(null);
@@ -68,7 +71,12 @@ export function FloatingBar({
             </div>
             <span aria-hidden="true" className="segment-divider" />
             <div className="nav-segment utility-segment">
-              <WorkspaceControls onClose={onClose} onTogglePanel={onTogglePanel} panel={panel} />
+              <WorkspaceControls
+                onClose={onClose}
+                onOpenBrowser={onOpenBrowser}
+                onTogglePanel={onTogglePanel}
+                panel={panel}
+              />
             </div>
           </>
         )}

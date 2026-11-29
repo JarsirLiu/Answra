@@ -319,6 +319,9 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
           onModeAction={handleModeAction}
           onModeChange={handleModeChange}
           onDismissModeMenu={surfaces.closeFloatingLayers}
+          onOpenBrowser={
+            platform?.openBrowserWindow ? () => void platform.openBrowserWindow?.() : undefined
+          }
           onToggleModeMenu={toggleModeMenu}
           onTogglePanel={surfaces.togglePanel}
           panel={panel}
