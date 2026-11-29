@@ -115,9 +115,11 @@ describe("browser window app", () => {
 
     fireEvent.change(address, { target: { value: "今天天气怎么样" } });
     fireEvent.submit(address.closest("form") as HTMLFormElement);
-    expect(bridge.navigateBrowser).toHaveBeenCalledWith(
+    // 搜索词必须开新标签页，保留用户当前页面；直接网址才在当前标签导航。
+    expect(bridge.newBrowserTab).toHaveBeenCalledWith(
       `https://www.bing.com/search?q=${encodeURIComponent("今天天气怎么样")}`,
     );
+    expect(bridge.navigateBrowser).not.toHaveBeenCalled();
   });
 
   it("toggles fullscreen and reports stealth refusal", async () => {

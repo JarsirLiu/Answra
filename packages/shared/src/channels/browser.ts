@@ -124,6 +124,11 @@ export function resolveBrowserAddress(raw: string): string | undefined {
   return `${BROWSER_SEARCH_BASE_URL}${encodeURIComponent(trimmed)}`;
 }
 
+/** 区分「搜索词解析结果」与「直接网址」：搜索走新标签页，网址在当前标签导航。 */
+export function isBrowserSearchUrl(url: string): boolean {
+  return url.startsWith(BROWSER_SEARCH_BASE_URL);
+}
+
 export interface BrowserChannelMap {
   [BrowserChannels.Open]: { request: undefined; response: { opened: boolean } };
   [BrowserChannels.Ready]: { request: undefined; response: undefined };

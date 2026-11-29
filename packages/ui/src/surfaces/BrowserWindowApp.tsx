@@ -6,6 +6,7 @@ import {
   type BrowserTabsState,
   type BrowserWindowState,
   type DesktopBridge,
+  isBrowserSearchUrl,
   resolveBrowserAddress,
 } from "@answra/shared";
 import {
@@ -73,7 +74,10 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
     const trimmed = address.trim();
     if (!trimmed) return;
     const resolved = resolveBrowserAddress(trimmed);
-    if (resolved) platform?.navigateBrowser?.(resolved);
+    if (!resolved) return;
+    // 搜索词开新标签页，保留当前页面；直接输入的网址仍在当前标签导航。
+    if (isBrowserSearchUrl(resolved)) platform?.newBrowserTab?.(resolved);
+    else platform?.navigateBrowser?.(resolved);
   }
 
   async function toggleFullscreen(): Promise<void> {

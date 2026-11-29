@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BROWSER_SEARCH_BASE_URL,
+  isBrowserSearchUrl,
   normalizeBrowserUrl,
   parseBrowserUrl,
   resolveBrowserAddress,
@@ -126,6 +127,8 @@ describe("browser address normalization", () => {
     );
     expect(resolveBrowserAddress("example.com")).toBe("https://example.com");
     expect(resolveBrowserAddress("localhost:5173")).toBe("http://localhost:5173");
+    expect(isBrowserSearchUrl(resolveBrowserAddress("今天天气怎么样") ?? "")).toBe(true);
+    expect(isBrowserSearchUrl("https://example.com/")).toBe(false);
   });
 
   it("never turns an explicit non-network protocol into a search query", () => {

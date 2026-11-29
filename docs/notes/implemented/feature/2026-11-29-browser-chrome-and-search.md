@@ -75,4 +75,12 @@
 - **chrome 可见性加固**：`showWhenReady` 在窗口就绪后重新调用 `setContentBounds(created.getContentBounds())`。首帧 `getContentBounds()` 可能为空，若不在就绪后重算，`WebContentsView` 会按默认全尺寸盖住顶部 DOM chrome。窗口 resize 仍走原有 `resize` 监听。
 - 不新增频道、IPC 或 window 控制按钮；最小化/最大化/关闭仍由系统标题栏承担。
 - **根因修复：answer profile 的 preload 缺浏览器 API**。`pnpm dev` 默认走 `answer` profile，preload 入口是 `src/preload/answer.ts`，产物覆盖 `out/preload/index.cjs`；而浏览器窗口固定加载 `index.cjs`。`answer.ts` 原先没有暴露任何 `BrowserChannels` 方法，`BrowserWindowApp` 拿到的 `window.answra` 没有 `onBrowserTabs`/`onBrowserState`/`requestBrowserState`/`navigateBrowser` 等，导致页签列表恒为空、导航与标签按钮全部失效——这才是「tab 根本不存在」的真正成因，不是 CSS 或 bounds。现已把与 `index.ts` 一致的 13 个浏览器方法补进 `answer.ts`（含 `openBrowserWindow`，让悬浮条 🌐 入口在默认 profile 也可用）。新增 `apps/desktop/test/preloadAnswerBrowserBridge.test.ts` 锁住方法齐全与频道转发，防止再次回归。
-- 自动化验证重复通过：shared 12、desktop 20、ui 8 个相关用例；biome、shared/desktop main/preload typecheck、profiles/notes/tokens/architecture 检查通过。实机仍需用户重启 dev 后确认：页签出现、地址栏与搜索可用、悬浮条 🌐 可打开浏览器。
+- 自动化验证重复通过：shared 12、desktop 20、ui 8 个相关用例；biome、shared/desktop main/preload typecheck、profiles/notes/tokens/architecture 检查通过。
+
+## 二次修订：接通 ready 通道 + 搜索开新标签
+
+实机反馈「chrome 有导航键和地址栏，但页签区是空的、后退没反应」。继续排查得到第二个根因：
+
+- **`handleReady()` 在生产代码里没有被任何地方调用**（只有单测调用）。`browserController.sendState()` 开头 `if (!rendererReady) return`，而 `rendererReady` 只能由 `handleReady()` 置真。IPC `Ready` 处理器原先只调 `sendBrowserState()`，于是 state/tabs 推送永远被丢弃——页签恒空、地址栏不更新、后退看起来失效，都是同一根因。现新增 `window.ts` 的 `handleBrowserReady()`，并在 `browserIpc.ts` 的 `Ready` 处理器改调它；`handleReady()` 会置位并在 `ready-to-show` 后走 `showWhenReady()` → `sendState()`，把 State 与 Tabs 真正发给 renderer。ZCode 的做法（`UnifiedBrowserView.handleSubmit → openUrl`）仍是当前标签导航，本仓库按用户偏好让**搜索词开新标签页**、直接网址仍当前标签导航：shared 新增 `isBrowserSearchUrl`，`BrowserWindowApp.submit` 据此改走 `newBrowserTab`。
+- 回归测试：`browserIpc.test.ts` 锁住 Ready 必须调用 `handleBrowserReady` 而非 `sendBrowserState`；`browserSchema.test.ts` 覆盖搜索识别；`BrowserWindowApp.test.tsx` 断言搜索词走 `newBrowserTab` 且不再 `navigateBrowser`。
+- 验证：shared 12、desktop 26、ui 8 个相关用例通过；biome、shared/desktop main typecheck 通过。实机仍需用户重启 dev 后确认页签、地址栏与后退。

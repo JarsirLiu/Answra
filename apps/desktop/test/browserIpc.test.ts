@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   openBrowserTab: vi.fn(() => true),
   closeBrowserTab: vi.fn(() => true),
   selectBrowserTab: vi.fn(() => true),
+  handleBrowserReady: vi.fn(),
+  sendBrowserState: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
@@ -36,7 +38,8 @@ vi.mock("../src/main/window", () => ({
   openBrowserTab: mocks.openBrowserTab,
   closeBrowserTab: mocks.closeBrowserTab,
   selectBrowserTab: mocks.selectBrowserTab,
-  sendBrowserState: vi.fn(),
+  handleBrowserReady: mocks.handleBrowserReady,
+  sendBrowserState: mocks.sendBrowserState,
 }));
 
 import { registerBrowserIpc } from "../src/main/browser/ipc/browserIpc";
@@ -50,7 +53,20 @@ describe("browser IPC", () => {
     mocks.openBrowserTab.mockClear();
     mocks.closeBrowserTab.mockClear();
     mocks.selectBrowserTab.mockClear();
+    mocks.handleBrowserReady.mockClear();
+    mocks.sendBrowserState.mockClear();
     registerBrowserIpc();
+  });
+
+  it("opens the state/tabs push channel when the browser renderer reports ready", () => {
+    const ready = mocks.handlers.get(BrowserChannels.Ready);
+    ready?.({ sender: "main" });
+    expect(mocks.handleBrowserReady).not.toHaveBeenCalled();
+
+    ready?.({ sender: "browser" });
+    // 只 sendState 会在 rendererReady=false 时被 controller 丢弃，必须走 handleReady。
+    expect(mocks.handleBrowserReady).toHaveBeenCalledOnce();
+    expect(mocks.sendBrowserState).not.toHaveBeenCalled();
   });
 
   it("allows only the main window to request opening the browser", () => {

@@ -99,6 +99,7 @@ export {
   InterviewChannels,
   type InterviewChatOpenResult,
   isAuthRequiredError,
+  isBrowserSearchUrl,
   isInterviewOnboardingStatus,
   isInterviewOnboardingStep,
   isModelRequiredError,

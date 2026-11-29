@@ -13,13 +13,13 @@ import {
   closeBrowserTab,
   closeBrowserWindow,
   getWindow,
+  handleBrowserReady,
   isBrowserWindowFromSender,
   isWindowFromSender,
   navigateBrowser,
   openBrowserTab,
   openBrowserWindow,
   selectBrowserTab,
-  sendBrowserState,
   toggleBrowserFullscreen,
 } from "../../window";
 
@@ -31,7 +31,8 @@ export function registerBrowserIpc(): void {
 
   ipcMain.on(BrowserChannels.Ready, (event) => {
     if (!isBrowserWindowFromSender(event)) return;
-    sendBrowserState();
+    // 只调 sendState 是无效的：controller 在未 handleReady 前会丢弃所有推送。
+    handleBrowserReady();
   });
 
   ipcMain.on(BrowserChannels.Close, (event) => {

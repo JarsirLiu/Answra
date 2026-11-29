@@ -316,6 +316,11 @@ export function sendBrowserState(): void {
   ensureControllers();
   browserController.sendState();
 }
+/** 浏览器 renderer 就绪：必须调用 handleReady 才会打开 state/tabs 推送通道。 */
+export function handleBrowserReady(): void {
+  ensureControllers();
+  browserController.handleReady();
+}
 export function isBrowserWindowFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   ensureControllers();
   return browserController.isFromSender(event);
