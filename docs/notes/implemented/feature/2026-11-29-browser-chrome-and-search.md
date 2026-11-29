@@ -26,7 +26,7 @@
 
 ## 影响表面
 
-- **用户行为**：打开浏览器即看到带 Bing 搜索框的新标签页；地址栏输入搜索词会打开必应结果页，输入裸域名或 `localhost:3000` 仍走网址导航；页签有首字 favicon、标题省略、关闭按钮与活动态。
+- **用户行为**：打开浏览器即看到带 Bing 搜索框的新标签页；地址栏输入搜索词会打开必应结果页，输入裸域名或 `localhost:3000` 仍走网址导航；页签有站点真实 favicon、标题省略、关闭按钮与活动态。
 - **隐私**：搜索词只发往 `www.bing.com`，不扩散到其他第三方；新标签页站点入口是静态链接，不读取用户 Chrome 收藏夹、cookie 或历史。
 - **几何**：页签条 40px + 工具栏 48px，原生 `WebContentsView` 仍按同一个 `BROWSER_CHROME_HEIGHT` 从 88px 开始布局，resize/全屏路径不变。
 - **不触及**：浏览器仍不是 Agent 工具，不产生 tool-call 条目；不给 renderer 页面正文；书签栏按用户选择隐藏。
@@ -37,7 +37,7 @@
 2. 地址栏解析分两层：`resolveBrowserAddress` 负责把用户输入解析成完整 URL（网址或搜索），`parseBrowserUrl` 继续作为 IPC 与导航的唯一安全校验；显式非 http(s) 协议、凭据与空输入仍拒绝。
 3. 新标签页是 `data:` URL 的静态 HTML，不新增打包资源、不引入脚本；这样 guest 生命周期最简单，也避免为「起始页」单独建频道。
 4. 新标签页的 URL 在地址栏、页签与快照里统一显示为空串，避免把 data URL 泄漏给模型或展示给用户。
-5. 页签 favicon 用标题首字，不做网络 favicon 抓取：抓 favicon 会把用户访问过的域名发给第三方，与隐私边界冲突。
+5. 页签展示站点**自身声明**的真实 favicon（见「三次修订」）：不调用任何第三方 favicon 服务，图标 URL 只来自 Electron `page-favicon-updated` 事件（即页面自己已经加载的资源），不改变搜索词只发往必应的隐私边界。
 6. 不显示书签栏；用户明确选择隐藏，且导入 Chrome 收藏夹本来就与项目边界冲突。
 7. 不引入 ZCode 的 `<webview>`：它的 guest claim/release/rebind 是已记录的事故源，本仓库仍用 `WebContentsView`。
 
@@ -45,7 +45,7 @@
 
 - **地址栏搜索走 `@answra/agent` 的 WebSearch 工具**：舍弃。那是 CLI coding 的 HTTP 搜索工具，返回文本结果而非浏览器页面；用户在浏览器地址栏搜索应留在浏览器里。
 - **新标签页用本地 HTML 文件 + `file://`**：舍弃。需要新增打包资源与路径注入；data URL 同样能承载静态表单与链接，且不碰文件系统。
-- **抓取站点 favicon（如 `google.com/s2/favicons`）**：舍弃。会把用户访问过的域名发给第三方；首字图标零网络开销。
+- **调用第三方 favicon 服务（如 `google.com/s2/favicons`）**：舍弃。会把用户访问过的域名发给第三方 URL。改用 Electron `page-favicon-updated` 事件里的站点自身图标 URL，不新增对外请求。
 - **ZCode 的 React DOM `<webview>` 方案**：舍弃。本仓库明确不用 `<webview>`，且原生 view 才能保证页面与 Agent CDP 的单一所有权。
 - **把搜索词直接交给模型或 agent 决定引擎**：舍弃。多一次模型往返且引入不确定性；用户已指定引擎。
 
@@ -84,3 +84,13 @@
 - **`handleReady()` 在生产代码里没有被任何地方调用**（只有单测调用）。`browserController.sendState()` 开头 `if (!rendererReady) return`，而 `rendererReady` 只能由 `handleReady()` 置真。IPC `Ready` 处理器原先只调 `sendBrowserState()`，于是 state/tabs 推送永远被丢弃——页签恒空、地址栏不更新、后退看起来失效，都是同一根因。现新增 `window.ts` 的 `handleBrowserReady()`，并在 `browserIpc.ts` 的 `Ready` 处理器改调它；`handleReady()` 会置位并在 `ready-to-show` 后走 `showWhenReady()` → `sendState()`，把 State 与 Tabs 真正发给 renderer。ZCode 的做法（`UnifiedBrowserView.handleSubmit → openUrl`）仍是当前标签导航，本仓库按用户偏好让**搜索词开新标签页**、直接网址仍当前标签导航：shared 新增 `isBrowserSearchUrl`，`BrowserWindowApp.submit` 据此改走 `newBrowserTab`。
 - 回归测试：`browserIpc.test.ts` 锁住 Ready 必须调用 `handleBrowserReady` 而非 `sendBrowserState`；`browserSchema.test.ts` 覆盖搜索识别；`BrowserWindowApp.test.tsx` 断言搜索词走 `newBrowserTab` 且不再 `navigateBrowser`。
 - 验证：shared 12、desktop 26、ui 8 个相关用例通过；biome、shared/desktop main typecheck 通过。实机仍需用户重启 dev 后确认页签、地址栏与后退。
+
+## 三次修订：用站点真实 favicon 替代标题首字
+
+用户对比后明确「不要页签左侧那种首字母 D，要像第二张图那样的真实图标」。此前为隐私舍弃 favicon、改用首字图标的决定被用户否决，据此调整：
+
+- **图标来源**：改用 Electron `WebContentsView.webContents` 的 `page-favicon-updated` 事件，取事件携带的 `favicons[0]`。这是页面**自己已经加载**的图标 URL，不请求任何第三方 favicon 服务，因此不改变「搜索词只发必应、不向第三方泄漏访问域名」的隐私边界；ZCode 的 `BrowserTabFavicon` 也是同一思路。
+- **安全过滤**：favicon URL 经 `acceptFaviconUrl` 只放行 `http(s)://` 与 `data:image/`，限制长度 2048，其余（如 `javascript:`）忽略；导航到新地址时清空旧 favicon，避免 A 站点图标出现在 B 站点标签上，等新页面事件回填。
+- **契约与展示**：`BrowserTabSummary` 新增可选 `favicon` 字段随 Tabs 事件下发；renderer 的 `BrowserTabFavicon` 用 `<img referrerPolicy="no-referrer">`（规避带 localhost Referer 时防盗链 CDN 返回 403），加载失败或缺失时回退地球图标，不再渲染标题首字。CSS 去掉字母专用的字号/背景，改为 22px 图标容器 + `object-fit: contain`。
+- **回归测试**：`browserSession.test.ts` 覆盖 favicon 上报、不安全 URL 忽略、导航清空与 data:image 放行；`BrowserWindowApp.test.tsx` 覆盖 `<img>` 渲染、`no-referrer`、无图标回退地球与加载失败回退。
+- 验证：shared 12、desktop 12、ui 9 个相关用例通过；biome、shared typecheck、tokens/notes/architecture 检查通过。desktop main typecheck 被他人 WIP 的 `interviewIpc.ts` 未使用导入报错阻断，与本次改动无关。

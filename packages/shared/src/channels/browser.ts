@@ -49,6 +49,8 @@ export interface BrowserTabSummary {
   loading: boolean;
   /** 是否当前挂载并接收导航的标签页；同一时刻只有一个。 */
   active: boolean;
+  /** 站点真实 favicon 的 URL（http(s) 或 data:image）；无则渲染地球占位。 */
+  favicon?: string;
 }
 
 /** 标签条完整事实；`activeTabId` 必然存在于 `tabs` 中。 */

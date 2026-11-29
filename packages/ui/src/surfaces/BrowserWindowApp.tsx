@@ -38,9 +38,26 @@ function tabLabel(tab: BrowserTabSummary): string {
   return tab.title.trim() || tab.url || "新标签页";
 }
 
-/** 没有站点 favicon 契约时，用标题首字做一个稳定的页签图标。 */
-function tabGlyph(tab: BrowserTabSummary): string {
-  return tabLabel(tab).trim().charAt(0).toUpperCase();
+/**
+ * 站点 favicon：优先展示页面真实图标；缺失或加载失败时回退到稳定的地球占位。
+ * `key` 绑定 URL，换站点后重置失败状态，新图标仍可正常尝试。
+ */
+function BrowserTabFavicon({ favicon }: { favicon?: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!favicon || failed) {
+    return <Globe className="browser-tab-favicon" size={16} strokeWidth={1.8} />;
+  }
+  return (
+    <img
+      alt=""
+      className="browser-tab-favicon"
+      draggable={false}
+      key={favicon}
+      onError={() => setFailed(true)}
+      referrerPolicy="no-referrer"
+      src={favicon}
+    />
+  );
 }
 
 /**
@@ -109,9 +126,7 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
                   title={tab.url || label}
                   variant="quiet"
                 >
-                  <span aria-hidden="true" className="browser-tab-favicon">
-                    {tabGlyph(tab)}
-                  </span>
+                  <BrowserTabFavicon favicon={tab.favicon} />
                   <span className="browser-tab-label">{label}</span>
                 </SurfaceButton>
                 <IconButton

@@ -209,6 +209,45 @@ describe("browser window app", () => {
     expect(screen.getByRole("button", { name: "新标签页" })).toBeInTheDocument();
   });
 
+  it("shows the real site favicon and falls back to a globe on failure", () => {
+    const { bridge, emitTabs } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+
+    emitTabs({
+      activeTabId: parseBrowserTabId("tab_1"),
+      tabs: [
+        {
+          tabId: parseBrowserTabId("tab_1"),
+          title: "有图标",
+          url: "https://a.test/",
+          loading: false,
+          active: true,
+          favicon: "https://a.test/favicon.ico",
+        },
+        {
+          tabId: parseBrowserTabId("tab_2"),
+          title: "无图标",
+          url: "https://b.test/",
+          loading: false,
+          active: false,
+        },
+      ],
+    });
+
+    const withIcon = screen.getByRole("button", { name: "有图标" });
+    const image = withIcon.querySelector("img");
+    expect(image).toHaveAttribute("src", "https://a.test/favicon.ico");
+    expect(image).toHaveAttribute("referrerPolicy", "no-referrer");
+
+    const withoutIcon = screen.getByRole("button", { name: "无图标" });
+    expect(withoutIcon.querySelector("img")).toBeNull();
+    expect(withoutIcon.querySelector("svg")).not.toBeNull();
+
+    if (!image) throw new Error("missing favicon image");
+    fireEvent.error(image);
+    expect(screen.getByRole("button", { name: "有图标" }).querySelector("svg")).not.toBeNull();
+  });
+
   it("unsubscribes both page and tab listeners on unmount", () => {
     const { bridge, stopState, stopTabs } = createBridge();
     const { unmount } = render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);

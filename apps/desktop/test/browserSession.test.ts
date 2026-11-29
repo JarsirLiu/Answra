@@ -218,6 +218,24 @@ describe("browser session", () => {
     expect(session.getActiveFacts()?.error).toBeUndefined();
   });
 
+  it("reports the page favicon, ignores unsafe URLs and clears it on navigation", () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+
+    view.emit("page-favicon-updated", {}, ["javascript:alert(1)"]);
+    expect(session.getTabsState()?.tabs[0]?.favicon).toBeUndefined();
+
+    view.emit("page-favicon-updated", {}, ["https://a.test/favicon.ico"]);
+    expect(session.getTabsState()?.tabs[0]?.favicon).toBe("https://a.test/favicon.ico");
+
+    session.navigate("https://b.test/");
+    expect(session.getTabsState()?.tabs[0]?.favicon).toBeUndefined();
+
+    view.emit("page-favicon-updated", {}, ["data:image/png;base64,iVBORw0KGgo="]);
+    expect(session.getTabsState()?.tabs[0]?.favicon).toBe("data:image/png;base64,iVBORw0KGgo=");
+  });
+
   it("opens target=_blank http links as tabs and denies everything else", () => {
     const { session, views } = setup(2);
     const handler = views[0]?.contents.setWindowOpenHandler.mock.calls[0]?.[0] as (details: {

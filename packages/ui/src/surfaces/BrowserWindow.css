@@ -83,18 +83,17 @@
   color: var(--ink);
 }
 
+/* 站点 favicon / 地球占位共用同一尺寸容器；图标按比例 containment，不拉伸。 */
 .browser-tab-favicon {
-  display: grid;
+  display: flex;
   flex: none;
   width: var(--control-h-sm);
   height: var(--control-h-sm);
-  place-items: center;
+  align-items: center;
+  justify-content: center;
   border-radius: var(--ctl-radius-sm);
-  color: var(--ink);
-  background: var(--field);
-  font-size: var(--control-font-xs);
-  font-weight: var(--label-weight);
-  line-height: 1;
+  color: var(--muted);
+  object-fit: contain;
 }
 
 .browser-tab-label {

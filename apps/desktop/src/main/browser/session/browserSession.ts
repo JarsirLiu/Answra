@@ -71,10 +71,21 @@ interface TabEntry {
   view: WebContentsView;
   cdp: BrowserCdpBinding;
   title: string;
+  /** 页面声明的站点图标；导航到新地址时清空，等新页面的 favicon 事件回填。 */
+  favicon?: string;
   loading: boolean;
   error?: "navigation-failed";
   /** 按标签单调递增；在抓取开始时分配，迟到的旧结果 generation 更小。 */
   generation: number;
+}
+
+const FAVICON_URL_MAX_LENGTH = 2_048;
+
+/** 只放行浏览器能安全展示的 favicon URL；超长与非常规协议一律忽略。 */
+function acceptFaviconUrl(url: string): string | undefined {
+  if (typeof url !== "string" || url.length === 0 || url.length > FAVICON_URL_MAX_LENGTH)
+    return undefined;
+  return /^(?:https?:\/\/|data:image\/)/i.test(url) ? url : undefined;
 }
 
 export function createBrowserSession(
@@ -135,6 +146,12 @@ export function createBrowserSession(
     contents.on("did-navigate-in-page", notify);
     contents.on("page-title-updated", (_event, title) => {
       entry.title = title;
+      notify();
+    });
+    contents.on("page-favicon-updated", (_event, favicons: string[]) => {
+      const favicon = favicons.map(acceptFaviconUrl).find((url) => url !== undefined);
+      if (favicon === undefined || favicon === entry.favicon) return;
+      entry.favicon = favicon;
       notify();
     });
     contents.on("destroyed", () => entry.cdp.dispose());
@@ -219,6 +236,7 @@ export function createBrowserSession(
     // 导航会重建 CDP 会话，先断开；下一次快照按需重新 attach。
     entry.cdp.detach();
     entry.error = undefined;
+    entry.favicon = undefined;
     entry.loading = true;
     void entry.view.webContents.loadURL(url).catch(() => {
       if (disposed) return;
@@ -346,6 +364,7 @@ export function createBrowserSession(
         url: contents && !contents.isDestroyed() ? displayBrowserUrl(contents.getURL()) : "",
         loading: entry?.loading ?? false,
         active: slot.tabId === activeId,
+        ...(entry?.favicon === undefined ? {} : { favicon: entry.favicon }),
       };
     });
     return { tabs, activeTabId: activeId };
