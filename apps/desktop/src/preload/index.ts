@@ -23,8 +23,10 @@ import {
   type InterviewPcmFrame,
   type InterviewProjectAddRequest,
   type InterviewResumeImportRequest,
+  isInterviewAvailable,
   type LiveFrame,
   type RegionCaptureOptions,
+  type ReleaseManifest,
   RemoteHostChannels,
   type RemoteHostStatus,
   type ReplyBarAction,
@@ -55,10 +57,11 @@ import { contextBridge, ipcRenderer } from "electron";
  * 频道名与载荷类型来自 shared 契约，禁止在此之外新增 IPC 通道。
  */
 const isPackaged = process.argv.includes("--answra-packaged=true");
+const releaseManifest = JSON.parse(__ANSWRA_RELEASE_MANIFEST__) as ReleaseManifest;
 const bridge: DesktopBridge = {
   isPackaged,
-  // 面试对话尚未开发完且安装版不带本地 ASR 模型：打包态置 false，UI 渲染「暂不支持」入口。
-  interviewAvailable: !isPackaged,
+  // 打包态由发布清单的 interview 功能位决定；full 包自带 VAD/ASR 资源，answer 包没有该功能。
+  interviewAvailable: isInterviewAvailable(isPackaged, releaseManifest.features),
   fitContent: (size: ContentSize) => {
     ipcRenderer.send(WindowChannels.FitContent, size);
   },

@@ -152,6 +152,7 @@ export {
 export {
   FEATURE_IDS,
   type FeatureId,
+  isInterviewAvailable,
   type ReleaseManifest,
   type ReleaseProfile,
 } from "./release";

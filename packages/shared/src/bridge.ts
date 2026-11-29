@@ -65,8 +65,8 @@ export interface DesktopBridge {
   /** Whether this renderer belongs to a packaged desktop application. */
   isPackaged?: boolean;
   /**
-   * 面试对话功能是否可用。安装版尚未内置本地 ASR 模型且面试流程未开发完，
-   * 主进程按打包态下发 false，UI 把面试模式渲染成「暂不支持」入口；开发态为 true。
+   * 面试对话（含语音输入与朗读）是否可用。由发布清单的 `interview` 功能位决定：
+   * 开发态与浏览器预览始终可用；打包态仅在包含该功能的 profile（当前为 full）可用。
    * 浏览器预览/测试环境可未实现，调用方需按缺省可用处理。
    */
   interviewAvailable?: boolean;

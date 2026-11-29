@@ -30,3 +30,14 @@ export interface ReleaseManifest {
   profile: ReleaseProfile;
   features: readonly FeatureId[];
 }
+
+/**
+ * 面试入口（含语音）是否在运行时开放：开发态始终开放；打包态只看发布清单的
+ * `interview` 功能位，不再看 `isPackaged` 本身。
+ *
+ * full profile 同时通过 extraResources 分发 VAD/ASR 资源，answer profile 两者都排除，
+ * 因此功能位与资源可用性一致；浏览器预览等无 manifest 的环境按未打包处理（开放）。
+ */
+export function isInterviewAvailable(isPackaged: boolean, features: readonly FeatureId[]): boolean {
+  return !isPackaged || features.includes("interview");
+}
