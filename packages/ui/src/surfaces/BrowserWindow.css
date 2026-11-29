@@ -1,15 +1,17 @@
-/* 浏览器浮窗外壳：顶部 DOM chrome 分「页签条 / 导航 + 地址栏」两行，
-   下方留给原生 WebContentsView。总高由 shared 的 BROWSER_CHROME_HEIGHT 对齐原生 bounds。 */
+/* 浏览器外壳：顶部 DOM chrome 分「页签条 / 导航 + 地址栏」两行，
+   下方留给原生 WebContentsView。总高由 shared 的 BROWSER_CHROME_HEIGHT 对齐原生 bounds。
+   chrome 用不透明纸色，确保原生 view 不会透出或盖住这一区域。 */
 .browser-window-root {
   box-sizing: border-box;
+  position: relative;
   display: flex;
   width: 100%;
   flex-direction: column;
   color: var(--ink);
-  background: var(--panel);
+  background: var(--paper);
 }
 
-/* 页签条与工具栏各占一行，活动页签下沿直接接到工具栏，像普通浏览器一样连成一体。 */
+/* 页签条：与工具栏连成一体，活动页签用纸色接到下方工具栏。 */
 .browser-tabstrip {
   box-sizing: border-box;
   display: flex;
@@ -32,26 +34,25 @@
   overflow-y: hidden;
 }
 
-/* 标签条自身不显示滚动条：40px 高度里出现轨道会压掉标签命中区。 */
 .browser-tabs::-webkit-scrollbar {
   display: none;
 }
 
-/* 单标签是一行：选中按钮 + 关闭按钮并列，不把按钮嵌进按钮。 */
+/* 单标签：选中按钮 + 关闭按钮并列，不把按钮嵌进按钮。 */
 .browser-tab {
   box-sizing: border-box;
   display: flex;
-  height: 100%;
+  height: calc(100% - var(--space-1));
   flex: 0 1 auto;
   min-width: calc(var(--space-6) * 2);
   max-width: var(--browser-tab-max-w);
   align-items: center;
   gap: calc(var(--space-1) / 2);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--glass-line-soft);
+  padding: 0 var(--space-1);
+  border: 1px solid transparent;
   border-bottom: 0;
   border-radius: var(--ctl-radius) var(--ctl-radius) 0 0;
-  background: var(--panel);
+  background: transparent;
 }
 
 .browser-tab:hover {
@@ -66,6 +67,10 @@
   gap: var(--space-1);
   overflow: hidden;
   text-align: left;
+}
+
+.browser-tab-close {
+  flex: none;
 }
 
 /* 活动页签用不透明纸色，与下方工具栏连成一片；非活动页签保持面板底色。 */
@@ -88,6 +93,7 @@
   color: var(--ink);
   background: var(--field);
   font-size: var(--control-font-xs);
+  font-weight: var(--label-weight);
   line-height: 1;
 }
 
@@ -95,6 +101,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.browser-new-tab {
+  flex: none;
 }
 
 .browser-toolbar {
@@ -117,7 +127,7 @@
   gap: var(--space-1);
 }
 
-/* 地址栏胶囊：搜索图标固定在左侧，输入框占满剩余宽度。 */
+/* 地址栏胶囊：安全/地球图标固定左侧，网址占满中间，右侧收藏/搜索图标常驻。 */
 .browser-omnibox {
   box-sizing: border-box;
   display: flex;
@@ -137,8 +147,12 @@
   background: var(--paper);
 }
 
-.browser-omnibox-icon {
+.browser-omnibox-icon,
+.browser-omnibox-trailing {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--muted);
 }
 

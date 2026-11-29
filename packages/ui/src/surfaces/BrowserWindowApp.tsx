@@ -11,11 +11,14 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
+  Globe,
+  Lock,
   Maximize2,
   Minimize2,
   Plus,
   RotateCw,
   Search,
+  Star,
   X,
 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
@@ -40,7 +43,7 @@ function tabGlyph(tab: BrowserTabSummary): string {
 }
 
 /**
- * 浏览器浮窗的工具栏渲染器：原生 WebContentsView 占据下方区域，这里只画标签条与控件。
+ * 浏览器外壳渲染器：原生 WebContentsView 占据下方区域，这里只画页签条与工具栏。
  * 布局参考普通浏览器：页签条 → 导航键 + 地址栏 → 页面区域。
  */
 export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
@@ -79,6 +82,7 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
   }
 
   const tabCount = tabs?.tabs.length ?? 0;
+  const secure = address.toLowerCase().startsWith("https://");
 
   return (
     <main className="browser-window-root" style={{ height: BROWSER_CHROME_HEIGHT }}>
@@ -107,6 +111,7 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
                   <span className="browser-tab-label">{label}</span>
                 </SurfaceButton>
                 <IconButton
+                  className="browser-tab-close"
                   icon={X}
                   label={`关闭标签页：${label}`}
                   onClick={() => platform?.closeBrowserTab?.(tab.tabId)}
@@ -118,6 +123,7 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
           })}
         </div>
         <IconButton
+          className="browser-new-tab"
           disabled={tabCount >= BROWSER_TAB_MAX_COUNT}
           icon={Plus}
           label="新建标签页"
@@ -151,7 +157,9 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
           />
         </div>
         <div className="browser-omnibox">
-          <Search aria-hidden="true" className="browser-omnibox-icon" size={14} strokeWidth={1.8} />
+          <span aria-hidden="true" className="browser-omnibox-icon">
+            {secure ? <Lock size={13} strokeWidth={2} /> : <Globe size={13} strokeWidth={2} />}
+          </span>
           <input
             aria-label="地址栏"
             className="browser-address"
@@ -160,6 +168,10 @@ export function BrowserWindowApp({ bridge }: BrowserWindowAppProps) {
             spellCheck={false}
             value={address}
           />
+          <span aria-hidden="true" className="browser-omnibox-trailing">
+            <Star size={13} strokeWidth={1.8} />
+            <Search size={13} strokeWidth={1.8} />
+          </span>
         </div>
         {fullscreenBlocked ? (
           <span className="browser-error" role="status">

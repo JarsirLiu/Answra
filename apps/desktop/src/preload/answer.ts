@@ -3,6 +3,10 @@ import {
   type AmbientColorPayload,
   AuthChannels,
   type AuthStatus,
+  BrowserChannels,
+  type BrowserTabId,
+  type BrowserTabsState,
+  type BrowserWindowState,
   CaptureChannels,
   type ContentSize,
   ConversationChannels,
@@ -27,7 +31,8 @@ import {
 } from "@answra/shared";
 import { contextBridge, ipcRenderer } from "electron";
 
-/** Answer profile preload API. Feature-specific IPC methods are absent from this bridge. */
+/** Answer profile preload API. 浏览器是随主进程常驻的能力，各 preload 入口都必须暴露它的 API，
+    否则浏览器窗口收不到 tabs/state，页签与地址栏会整体失效。 */
 const bridge: DesktopBridge = {
   fitContent: (size: ContentSize) => ipcRenderer.send(WindowChannels.FitContent, size),
   close: () => ipcRenderer.send(WindowChannels.Close),
@@ -55,6 +60,46 @@ const bridge: DesktopBridge = {
   requestReplyBarState: () => ipcRenderer.send(WindowChannels.ReplyBarReady),
   setStealth: (value: boolean) => ipcRenderer.send(WindowChannels.SetStealth, value),
   getStealthSupport: () => ipcRenderer.invoke(WindowChannels.GetStealthSupport),
+  openBrowserWindow: () => ipcRenderer.invoke(BrowserChannels.Open),
+  onBrowserState: (listener: (state: BrowserWindowState) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: BrowserWindowState) =>
+      listener(state);
+    ipcRenderer.on(BrowserChannels.State, wrapped);
+    return () => ipcRenderer.removeListener(BrowserChannels.State, wrapped);
+  },
+  requestBrowserState: () => {
+    ipcRenderer.send(BrowserChannels.Ready);
+  },
+  closeBrowserWindow: () => {
+    ipcRenderer.send(BrowserChannels.Close);
+  },
+  navigateBrowser: (url: string) => {
+    ipcRenderer.send(BrowserChannels.Navigate, { url });
+  },
+  browserBack: () => {
+    ipcRenderer.send(BrowserChannels.Back);
+  },
+  browserForward: () => {
+    ipcRenderer.send(BrowserChannels.Forward);
+  },
+  browserReload: () => {
+    ipcRenderer.send(BrowserChannels.Reload);
+  },
+  toggleBrowserFullscreen: () => ipcRenderer.invoke(BrowserChannels.Fullscreen),
+  onBrowserTabs: (listener: (state: BrowserTabsState) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: BrowserTabsState) => listener(state);
+    ipcRenderer.on(BrowserChannels.Tabs, wrapped);
+    return () => ipcRenderer.removeListener(BrowserChannels.Tabs, wrapped);
+  },
+  newBrowserTab: (url?: string) => {
+    ipcRenderer.send(BrowserChannels.NewTab, { url });
+  },
+  closeBrowserTab: (tabId: BrowserTabId) => {
+    ipcRenderer.send(BrowserChannels.CloseTab, { tabId });
+  },
+  selectBrowserTab: (tabId: BrowserTabId) => {
+    ipcRenderer.send(BrowserChannels.SelectTab, { tabId });
+  },
   startRegionCapture: (options?: RegionCaptureOptions) =>
     ipcRenderer.invoke(CaptureChannels.StartRegionCapture, options),
   onAmbientColor: (listener: (payload: AmbientColorPayload) => void) => {

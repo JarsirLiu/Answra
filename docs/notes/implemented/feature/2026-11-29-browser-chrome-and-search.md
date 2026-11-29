@@ -65,3 +65,14 @@
   - `apps/desktop/test/browserSession.test.ts`：新标签页加载 data URL、URL 事实为空、bounds 随 shared 高度；`browserWindowController.test.ts`：非网络地址仍被拒绝。
   - 全量测试、`pnpm tokens:check`、`pnpm architecture:check`、`pnpm notes:check --warn` 通过。
 - 实机（Windows 11 + Electron 35.0.0）：待用户重启 dev 后核对——新标签页出现搜索框与快捷入口，输入「今天天气怎么样」回车能看到必应结果页，页签形状与地址栏符合预期；异常记录在本小节后随修复更新。
+
+## 后续修订：按 Edge 外观再对齐
+
+用户对比 Edge 后反馈「搜索框、发送按钮、地址栏、tab 都不对，尤其 tab 看不到」。据此再做一次视觉收敛，并加固 chrome 可见性：
+
+- **新标签页搜索按钮**：从 `&#128269;` emoji 改为内联 SVG 放大镜（输入框左侧灰色、提交按钮内白色），避免 emoji 在不同字体下渲染成彩色小图标；搜索框改成一体化胶囊（白底 + 右侧蓝色提交区），高度 52px。快捷入口改为带品牌色的字母磁贴，更接近 Edge 的站点磁贴。
+- **地址栏**：左侧按当前地址显示锁（`https`）或地球图标，右侧显示收藏/搜索图标；页签条与工具栏沿用不透明纸色，活动页签接到工具栏。
+- **chrome 可见性加固**：`showWhenReady` 在窗口就绪后重新调用 `setContentBounds(created.getContentBounds())`。首帧 `getContentBounds()` 可能为空，若不在就绪后重算，`WebContentsView` 会按默认全尺寸盖住顶部 DOM chrome。窗口 resize 仍走原有 `resize` 监听。
+- 不新增频道、IPC 或 window 控制按钮；最小化/最大化/关闭仍由系统标题栏承担。
+- **根因修复：answer profile 的 preload 缺浏览器 API**。`pnpm dev` 默认走 `answer` profile，preload 入口是 `src/preload/answer.ts`，产物覆盖 `out/preload/index.cjs`；而浏览器窗口固定加载 `index.cjs`。`answer.ts` 原先没有暴露任何 `BrowserChannels` 方法，`BrowserWindowApp` 拿到的 `window.answra` 没有 `onBrowserTabs`/`onBrowserState`/`requestBrowserState`/`navigateBrowser` 等，导致页签列表恒为空、导航与标签按钮全部失效——这才是「tab 根本不存在」的真正成因，不是 CSS 或 bounds。现已把与 `index.ts` 一致的 13 个浏览器方法补进 `answer.ts`（含 `openBrowserWindow`，让悬浮条 🌐 入口在默认 profile 也可用）。新增 `apps/desktop/test/preloadAnswerBrowserBridge.test.ts` 锁住方法齐全与频道转发，防止再次回归。
+- 自动化验证重复通过：shared 12、desktop 20、ui 8 个相关用例；biome、shared/desktop main/preload typecheck、profiles/notes/tokens/architecture 检查通过。实机仍需用户重启 dev 后确认：页签出现、地址栏与搜索可用、悬浮条 🌐 可打开浏览器。

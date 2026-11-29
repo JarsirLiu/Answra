@@ -106,6 +106,9 @@ export function createBrowserWindowController(
     const window = getWindow();
     if (!window) return;
     session?.ensureTab();
+    // 窗口就绪后再对齐一次原生 view bounds：首帧 contentBounds 可能为空，
+    // 若不重算，WebContentsView 会按默认全尺寸盖住顶部 DOM chrome（页签/地址栏）。
+    session?.setContentBounds(window.getContentBounds());
     sendState();
     if (host.prepareWindowToShow(window)) window.show();
   }

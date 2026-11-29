@@ -2,6 +2,25 @@
  * 内置新标签页：作为 WebContentsView 的初始页面，提供 Bing 搜索与常用站点入口。
  * 用 data URL 避免打包额外静态资源；页面无脚本，不读取任何本地数据。
  */
+const SEARCH_ICON =
+  '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>';
+
+const SHORTCUTS = [
+  ["G", "#2f6fed", "GitHub", "https://github.com/"],
+  ["知", "#1772f6", "知乎", "https://www.zhihu.com/"],
+  ["B", "#0b6bcb", "必应", "https://www.bing.com/"],
+  ["淘", "#ff5000", "淘宝", "https://www.taobao.com/"],
+  ["JD", "#e1251b", "京东", "https://www.jd.com/"],
+  ["百", "#2932e1", "百度", "https://www.baidu.com/"],
+  ["维", "#4a90d9", "维基", "https://zh.wikipedia.org/"],
+  ["MD", "#000000", "MDN", "https://developer.mozilla.org/zh-CN/"],
+] as const;
+
+const SHORTCUT_HTML = SHORTCUTS.map(
+  ([glyph, color, label, href]) =>
+    `<a class="shortcut" href="${href}"><span class="tile" style="background:${color}">${glyph}</span><span class="label">${label}</span></a>`,
+).join("");
+
 const NEW_TAB_HTML = `<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -22,17 +41,26 @@ const NEW_TAB_HTML = `<!doctype html>
   }
   .search {
     display: flex;
-    width: min(720px, 84%);
-    border-radius: 28px;
+    width: min(680px, 84%);
+    height: 52px;
+    border-radius: 26px;
     overflow: hidden;
     background: #fff;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, .22);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .22);
   }
-  .search input {
+  .search-field {
+    display: flex;
     flex: 1;
     min-width: 0;
-    height: 56px;
-    padding: 0 22px;
+    align-items: center;
+    gap: 12px;
+    padding: 0 20px;
+    color: #7a8694;
+  }
+  .search-field input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
     border: 0;
     outline: 0;
     color: #1f2933;
@@ -40,20 +68,23 @@ const NEW_TAB_HTML = `<!doctype html>
     font-size: 16px;
   }
   .search button {
-    width: 92px;
+    display: grid;
+    width: 76px;
+    flex: none;
+    place-items: center;
     border: 0;
     color: #fff;
     background: #2b6cd4;
-    font-size: 22px;
     cursor: pointer;
   }
+  .search button:hover { background: #205bb8; }
   .shortcuts {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 24px;
-    width: min(880px, 92%);
-    margin-top: 44px;
+    gap: 26px;
+    width: min(900px, 92%);
+    margin-top: 46px;
   }
   .shortcut {
     display: flex;
@@ -67,39 +98,28 @@ const NEW_TAB_HTML = `<!doctype html>
     text-align: center;
   }
   .tile {
+    display: grid;
     width: 56px;
     height: 56px;
+    place-items: center;
     border-radius: 15px;
-    background: rgba(255, 255, 255, .92);
-    color: #24507a;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 23px;
+    color: #fff;
+    font-size: 22px;
     font-weight: 600;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
-    transition: transform .12s ease, background .12s ease;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .2);
+    transition: transform .12s ease;
   }
-  .shortcut:hover .tile { background: #fff; transform: translateY(-2px); }
-  .shortcut span.label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .shortcut:hover .tile { transform: translateY(-2px); }
+  .shortcut .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
 </style>
 </head>
 <body>
   <form class="search" action="https://www.bing.com/search" method="get">
-    <input name="q" type="search" placeholder="搜索网页" aria-label="搜索网页" autocomplete="off">
-    <button type="submit" aria-label="搜索">&#128269;</button>
+    <div class="search-field">${SEARCH_ICON}<input name="q" type="search" placeholder="搜索网页" aria-label="搜索网页" autocomplete="off"></div>
+    <button type="submit" aria-label="搜索">${SEARCH_ICON}</button>
   </form>
-  <nav class="shortcuts" aria-label="常用站点">
-    <a class="shortcut" href="https://github.com/"><span class="tile">G</span><span class="label">GitHub</span></a>
-    <a class="shortcut" href="https://www.zhihu.com/"><span class="tile">知</span><span class="label">知乎</span></a>
-    <a class="shortcut" href="https://www.bing.com/"><span class="tile">B</span><span class="label">必应</span></a>
-    <a class="shortcut" href="https://www.taobao.com/"><span class="tile">淘</span><span class="label">淘宝</span></a>
-    <a class="shortcut" href="https://www.jd.com/"><span class="tile">京</span><span class="label">京东</span></a>
-    <a class="shortcut" href="https://www.baidu.com/"><span class="tile">百</span><span class="label">百度</span></a>
-    <a class="shortcut" href="https://zh.wikipedia.org/"><span class="tile">维</span><span class="label">维基</span></a>
-    <a class="shortcut" href="https://developer.mozilla.org/zh-CN/"><span class="tile">MD</span><span class="label">MDN</span></a>
-  </nav>
+  <nav class="shortcuts" aria-label="常用站点">${SHORTCUT_HTML}</nav>
 </body>
 </html>`;
 
