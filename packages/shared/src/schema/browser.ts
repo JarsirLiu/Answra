@@ -71,3 +71,99 @@ export const browserPageSnapshotSchema = z.strictObject({
 });
 
 export type BrowserPageSnapshot = z.infer<typeof browserPageSnapshotSchema>;
+
+/**
+ * 浏览器工具命令：agent → desktop 的窄反向请求。
+ * 不传 CDP 方法名、脚本、选择器或文件路径；desktop 只执行平台原语。
+ */
+export const BROWSER_REF_PATTERN = /^e[1-9]\d*$/;
+/** 单次填写文本上限：超出由工具在执行前拒绝，不静默截断。 */
+export const BROWSER_FILL_VALUE_MAX_CHARS = 4_096;
+/** 工具命令里的 URL 上限；与地址栏一致。 */
+export const BROWSER_NAVIGATE_URL_MAX_CHARS = 2_048;
+
+/** 标签事实：residency 是 agent 状态机的词汇，这里跨进程仍只传字面量。 */
+export const browserTabDescriptorSchema = z.strictObject({
+  tabId: browserTabIdSchema,
+  title: z.string().max(BROWSER_SNAPSHOT_TITLE_MAX_CHARS),
+  url: z.string(),
+  residency: z.enum(["active", "background", "suspended"]),
+});
+export type BrowserTabDescriptor = z.infer<typeof browserTabDescriptorSchema>;
+
+export const browserExecuteCommandSchema = z.discriminatedUnion("method", [
+  z.strictObject({ method: z.literal("list-tabs") }),
+  z.strictObject({
+    method: z.literal("new-tab"),
+    url: z
+      .string()
+      .max(BROWSER_NAVIGATE_URL_MAX_CHARS)
+      .refine(
+        (value) => !/^[a-z][a-z0-9+.-]*:/i.test(value) || /^https?:\/\//i.test(value),
+        "只接受 http(s) 地址",
+      )
+      .optional(),
+  }),
+  z.strictObject({ method: z.literal("close-tab"), tabId: browserTabIdSchema }),
+  z.strictObject({ method: z.literal("select-tab"), tabId: browserTabIdSchema }),
+  z.strictObject({ method: z.literal("snapshot"), tabId: browserTabIdSchema }),
+  z.strictObject({
+    method: z.literal("navigate"),
+    tabId: browserTabIdSchema,
+    url: z
+      .string()
+      .min(1)
+      .max(BROWSER_NAVIGATE_URL_MAX_CHARS)
+      .refine(
+        (value) => !/^[a-z][a-z0-9+.-]*:/i.test(value) || /^https?:\/\//i.test(value),
+        "只接受 http(s) 地址",
+      ),
+  }),
+  z.strictObject({
+    method: z.literal("click"),
+    tabId: browserTabIdSchema,
+    ref: z.string().regex(BROWSER_REF_PATTERN),
+    /** 快照时看到的标签；执行前复核，页面已变则拒绝，防止误点。 */
+    label: z.string().max(BROWSER_ELEMENT_LABEL_MAX_CHARS).optional(),
+  }),
+  z.strictObject({
+    method: z.literal("fill"),
+    tabId: browserTabIdSchema,
+    ref: z.string().regex(BROWSER_REF_PATTERN),
+    value: z.string().max(BROWSER_FILL_VALUE_MAX_CHARS),
+    label: z.string().max(BROWSER_ELEMENT_LABEL_MAX_CHARS).optional(),
+  }),
+]);
+export type BrowserExecuteCommand = z.infer<typeof browserExecuteCommandSchema>;
+
+export const BROWSER_EXECUTE_ERROR_CODES = [
+  "invalid-command",
+  "browser-closed",
+  "tab-missing",
+  "snapshot-failed",
+  "navigation-failed",
+  "action-failed",
+  "timeout",
+] as const;
+
+/** 成功结果按命令返回不同载体；模型只看格式化后的文本，不看原始 DTO。 */
+export const browserExecuteResultSchema = z.union([
+  z.strictObject({
+    ok: z.literal(true),
+    kind: z.literal("snapshot"),
+    snapshot: browserPageSnapshotSchema,
+  }),
+  z.strictObject({
+    ok: z.literal(true),
+    kind: z.literal("tabs"),
+    tabs: z.array(browserTabDescriptorSchema).readonly(),
+  }),
+  z.strictObject({ ok: z.literal(true), kind: z.literal("tab"), tabId: browserTabIdSchema }),
+  z.strictObject({ ok: z.literal(true), kind: z.literal("void") }),
+  z.strictObject({
+    ok: z.literal(false),
+    code: z.enum(BROWSER_EXECUTE_ERROR_CODES),
+    message: z.string().max(512),
+  }),
+]);
+export type BrowserExecuteResult = z.infer<typeof browserExecuteResultSchema>;

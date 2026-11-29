@@ -3,6 +3,8 @@ import {
   type AgentConnectionState,
   AuthChannels,
   type AuthStatus,
+  type BrowserExecuteCommand,
+  type BrowserExecuteResult,
   type BrowserTabId,
   ConnectionChannels,
   type ContentSize,
@@ -283,6 +285,13 @@ export function closeBrowserWindow(): void {
 export function navigateBrowser(url: string): void {
   ensureControllers();
   browserController.navigate(url);
+}
+/** 浏览器工具的平台原语入口：语义与校验都在 agent 进程，这里只转发执行。 */
+export function executeBrowserCommand(
+  command: BrowserExecuteCommand,
+): Promise<BrowserExecuteResult> {
+  ensureControllers();
+  return browserController.execute(command);
 }
 export function browserBack(): void {
   ensureControllers();

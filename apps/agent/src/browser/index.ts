@@ -37,3 +37,14 @@ export {
   EMPTY_BROWSER_PAGE_PROBE,
   type FakeBrowserExecutionPort,
 } from "./testing/fakeBrowserExecutionPort";
+export {
+  createBrowserTools,
+  formatBrowserSnapshot,
+  requireActiveTab,
+} from "./tools";
+export {
+  BROWSER_EXECUTE_TIMEOUT_MS,
+  type BrowserFrameTransport,
+  type BrowserPortBridge,
+  createBrowserPortBridge,
+} from "./transport/browserPortAdapter";

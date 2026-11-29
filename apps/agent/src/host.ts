@@ -7,6 +7,8 @@ import {
 import type { TurnOutcome } from "@answra/shared/schema";
 import { screenshotAnswerAgent } from "./answer/agent";
 import { AnswerApplication } from "./answer/application";
+import { BROWSER_CHAT_PROFILE } from "./bots/general/profile";
+import { createBrowserPortBridge, createBrowserTools } from "./browser";
 import { ConversationApplication } from "./conversation/application";
 import { createConversationBots } from "./conversation/bots";
 import { AgentRuntime } from "./core/agent/runtime";
@@ -158,11 +160,16 @@ export function startAgentHost({
     ...(grepWorkerPath ? { workerPaths: { grep: grepWorkerPath } } : {}),
     ...(skills ? { skills } : {}),
   });
+  // 浏览器工具在 agent 进程执行语义；desktop 只经窄帧提供 CDP 平台原语。
+  const browser = createBrowserPortBridge(transport);
+  const browserTools = createBrowserTools(browser.port);
+  for (const entry of browserTools) tools.register(entry);
   // 交接请求只在内存里过一手；工具提交，Turn 结束后宿主取走并切阶段。
   const profileReviewRequests = new InterviewProfileReviewRequests();
   /**
-   * 面试会话的显式归属：VAD/ASR 结算按它选 Application，历史列表按它过滤作者 Agent。
-   * 新会话 ID 不携带领域语义，角色只能由命令登记，不能靠前缀猜。
+   * 面试会话的显式归属：VAD/ASR 结算按它选 Application。
+   * 新会话 ID 不携带领域语义，角色只能由命令登记，不能靠前缀猜；历史过滤不走这里，
+   * 而是读持久化的 `sessions.mode`。
    */
   const interviewRoles = new Map<string, InterviewChatRole | "intake">();
   tools.register(createInterviewProfileReviewTool(profileReviewRequests));
@@ -171,6 +178,7 @@ export function startAgentHost({
     store,
     tools,
     instructions,
+    profile: BROWSER_CHAT_PROFILE,
     ...(skills ? { skills } : {}),
   });
   const conversationCatalog = createBotCatalog(conversationBots);
@@ -219,6 +227,7 @@ export function startAgentHost({
     store,
     executor: interviewAgent,
     authorAgentId: INTERVIEW_REHEARSAL_AGENT_ID,
+    mode: "rehearsal",
     requestAccessToken: () => requestAccessToken({ forceRefresh: false }),
     sessionItems,
     sessionFrames,
@@ -241,6 +250,7 @@ export function startAgentHost({
     store,
     executor: interviewIntakeAgent,
     authorAgentId: INTERVIEW_INTAKE_AGENT_ID,
+    mode: "intake",
     requestAccessToken: () => requestAccessToken({ forceRefresh: false }),
     sessionItems,
     sessionFrames,
@@ -259,6 +269,7 @@ export function startAgentHost({
     store,
     executor: interviewCoachAgent,
     authorAgentId: INTERVIEW_COACH_AGENT_ID,
+    mode: "assist",
     requestAccessToken: () => requestAccessToken({ forceRefresh: false }),
     sessionItems,
     sessionFrames,
@@ -378,6 +389,7 @@ export function startAgentHost({
       await agentRuntime.shutdown();
       disposed = true;
       rejectTokenRequests();
+      browser.close();
       runtime.dispose();
       skillsReady?.dispose();
       await tools.dispose().catch((error: unknown) => {
@@ -421,6 +433,11 @@ export function startAgentHost({
       // 才是失败，不能把空字符串当成“没有回答”。
       if (command.error !== undefined) pending.reject(new Error(command.error));
       else pending.resolve(command.accessToken ?? "");
+      return;
+    }
+    // 宿主对浏览器平台原语的回答：只完成端口等待，不经过 run()，也不回响应帧。
+    if (command.type === "browser-execute-result") {
+      browser.resolve(command);
       return;
     }
     if (command.type === "interview-audio-frame") {
@@ -541,19 +558,18 @@ export function startAgentHost({
       }
       case "interview-session-list": {
         if (!catalog) throw new Error("面试会话历史不可用");
+        // 模式是持久化事实：按 scope + mode 分区，不读运行时作者 Agent。
         return catalog.list({
           scope: "interview",
-          agentId: interviewAgentId(command.role),
+          mode: command.role,
           ...(command.cursor === undefined ? {} : { cursor: command.cursor }),
           ...(command.limit === undefined ? {} : { limit: command.limit }),
         });
       }
       case "interview-session-delete": {
         if (!catalog) throw new Error("面试会话历史不可用");
-        const scope = await store.scopeOf(command.conversationId);
-        const snapshot =
-          scope === "interview" ? await store.load(command.conversationId) : undefined;
-        if (snapshot?.activeAgentId !== interviewAgentId(command.role))
+        const summary = await catalog.getSession(command.conversationId);
+        if (summary?.scope !== "interview" || summary.mode !== command.role)
           throw new Error("面试会话不存在或不属于当前模式");
         await catalog.delete(command.conversationId);
         interviewRoles.delete(command.conversationId);
@@ -678,9 +694,4 @@ export function startAgentHost({
     dispose,
     shutdown,
   };
-}
-
-/** 面试子模式与持久化作者的唯一映射；历史过滤与删除校验共用。 */
-function interviewAgentId(role: InterviewChatRole): string {
-  return role === "assist" ? INTERVIEW_COACH_AGENT_ID : INTERVIEW_REHEARSAL_AGENT_ID;
 }

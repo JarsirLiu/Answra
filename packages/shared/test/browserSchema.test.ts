@@ -10,6 +10,8 @@ import {
   BROWSER_SNAPSHOT_ELEMENT_MAX_COUNT,
   BROWSER_SNAPSHOT_TEXT_MAX_CHARS,
   type BrowserPageSnapshot,
+  browserExecuteCommandSchema,
+  browserExecuteResultSchema,
   browserPageSnapshotSchema,
   browserTabIdSchema,
   isBrowserTabId,
@@ -89,6 +91,49 @@ describe("browser page snapshot schema", () => {
     expect(browserPageSnapshotSchema.safeParse(createSnapshot({ generation: 1.5 })).success).toBe(
       false,
     );
+  });
+});
+
+describe("browser execute command and result schemas", () => {
+  it("accepts only the frozen command set and rejects arbitrary CDP methods", () => {
+    const tabId = parseBrowserTabId("tab_1");
+    expect(browserExecuteCommandSchema.safeParse({ method: "snapshot", tabId }).success).toBe(true);
+    expect(
+      browserExecuteCommandSchema.safeParse({ method: "click", tabId, ref: "e3", label: "提交" })
+        .success,
+    ).toBe(true);
+    expect(
+      browserExecuteCommandSchema.safeParse({ method: "fill", tabId, ref: "e1", value: "你好" })
+        .success,
+    ).toBe(true);
+    expect(
+      browserExecuteCommandSchema.safeParse({
+        method: "navigate",
+        tabId,
+        url: "javascript:alert(1)",
+      }).success,
+    ).toBe(false);
+    expect(
+      browserExecuteCommandSchema.safeParse({ method: "click", tabId, ref: "document.body" })
+        .success,
+    ).toBe(false);
+    expect(
+      browserExecuteCommandSchema.safeParse({ method: "evaluate", tabId, expression: "1+1" })
+        .success,
+    ).toBe(false);
+  });
+
+  it("round-trips success results and rejects unknown error codes", () => {
+    const success = {
+      ok: true,
+      kind: "snapshot",
+      snapshot: createSnapshot(),
+    } as const;
+    expect(browserExecuteResultSchema.parse(JSON.parse(JSON.stringify(success)))).toEqual(success);
+    expect(
+      browserExecuteResultSchema.safeParse({ ok: false, code: "unauthorized", message: "x" })
+        .success,
+    ).toBe(false);
   });
 });
 

@@ -23,7 +23,12 @@ import {
   type ManualCompactionResult,
   type TtsSpeakIntent,
 } from "@answra/shared";
-import type { LiveFrame, SessionFrame } from "@answra/shared/schema";
+import type {
+  BrowserExecuteCommand,
+  BrowserExecuteResult,
+  LiveFrame,
+  SessionFrame,
+} from "@answra/shared/schema";
 import type { ResolvedModel } from "../conversation/modelRouter";
 import type { InterviewStageEvent } from "./agentWorkerHost";
 import { AgentWorkerProcess } from "./agentWorkerHost";
@@ -47,6 +52,8 @@ export interface AgentServiceDeps {
   readInterviewProfileSeed?: () => Promise<InterviewProfileSeed>;
   /** 面试引导是否走完；未完成时演练/辅助只恢复空会话，不自动请求模型。 */
   isInterviewProfileReady?: () => Promise<boolean>;
+  /** 浏览器工具调用 main 进程的 CDP 原语；agent 不持 webContents。 */
+  executeBrowserCommand?: (command: BrowserExecuteCommand) => Promise<BrowserExecuteResult>;
   /** 新输入开始前停止该会话正在播放的朗读；TTS 归宿主，这里只发通知。 */
   stopSpeaking?: (conversationId: string) => void;
   log?: (message: string, error?: unknown) => void;
@@ -71,6 +78,7 @@ export class AgentService {
   constructor(private readonly deps: AgentServiceDeps) {
     this.workerHost = new AgentWorkerProcess({
       resolveModel: deps.resolveModel,
+      ...(deps.executeBrowserCommand ? { executeBrowserCommand: deps.executeBrowserCommand } : {}),
       log: deps.log,
     });
     this.connection = new AgentConnectionSupervisor(this.workerHost);
@@ -304,7 +312,7 @@ export class AgentService {
     })) as InterviewChatOpenResult;
   }
 
-  /** 按显式角色列出面试历史；Agent 端按持久化的作者 Agent 过滤，不与另一模式混列。 */
+  /** 按显式角色列出面试历史；Agent 端按持久化的 `sessions.mode` 过滤，不与另一模式混列。 */
   async listInterviewSessions(
     role: InterviewChatRole,
     query?: { cursor?: string; limit?: number },
@@ -317,7 +325,7 @@ export class AgentService {
     })) as ConversationSessionPage;
   }
 
-  /** 删除前由 Agent 校验 scope 与作者 Agent；主进程移除本地登记，避免悬空角色。 */
+  /** 删除前由 Agent 校验 scope 与持久化模式；主进程移除本地登记，避免悬空角色。 */
   async deleteInterviewSession(conversationId: string, role: InterviewChatRole): Promise<void> {
     await this.start();
     await this.workerHost.request("interview-session-delete", { conversationId, role });

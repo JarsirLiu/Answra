@@ -10,7 +10,12 @@ import type {
   InterviewProfileSeed,
   TeamSendCommand,
 } from "@answra/shared";
-import type { LiveFrame, SessionFrame } from "@answra/shared/schema";
+import type {
+  BrowserExecuteCommand,
+  BrowserExecuteResult,
+  LiveFrame,
+  SessionFrame,
+} from "@answra/shared/schema";
 import type { ConversationSessionQuery } from "../core/transcript/catalog";
 
 export interface InterviewWorkerTranscriptChunk {
@@ -118,7 +123,8 @@ export type InterviewWorkerEvent =
  * 只有这里出现在 utility process 边界上，会话与模型细节留在 src 内部。
  *
  * Agent 通过下行命令接收运行输入和授权上下文；Agent 工具在 Agent 进程内执行。
- * 仅云端访问令牌刷新使用专用反向请求帧。
+ * 反向请求只有两种专用帧：云端访问令牌刷新，以及浏览器工具调用 desktop 的 CDP 原语。
+ * 浏览器反向请求不是通用 RPC，只承载 `browserExecuteCommandSchema` 的四种命令。
  */
 export type AgentCommand =
   | {
@@ -132,7 +138,7 @@ export type AgentCommand =
   | { id: string; type: "interview-capture-ready"; sessionId: string }
   | { id: string; type: "interview-capture-failed"; sessionId: string }
   | { id: string; type: "interview-stop"; sessionId: string }
-  /** 面试历史按显式角色过滤作者 Agent，不与另一个子模式混列。 */
+  /** 面试历史按显式角色查持久化的 `sessions.mode`，不与另一个子模式混列。 */
   | {
       id: string;
       type: "interview-session-list";
@@ -140,7 +146,7 @@ export type AgentCommand =
       cursor?: string;
       limit?: number;
     }
-  /** 删除前由 Agent 校验 scope 与作者 Agent，渲染层只提供最终确认。 */
+  /** 删除前由 Agent 校验 scope 与持久化模式，渲染层只提供最终确认。 */
   | {
       id: string;
       type: "interview-session-delete";
@@ -198,6 +204,11 @@ export type AgentCommand =
   | ({ id: string; type: "answer-send"; accessToken: string } & AnswerSendCommand)
   /** 宿主对 `token-request` 的回答：`accessToken` 与 `error` 二者必居其一。 */
   | { id: string; type: "token"; accessToken?: string; error?: string }
+  /**
+   * 宿主对 `browser-execute` 的回答。只承载浏览器平台原语的结果，
+   * 不是通用反向 RPC：工具语义与校验都在 agent 进程。
+   */
+  | { id: string; type: "browser-execute-result"; result: BrowserExecuteResult }
   | { id: string; type: "snapshot"; conversationId: string }
   | { id: string; type: "bot-list" }
   | { id: string; type: "session-list"; query?: ConversationSessionQuery }
@@ -270,4 +281,9 @@ export type AgentFrame =
       summary: string;
     }
   /** 反向请求：云端调用收到 401 时，请宿主换一次新的访问令牌。 */
-  | { version: 1; type: "token-request"; id: string; forceRefresh: boolean };
+  | { version: 1; type: "token-request"; id: string; forceRefresh: boolean }
+  /**
+   * 浏览器工具的窄反向请求：只带四种命令 DTO，desktop 执行 CDP 原语后回
+   * `browser-execute-result`。禁止把任意 CDP 方法或脚本塞进这里。
+   */
+  | { version: 1; type: "browser-execute"; id: string; command: BrowserExecuteCommand };

@@ -16,7 +16,12 @@ import {
   isAgentServiceDisconnectedError,
   type TtsSpeakIntent,
 } from "@answra/shared";
-import type { LiveFrame, SessionFrame } from "@answra/shared/schema";
+import type {
+  BrowserExecuteCommand,
+  BrowserExecuteResult,
+  LiveFrame,
+  SessionFrame,
+} from "@answra/shared/schema";
 import { app, type UtilityProcess, utilityProcess } from "electron";
 import type { ResolvedModel } from "../conversation/modelRouter";
 
@@ -30,6 +35,8 @@ const SHUTDOWN_TIMEOUT_MS = 3_000;
 
 export interface AgentWorkerProcessOptions {
   resolveModel: (options?: { forceRefresh?: boolean }) => Promise<ResolvedModel>;
+  /** 浏览器工具的平台原语：只在 main 进程持 webContents/debugger。 */
+  executeBrowserCommand?: (command: BrowserExecuteCommand) => Promise<BrowserExecuteResult>;
   log?: (message: string, error?: unknown) => void;
 }
 
@@ -246,9 +253,13 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
         listener({ sessionId: frame.sessionId, count: frame.count });
       return;
     }
-    // worker 反向请求平台能力（当前只有令牌刷新）：平台实现留在 main，agent 只发请求。
+    // worker 反向请求平台能力：令牌刷新与浏览器 CDP 原语；平台实现留在 main。
     if (frame.type === "token-request") {
       void this.answerTokenRequest(frame);
+      return;
+    }
+    if (frame.type === "browser-execute") {
+      void this.answerBrowserExecute(frame);
       return;
     }
     const pending = this.pending.get(frame.id);
@@ -271,6 +282,25 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
       this.options.log?.("[agent-service] 令牌请求失败", error);
       worker.postMessage({ id: frame.id, type: "token", error: message } as AgentCommand);
     }
+  }
+
+  private async answerBrowserExecute(frame: {
+    id: string;
+    command: BrowserExecuteCommand;
+  }): Promise<void> {
+    const worker = this.worker;
+    if (!worker) return;
+    let result: BrowserExecuteResult;
+    try {
+      result =
+        (await this.options.executeBrowserCommand?.(frame.command)) ??
+        ({ ok: false, code: "browser-closed", message: "浏览器平台能力未注入" } as const);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "浏览器命令执行失败";
+      this.options.log?.("[agent-service] 浏览器命令失败", error);
+      result = { ok: false, code: "action-failed", message };
+    }
+    worker.postMessage({ id: frame.id, type: "browser-execute-result", result } as AgentCommand);
   }
 
   private failPending(error: Error): void {

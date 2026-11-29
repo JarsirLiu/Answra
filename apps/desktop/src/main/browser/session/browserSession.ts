@@ -14,14 +14,19 @@ import {
 } from "@answra/agent";
 import {
   BROWSER_CHROME_HEIGHT,
+  type BrowserExecuteCommand,
+  type BrowserExecuteResult,
   type BrowserPageSnapshot,
+  type BrowserTabDescriptor,
   type BrowserTabId,
   type BrowserTabSummary,
   type BrowserTabsState,
+  browserExecuteCommandSchema,
   parseBrowserTabId,
   parseBrowserUrl,
 } from "@answra/shared";
-import { type BrowserWindow, WebContentsView } from "electron";
+import { type BrowserWindow, type WebContents, WebContentsView } from "electron";
+import { buildClickScript, buildFillScript, readActionOutcome } from "../cdp/actionScripts";
 import { type BrowserCdpBinding, createBrowserCdpBinding } from "../cdp/browserCdpBinding";
 import { READ_PAGE_PROBE_SCRIPT } from "../cdp/readPageProbeScript";
 import { BROWSER_NEW_TAB_URL, displayBrowserUrl } from "./newTabPage";
@@ -29,6 +34,8 @@ import { BROWSER_NEW_TAB_URL, displayBrowserUrl } from "./newTabPage";
 const BROWSER_PARTITION = "persist:answra-browser";
 /** Chromium 的 `did-fail-load` 用 -3 表示主动取消，不算导航失败。 */
 const ERR_ABORTED = -3;
+/** 工具导航后等待页面落定的上限；超时按失败返回，让模型重新观察，不重试同一动作。 */
+const BROWSER_LOAD_TIMEOUT_MS = 10_000;
 
 /** 当前活动标签的页面事实；由 controller 与全屏合并成 `BrowserWindowState`。 */
 export interface BrowserActiveTabFacts {
@@ -62,6 +69,8 @@ export interface BrowserSession {
   getTabsState(): BrowserTabsState | undefined;
   /** 只读快照；页面销毁或 CDP 失败时 reject。 */
   snapshotActiveTab(): Promise<BrowserPageSnapshot>;
+  /** 浏览器工具命令的唯一执行口；命令在入口处按 schema 校验。 */
+  execute(command: BrowserExecuteCommand): Promise<BrowserExecuteResult>;
   setContentBounds(bounds: { width: number; height: number }): void;
   dispose(): void;
 }
@@ -370,19 +379,128 @@ export function createBrowserSession(
     return { tabs, activeTabId: activeId };
   }
 
+  async function captureSnapshot(entry: TabEntry): Promise<BrowserPageSnapshot> {
+    const contents = entry.view.webContents;
+    if (contents.isDestroyed()) throw new Error("browser-tab-destroyed");
+    const generation = entry.generation + 1;
+    entry.generation = generation;
+    const probe = await entry.cdp.evaluate(READ_PAGE_PROBE_SCRIPT);
+    const built = buildBrowserPageSnapshot({
+      tabId: entry.tabId,
+      generation,
+      url: displayBrowserUrl(contents.getURL()),
+      probe,
+    });
+    if (!built.ok) throw new Error(`browser-snapshot-invalid: ${built.reason}`);
+    return built.snapshot;
+  }
+
   async function snapshotActiveTab(): Promise<BrowserPageSnapshot> {
     const entry = activeEntry();
     if (!entry) throw new Error("browser-tab-missing");
-    const contents = entry.view.webContents;
-    if (contents.isDestroyed()) throw new Error("browser-tab-destroyed");
+    return captureSnapshot(entry);
+  }
 
-    const generation = entry.generation + 1;
-    entry.generation = generation;
-    const url = displayBrowserUrl(contents.getURL());
-    const probe = await entry.cdp.evaluate(READ_PAGE_PROBE_SCRIPT);
-    const built = buildBrowserPageSnapshot({ tabId: entry.tabId, generation, url, probe });
-    if (!built.ok) throw new Error(`browser-snapshot-invalid: ${built.reason}`);
-    return built.snapshot;
+  function listTabDescriptors(): readonly BrowserTabDescriptor[] {
+    return layout.map((slot) => {
+      const entry = entries.get(slot.tabId);
+      const contents = entry?.view.webContents;
+      return {
+        tabId: slot.tabId,
+        title: entry?.title ?? "",
+        url: contents && !contents.isDestroyed() ? displayBrowserUrl(contents.getURL()) : "",
+        residency: slot.residency,
+      };
+    });
+  }
+
+  function waitForLoad(contents: WebContents): Promise<boolean> {
+    return new Promise((resolve) => {
+      let settled = false;
+      const settle = (ok: boolean): void => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        contents.removeListener("did-finish-load", finish);
+        contents.removeListener("did-fail-load", fail);
+        resolve(ok);
+      };
+      const finish = (): void => settle(true);
+      const fail = (): void => settle(false);
+      const timer = setTimeout(() => settle(false), BROWSER_LOAD_TIMEOUT_MS);
+      contents.once("did-finish-load", finish);
+      contents.once("did-fail-load", fail);
+    });
+  }
+
+  function toolFailure(
+    code: Extract<BrowserExecuteResult, { ok: false }>["code"],
+    message: string,
+  ): BrowserExecuteResult {
+    return { ok: false, code, message };
+  }
+
+  async function execute(command: BrowserExecuteCommand): Promise<BrowserExecuteResult> {
+    if (disposed) return toolFailure("browser-closed", "浏览器已关闭");
+    const parsed = browserExecuteCommandSchema.safeParse(command);
+    if (!parsed.success) return toolFailure("invalid-command", "非法浏览器命令");
+    const cmd = parsed.data;
+    try {
+      switch (cmd.method) {
+        case "list-tabs":
+          return { ok: true, kind: "tabs", tabs: listTabDescriptors() };
+        case "new-tab": {
+          const url = cmd.url === undefined ? undefined : parseBrowserUrl(cmd.url);
+          if (cmd.url !== undefined && url === undefined)
+            return toolFailure("navigation-failed", "非法网址");
+          if (!newTab(url)) return toolFailure("browser-closed", "标签数已达上限");
+          const tabId = activeTabId(layout);
+          if (tabId === undefined) return toolFailure("browser-closed", "无法创建标签");
+          return { ok: true, kind: "tab", tabId };
+        }
+        case "close-tab":
+          return closeTab(cmd.tabId)
+            ? { ok: true, kind: "void" }
+            : toolFailure("tab-missing", "标签不存在");
+        case "select-tab":
+          return selectTab(cmd.tabId)
+            ? { ok: true, kind: "void" }
+            : toolFailure("tab-missing", "标签不存在");
+        case "snapshot": {
+          const entry = entries.get(cmd.tabId);
+          if (entry === undefined) return toolFailure("tab-missing", "标签不存在");
+          return { ok: true, kind: "snapshot", snapshot: await captureSnapshot(entry) };
+        }
+        case "navigate": {
+          const url = parseBrowserUrl(cmd.url);
+          if (url === undefined) return toolFailure("navigation-failed", "非法网址");
+          const entry = entries.get(cmd.tabId);
+          if (entry === undefined) return toolFailure("tab-missing", "标签不存在");
+          navigateIn(entry, url);
+          if (!(await waitForLoad(entry.view.webContents)))
+            return toolFailure("navigation-failed", "页面加载失败或超时");
+          return { ok: true, kind: "snapshot", snapshot: await captureSnapshot(entry) };
+        }
+        case "click":
+        case "fill": {
+          const entry = entries.get(cmd.tabId);
+          if (entry === undefined) return toolFailure("tab-missing", "标签不存在");
+          const script =
+            cmd.method === "click"
+              ? buildClickScript(cmd.ref, cmd.label)
+              : buildFillScript(cmd.ref, cmd.value, cmd.label);
+          const outcome = readActionOutcome(await entry.cdp.evaluate(script));
+          if (!outcome.ok)
+            return toolFailure("action-failed", `动作失败：${outcome.error ?? "unknown"}`);
+          return { ok: true, kind: "snapshot", snapshot: await captureSnapshot(entry) };
+        }
+      }
+      return toolFailure("invalid-command", "未知浏览器命令");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("destroyed")) return toolFailure("browser-closed", "页面已销毁");
+      return toolFailure("snapshot-failed", message);
+    }
   }
 
   function dispose(): void {
@@ -410,6 +528,7 @@ export function createBrowserSession(
     getActiveFacts,
     getTabsState,
     snapshotActiveTab,
+    execute,
     setContentBounds,
     dispose,
   };

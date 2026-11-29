@@ -1,5 +1,6 @@
 /** Conversation Bot 装配入口；新增 Bot 时在这里注册，不修改会话编排。 */
 
+import type { ConversationAgentProfile } from "../../bots/general/agent";
 import { type ConversationBot, createGeneralConversationBot } from "../../bots/registry";
 import type { AgentRuntime } from "../../core/agent/runtime";
 import type { InstructionLoader } from "../../core/instruction";
@@ -25,12 +26,15 @@ export function createConversationBots({
   tools,
   skills,
   instructions,
+  profile,
 }: {
   agentRuntime: AgentRuntime;
   store: ConversationStore;
   tools: ToolRegistry;
   skills?: SkillCatalog;
   instructions?: InstructionLoader;
+  /** 宿主注入浏览器工具时才传带 Browser* 授权的 profile；缺省保持普通 Chat。 */
+  profile?: ConversationAgentProfile;
 }): readonly ConversationBot[] {
   return [
     createGeneralConversationBot({
@@ -39,6 +43,7 @@ export function createConversationBots({
       tools,
       ...(skills ? { skills } : {}),
       ...(instructions ? { instructions } : {}),
+      ...(profile === undefined ? {} : { profile }),
     }),
   ];
 }

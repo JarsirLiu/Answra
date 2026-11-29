@@ -1,10 +1,13 @@
 /**
  * 独立浏览器窗口的宿主：持有 BrowserWindow、renderer 就绪与全屏等窗口事实。
- * 标签页、原生视图与页面生命周期全部委托给 `browserSession`；本文件不执行 Agent 工具。
+ * 标签页、原生视图与页面生命周期全部委托给 `browserSession`；对 agent 只暴露 CDP
+ * 平台原语（`execute`），工具语义、校验与预算仍留在 agent 进程。
  */
 import path from "node:path";
 import {
   BrowserChannels,
+  type BrowserExecuteCommand,
+  type BrowserExecuteResult,
   type BrowserTabId,
   type BrowserTabsState,
   type BrowserWindowState,
@@ -45,6 +48,8 @@ export interface BrowserWindowController {
   closeTab(tabId: BrowserTabId): boolean;
   selectTab(tabId: BrowserTabId): boolean;
   toggleFullScreen(): { fullscreen: boolean; blocked: boolean };
+  /** 浏览器工具的平台原语入口；不在这里做 Agent 工具语义。 */
+  execute(command: BrowserExecuteCommand): Promise<BrowserExecuteResult>;
 }
 
 export function createBrowserWindowController(
@@ -164,6 +169,14 @@ export function createBrowserWindowController(
     return session?.selectTab(tabId) ?? false;
   }
 
+  async function execute(command: BrowserExecuteCommand): Promise<BrowserExecuteResult> {
+    if (session === undefined && !open())
+      return { ok: false, code: "browser-closed", message: "无法打开浏览器窗口" };
+    if (session === undefined)
+      return { ok: false, code: "browser-closed", message: "浏览器会话不可用" };
+    return session.execute(command);
+  }
+
   /** 遮蔽式全屏；隐身开启时 fail-closed 拒绝，返回 blocked 给 UI 提示。 */
   function toggleFullScreen(): { fullscreen: boolean; blocked: boolean } {
     const window = getWindow();
@@ -253,6 +266,7 @@ export function createBrowserWindowController(
     selectTab,
     sendState,
     toggleFullScreen,
+    execute,
   };
 }
 

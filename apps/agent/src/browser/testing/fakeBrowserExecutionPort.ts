@@ -14,6 +14,8 @@ import type { BrowserPageProbe } from "../snapshot/probe";
 export interface FakeBrowserExecutionPort extends BrowserExecutionPort {
   /** 测试用：覆盖标签的标题、正文与元素；URL 仍走 navigate。 */
   setProbe(tabId: BrowserTabId, probe: BrowserPageProbe): void;
+  /** 测试用：记录 click/fill 调用，断言工具确实按 ref 执行。 */
+  readonly actions: readonly { kind: "click" | "fill"; ref: string; value?: string }[];
 }
 
 interface FakeTab {
@@ -28,6 +30,7 @@ export const EMPTY_BROWSER_PAGE_PROBE: BrowserPageProbe = { title: "", text: "",
 export function createFakeBrowserExecutionPort(): FakeBrowserExecutionPort {
   const tabs = new Map<BrowserTabId, FakeTab>();
   const order: BrowserTabId[] = [];
+  const actions: { kind: "click" | "fill"; ref: string; value?: string }[] = [];
   let active: BrowserTabId | undefined;
   let ordinal = 0;
 
@@ -37,17 +40,17 @@ export function createFakeBrowserExecutionPort(): FakeBrowserExecutionPort {
     return tab;
   }
 
-  function openTab(url?: string): BrowserTabId {
+  function openTab(url?: string): Promise<BrowserTabId> {
     ordinal += 1;
     const tabId = parseBrowserTabId(`tab_fake-${ordinal}`);
     tabs.set(tabId, { url: url ?? "", generation: 0, probe: EMPTY_BROWSER_PAGE_PROBE });
     order.push(tabId);
     active = tabId;
-    return tabId;
+    return Promise.resolve(tabId);
   }
 
   return {
-    listTabs: (): readonly BrowserTabDescriptor[] =>
+    listTabs: async (): Promise<readonly BrowserTabDescriptor[]> =>
       order.map((tabId): BrowserTabDescriptor => {
         const tab = requireTab(tabId);
         return {
@@ -69,23 +72,50 @@ export function createFakeBrowserExecutionPort(): FakeBrowserExecutionPort {
       requireTab(tabId);
       active = tabId;
     },
-    navigate: (tabId, url) => {
+    navigate: async (tabId, url) => {
       requireTab(tabId).url = url;
+      return takeSnapshot(tabId);
     },
-    snapshot: async (tabId): Promise<BrowserPageSnapshot> => {
-      const tab = requireTab(tabId);
-      tab.generation += 1;
-      const built = buildBrowserPageSnapshot({
-        tabId,
-        generation: tab.generation,
-        url: tab.url,
-        probe: tab.probe,
-      });
-      if (!built.ok) throw new Error(`fake probe rejected: ${built.reason}`);
-      return built.snapshot;
+    snapshot: (tabId) => takeSnapshot(tabId),
+    click: async (tabId, ref, label) => {
+      verifyRef(requireTab(tabId), ref, label);
+      actions.push({ kind: "click", ref });
+      return takeSnapshot(tabId);
+    },
+    fill: async (tabId, ref, value, label) => {
+      verifyRef(requireTab(tabId), ref, label);
+      actions.push({ kind: "fill", ref, value });
+      return takeSnapshot(tabId);
     },
     setProbe: (tabId, probe) => {
       requireTab(tabId).probe = probe;
     },
+    actions,
   };
+
+  async function takeSnapshot(tabId: BrowserTabId): Promise<BrowserPageSnapshot> {
+    const tab = requireTab(tabId);
+    tab.generation += 1;
+    const built = buildBrowserPageSnapshot({
+      tabId,
+      generation: tab.generation,
+      url: tab.url,
+      probe: tab.probe,
+    });
+    if (!built.ok) throw new Error(`fake probe rejected: ${built.reason}`);
+    return Promise.resolve(built.snapshot);
+  }
+}
+
+/** 校验 ref 落在当前快照的元素数内，并复核调用方携带的标签。 */
+function verifyRef(tab: FakeTab, ref: string, label: string | undefined): void {
+  const index = Number(ref.slice(1)) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= tab.probe.elements.length) {
+    throw new Error(`unknown browser ref: ${ref}`);
+  }
+  if (label === undefined) return;
+  const element = tab.probe.elements[index];
+  if (element === undefined || element.label !== label) {
+    throw new Error(`browser ref label mismatch: ${ref}`);
+  }
 }

@@ -123,6 +123,24 @@ describe("agent worker host", () => {
     expect(harness.frames).toHaveLength(1);
   });
 
+  it("routes browser execute results to the port without sending a response frame", () => {
+    const harness = createHarness();
+    const host = startAgentHost({
+      transport: harness.transport,
+      vad: silenceVadSource(),
+      recognizer: scriptedRecognizer("识别文本"),
+    });
+
+    harness.dispatch({
+      id: "browser-1",
+      type: "browser-execute-result",
+      result: { ok: false, code: "browser-closed", message: "已关闭" },
+    });
+
+    expect(harness.responses()).toHaveLength(0);
+    host.dispose();
+  });
+
   it("projects transcript events into serializable worker DTOs", () => {
     const harness = createHarness();
     const host = startAgentHost({

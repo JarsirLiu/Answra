@@ -50,6 +50,7 @@ import { registerUpdateIpc } from "./updater/updateIpc";
 import { applyUserShellEnv } from "./userShellEnv";
 import {
   createMainWindow,
+  executeBrowserCommand,
   getWindow,
   prepareWindowToShow,
   sendAuthStatus,
@@ -159,6 +160,7 @@ const agentService = new AgentService({
   readInterviewProfileSeed: () => readInterviewProfileSeed(),
   isInterviewProfileReady: () => isInterviewProfileReady(),
   stopSpeaking: (conversationId) => ttsService.stop({ conversationId }),
+  executeBrowserCommand: (command) => executeBrowserCommand(command),
   log: (message, error) => console.warn(message, error),
 });
 // 只有演练领域会发朗读意图；合成与播放都留在宿主，agent 不持凭证。

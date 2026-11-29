@@ -1,4 +1,8 @@
-import { BROWSER_CHROME_HEIGHT, parseBrowserTabId } from "@answra/shared";
+import {
+  BROWSER_CHROME_HEIGHT,
+  type BrowserExecuteCommand,
+  parseBrowserTabId,
+} from "@answra/shared";
 import type { BrowserWindow } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +18,8 @@ interface FakeContents {
   close: ReturnType<typeof vi.fn>;
   setWindowOpenHandler: ReturnType<typeof vi.fn>;
   on: ReturnType<typeof vi.fn>;
+  once: ReturnType<typeof vi.fn>;
+  removeListener: ReturnType<typeof vi.fn>;
   debugger: {
     isAttached: () => boolean;
     attach: ReturnType<typeof vi.fn>;
@@ -46,11 +52,17 @@ function createView(initialUrl = "https://a.test/") {
     detach: vi.fn(() => {
       state.attached = false;
     }),
-    sendCommand: vi.fn(async () => ({
-      result: {
-        value: { title: "页面", text: "正文", elements: [{ tag: "button", label: "提交" }] },
-      },
-    })),
+    sendCommand: vi.fn(async (_method: string, params?: { expression?: string }) => {
+      const expression = params?.expression ?? "";
+      if (expression.includes("findByRef")) {
+        return { result: { value: { ok: true } } };
+      }
+      return {
+        result: {
+          value: { title: "页面", text: "正文", elements: [{ tag: "button", label: "提交" }] },
+        },
+      };
+    }),
   };
   const contents: FakeContents = {
     isDestroyed: () => state.destroyed,
@@ -70,6 +82,15 @@ function createView(initialUrl = "https://a.test/") {
     on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
       const registered = listeners.get(event) ?? [];
       registered.push(listener);
+      listeners.set(event, registered);
+    }),
+    once: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+      const registered = listeners.get(event) ?? [];
+      registered.push(listener);
+      listeners.set(event, registered);
+    }),
+    removeListener: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+      const registered = (listeners.get(event) ?? []).filter((item) => item !== listener);
       listeners.set(event, registered);
     }),
     debugger: debuggerApi,
@@ -272,6 +293,44 @@ describe("browser session", () => {
     views[0]?.debuggerApi.sendCommand.mockResolvedValueOnce({ result: { value: "nope" } });
 
     await expect(session.snapshotActiveTab()).rejects.toThrow("browser-snapshot-invalid");
+  });
+
+  it("executes browser tool commands with schema validation and ref checks", async () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+    const tabId = parseBrowserTabId("tab_1");
+
+    expect(await session.execute({ method: "list-tabs" })).toMatchObject({
+      ok: true,
+      kind: "tabs",
+      tabs: [{ tabId, residency: "active" }],
+    });
+    expect(await session.execute({ method: "snapshot", tabId })).toMatchObject({
+      ok: true,
+      kind: "snapshot",
+    });
+    expect(
+      await session.execute({ method: "navigate", tabId, url: "javascript:alert(1)" }),
+    ).toMatchObject({ ok: false, code: "invalid-command" });
+
+    const clicked = await session.execute({ method: "click", tabId, ref: "e1", label: "提交" });
+    expect(clicked).toMatchObject({ ok: true, kind: "snapshot" });
+    expect(view.debuggerApi.sendCommand).toHaveBeenCalledWith(
+      "Runtime.evaluate",
+      expect.objectContaining({ expression: expect.stringContaining("findByRef") }),
+    );
+
+    view.debuggerApi.sendCommand.mockResolvedValueOnce({
+      result: { value: { ok: false, error: "label-mismatch" } },
+    });
+    expect(
+      await session.execute({ method: "fill", tabId, ref: "e1", value: "x", label: "旧标签" }),
+    ).toMatchObject({ ok: false, code: "action-failed" });
+
+    expect(
+      await session.execute({ method: "evaluate", tabId } as unknown as BrowserExecuteCommand),
+    ).toMatchObject({ ok: false, code: "invalid-command" });
   });
 
   it("disposes views and pages when the window closes", () => {
