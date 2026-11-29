@@ -24,6 +24,7 @@ import {
 } from "@answra/shared";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { app, type BrowserWindow } from "electron";
+import { createBrowserWindowController } from "./browser/browserWindowController";
 import { createMainWindowController } from "./mainWindowController";
 import { createReplyBarWindowController } from "./replyBarWindowController";
 import { createSurfaceService } from "./surface/surfaceService";
@@ -35,6 +36,7 @@ import { createWindowSurfaceRegistry, type WindowSurfaceDescriptor } from "./win
 let windowController: ReturnType<typeof createMainWindowController>;
 let stealthController: ReturnType<typeof createWindowStealthController>;
 let replyBarController: ReturnType<typeof createReplyBarWindowController>;
+let browserController: ReturnType<typeof createBrowserWindowController>;
 let surfaceService: ReturnType<typeof createSurfaceService>;
 const windowSurfaceRegistry = createWindowSurfaceRegistry();
 const surfaceStateStore = createSurfaceStateStore(() =>
@@ -72,6 +74,10 @@ function ensureControllers(): void {
     prepareWindowToShow,
     logCaptureSurfaceState,
     sendReplyBarAction,
+  });
+  browserController = createBrowserWindowController({
+    registerWindowSurface,
+    prepareWindowToShow,
   });
   stealthController = createWindowStealthController({
     getMainWindow: () => windowController.getWindow(),
@@ -263,6 +269,38 @@ export function handleSurfaceAction(actionId: string): void {
 export function resizeSurfaceWindow(size: ContentSize): void {
   ensureControllers();
   surfaceService.resize(size);
+}
+export function openBrowserWindow(): { opened: boolean } {
+  ensureControllers();
+  return { opened: browserController.open() };
+}
+export function closeBrowserWindow(): void {
+  ensureControllers();
+  browserController.close();
+}
+export function navigateBrowser(url: string): void {
+  ensureControllers();
+  browserController.navigate(url);
+}
+export function browserBack(): void {
+  ensureControllers();
+  browserController.goBack();
+}
+export function browserForward(): void {
+  ensureControllers();
+  browserController.goForward();
+}
+export function browserReload(): void {
+  ensureControllers();
+  browserController.reload();
+}
+export function sendBrowserState(): void {
+  ensureControllers();
+  browserController.sendState();
+}
+export function isBrowserWindowFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  ensureControllers();
+  return browserController.isFromSender(event);
 }
 export function isWindowFromSender(
   window: BrowserWindow | undefined,

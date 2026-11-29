@@ -78,6 +78,25 @@ describe("window surface registry", () => {
     expect(main.setFocusable).toHaveBeenLastCalledWith(false);
   });
 
+  it("keeps the browser window focusable and outside the topmost group under stealth", () => {
+    const applyCaptureProtection = vi.fn(() => true);
+    const registry = createWindowSurfaceRegistry({
+      applyCaptureProtection,
+      platform: "win32",
+    });
+    registry.setStealthEnabled(true);
+    const browser = new MockWindow();
+    registry.register(browser as never, {
+      role: "browser",
+      captureProtection: "stealth-only",
+      failClosed: true,
+    });
+
+    expect(browser.setAlwaysOnTop).not.toHaveBeenCalled();
+    expect(browser.setFocusable).not.toHaveBeenCalled();
+    expect(applyCaptureProtection).toHaveBeenCalledWith(browser, true);
+  });
+
   it("makes the main surface non-activating only while stealth is enabled", () => {
     const registry = createWindowSurfaceRegistry({
       applyCaptureProtection: () => true,

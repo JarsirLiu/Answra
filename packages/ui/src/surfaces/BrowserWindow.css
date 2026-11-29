@@ -1,0 +1,37 @@
+/* 浏览器浮窗工具栏：原生页面区域从工具栏下沿开始，DOM 不覆盖 WebContentsView。 */
+.browser-window-root {
+  box-sizing: border-box;
+  width: 100%;
+  color: var(--ink);
+  background: var(--panel);
+}
+
+.browser-toolbar {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--glass-line);
+}
+
+.browser-address {
+  box-sizing: border-box;
+  height: var(--ctl-h);
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--ctl-radius);
+  color: var(--ink);
+  background: var(--paper);
+  font-size: var(--font-sm);
+}
+
+.browser-error {
+  flex: none;
+  color: var(--danger);
+  font-size: var(--font-sm);
+}

@@ -2,6 +2,8 @@
 
 状态：提案
 
+修订记录（2026-11-29）：初稿把浏览器动作写成「agent 声明工具、desktop 执行」，与 `AGENTS.md`「工具在 Agent 进程执行、desktop 不代执行或反向 RPC」冲突。本版改为「desktop 独立能力流 + agent 平级领域」：浏览器命令不是 Agent 工具，不写 tool-call/result 条目，不新增反向请求帧。依据是 [coding 免密钥网页搜索与抓取](../../implemented/feature/2026-11-28-coding-web-search-and-fetch.md) 的防回退条款与 [产品方向与 Agent 底座](../architecture/2026-10-20-product-direction-and-agent-foundation.md) 的 token-request 边界。
+
 ## 问题
 
 Answra 目前没有浏览器能力：桌面只有自己的 Electron 窗口（主浮窗、回复条、surface、截图框选），渲染页加载本地 renderer；`WebFetch` 只是 agent 进程里的 HTTP 请求，`WebSearch` 只返回搜索结果。用户希望有一个**独立的浏览器浮窗面板**，与对话面板并排：用户能像普通浏览器一样在里面浏览、登录、操作；AI 也能在同一个页面上读快照、点击、填写并执行受控命令。
@@ -17,9 +19,10 @@ Answra 目前没有浏览器能力：桌面只有自己的 Electron 窗口（主
   - `apps/desktop/src/main/windowSurfaceRegistry.ts`：新增 `WindowRole = "browser"` 及其策略；不改现有四类窗口。
   - `apps/desktop/src/main/ipc/`：按领域新增 browser handler，复用 `isWindowFromSender` 校验。
   - `packages/shared/src/channels/browser.ts`：频道常量与请求/响应映射；`packages/shared/src/channels.ts` 聚合。
-  - `packages/shared/src/schema/events.ts`：浏览器动作的事件 payload（工具调用/结果沿用现有 envelope，不新增事件体系）。
-  - `apps/agent/src/core/tool/`：声明受控 browser 工具的 schema 与端口；实际执行留在 desktop。
-  - `apps/desktop/src/renderer`、`packages/ui/src/components/tool-call/`：面板工具栏与浏览器工具调用投影。
+  - `packages/shared/src/schema/browser.ts`：快照与动作 DTO；`packages/shared/src/schema/events.ts` 不改，不新增 durable 事件种类。
+  - `apps/agent/src/browser/`：新增平级领域，持有快照 → 动作计划 → 单向意图帧；不注册 ToolId、不改 ToolRegistry。
+  - `apps/agent/src/worker/protocol.ts`：新增 `browser-context` 命令与 `browser-action` 帧（均单向，无请求/响应配对）。
+  - `apps/desktop/src/renderer`、`packages/ui/src/surfaces/BrowserWindowApp.tsx`：面板工具栏、标签条、活动标记与确认卡；不碰 tool-call 投影。
   - `apps/desktop/src/preload/`：只在 `window.answra` 上转发受限 API，不放业务逻辑。
 - UI/进程/协议/持久化表面：独立 `BrowserWindow` + `WebContentsView`；独立 Electron partition；有限 IPC 命令；工具事件进入既有 transcript/tool-call 投影；不改 Session/Turn/Step 语义。
 - 相关 Note：
@@ -31,19 +34,47 @@ Answra 目前没有浏览器能力：桌面只有自己的 Electron 窗口（主
 
 ## 影响表面
 
-- **窗口：** 新增第五类原生窗口，语义是「用户可交互的普通窗口」——可聚焦、可缩放、不透明；不与 `main` / `reply-bar` / `surface` 共用无边框透明浮层策略，也不因隐身开启变成不可聚焦。
+- **窗口：** 新增第五类原生窗口，语义是「用户可交互的普通窗口」——可聚焦、可缩放、不透明；不与 `main` / `reply-bar` / `surface` 共用无边框透明浮层策略，也不因隐身开启变成不可聚焦。首版入口是主进程全局快捷键 `Ctrl+Shift+B`（macOS 为 `Command+Shift+B`）打开/聚焦，不占 renderer 发布功能位；将来接悬浮条按钮时另立 Note。
 - **用户行为：** 用户可在面板中导航、登录、刷新、开/关标签页、正常输入；AI 操作期间显示明确的活动标记；AI 创建的标签页放进独立标签组，便于识别和清理。
-- **Agent 行为：** 获得一组受控浏览器命令（见提案），结果以既有工具调用/结果进入对话；不再只有 HTTP 抓取的「无页面上下文」能力。
+- **Agent 行为：** 新增平级 `browser` 领域：接收有界页面快照，输出经校验的动作意图，经单向帧交给 desktop 执行；下一轮快照回灌形成后续 Turn。它不是工具，对话里只有普通文本摘要与浏览器面板活动标记，不出现 tool-call 卡片。
 - **登录态：** 面板使用自己的持久化 partition，用户需要在面板里登录一次；**不会自动继承用户 Chrome 的登录态**，也不导入其 cookie。
 - **不触及：** 不新增 CLI 浏览器工具、不新增移动端浏览器能力、不改 WebSearch/WebFetch 的现有语义。
 
 ## 模块边界
 
-- `desktop/main` 是浏览器会话、标签页、WebContentsView 与 CDP 绑定的**唯一所有者**：创建/销毁、attach/detach、导航、截图、权限决策都在这里。
-- `apps/agent` 只声明工具 schema 与窄端口，执行时把命令发给 host；不 import Electron/Node，不直接持有 `webContents`，不复制窗口状态。
-- `packages/shared` 只放通道常量、DTO 与事件 payload；不放 Electron 类型或执行逻辑。
-- renderer 只画工具栏、标签条和活动标记；不解析页面内容、不判断 Agent 事件语义、不代执行工具。
-- 不建立通用插件/DI 框架，不引入独立 Node sidecar；不让 desktop 通过反向 RPC 代执行 Agent 领域工具（浏览器本身就是 desktop 平台能力）。
+- `desktop/main` 是浏览器会话、标签页、WebContentsView 与 CDP 绑定的**唯一所有者**：创建/销毁、attach/detach、导航、截图、权限决策都在这里；它执行的是平台能力，不是 Agent 工具。
+- `apps/agent/src/browser` 是平级领域：拥有 prompt、动作计划校验与 Generation；只读快照输入，只发单向意图帧；不 import Electron/Node，不持有 `webContents`，不复制窗口状态。
+- `packages/shared` 只放通道常量、快照/动作 DTO 与事件 payload；不放 Electron 类型或执行逻辑。
+- renderer 只画工具栏、标签条、活动标记与确认卡；不解析页面内容、不判断 Agent 事件语义。
+- 不建立通用插件/DI 框架，不引入独立 Node sidecar；不新增 ToolId、不改 ToolRegistry、不产 tool-call/result 条目；不把 `token-request` 或任何带 id 的反向请求泛化为动作执行通道。
+
+### 三条流与状态所有权
+
+```text
+用户流（不进 agent）
+  原生输入 → WebContentsView → desktop 本地 tab 状态
+
+上行事实（desktop → agent）
+  有界快照（DOM 文本 + 元素 ref + URL，截断）
+    → AgentCommand browser-context（单向）
+    → browser 领域一个正常 Turn → text 条目 → ConversationView
+
+下行意图（agent → desktop）
+  模型文本 → actionPlan 校验（失败即拒绝）
+    → AgentFrame browser-action（无 id，不等待响应）
+    → desktop 按 origin 策略判定风险 + 用户确认
+    → CDP 执行 → 新快照回灌为下一个 browser-context
+```
+
+| 状态 | 唯一 writer |
+| --- | --- |
+| tab / CDP attach / 选中标签 | desktop `browserSession` |
+| 审批与 origin 授权 | desktop `permissionPolicy`（不信任模型给的风险等级） |
+| action plan | agent `browser/actionPlan.ts`，随 Generation 失效 |
+| Turn / Run / 取消 | 现有 `core/session` + Run 生命周期，不新造 |
+| 视图 | 现有 `foldConversationFrame`；活动标记走 `answra:browser:state` live 通道 |
+
+有意代价：因为不是工具，对话里没有 tool-call 卡片，只有文本摘要；未来若要工具卡片，必须先改 `AGENTS.md` / 产品方向 Note 并另立决策。
 
 ## 提案
 
@@ -71,7 +102,7 @@ screenshot               # 当前 viewport，非 fullPage
 wait                     # 有界等待某元素或 URL
 ```
 
-每条命令的输入都是 schema 校验过的 DTO；输出走既有 tool-call 结果与 envelope。模型不能直接传任意 CDP 方法、任意脚本或任意文件路径。
+每条命令的输入都是 schema 校验过的 DTO。用户/UI 命令走 `answra:browser:*` 频道；Agent 的等价意图走单向 `browser-action` 帧，执行结果不写 tool-call/result 条目，而是以新快照通过 `browser-context` 回灌。模型不能直接传任意 CDP 方法、任意脚本或任意文件路径。
 
 ### 3. 双方操作与生命周期所有权
 
@@ -101,6 +132,7 @@ ZCode 的事故根因是「guest 销毁时 CDP 绑定还挂着，detach 清理�
 
 ## 曾考虑的替代方案
 
+- **把浏览器操作做成 Agent 工具（本 Note 初稿写法）：** 舍弃。`AGENTS.md` 与产品方向 Note 规定工具在 Agent 进程执行、desktop 不得代执行或反向 RPC，`token-request` 只服务令牌刷新；[2026-11-28-coding-web-search-and-fetch.md](../../implemented/feature/2026-11-28-coding-web-search-and-fetch.md) 已明确拒绝「desktop 平台工具 + 浏览器自动化」并要求另立独立能力流。本 Note 修订后即为该独立能力流。
 - **MV3 扩展 + Native Messaging（Codex 路线）：** 能直接操作用户已登录的真实 Chrome，保留所有站点权限；但产品形态是「控制用户的浏览器」，不是「我们自己的浏览器面板」，需要用户安装扩展并注册 native host。保留为后续独立 Note，本次舍弃。
 - **导入 Chrome cookie/localStorage 到内嵌分区（ZCode 路线）：** 能复用登录态，但要读取并解密另一款浏览器的凭据（Windows App-Bound key / macOS keychain / Linux helper），与仓库的凭据边界冲突，且容易被 Chrome 更新打断。舍弃。
 - **`<webview>` guest + CDP（ZCode 实现）：** 对 renderer 驱动的标签条友好，但 guest 的 claim/release/rebind 生命周期复杂，已造成 browser 主进程原生崩溃。我们用 `WebContentsView` 把所有权收归 main，舍弃。
@@ -112,14 +144,16 @@ ZCode 的事故根因是「guest 销毁时 CDP 绑定还挂着，detach 清理�
 
 - 可观察结果：
   - 用户在浮窗面板中能正常浏览、登录、刷新、开/关标签页，输入焦点与中文 IME 正常。
-  - Agent 能在同一面板里执行 `navigate/snapshot/click/fill`，对话中能看到工具调用与结果；页面变化实时发生在用户可见的标签页上。
+  - Agent 能发出 `navigate/snapshot/click/fill` 动作意图，desktop 在同一面板执行；页面变化实时发生在用户可见的标签页上，对话里出现文本摘要与活动标记而非 tool-call 卡片。
   - Agent 操作期间有可见标记；用户关闭被 Agent 碰过的标签页不会导致应用崩溃。
   - 隐身开启/关闭时窗口行为符合窗口策略注册表的声明，不出现「用户点不动」或「隐藏后仍被捕获」。
 - 自动化验证：
   - tab residency 状态机、单 flight attach、destroyed 异常处理、命令串行队列的单元测试。
   - 权限策略的 default-deny、per-origin 持久化、静默白名单与设备权限不静默授权测试。
+  - worker 协议测试：`browser-context` / `browser-action` 单向、快照上界、迟到 Generation 丢弃，并断言没有新增反向请求帧。
+  - 领域测试：actionPlan 校验、空工具授权、非法输出 fail-closed。
   - shared 通道 DTO/事件 schema 的类型检查；browser 窗口注册与显示前预检的架构测试。
-  - `packages/ui` 的工具调用渲染与面板工具栏契约测试。
+  - `packages/ui` 的面板工具栏、标签条与确认卡 mock bridge 契约测试；不新增 tool-call 渲染测试。
 - 需要的实机验证：
   - Windows 11 + Electron 35.0.0：真实登录流程、Agent 点击/填写、操作中关闭标签、多显示器、隐身切换、截图/共享场景下捕获保护行为。
   - 中文 IME 在地址栏、页面输入框和 Agent 填写后的候选窗表现。

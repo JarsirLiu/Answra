@@ -17,6 +17,8 @@ import { FileAuthCredentialStore } from "./auth/credentialStore";
 import { resolveDeviceDescriptor } from "./auth/deviceInfo";
 import { registerAuthLifecycle } from "./auth/lifecycle";
 import { FilePendingAuthStore } from "./auth/pendingAuthStore";
+import { registerBrowserShortcut, unregisterBrowserShortcut } from "./browser/browserActivation";
+import { registerBrowserIpc } from "./browser/browserIpc";
 import { registerCaptureIpc } from "./capture/captureIpc";
 import { configureChromiumCompatibility } from "./chromiumCompatibility";
 import { registerConnectionIpc } from "./connection/connectionIpc";
@@ -213,6 +215,8 @@ if (!app.requestSingleInstanceLock()) {
     await ttsSettings.init();
     registerWindowIpc();
     registerSurfaceIpc();
+    registerBrowserIpc();
+    registerBrowserShortcut();
     registerCaptureIpc();
     if (__ANSWRA_FEATURE_INTERVIEW__) {
       const { registerInterviewIpc } = await import("./interview/interviewIpc");
@@ -304,6 +308,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("before-quit", (event) => {
+    unregisterBrowserShortcut();
     if (quitComplete) return;
     event.preventDefault();
     if (quitShutdown) return;

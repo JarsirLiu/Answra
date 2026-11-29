@@ -1,0 +1,196 @@
+import { BROWSER_TOOLBAR_HEIGHT, BrowserChannels } from "@answra/shared";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+interface FakeContents {
+  isDestroyed: () => boolean;
+  setWindowOpenHandler: ReturnType<typeof vi.fn>;
+  on: ReturnType<typeof vi.fn>;
+  loadURL: ReturnType<typeof vi.fn>;
+  getURL: () => string;
+  canGoBack: () => boolean;
+  canGoForward: () => boolean;
+  goBack: ReturnType<typeof vi.fn>;
+  goForward: ReturnType<typeof vi.fn>;
+  reload: ReturnType<typeof vi.fn>;
+}
+
+interface FakeView {
+  webContents: FakeContents;
+  setBounds: ReturnType<typeof vi.fn>;
+}
+
+interface FakeWindow {
+  webContents: { send: ReturnType<typeof vi.fn> };
+  contentView: {
+    addChildView: ReturnType<typeof vi.fn>;
+    removeChildView: ReturnType<typeof vi.fn>;
+  };
+  on: ReturnType<typeof vi.fn>;
+  once: ReturnType<typeof vi.fn>;
+  getContentBounds: () => { x: number; y: number; width: number; height: number };
+  isVisible: () => boolean;
+  isDestroyed: () => boolean;
+  show: ReturnType<typeof vi.fn>;
+  focus: ReturnType<typeof vi.fn>;
+  hide: ReturnType<typeof vi.fn>;
+  loadFile: ReturnType<typeof vi.fn>;
+}
+
+const mocks = vi.hoisted(() => ({
+  window: undefined as unknown as FakeWindow,
+  view: undefined as unknown as FakeView,
+  workArea: { x: 0, y: 0, width: 1_600, height: 900 },
+  listeners: new Map<string, (...args: unknown[]) => void>(),
+}));
+
+vi.mock("electron", () => ({
+  app: { isPackaged: true },
+  screen: { getPrimaryDisplay: () => ({ workArea: mocks.workArea }) },
+  BrowserWindow: vi.fn(function (this: object) {
+    return mocks.window ?? this;
+  }),
+  WebContentsView: vi.fn(function (this: object) {
+    return mocks.view ?? this;
+  }),
+}));
+
+import { createBrowserWindowController } from "../src/main/browser/browserWindowController";
+
+function createView(): FakeView {
+  const listeners = mocks.listeners;
+  return {
+    setBounds: vi.fn(),
+    webContents: {
+      isDestroyed: () => false,
+      setWindowOpenHandler: vi.fn(),
+      on: vi.fn((event: string, listener: (...args: unknown[]) => void) => {
+        listeners.set(event, listener);
+      }),
+      loadURL: vi.fn(() => Promise.resolve()),
+      getURL: () => "https://example.com/",
+      canGoBack: () => true,
+      canGoForward: () => true,
+      goBack: vi.fn(),
+      goForward: vi.fn(),
+      reload: vi.fn(),
+    },
+  };
+}
+
+function createWindow(): FakeWindow {
+  let visible = false;
+  const onceListeners = new Map<string, () => void>();
+  return {
+    webContents: { send: vi.fn() },
+    contentView: { addChildView: vi.fn(), removeChildView: vi.fn() },
+    on: vi.fn((event: string, listener: () => void) => {
+      if (event === "resize") onceListeners.set(event, listener);
+    }),
+    once: vi.fn((event: string, listener: () => void) => {
+      onceListeners.set(event, listener);
+    }),
+    getContentBounds: () => ({ x: 0, y: 0, width: 1_000, height: 700 }),
+    isVisible: () => visible,
+    isDestroyed: () => false,
+    show: vi.fn(() => {
+      visible = true;
+    }),
+    focus: vi.fn(),
+    hide: vi.fn(() => {
+      visible = false;
+    }),
+    loadFile: vi.fn(),
+    // 测试通过触发 ready 事件模拟渲染器就绪。
+    ...{ emitReady: () => onceListeners.get("ready-to-show")?.() },
+  };
+}
+
+function createHost() {
+  return {
+    registerWindowSurface: vi.fn(),
+    prepareWindowToShow: vi.fn(() => true),
+  };
+}
+
+describe("browser window controller", () => {
+  beforeEach(() => {
+    mocks.view = createView();
+    mocks.window = createWindow();
+    mocks.listeners.clear();
+  });
+
+  it("registers the browser role and places the native view below the toolbar", () => {
+    const host = createHost();
+    const controller = createBrowserWindowController(host);
+
+    controller.open();
+
+    expect(host.registerWindowSurface).toHaveBeenCalledWith(mocks.window, {
+      role: "browser",
+      captureProtection: "stealth-only",
+      failClosed: true,
+    });
+    expect(mocks.window.contentView.addChildView).toHaveBeenCalledWith(mocks.view);
+    expect(mocks.view.setBounds).toHaveBeenCalledWith({
+      x: 0,
+      y: BROWSER_TOOLBAR_HEIGHT,
+      width: 1_000,
+      height: 700 - BROWSER_TOOLBAR_HEIGHT,
+    });
+    expect(mocks.window.loadFile).toHaveBeenCalled();
+  });
+
+  it("waits for renderer readiness before showing the window", () => {
+    const host = createHost();
+    const controller = createBrowserWindowController(host);
+    controller.open();
+    expect(mocks.window.show).not.toHaveBeenCalled();
+
+    const ready = (mocks.window as FakeWindow & { emitReady: () => void }).emitReady;
+    ready();
+    controller.handleReady();
+
+    expect(host.prepareWindowToShow).toHaveBeenCalledWith(mocks.window);
+    expect(mocks.window.show).toHaveBeenCalled();
+  });
+
+  it("rejects non-network addresses and publishes navigation facts", () => {
+    const controller = createBrowserWindowController(createHost());
+    controller.open();
+
+    controller.navigate("javascript:alert(1)");
+    expect(mocks.view.webContents.loadURL).not.toHaveBeenCalled();
+
+    controller.navigate("https://example.com/");
+    expect(mocks.view.webContents.loadURL).toHaveBeenCalledWith("https://example.com/");
+    expect(controller.getState().loading).toBe(true);
+
+    mocks.listeners.get("did-navigate")?.();
+    expect(controller.getState().url).toBe("https://example.com/");
+  });
+
+  it("uses the view history for back, forward and reload", () => {
+    const controller = createBrowserWindowController(createHost());
+    controller.open();
+
+    controller.goBack();
+    controller.goForward();
+    controller.reload();
+
+    expect(mocks.view.webContents.goBack).toHaveBeenCalled();
+    expect(mocks.view.webContents.goForward).toHaveBeenCalled();
+    expect(mocks.view.webContents.reload).toHaveBeenCalled();
+  });
+
+  it("sends page state only to the browser renderer", () => {
+    const controller = createBrowserWindowController(createHost());
+    controller.open();
+    controller.handleReady();
+    controller.sendState();
+
+    expect(mocks.window.webContents.send).toHaveBeenCalledWith(
+      BrowserChannels.State,
+      expect.objectContaining({ url: "" }),
+    );
+  });
+});

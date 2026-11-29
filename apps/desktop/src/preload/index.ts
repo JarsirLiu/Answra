@@ -4,6 +4,8 @@ import {
   type AmbientColorPayload,
   AuthChannels,
   type AuthStatus,
+  BrowserChannels,
+  type BrowserWindowState,
   CaptureChannels,
   ConnectionChannels,
   type ContentSize,
@@ -90,6 +92,31 @@ const bridge: DesktopBridge = {
   },
   requestReplyBarState: () => {
     ipcRenderer.send(WindowChannels.ReplyBarReady);
+  },
+  openBrowserWindow: () => ipcRenderer.invoke(BrowserChannels.Open),
+  onBrowserState: (listener: (state: BrowserWindowState) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: BrowserWindowState) =>
+      listener(state);
+    ipcRenderer.on(BrowserChannels.State, wrapped);
+    return () => ipcRenderer.removeListener(BrowserChannels.State, wrapped);
+  },
+  requestBrowserState: () => {
+    ipcRenderer.send(BrowserChannels.Ready);
+  },
+  closeBrowserWindow: () => {
+    ipcRenderer.send(BrowserChannels.Close);
+  },
+  navigateBrowser: (url: string) => {
+    ipcRenderer.send(BrowserChannels.Navigate, { url });
+  },
+  browserBack: () => {
+    ipcRenderer.send(BrowserChannels.Back);
+  },
+  browserForward: () => {
+    ipcRenderer.send(BrowserChannels.Forward);
+  },
+  browserReload: () => {
+    ipcRenderer.send(BrowserChannels.Reload);
   },
   showSurface: (presetId: SurfacePresetId) =>
     ipcRenderer.invoke(SurfaceChannels.Show, { presetId }),

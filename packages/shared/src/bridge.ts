@@ -3,6 +3,7 @@ import type {
   AmbientColorPayload,
   AuthLoginResult,
   AuthStatus,
+  BrowserWindowState,
   ContentSize,
   ConversationImage,
   ConversationModelSettings,
@@ -84,6 +85,20 @@ export interface DesktopBridge {
   onReplyBarState?: (listener: (state: ReplyBarState) => void) => () => void;
   /** Requests the latest workflow snapshot after the reply renderer subscribes. */
   requestReplyBarState?: () => void;
+  // ---- 浏览器浮窗（独立可聚焦窗口；浏览器预览/测试环境可未实现） ----
+  /** 打开或聚焦浏览器浮窗。 */
+  openBrowserWindow?: () => Promise<{ opened: boolean }>;
+  /** 浏览器浮窗渲染器订阅当前页面事实。 */
+  onBrowserState?: (listener: (state: BrowserWindowState) => void) => () => void;
+  /** 浏览器浮窗渲染器就绪后请求初始状态。 */
+  requestBrowserState?: () => void;
+  /** 浏览器浮窗渲染器请求关闭（隐藏）窗口。 */
+  closeBrowserWindow?: () => void;
+  /** 浏览器浮窗渲染器请求导航；非法地址由主进程拒绝。 */
+  navigateBrowser?: (url: string) => void;
+  browserBack?: () => void;
+  browserForward?: () => void;
+  browserReload?: () => void;
   // ---- 声明式浮窗（产品内置 preset；浏览器预览/测试环境可未实现） ----
   /** 产品代码请求主进程显示一个内置浮窗。 */
   showSurface?: (presetId: SurfacePresetId) => Promise<{ shown: boolean }>;

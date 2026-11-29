@@ -2,7 +2,7 @@ import type { BrowserWindow } from "electron";
 import { setWindowCaptureProtection } from "./windowCaptureProtection";
 import { isNonActivatingPlatform } from "./windowInteractionPolicy";
 
-export type WindowRole = "main" | "reply-bar" | "surface" | "selection-overlay";
+export type WindowRole = "main" | "reply-bar" | "surface" | "selection-overlay" | "browser";
 export type CaptureProtectionPolicy = "stealth-only" | "always" | "never";
 export type WindowFocusEvent = {
   window: BrowserWindow;
@@ -24,6 +24,8 @@ export interface WindowSurfaceRegistryOptions {
 
 interface SurfacePolicy {
   alwaysOnTopLevel: "floating" | "pop-up-menu" | "screen-saver";
+  /** 普通浏览器窗口需要参与正常的 z-order；缺省沿用浮层的 topmost 行为。 */
+  alwaysOnTop?: boolean;
   /** `stealth` surfaces are non-activating while stealth is on, or unknown at startup. */
   nonActivating: "always" | "stealth" | "never";
 }
@@ -44,6 +46,7 @@ const SURFACE_POLICIES: Record<WindowRole, SurfacePolicy> = {
   "reply-bar": { alwaysOnTopLevel: "floating", nonActivating: "stealth" },
   surface: { alwaysOnTopLevel: "floating", nonActivating: "stealth" },
   "selection-overlay": { alwaysOnTopLevel: "screen-saver", nonActivating: "always" },
+  browser: { alwaysOnTopLevel: "floating", alwaysOnTop: false, nonActivating: "never" },
 };
 
 const DEFAULT_OPTIONS: WindowSurfaceRegistryOptions = {
@@ -202,7 +205,7 @@ export function createWindowSurfaceRegistry(
   function applySurfacePolicy(window: BrowserWindow, role: WindowRole): void {
     if (window.isDestroyed()) return;
     const policy = SURFACE_POLICIES[role];
-    window.setAlwaysOnTop(true, policy.alwaysOnTopLevel);
+    if (policy.alwaysOnTop !== false) window.setAlwaysOnTop(true, policy.alwaysOnTopLevel);
     if (!isNonActivatingPlatform(options.platform ?? process.platform)) return;
     const nonActivating = isNonActivatingPolicy(policy);
     // Main, reply, and declarative surfaces are unfocusable for the entire

@@ -22,6 +22,7 @@ export { PanelShell } from "./components/panels/PanelShell";
 export { useDismissableOpen } from "./hooks/useDismissableOpen";
 export type { Mode, ModeAction, ModeDefinition, Panel } from "./model";
 export { MODES, NOTE_STORAGE_KEY, WELCOME_MESSAGE } from "./model";
+export { BrowserWindowApp } from "./surfaces/BrowserWindowApp";
 export { SurfaceWindowApp } from "./surfaces/SurfaceWindowApp";
 export {
   COLOR_GROUPS,

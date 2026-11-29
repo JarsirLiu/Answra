@@ -6,6 +6,7 @@
  */
 export * from "./channels/ambient";
 export * from "./channels/auth";
+export * from "./channels/browser";
 export * from "./channels/capture";
 export * from "./channels/connection";
 export * from "./channels/conversation";
