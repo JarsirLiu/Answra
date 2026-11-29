@@ -23,6 +23,10 @@
    - 关闭最后一个标签页等同隐藏窗口，重新打开时新建空白标签；因此 `BrowserTabsState.tabs` 恒非空。
    - 探测输出只含 `title` / `text` / `elements`，URL 由宿主从 `webContents` 读取后单独传入，不信任页面自报地址；元素是否可见由 desktop 的只读脚本判定，agent 只做校验、预算截断与 `ref` 分配。
    - `truncated` 覆盖正文、标题、元素数量与元素标签四处预算；正文按 UTF-16 截断且不切断代理对。
+   - 探测脚本属于 desktop 执行细节（页面上下文），放 `browser/cdp/readPageProbeScript.ts`；agent 只负责校验、预算与 `ref` 编号。CDP 绑定同样移入 `cdp/`，origin 提案的 `session/cdpBinding.ts` 不再使用。
+   - 切片 2 不给 renderer 新增快照频道：快照是 desktop → agent 能力，由测试接口验证，切片 4 接 worker 时再定帧。
+   - 快照 `generation` 在抓取**开始时**自增；导航后迟到的旧结果 generation 更小，由 `isNewerBrowserSnapshot` 丢弃。
+   - `packages/desktop` 增加 `jsdom` devDependency（`packages/ui` 已在用），用 jsdom 单测覆盖探测脚本的可见性过滤与元素顺序。
 
 ## 问题
 
@@ -41,7 +45,8 @@
   - `apps/agent/src/browser/`（新增，按子目录聚合）：`tabs/`（TabId 品牌类型、residency 状态机）、`snapshot/`（有界快照构建）、`ports/`（执行端口接口）、`testing/`（fake port）、`index.ts`（聚合导出）。
   - `apps/agent/src/index.ts`：把 browser 核心的公开契约从 `.` 入口导出，供 desktop 复用（不新增包、不改 `exports`）。
   - `apps/desktop/src/main/browser/window/browserWindowController.ts`：扩展为多 `WebContentsView`，一 tab 一 view，只有 active tab 挂到 `contentView`，窗口 resize 同步 bounds。
-  - `apps/desktop/src/main/browser/session/`（新增）：`browserSession.ts`（tab 生命周期唯一所有者）、`cdpBinding.ts`（attach/detach 单 flight、destroyed 处理）。
+  - `apps/desktop/src/main/browser/session/browserSession.ts`（新增）：标签生命周期唯一所有者（标签顺序、驻留、视图挂载、页面事实、快照入口）。
+  - `apps/desktop/src/main/browser/cdp/`（新增）：`browserCdpBinding.ts`（attach/detach 单 flight、destroyed 清理）、`readPageProbeScript.ts`（唯一只读探测脚本）。
   - `packages/ui/src/surfaces/BrowserWindowApp.tsx`：标签条（新建/关闭/切换 tab）。
   - `packages/shared/src/channels/browser.ts` + `bridge.ts` + preload：新增 tabs 相关频道与转发（来源校验沿用现有模式）。
 - UI/进程/协议/持久化表面：无持久化（切片 2 不写盘）；不改 worker 线协议、不改 Turn/Step、不改 transcript、不改 tool-call 投影。

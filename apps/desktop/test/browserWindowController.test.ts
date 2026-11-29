@@ -12,6 +12,13 @@ interface FakeContents {
   goBack: ReturnType<typeof vi.fn>;
   goForward: ReturnType<typeof vi.fn>;
   reload: ReturnType<typeof vi.fn>;
+  close: ReturnType<typeof vi.fn>;
+  debugger: {
+    isAttached: () => boolean;
+    attach: ReturnType<typeof vi.fn>;
+    detach: ReturnType<typeof vi.fn>;
+    sendCommand: ReturnType<typeof vi.fn>;
+  };
 }
 
 interface FakeView {
@@ -75,6 +82,13 @@ function createView(): FakeView {
       goBack: vi.fn(),
       goForward: vi.fn(),
       reload: vi.fn(),
+      close: vi.fn(),
+      debugger: {
+        isAttached: () => false,
+        attach: vi.fn(),
+        detach: vi.fn(),
+        sendCommand: vi.fn(),
+      },
     },
   };
 }
@@ -190,7 +204,7 @@ describe("browser window controller", () => {
     expect(mocks.view.webContents.reload).toHaveBeenCalled();
   });
 
-  it("sends page state only to the browser renderer", () => {
+  it("sends page and tab state only to the browser renderer", () => {
     const controller = createBrowserWindowController(createHost());
     controller.open();
     controller.handleReady();
@@ -198,7 +212,11 @@ describe("browser window controller", () => {
 
     expect(mocks.window.webContents.send).toHaveBeenCalledWith(
       BrowserChannels.State,
-      expect.objectContaining({ url: "" }),
+      expect.objectContaining({ url: "https://example.com/", fullscreen: false }),
+    );
+    expect(mocks.window.webContents.send).toHaveBeenCalledWith(
+      BrowserChannels.Tabs,
+      expect.objectContaining({ activeTabId: "tab_1" }),
     );
   });
 

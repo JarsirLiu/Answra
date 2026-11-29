@@ -3,6 +3,7 @@ import {
   type AgentConnectionState,
   AuthChannels,
   type AuthStatus,
+  type BrowserTabId,
   ConnectionChannels,
   type ContentSize,
   ConversationChannels,
@@ -298,6 +299,18 @@ export function browserReload(): void {
 export function toggleBrowserFullscreen(): { fullscreen: boolean; blocked: boolean } {
   ensureControllers();
   return browserController.toggleFullScreen();
+}
+export function openBrowserTab(url?: string): boolean {
+  ensureControllers();
+  return browserController.newTab(url);
+}
+export function closeBrowserTab(tabId: BrowserTabId): boolean {
+  ensureControllers();
+  return browserController.closeTab(tabId);
+}
+export function selectBrowserTab(tabId: BrowserTabId): boolean {
+  ensureControllers();
+  return browserController.selectTab(tabId);
 }
 export function sendBrowserState(): void {
   ensureControllers();

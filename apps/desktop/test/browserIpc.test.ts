@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => ({
   openBrowserWindow: vi.fn(() => ({ opened: true })),
   navigateBrowser: vi.fn(),
   toggleBrowserFullscreen: vi.fn(() => ({ fullscreen: true, blocked: false })),
+  openBrowserTab: vi.fn(() => true),
+  closeBrowserTab: vi.fn(() => true),
+  selectBrowserTab: vi.fn(() => true),
 }));
 
 vi.mock("electron", () => ({
@@ -30,6 +33,9 @@ vi.mock("../src/main/window", () => ({
   browserForward: vi.fn(),
   browserReload: vi.fn(),
   toggleBrowserFullscreen: mocks.toggleBrowserFullscreen,
+  openBrowserTab: mocks.openBrowserTab,
+  closeBrowserTab: mocks.closeBrowserTab,
+  selectBrowserTab: mocks.selectBrowserTab,
   sendBrowserState: vi.fn(),
 }));
 
@@ -41,6 +47,9 @@ describe("browser IPC", () => {
     mocks.openBrowserWindow.mockClear();
     mocks.navigateBrowser.mockClear();
     mocks.toggleBrowserFullscreen.mockClear();
+    mocks.openBrowserTab.mockClear();
+    mocks.closeBrowserTab.mockClear();
+    mocks.selectBrowserTab.mockClear();
     registerBrowserIpc();
   });
 
@@ -67,5 +76,37 @@ describe("browser IPC", () => {
     expect(() => fullscreen?.({ sender: "main" })).toThrow("非法调用");
     expect(fullscreen?.({ sender: "browser" })).toEqual({ fullscreen: true, blocked: false });
     expect(mocks.toggleBrowserFullscreen).toHaveBeenCalledOnce();
+  });
+
+  it("opens tabs only from the browser window with a valid address", () => {
+    const newTab = mocks.handlers.get(BrowserChannels.NewTab);
+    newTab?.({ sender: "main" }, {});
+    expect(mocks.openBrowserTab).not.toHaveBeenCalled();
+
+    newTab?.({ sender: "browser" }, { url: "javascript:alert(1)" });
+    expect(mocks.openBrowserTab).not.toHaveBeenCalled();
+
+    newTab?.({ sender: "browser" }, { url: undefined });
+    expect(mocks.openBrowserTab).toHaveBeenLastCalledWith(undefined);
+
+    newTab?.({ sender: "browser" }, { url: "https://example.com/" });
+    expect(mocks.openBrowserTab).toHaveBeenLastCalledWith("https://example.com/");
+  });
+
+  it("closes and selects tabs only with a well-formed tab id", () => {
+    const close = mocks.handlers.get(BrowserChannels.CloseTab);
+    const select = mocks.handlers.get(BrowserChannels.SelectTab);
+
+    close?.({ sender: "browser" }, { tabId: "page-1" });
+    expect(mocks.closeBrowserTab).not.toHaveBeenCalled();
+
+    close?.({ sender: "main" }, { tabId: "tab_1" });
+    expect(mocks.closeBrowserTab).not.toHaveBeenCalled();
+
+    close?.({ sender: "browser" }, { tabId: "tab_1" });
+    expect(mocks.closeBrowserTab).toHaveBeenCalledWith("tab_1");
+
+    select?.({ sender: "browser" }, { tabId: "tab_2" });
+    expect(mocks.selectBrowserTab).toHaveBeenCalledWith("tab_2");
   });
 });

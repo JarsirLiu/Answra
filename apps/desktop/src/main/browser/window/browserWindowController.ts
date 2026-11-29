@@ -1,26 +1,25 @@
 /**
- * 独立浏览器窗口的宿主：只持有 BrowserWindow / WebContentsView / 导航事实，不执行 Agent 工具。
- * 与 surfaceWindowController 同形：窗口生命周期和原生 view bounds 属于同一职责，故不拆分。
+ * 独立浏览器窗口的宿主：持有 BrowserWindow、renderer 就绪与全屏等窗口事实。
+ * 标签页、原生视图与页面生命周期全部委托给 `browserSession`；本文件不执行 Agent 工具。
  */
 import path from "node:path";
 import {
-  BROWSER_TOOLBAR_HEIGHT,
   BrowserChannels,
+  type BrowserTabId,
+  type BrowserTabsState,
   type BrowserWindowState,
   parseBrowserUrl,
 } from "@answra/shared";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
-import { app, BrowserWindow, screen, WebContentsView } from "electron";
+import { app, BrowserWindow, screen } from "electron";
 import type { WindowSurfaceDescriptor } from "../../windowSurfaceRegistry";
+import { type BrowserSession, createBrowserSession } from "../session/browserSession";
 
 const DEFAULT_WIDTH = 1_080;
 const DEFAULT_HEIGHT = 720;
 const MIN_WIDTH = 640;
 const MIN_HEIGHT = 480;
 const WORK_AREA_MARGIN = 24;
-const BROWSER_PARTITION = "persist:answra-browser";
-/** Chromium 的 `did-fail-load` 用 -3 表示主动取消，不算导航失败。 */
-const ERR_ABORTED = -3;
 
 export interface BrowserWindowControllerHost {
   registerWindowSurface: (window: BrowserWindow, descriptor: WindowSurfaceDescriptor) => () => void;
@@ -29,28 +28,52 @@ export interface BrowserWindowControllerHost {
   isStealthEnabled: () => boolean;
 }
 
-const INITIAL_STATE: BrowserWindowState = {
-  url: "",
-  canGoBack: false,
-  canGoForward: false,
-  loading: false,
-  fullscreen: false,
-};
+export interface BrowserWindowController {
+  open(): boolean;
+  close(): void;
+  getWindow(): BrowserWindow | undefined;
+  getState(): BrowserWindowState;
+  getTabsState(): BrowserTabsState | undefined;
+  sendState(): void;
+  handleReady(): void;
+  isFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean;
+  navigate(rawUrl: string): void;
+  goBack(): void;
+  goForward(): void;
+  reload(): void;
+  newTab(rawUrl?: string): boolean;
+  closeTab(tabId: BrowserTabId): boolean;
+  selectTab(tabId: BrowserTabId): boolean;
+  toggleFullScreen(): { fullscreen: boolean; blocked: boolean };
+}
 
-/** 首版只有一个标签页；用户导航、前进后退与刷新都落在这个原生 view 上。 */
-export function createBrowserWindowController(host: BrowserWindowControllerHost) {
+export function createBrowserWindowController(
+  host: BrowserWindowControllerHost,
+): BrowserWindowController {
   let windowRef: BrowserWindow | undefined;
-  let viewRef: WebContentsView | undefined;
+  let session: BrowserSession | undefined;
   let rendererReady = false;
   let readyToShow = false;
-  let state: BrowserWindowState = INITIAL_STATE;
 
   function getState(): BrowserWindowState {
-    return state;
+    const facts = session?.getActiveFacts();
+    const window = windowRef;
+    return {
+      url: facts?.url ?? "",
+      canGoBack: facts?.canGoBack ?? false,
+      canGoForward: facts?.canGoForward ?? false,
+      loading: facts?.loading ?? false,
+      fullscreen: window !== undefined && !window.isDestroyed() && window.isFullScreen(),
+      ...(facts?.error === undefined ? {} : { error: facts.error }),
+    };
   }
 
   function getWindow(): BrowserWindow | undefined {
     return windowRef && !windowRef.isDestroyed() ? windowRef : undefined;
+  }
+
+  function getTabsState(): BrowserTabsState | undefined {
+    return session?.getTabsState();
   }
 
   function isFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
@@ -61,12 +84,17 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
     if (!rendererReady) return;
     const window = getWindow();
     if (!window) return;
-    window.webContents.send(BrowserChannels.State, state);
+    window.webContents.send(BrowserChannels.State, getState());
+    const tabs = getTabsState();
+    if (tabs) window.webContents.send(BrowserChannels.Tabs, tabs);
   }
 
-  function publish(next: BrowserWindowState): void {
-    state = next;
+  function handleSessionChanged(): void {
     sendState();
+  }
+
+  function handleSessionEmpty(): void {
+    close();
   }
 
   function handleReady(): void {
@@ -77,6 +105,7 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
   function showWhenReady(): void {
     const window = getWindow();
     if (!window) return;
+    session?.ensureTab();
     sendState();
     if (host.prepareWindowToShow(window)) window.show();
   }
@@ -87,6 +116,7 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
       createWindow();
       return true;
     }
+    session?.ensureTab();
     if (!window.isVisible() && host.prepareWindowToShow(window)) window.show();
     window.focus();
     sendState();
@@ -98,34 +128,37 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
     if (window?.isVisible()) window.hide();
   }
 
-  function navigate(raw: string): void {
-    const view = viewRef;
-    if (!view || view.webContents.isDestroyed()) return;
-    const url = parseBrowserUrl(raw);
+  function navigate(rawUrl: string): void {
+    const url = parseBrowserUrl(rawUrl);
     if (!url) return;
-    publish({ ...state, url, loading: true, error: undefined });
-    void view.webContents.loadURL(url).catch(() => markNavigationFailed());
+    session?.navigate(url);
   }
 
   function goBack(): void {
-    const view = viewRef;
-    if (!view || view.webContents.isDestroyed() || !view.webContents.canGoBack()) return;
-    publish({ ...state, loading: true, error: undefined });
-    view.webContents.goBack();
+    session?.goBack();
   }
 
   function goForward(): void {
-    const view = viewRef;
-    if (!view || view.webContents.isDestroyed() || !view.webContents.canGoForward()) return;
-    publish({ ...state, loading: true, error: undefined });
-    view.webContents.goForward();
+    session?.goForward();
   }
 
   function reload(): void {
-    const view = viewRef;
-    if (!view || view.webContents.isDestroyed()) return;
-    publish({ ...state, loading: true, error: undefined });
-    view.webContents.reload();
+    session?.reload();
+  }
+
+  function newTab(rawUrl?: string): boolean {
+    if (!session) return false;
+    if (rawUrl === undefined) return session.newTab();
+    const url = parseBrowserUrl(rawUrl);
+    return url === undefined ? false : session.newTab(url);
+  }
+
+  function closeTab(tabId: BrowserTabId): boolean {
+    return session?.closeTab(tabId) ?? false;
+  }
+
+  function selectTab(tabId: BrowserTabId): boolean {
+    return session?.selectTab(tabId) ?? false;
   }
 
   /** 遮蔽式全屏；隐身开启时 fail-closed 拒绝，返回 blocked 给 UI 提示。 */
@@ -135,23 +168,6 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
     if (host.isStealthEnabled()) return { fullscreen: window.isFullScreen(), blocked: true };
     window.setFullScreen(!window.isFullScreen());
     return { fullscreen: window.isFullScreen(), blocked: false };
-  }
-
-  function markNavigationFailed(): void {
-    publish({ ...state, loading: false, error: "navigation-failed" });
-  }
-
-  function syncFromView(): void {
-    const view = viewRef;
-    if (!view || view.webContents.isDestroyed()) return;
-    publish({
-      url: view.webContents.getURL(),
-      canGoBack: view.webContents.canGoBack(),
-      canGoForward: view.webContents.canGoForward(),
-      loading: state.loading,
-      error: state.error,
-      fullscreen: state.fullscreen,
-    });
   }
 
   function createWindow(): void {
@@ -182,48 +198,30 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
     };
     host.registerWindowSurface(created, descriptor);
 
-    const view = new WebContentsView({
-      webPreferences: {
-        partition: BROWSER_PARTITION,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
+    const windowSession = createBrowserSession(created, {
+      onChanged: handleSessionChanged,
+      onEmpty: handleSessionEmpty,
     });
-    viewRef = view;
-    created.contentView.addChildView(view);
-    syncViewBounds(created, view);
-
-    const contents = view.webContents;
-    contents.setWindowOpenHandler(() => ({ action: "deny" }));
-    contents.on("did-start-loading", () => publish({ ...state, loading: true }));
-    contents.on("did-finish-load", () => publish({ ...state, loading: false, error: undefined }));
-    contents.on("did-fail-load", (_event, errorCode) => {
-      if (errorCode === ERR_ABORTED) return;
-      markNavigationFailed();
-    });
-    contents.on("did-navigate", syncFromView);
-    contents.on("did-navigate-in-page", syncFromView);
+    session = windowSession;
+    windowSession.setContentBounds(created.getContentBounds());
+    windowSession.ensureTab();
 
     rendererReady = false;
     readyToShow = false;
-    state = INITIAL_STATE;
-    created.on("resize", () => syncViewBounds(created, view));
-    created.on("enter-full-screen", () => publish({ ...state, fullscreen: true }));
-    created.on("leave-full-screen", () => publish({ ...state, fullscreen: false }));
+    created.on("resize", () => windowSession.setContentBounds(created.getContentBounds()));
+    created.on("enter-full-screen", () => sendState());
+    created.on("leave-full-screen", () => sendState());
     created.once("ready-to-show", () => {
       readyToShow = true;
       if (rendererReady) showWhenReady();
     });
     created.on("closed", () => {
       if (windowRef !== created) return;
-      if (!created.isDestroyed() && !view.webContents.isDestroyed())
-        created.contentView.removeChildView(view);
+      windowSession.dispose();
       windowRef = undefined;
-      viewRef = undefined;
+      session = undefined;
       rendererReady = false;
       readyToShow = false;
-      state = INITIAL_STATE;
     });
 
     if (app.isPackaged) {
@@ -235,28 +233,21 @@ export function createBrowserWindowController(host: BrowserWindowControllerHost)
     }
   }
 
-  function syncViewBounds(window: BrowserWindow, view: WebContentsView): void {
-    if (window.isDestroyed()) return;
-    const bounds = window.getContentBounds();
-    view.setBounds({
-      x: 0,
-      y: BROWSER_TOOLBAR_HEIGHT,
-      width: bounds.width,
-      height: Math.max(0, bounds.height - BROWSER_TOOLBAR_HEIGHT),
-    });
-  }
-
   return {
     close,
+    closeTab,
     getState,
+    getTabsState,
     getWindow,
     goBack,
     goForward,
     handleReady,
     isFromSender,
     navigate,
+    newTab,
     open,
     reload,
+    selectTab,
     sendState,
     toggleFullScreen,
   };

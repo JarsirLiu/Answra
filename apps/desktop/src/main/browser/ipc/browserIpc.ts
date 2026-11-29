@@ -1,16 +1,24 @@
-/** 浏览器浮窗 IPC：只有主窗口能请求打开，只有浏览器窗口能操作自身页面。 */
-import { BrowserChannels, parseBrowserUrl } from "@answra/shared";
+/** 浏览器浮窗 IPC：只有主窗口能请求打开，只有浏览器窗口能操作自身页面与标签。 */
+import {
+  BrowserChannels,
+  type BrowserTabId,
+  isBrowserTabId,
+  parseBrowserUrl,
+} from "@answra/shared";
 import { ipcMain } from "electron";
 import {
   browserBack,
   browserForward,
   browserReload,
+  closeBrowserTab,
   closeBrowserWindow,
   getWindow,
   isBrowserWindowFromSender,
   isWindowFromSender,
   navigateBrowser,
+  openBrowserTab,
   openBrowserWindow,
+  selectBrowserTab,
   sendBrowserState,
   toggleBrowserFullscreen,
 } from "../../window";
@@ -55,6 +63,32 @@ export function registerBrowserIpc(): void {
     if (!isBrowserWindowFromSender(event)) throw new Error("非法调用");
     return toggleBrowserFullscreen();
   });
+
+  ipcMain.on(BrowserChannels.NewTab, (event, payload: unknown) => {
+    if (!isBrowserWindowFromSender(event) || !isNewTabRequest(payload)) return;
+    openBrowserTab(payload.url);
+  });
+
+  ipcMain.on(BrowserChannels.CloseTab, (event, payload: unknown) => {
+    if (!isBrowserWindowFromSender(event) || !isTabRequest(payload)) return;
+    closeBrowserTab(payload.tabId);
+  });
+
+  ipcMain.on(BrowserChannels.SelectTab, (event, payload: unknown) => {
+    if (!isBrowserWindowFromSender(event) || !isTabRequest(payload)) return;
+    selectBrowserTab(payload.tabId);
+  });
+}
+
+function isNewTabRequest(payload: unknown): payload is { url?: string } {
+  if (typeof payload !== "object" || payload === null || !("url" in payload)) return false;
+  const { url } = payload as { url?: unknown };
+  return url === undefined || (typeof url === "string" && parseBrowserUrl(url) !== undefined);
+}
+
+function isTabRequest(payload: unknown): payload is { tabId: BrowserTabId } {
+  if (typeof payload !== "object" || payload === null || !("tabId" in payload)) return false;
+  return isBrowserTabId((payload as { tabId?: unknown }).tabId);
 }
 
 function isNavigateRequest(payload: unknown): payload is { url: string } {
