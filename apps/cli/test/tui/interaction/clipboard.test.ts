@@ -42,6 +42,33 @@ describe("clipboard", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it("skips the native fallback in Windows Terminal, which already handles OSC 52", () => {
+    const stdout = createStdout();
+    const run = vi.fn();
+    const writer = createClipboardWriter(stdout, {
+      platform: "win32",
+      env: { WT_SESSION: "session" },
+      run,
+    });
+
+    writer.write("text");
+
+    expect(stdout.write).toHaveBeenCalledTimes(1);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("skips the native fallback for every SSH env variant", () => {
+    for (const key of ["SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT"]) {
+      const run = vi.fn();
+      createClipboardWriter(createStdout(), {
+        platform: "linux",
+        env: { [key]: "1" },
+        run,
+      }).write("text");
+      expect(run).not.toHaveBeenCalled();
+    }
+  });
+
   it("tries the next Linux command when the previous one fails", () => {
     const run = vi.fn((command: { command: string }, _text: string, onError: () => void) => {
       if (command.command === "wl-copy") onError();

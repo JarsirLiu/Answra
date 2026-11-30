@@ -1,4 +1,4 @@
-/** 终端复制：主路径 OSC 52，本地非 SSH 环境再异步调用系统剪贴板命令兜底。 */
+/** 终端复制：主路径 OSC 52，仅在终端不处理 OSC 52 时才异步调用系统剪贴板命令兜底。 */
 import { spawn } from "node:child_process";
 
 const OSC_52_TERMINATOR = "\x07";
@@ -26,6 +26,17 @@ const defaultEnvironment: ClipboardEnvironment = {
   run: runNativeCommand,
 };
 
+/**
+ * 判断终端是否已经处理 OSC 52。命中时不能再跑本地命令，否则同一文本会被写两遍剪贴板。
+ * Windows Terminal（含 cmd / PowerShell 标签页）用 WT_SESSION 标识；SSH 下本地命令会写到远端。
+ */
+function terminalHandlesOsc52(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): boolean {
+  if (platform === "win32" && env.WT_SESSION !== undefined) return true;
+  return (
+    env.SSH_CONNECTION !== undefined || env.SSH_TTY !== undefined || env.SSH_CLIENT !== undefined
+  );
+}
+
 export function createClipboardWriter(
   stdout: NodeJS.WritableStream,
   environment: ClipboardEnvironment = defaultEnvironment,
@@ -34,7 +45,7 @@ export function createClipboardWriter(
     write(text: string) {
       if (text.length === 0) return;
       stdout.write(`\x1b]52;c;${Buffer.from(text, "utf8").toString("base64")}${OSC_52_TERMINATOR}`);
-      if (environment.env.SSH_CONNECTION !== undefined) return;
+      if (terminalHandlesOsc52(environment.env, environment.platform)) return;
       runFirst(nativeClipboardCommands(environment.platform), text, environment.run);
     },
   };

@@ -220,7 +220,7 @@ Ink onRender → store.commitFrame（唯一帧提交点）
 
 - 新增 `interaction/clipboard.ts`，只暴露 `ClipboardWriter.write(text)` 端口；只有 `runTui` 能调用它，组件与 store 不直接写 stdout。
 - 主路径：向 stdout 写 OSC 52 `\x1b]52;c;<base64>\x07`（UTF-8）。
-- 本地兜底（非 SSH）：`pbcopy`（macOS）、PowerShell `Set-Clipboard`（Windows，经 stdin 传文本避免命令行长度与编码问题）、`wl-copy`/`xclip`/`xsel`（Linux），fire-and-forget；OSC 52 可能已经成功，兜底失败不回显到 TUI。
+- 本地兜底（仅当终端未处理 OSC 52）：`pbcopy`（macOS）、PowerShell `Set-Clipboard`（Windows，经 stdin 传文本避免命令行长度与编码问题）、`wl-copy`/`xclip`/`xsel`（Linux），fire-and-forget；兜底失败不回显到 TUI。Windows Terminal（`WT_SESSION`）与 SSH（`SSH_CONNECTION` / `SSH_TTY` / `SSH_CLIENT`）下终端自己处理 OSC 52，**不得再跑本地命令**，否则同一文本会被写两遍剪贴板。
 - `spawn` 失败被显式忽略并注明原因（兜底路径，不能把失败误报成复制失败）；除该边界外禁止 catch-all。
 - 不做剪贴板读取，不做图片复制；粘贴继续走 `usePaste` 进入输入框。
 - tmux 透传与复杂剪贴板选择留到后续；本实现只保证本机终端。
@@ -334,6 +334,15 @@ Ink onRender → store.commitFrame（唯一帧提交点）
   - VS Code 集成终端、Windows Terminal 的实机拖选/复制/中文/emoji/长会话验收。
   - Windows PowerShell `Set-Clipboard` 兜底的实机表现与首次调用耗时。
   - 在实机验收通过前，不把 OSC 52 或本地兜底宣称为所有终端可用。
+
+## 缺陷复盘：Windows 下复制写两遍剪贴板（2026-11-30）
+
+- 症状：Windows Terminal（含 cmd 标签页）里按 `Ctrl+Shift+C`，同一段选区文本被写进剪贴板两次，Win+V 剪贴板历史出现两条相同记录。
+- 根因：`clipboard.ts` 的 `write()` 原设计为「OSC 52 主路径 + 非 SSH 本地命令兜底」，Windows Terminal 原生支持 OSC 52，于是 OSC 52 与 PowerShell `Set-Clipboard` 两条路同时成功、各写一次；原判断只排除了 SSH，没识别 Windows Terminal。经典 conhost 不支持 OSC 52，只有兜底一条路，因此不复现。
+- 修复：抽出 `terminalHandlesOsc52(env, platform)`，命中 Windows Terminal（`WT_SESSION`）或任一 SSH 环境变量时直接返回，不再 spawn 本地命令；SSH 判断从单一 `SSH_CONNECTION` 补到 `SSH_TTY` / `SSH_CLIENT`。
+- 回归保护：`clipboard.test.ts` 新增两例——win32 + `WT_SESSION` 只发一次 OSC 52 且不跑命令；三种 SSH 环境变量都跳过本地命令。原有「win32 非 WT_SESSION 双路径」与「Linux 命令回退」用例保持不变，确保兜底能力没被误删。
+- 替代方案：① 完全去掉本地兜底——舍弃，经典 conhost 与不支持 OSC 52 的终端会失去复制能力；② 等 OSC 52 报错后再兜底——舍弃，OSC 52 没有成功回执，无法判断失败。
+- 实机验证待用户确认：Windows Terminal 的 cmd 标签页复制后 Win+V 只剩一条；经典 conhost 仍能复制。
 
 ## 后果与防回退
 
