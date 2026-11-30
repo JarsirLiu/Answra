@@ -1,5 +1,5 @@
 import type { AudioSegment, SessionId, TranscriptEvent } from "../contracts";
-import type { LocalParaformerAdapter } from "./local/adapter";
+import type { SegmentTranscriptionProvider } from "./providerSource";
 
 /**
  * 面试转录泵：把 VAD 产出的分段消费成 transcript-event。一次会话一条
@@ -14,7 +14,7 @@ export interface TranscriptionPumpOptions {
 }
 
 interface SessionRuntime {
-  provider: LocalParaformerAdapter;
+  provider: SegmentTranscriptionProvider;
   abort: AbortController;
   chain: Promise<void>;
 }
@@ -24,7 +24,7 @@ export class TranscriptionPump {
 
   constructor(private readonly options: TranscriptionPumpOptions) {}
 
-  start(sessionId: SessionId, provider: LocalParaformerAdapter): void {
+  start(sessionId: SessionId, provider: SegmentTranscriptionProvider): void {
     this.sessions.set(sessionId, {
       provider,
       abort: new AbortController(),

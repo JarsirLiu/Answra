@@ -2,6 +2,8 @@ import {
   type AgentConnectionState,
   AmbientChannels,
   type AmbientColorPayload,
+  AsrChannels,
+  type AsrSettingsPatch,
   AuthChannels,
   type AuthStatus,
   BrowserChannels,
@@ -305,6 +307,10 @@ const bridge: DesktopBridge = {
     ipcRenderer.on(InterviewChannels.Change, wrapped);
     return () => ipcRenderer.removeListener(InterviewChannels.Change, wrapped);
   },
+  getAsrSettings: () => ipcRenderer.invoke(AsrChannels.GetSettings),
+  saveAsrSettings: (patch: AsrSettingsPatch) => ipcRenderer.invoke(AsrChannels.SaveSettings, patch),
+  revealAsrApiKey: (providerId: string) =>
+    ipcRenderer.invoke(AsrChannels.RevealApiKey, { providerId }),
   getTtsSettings: () => ipcRenderer.invoke(TtsChannels.GetSettings),
   saveTtsSettings: (patch: TtsSettingsPatch) => ipcRenderer.invoke(TtsChannels.SaveSettings, patch),
   revealTtsApiKey: (providerId: string) =>

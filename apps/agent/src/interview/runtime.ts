@@ -6,8 +6,12 @@ import {
   sessionId as asSessionId,
   type InterviewDomainEvent,
 } from "./contracts";
-import { LocalParaformerAdapter } from "./transcription/local/adapter";
 import type { RecognizerSource } from "./transcription/local/recognizerPort";
+import {
+  type CloudTranscriptionConfig,
+  createTranscriptionProviderSource,
+  type TranscriptionProviderSource,
+} from "./transcription/providerSource";
 import { TranscriptionPump } from "./transcription/pump";
 import { InterviewTurnAssembler } from "./turns/assembler";
 import {
@@ -27,13 +31,15 @@ export interface InterviewRuntimeOptions {
   resolveApplication: (conversationId: string) => InterviewApplication;
   vad: TenVadSource;
   recognizer: RecognizerSource;
+  /** 可选的会话级 provider 装配点；缺省从 recognizer 构造本地 source。 */
+  providerSource?: TranscriptionProviderSource;
   turnSettler?: CandidateTurnSettlerOptions;
   emit: (event: InterviewDomainEvent) => void;
 }
 
 export class InterviewRuntime {
   private readonly resolveApplication: (conversationId: string) => InterviewApplication;
-  private readonly recognizer: RecognizerSource;
+  private readonly providerSource: TranscriptionProviderSource;
   private readonly emit: (event: InterviewDomainEvent) => void;
   private readonly audio: InterviewAudioIngress;
   private readonly transcription: TranscriptionPump;
@@ -43,12 +49,12 @@ export class InterviewRuntime {
   private readonly conversations = new Map<string, string>();
   /** 已经开始过的会话；dispose 时逐个收口，避免只停一个领域。 */
   private readonly startedApplications = new Set<string>();
-  private recognizerAssembly?: Promise<LocalParaformerAdapter>;
   private disposed = false;
 
   constructor(options: InterviewRuntimeOptions) {
     this.resolveApplication = options.resolveApplication;
-    this.recognizer = options.recognizer;
+    this.providerSource =
+      options.providerSource ?? createTranscriptionProviderSource(options.recognizer);
     this.emit = options.emit;
     this.settler = new CandidateTurnSettler(
       options.turnSettler ?? {
@@ -107,7 +113,11 @@ export class InterviewRuntime {
     });
   }
 
-  async start(sessionId: string, conversationId: string): Promise<void> {
+  async start(
+    sessionId: string,
+    conversationId: string,
+    transcription?: CloudTranscriptionConfig,
+  ): Promise<void> {
     const application = this.resolveApplication(conversationId);
     await application.createConversation(conversationId);
     application.start();
@@ -116,7 +126,10 @@ export class InterviewRuntime {
     this.audio.start(asSessionId(sessionId), asConversationId(conversationId));
     try {
       await this.vad.start(asSessionId(sessionId));
-      this.transcription.start(asSessionId(sessionId), await this.loadRecognizer());
+      this.transcription.start(
+        asSessionId(sessionId),
+        await this.providerSource.load(transcription),
+      );
     } catch (error) {
       this.vad.fail(asSessionId(sessionId));
       this.audio.fail(asSessionId(sessionId), "runtime-failed");
@@ -174,12 +187,5 @@ export class InterviewRuntime {
     if (conversationId === undefined) return;
     this.startedApplications.delete(conversationId);
     void this.resolveApplication(conversationId).stop();
-  }
-
-  private loadRecognizer(): Promise<LocalParaformerAdapter> {
-    this.recognizerAssembly ??= this.recognizer
-      .load()
-      .then((assembly) => new LocalParaformerAdapter(assembly));
-    return this.recognizerAssembly;
   }
 }

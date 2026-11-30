@@ -1,5 +1,5 @@
 /** 共享客户端配置契约：只放桌面与 CLI 都可复用的非 secret 字段。 */
-import type { ConversationModelSource, TtsProtocol } from "@answra/shared";
+import type { AsrProtocol, ConversationModelSource, TtsProtocol } from "@answra/shared";
 
 export const CLIENT_CONFIG_VERSION = 1 as const;
 export const CLIENT_CONFIG_FILE = "config.json";
@@ -36,11 +36,26 @@ export interface ClientTtsConfig {
   readonly provider: ClientTtsProviderConfig | null;
 }
 
+/** 盘上的 ASR 配置：不含 Key，Key 在 OS keychain。 */
+export interface ClientAsrProviderConfig {
+  readonly id: string;
+  readonly label: string;
+  readonly protocol: AsrProtocol;
+  readonly baseUrl: string;
+  readonly model: string;
+}
+
+export interface ClientAsrConfig {
+  /** 未配置 provider 即本地；配置了即用户自带云端模型。 */
+  readonly provider: ClientAsrProviderConfig | null;
+}
+
 export interface ClientConfig {
   readonly version: typeof CLIENT_CONFIG_VERSION;
   readonly model: ClientModelConfig;
   readonly answer?: ClientAnswerConfig;
   readonly tts?: ClientTtsConfig;
+  readonly asr?: ClientAsrConfig;
 }
 
 export function defaultClientConfig(): ClientConfig {

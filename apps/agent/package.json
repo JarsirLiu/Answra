@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "2.0.81",
+    "@answra/asr": "workspace:*",
     "@answra/shared": "workspace:*",
     "ai": "6.0.303",
     "htmlparser2": "12.0.0",

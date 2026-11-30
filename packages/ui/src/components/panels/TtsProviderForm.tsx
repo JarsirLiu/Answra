@@ -13,6 +13,7 @@ import {
 } from "@answra/shared";
 import { ChevronDown, Eye, EyeOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ProviderVendorIcon } from "../../providerIcons";
 import { TTS_PROTOCOL_LABELS } from "../../tts/labels";
 import {
   applyPreset,
@@ -21,7 +22,6 @@ import {
   selectProtocol,
   type TtsProviderFormState,
 } from "../../tts/providerDraft";
-import { TtsVendorIcon } from "../../tts/providerIcons";
 import { IconButton } from "../controls/IconButton";
 import { SurfaceButton } from "../controls/SurfaceButton";
 import { Tooltip } from "../controls/Tooltip";
@@ -107,7 +107,7 @@ export function TtsProviderForm({
             onClick={() => setMenuOpen((open) => !open)}
             type="button"
           >
-            <TtsVendorIcon presetId={form.presetId} />
+            <ProviderVendorIcon presetId={form.presetId} />
             <span>{vendorLabel}</span>
             <ChevronDown aria-hidden="true" className="setting-tts-vendor-chevron" size={14} />
           </button>
@@ -122,7 +122,7 @@ export function TtsProviderForm({
                   role="option"
                   type="button"
                 >
-                  <TtsVendorIcon presetId={item.id} />
+                  <ProviderVendorIcon presetId={item.id} />
                   <span>{item.label}</span>
                 </button>
               ))}
@@ -133,7 +133,7 @@ export function TtsProviderForm({
                 role="option"
                 type="button"
               >
-                <TtsVendorIcon presetId={null} />
+                <ProviderVendorIcon presetId={null} />
                 <span>自定义</span>
               </button>
             </div>

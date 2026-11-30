@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { parseClientAsrConfig } from "./asr";
 import { normalizeBaseUrl } from "./baseUrl";
 import {
   CLIENT_CONFIG_VERSION,
@@ -62,11 +63,13 @@ export function parseClientConfig(input: unknown): ClientConfig {
   const local = parseLocalModel(input.model.local);
   const answer = parseAnswerConfig(input.answer);
   const tts = parseClientTtsConfig(input.tts);
+  const asr = parseClientAsrConfig(input.asr);
   return {
     version: CLIENT_CONFIG_VERSION,
     model: { source, local },
     ...(answer === undefined ? {} : { answer }),
     ...(tts === undefined ? {} : { tts }),
+    ...(asr === undefined ? {} : { asr }),
   };
 }
 

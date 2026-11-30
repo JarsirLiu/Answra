@@ -1,3 +1,4 @@
+import type { AsrSettingsPatch, AsrSettingsView } from "./asr";
 import type {
   AgentConnectionState,
   AmbientColorPayload,
@@ -315,6 +316,13 @@ export interface DesktopBridge {
   onInterviewOnboardingChanged?: (
     listener: (state: InterviewOnboardingState) => void,
   ) => () => void;
+  // ---- 语音识别（BYO Key；浏览器预览/测试环境可未实现，调用方需判空） ----
+  /** 读取 ASR 设置摘要；真 Key 只以 `hasApiKey` 表示。 */
+  getAsrSettings?: () => Promise<AsrSettingsView>;
+  /** 保存设置；`provider` 整体替换，`apiKey` 留空表示沿用已保存的 Key。 */
+  saveAsrSettings?: (patch: AsrSettingsPatch) => Promise<AsrSettingsView>;
+  /** 仅在设置页需要明文时读取某个 provider 的 Key。 */
+  revealAsrApiKey?: (providerId: string) => Promise<{ apiKey: string | null }>;
   // ---- 语音合成（BYO Key；浏览器预览/测试环境可未实现，调用方需判空） ----
   /** 读取 TTS 设置摘要；真 Key 只以 `hasApiKey` 表示。 */
   getTtsSettings?: () => Promise<TtsSettingsView>;

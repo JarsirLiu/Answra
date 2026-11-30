@@ -14,6 +14,7 @@ import { Switch } from "../controls/Switch";
 import { Tooltip } from "../controls/Tooltip";
 import { AccountPanel } from "./AccountPanel";
 import { AnnouncementList } from "./AnnouncementList";
+import { AsrSettingsGroup } from "./AsrSettingsGroup";
 import { PanelShell, type PanelTab } from "./PanelShell";
 import { RemoteHostSettings } from "./RemoteHostSettings";
 import { TtsSettingsGroup } from "./TtsSettingsGroup";
@@ -468,6 +469,7 @@ export function SettingsPanel({
 
           <RemoteHostSettings bridge={bridge} signedIn={signedIn} />
 
+          <AsrSettingsGroup bridge={bridge} />
           <TtsSettingsGroup bridge={bridge} />
 
           <UpdateSettingsGroup bridge={bridge} />

@@ -9,6 +9,8 @@ import {
 import { app, type BrowserWindow, Menu, shell } from "electron";
 import { AgentService } from "./agent/agentService";
 import { createAmbientThemeController } from "./ambient";
+import { registerAsrIpc } from "./asr/asrIpc";
+import { AsrSettingsStore } from "./asr/asrSettingsStore";
 import { registerAuthIpc } from "./auth/authIpc";
 import { AuthService } from "./auth/authService";
 import { deepLinkCallbackChannel, loopbackCallbackChannel } from "./auth/callbackChannel";
@@ -97,6 +99,7 @@ let disposeWorkspace: (() => void) | undefined;
 let updateController: ReturnType<typeof createUpdateController> | undefined;
 let disposeUpdateIpc: (() => void) | undefined;
 let disposeTtsIpc: (() => void) | undefined;
+let disposeAsrIpc: (() => void) | undefined;
 let quitting = false;
 let quitComplete = false;
 let quitShutdown: Promise<void> | undefined;
@@ -133,6 +136,10 @@ const ttsSettings = new TtsSettingsStore({
   configPath: sharedConfigPath(answraDataRoot),
   log: (message, error) => console.warn(message, error),
 });
+const asrSettings = new AsrSettingsStore({
+  configPath: sharedConfigPath(answraDataRoot),
+  log: (message, error) => console.warn(message, error),
+});
 const ttsService = new TtsService({
   settings: ttsSettings,
   emit: {
@@ -160,6 +167,7 @@ const agentService = new AgentService({
   readInterviewProfileSeed: () => readInterviewProfileSeed(),
   isInterviewProfileReady: () => isInterviewProfileReady(),
   stopSpeaking: (conversationId) => ttsService.stop({ conversationId }),
+  resolveTranscription: () => asrSettings.resolveTranscription(),
   executeBrowserCommand: (command) => executeBrowserCommand(command),
   log: (message, error) => console.warn(message, error),
 });
@@ -280,6 +288,7 @@ if (!app.requestSingleInstanceLock()) {
     registerAuthIpc(authService);
     registerRemoteHostIpc(remoteHostService);
     disposeTtsIpc = registerTtsIpc(ttsSettings, ttsService).dispose;
+    disposeAsrIpc = registerAsrIpc(asrSettings).dispose;
     const startAgent = () => {
       void agentService
         .start()
@@ -338,6 +347,7 @@ if (!app.requestSingleInstanceLock()) {
 async function shutdownForQuit(): Promise<void> {
   disposeUpdateIpc?.();
   disposeTtsIpc?.();
+  disposeAsrIpc?.();
   ttsService.dispose();
   updateController?.dispose();
   await remoteHostService.dispose();

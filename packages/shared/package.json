@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./asr": "./src/asr/index.ts",
     "./channels": "./src/channels.ts",
     "./env": "./src/env.ts",
     "./release-features.json": "./src/release-features.json",

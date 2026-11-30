@@ -32,6 +32,7 @@ import { InterviewRuntime } from "./interview/runtime";
 import { InterviewProfileReviewRequests } from "./interview/tools/profileReviewRequests";
 import { createInterviewProfileReviewTool } from "./interview/tools/profileReviewTool";
 import type { RecognizerSource } from "./interview/transcription/local/recognizerPort";
+import type { TranscriptionProviderSource } from "./interview/transcription/providerSource";
 import {
   rehearsalSpeechClose,
   rehearsalSpeechDelta,
@@ -70,6 +71,8 @@ export interface AgentHostOptions {
    * 未注入时 interview-start 会显式失败：不静默降级为无转录会话。
    */
   recognizer: RecognizerSource;
+  /** 会话级转录 provider 装配点；缺省从 recognizer 构造本地 source。 */
+  transcriptionProviderSource?: TranscriptionProviderSource;
   /**
    * candidate turn settle 合并参数（测试注入 settleMs:0 以获得同步结算）。
    * 缺省用默认窗口：真实面试延迟特征待校准后再收敛默认值。
@@ -113,6 +116,7 @@ export function startAgentHost({
   sessionItems = new MemorySessionItemStore(),
   vad,
   recognizer,
+  transcriptionProviderSource,
   turnSettler,
   grepWorkerPath,
   browserWorkerPath,
@@ -325,6 +329,7 @@ export function startAgentHost({
     },
     vad,
     recognizer,
+    providerSource: transcriptionProviderSource,
     turnSettler,
     emit: (event) => emitInterviewEvent(event),
   });
@@ -541,7 +546,11 @@ export function startAgentHost({
       case "interview-start": {
         // 语音会话不一定先经过 open；角色随启动命令一起登记，结算才能落对 Application。
         if (command.role) interviewRoles.set(command.conversationId, command.role);
-        await interviewRuntime.start(command.sessionId, command.conversationId);
+        await interviewRuntime.start(
+          command.sessionId,
+          command.conversationId,
+          command.transcription,
+        );
         audioCreditSessionId = command.sessionId;
         uncreditedAudioFrames = 0;
         return undefined;

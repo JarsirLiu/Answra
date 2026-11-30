@@ -5,6 +5,7 @@
  * 不承载领域定义。新增频道应进入对应领域文件，再从这里导出。
  */
 export * from "./channels/ambient";
+export * from "./channels/asr";
 export * from "./channels/auth";
 export * from "./channels/browser";
 export * from "./channels/capture";

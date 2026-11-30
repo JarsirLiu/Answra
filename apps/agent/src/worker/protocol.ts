@@ -11,6 +11,7 @@ import type {
   TeamSendCommand,
   TtsSpeakIntent,
 } from "@answra/shared";
+import type { AsrTranscriptionConfig } from "@answra/shared/asr";
 import type {
   BrowserExecuteCommand,
   BrowserExecuteResult,
@@ -135,6 +136,11 @@ export type AgentCommand =
       conversationId: string;
       /** 语音会触发回复，必须与会话归属一起显式携带；缺省由固定 ID 兜底。 */
       role?: InterviewChatRole;
+      /**
+       * 云端转录配置，由 desktop main 按会话下发；缺省走本地引擎。
+       * 明文 Key 只在 main↔worker 之间传递，不进 renderer / argv / 日志。
+       */
+      transcription?: AsrTranscriptionConfig;
     }
   | { id: string; type: "interview-capture-ready"; sessionId: string }
   | { id: string; type: "interview-capture-failed"; sessionId: string }

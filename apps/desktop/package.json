@@ -121,6 +121,7 @@
     "7zip-bin": "5.2.0",
     "@electron/asar": "3.4.1",
     "@answra/agent": "workspace:*",
+    "@answra/asr": "workspace:*",
     "@answra/config": "workspace:*",
     "@answra/credentials": "workspace:*",
     "@answra/remote": "workspace:*",

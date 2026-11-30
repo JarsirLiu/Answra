@@ -1,0 +1,160 @@
+/**
+ * 设置 →「语音识别」分组：单一 provider 表单，与「语音合成」同形。
+ *
+ * 没有「本地/云端」开关：未配置 provider 走内置本地模型，配置了即用户自带云端模型。
+ * 这不是静默 fallback——Key 缺失时会话启动会显式失败。AnswraSite 暂不提供云端 ASR
+ * 转发，所以这里不展示任何内置云端选项。表单细节在 `AsrProviderForm`。
+ */
+import type { AsrSettingsPatch, AsrSettingsView, DesktopBridge } from "@answra/shared";
+import { useEffect, useState } from "react";
+import {
+  type AsrProviderFormState,
+  blankProviderForm,
+  draftOfForm,
+  formOfProvider,
+} from "../../asr/providerDraft";
+import { AsrProviderForm as AsrProviderFormView } from "./AsrProviderForm";
+
+export function AsrSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
+  const [view, setView] = useState<AsrSettingsView>();
+  const [form, setForm] = useState<AsrProviderFormState>(() => blankProviderForm());
+  const [revealed, setRevealed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const getSettings = bridge?.getAsrSettings;
+  const saveSettings = bridge?.saveAsrSettings;
+  const revealApiKey = bridge?.revealAsrApiKey;
+
+  useEffect(() => {
+    if (!getSettings) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const next = await getSettings();
+        const provider = next.provider ?? null;
+        let nextForm = provider === null ? blankProviderForm() : formOfProvider(provider);
+        // 回填 Key 后再渲染表单，避免用户先看到空框再跳成有值。
+        if (provider !== null && revealApiKey) {
+          try {
+            const result = await revealApiKey(provider.id);
+            if (result.apiKey !== null) nextForm = { ...nextForm, apiKey: result.apiKey };
+          } catch (reason) {
+            if (!cancelled)
+              setError(reason instanceof Error ? reason.message : "无法读取已保存的 API Key");
+          }
+        }
+        if (cancelled) return;
+        setView(next);
+        setForm(nextForm);
+      } catch (reason) {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : "无法读取语音识别设置");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [getSettings, revealApiKey]);
+
+  if (!getSettings || !saveSettings) return null;
+  if (view === undefined) {
+    return (
+      <section className="settings-group">
+        <h2>语音识别</h2>
+        <p className="setting-status">正在读取语音识别设置…</p>
+      </section>
+    );
+  }
+
+  const current = view;
+  const save = saveSettings;
+  // 切换供应商后 id 会变：旧 Key 不再适用，回填提示与「显示」都必须按当前 id 匹配。
+  const savedProvider = current.provider?.id === form.id ? current.provider : null;
+
+  async function apply(patch: AsrSettingsPatch): Promise<AsrSettingsView | undefined> {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const next = await save(patch);
+      setView(next);
+      return next;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "保存语音识别设置失败");
+      return undefined;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveProvider(): Promise<void> {
+    const next = await apply({ provider: draftOfForm(form) });
+    const saved = next?.provider;
+    if (saved == null) return;
+    // settings 摘要不含 Key，不能用它覆盖刚保存并回填的明文。
+    setForm((value) => ({ ...formOfProvider(saved), apiKey: value.apiKey }));
+    setRevealed(false);
+    setNotice("已保存；需要新建会话生效");
+  }
+
+  async function clearProvider(): Promise<void> {
+    const next = await apply({ provider: null });
+    if (next === undefined) return;
+    setForm(blankProviderForm());
+    setRevealed(false);
+    setNotice("已清除；下次会话使用本地识别");
+  }
+
+  async function showApiKey(): Promise<void> {
+    if (revealed) {
+      setRevealed(false);
+      return;
+    }
+    // 打开设置时已回填；只有回填失败或切换厂商导致空值才重新读 keychain。
+    if (form.apiKey !== "" || savedProvider === null || !revealApiKey) {
+      setRevealed(true);
+      return;
+    }
+    setError("");
+    try {
+      const result = await revealApiKey(savedProvider.id);
+      const key = result.apiKey;
+      if (key === null) {
+        setError("没有已保存的 API Key");
+        return;
+      }
+      setForm((value) => ({ ...value, apiKey: key }));
+      setRevealed(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法读取已保存的 API Key");
+    }
+  }
+
+  return (
+    <section className="settings-group">
+      <h2>语音识别</h2>
+
+      <AsrProviderFormView
+        busy={busy}
+        form={form}
+        notice={notice}
+        onChange={setForm}
+        onClear={() => void clearProvider()}
+        onOpenApiKey={
+          bridge?.openExternal === undefined ? undefined : (url) => void bridge.openExternal?.(url)
+        }
+        onRevealKey={() => void showApiKey()}
+        onSave={() => void saveProvider()}
+        provider={savedProvider}
+        revealed={revealed}
+      />
+
+      {error && (
+        <p className="setting-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}

@@ -1,6 +1,8 @@
+export * from "./asr";
 export type { DesktopBridge, OverlayMode } from "./bridge";
 export type {
   AnnouncementPlatform,
+  AsrChannelMap,
   DesktopAnnouncement,
   InterviewAudioSource,
   InterviewChange,
@@ -30,6 +32,7 @@ export {
   AmbientChannels,
   type AmbientColorPayload,
   type AnswerSendCommand,
+  AsrChannels,
   AUTH_REQUIRED_CODE,
   AUTH_REQUIRED_NOTICE,
   type AuthAccountInfo,

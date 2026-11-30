@@ -3,6 +3,10 @@
  * IPC DTOs and provider wire formats must be mapped at their own boundaries.
  */
 import type { InterviewProfileSeed } from "@answra/shared";
+import type { TranscriptionErrorCode } from "@answra/shared/asr";
+
+/** 转录错误码的权威定义在 `@answra/shared/asr`（已进入 transcript 事件契约）。 */
+export type { TranscriptionErrorCode } from "@answra/shared/asr";
 
 export type Brand<T, Name extends string> = T & { readonly __brand: Name };
 
@@ -149,17 +153,6 @@ export interface TranscriptBase {
   revision: number;
   boundary: SegmentBoundary;
 }
-
-export type TranscriptionErrorCode =
-  | "invalid-audio"
-  | "audio-too-short"
-  | "audio-too-long"
-  | "queue-full"
-  | "timeout"
-  | "unauthorized"
-  | "provider-unavailable"
-  | "provider-error"
-  | "cancelled";
 
 export type TranscriptEvent =
   | (TranscriptBase & { kind: "partial"; text: string })

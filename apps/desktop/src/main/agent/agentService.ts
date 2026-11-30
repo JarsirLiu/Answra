@@ -23,6 +23,7 @@ import {
   type ManualCompactionResult,
   type TtsSpeakIntent,
 } from "@answra/shared";
+import type { AsrTranscriptionConfig } from "@answra/shared/asr";
 import type {
   BrowserExecuteCommand,
   BrowserExecuteResult,
@@ -56,6 +57,11 @@ export interface AgentServiceDeps {
   executeBrowserCommand?: (command: BrowserExecuteCommand) => Promise<BrowserExecuteResult>;
   /** 新输入开始前停止该会话正在播放的朗读；TTS 归宿主，这里只发通知。 */
   stopSpeaking?: (conversationId: string) => void;
+  /**
+   * 解析本次面试会话的转录配置；缺省 undefined 表示走本地引擎。
+   * Key 只在 main 内存里解析后随 interview-start 下发，不进 renderer / argv / 日志。
+   */
+  resolveTranscription?: () => Promise<AsrTranscriptionConfig | undefined>;
   log?: (message: string, error?: unknown) => void;
 }
 
@@ -505,7 +511,13 @@ export class AgentService {
     await this.start();
     this.trackConversation(conversationId);
     await this.prepareInterviewModel();
-    await this.workerHost.request("interview-start", { sessionId, conversationId, role });
+    const transcription = await this.deps.resolveTranscription?.();
+    await this.workerHost.request("interview-start", {
+      sessionId,
+      conversationId,
+      role,
+      ...(transcription === undefined ? {} : { transcription }),
+    });
   }
 
   async markInterviewCaptureReady(sessionId: string): Promise<void> {

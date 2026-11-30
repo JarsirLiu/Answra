@@ -12,6 +12,14 @@ export function ttsCredentialAccount(providerId: string): string {
   return `${TTS_CREDENTIAL_ACCOUNT_PREFIX}${providerId}`;
 }
 
+/** ASR provider 的 Key 与 TTS / 本地模型 Key 严格隔离。 */
+export const ASR_CREDENTIAL_ACCOUNT_PREFIX = "asr-api-key:";
+
+/** providerId 由调用方保证符合 `ASR_PROVIDER_ID_PATTERN`。 */
+export function asrCredentialAccount(providerId: string): string {
+  return `${ASR_CREDENTIAL_ACCOUNT_PREFIX}${providerId}`;
+}
+
 export interface CredentialEntry {
   getPassword(): string | null;
   setPassword(password: string): void;

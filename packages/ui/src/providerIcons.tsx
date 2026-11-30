@@ -1,5 +1,5 @@
 /**
- * TTS 厂商品牌图标：用于供应商下拉，按目录 id 映射。
+ * 厂商品牌图标：语音合成与语音识别的供应商下拉共用，按目录 id 映射。
  *
  * 图形取自 opencode（MIT）的 provider icons；商标归各厂商所有，这里只用于标识服务商。
  * MiMo 是小米的模型，沿用小米品牌图标；自定义 provider 用通用滑杆图标。
@@ -40,13 +40,23 @@ const VENDOR_ICONS: Readonly<Record<string, IconComponent>> = {
 };
 
 /** 按目录 id 取图标；未命中（含自定义）用通用图标，不猜测厂商。 */
-export function TtsVendorIcon({ presetId, size = 16 }: { presetId: string | null; size?: number }) {
+export interface ProviderVendorIconProps {
+  readonly presetId: string | null;
+  readonly size?: number;
+  readonly className?: string;
+}
+
+export function ProviderVendorIcon({
+  presetId,
+  size = 16,
+  className = "setting-vendor-icon",
+}: ProviderVendorIconProps) {
   const Icon =
     presetId === null ? SlidersHorizontal : (VENDOR_ICONS[presetId] ?? SlidersHorizontal);
   return (
     <Icon
       aria-hidden="true"
-      className="setting-tts-vendor-icon"
+      className={className}
       data-vendor-icon={presetId ?? "custom"}
       height={size}
       width={size}
