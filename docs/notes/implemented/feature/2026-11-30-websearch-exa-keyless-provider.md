@@ -60,9 +60,17 @@ OpenCode 仓库内**没有 Bing provider**，也没有 HTML 抓取兜底；它�
 
 ### 4. 结果预算与呈现
 
-各 provider 返回的正文摘要按码点截到 `EXA_SNIPPET_MAX_CHARS = 1200` 并附 `[摘要已截断]`，仍受 `WEB_SEARCH_MAX_MODEL_CHARS = 24000` 与执行器字节预算兜底。发布时间以「发布时间：…」单独一行进入模型文本；`N/A` 不输出。
+各 provider 返回的正文摘要按码点截到 `SEARCH_SNIPPET_MAX_CHARS = 1200` 并附 `[摘要已截断]`，仍受 `WEB_SEARCH_MAX_MODEL_CHARS = 24000` 与执行器字节预算兜底。发布时间以「发布时间：…」单独一行进入模型文本；`N/A` 不输出。
 
 工具描述补充当前年份（对齐 OpenCode），并明确写短关键词、避免堆品牌词与 `site:`，减少模型把长查询堆在一起。
+
+### 5. 超时预算分层：挂起也要能故障转移
+
+工具级超时与单 provider 超时必须分开。WebSearch 工具 `metadata.timeoutMs = 45000`，单个 provider 请求 `timeoutMs = 8000`（WebFetch 仍为 25000，它只发一次请求）。`executeWebSearch` 的取消判断**只看外层 `context.signal`**（用户取消或 executor 的 45s 兜底）；provider 的 8s 超时由内层 `catch` 静默吞掉并继续下一家。
+
+原因是两者若同为 25s，第一家「连上但不响应」时 executor 的整体超时会与 provider 超时同时触发，`context.signal.aborted` 变 true，内层 `catch` 把它当成用户取消直接抛出，后四家根本不会被尝试——这违背「失败静默换下一家」的承诺。45s > 5 × 8s 给五家留足串行预算；只有五家全部挂起（极端情况）时兜底超时才可能抢先，而那时失败本就是正确结果。
+
+`createWebTools({ searchProviderTimeoutMs })` 仅供测试注入，用 60ms 验证挂起转移。
 
 ## 影响表面
 
@@ -70,6 +78,7 @@ OpenCode 仓库内**没有 Bing provider**，也没有 HTML 抓取兜底；它�
 - 工具集与 UI：ID、名称、入参、卡片渲染、折叠类别均不变；provider 之间切换时用户看不出差异。
 - 网络：Agent 出站搜索请求的目标从 `cn.bing.com` 变为上述五个公开端点，按顺序使用；不携带用户凭据或 Cookie，不复用浏览器登录态。
 - 上下文：单条摘要有上限，整体仍受既有模型输出预算约束，不会因 JD 正文变长而爆上下文。
+- 延迟：单家挂起最多 8s 即切换；五家全挂起时最多 40s 后给出明确失败（工具兜底 45s）。
 
 ## 曾考虑的替代方案
 
@@ -80,17 +89,20 @@ OpenCode 仓库内**没有 Bing provider**，也没有 HTML 抓取兜底；它�
 - **Bing RSS（`format=rss`）：** 舍弃。响应自带版权声明限制复用。
 - **接成真正的 MCP 客户端 / 接进 Agent 工具注册表：** 舍弃。用户不需要配置外部 server，也不要求模型动态发现工具；只需要一个结构化搜索结果。
 - **一次查询聚合多家结果：** 舍弃。会让单次工具输出翻倍、延迟叠加，且与「失败才换下一家」的兜底目标冲突；需要时可用 WebFetch 抓具体链接。
+- **工具与 provider 沿用同一个 25s 超时：** 舍弃。挂起时故障转移失效，见「决定 5」。
 
 ## 后果与防回退
 
 - 第三方结果格式（`Highlights:` / `structuredContent` / `data.web` / `results`）可能改版；解析只做宽松匹配，任一步失败都换下一家，不会输出编造链接。测试锁住五家解析、keyless 头、失败转移与全失败报错。
-- 新增 provider 时不要改工具入参或 UI：provider 是 `builtin/web` 内部实现细节，按固定顺序加入 `SEARCH_PROVIDERS` 即可。
+- 新增 provider 时不要改工具入参或 UI：provider 是 `builtin/web` 内部实现细节，按固定顺序加入 `SEARCH_PROVIDERS` 即可。**同时必须保证 `WEB_SEARCH_TOOL_TIMEOUT_MS > WEB_PROVIDER_TIMEOUT_MS × provider 数`，否则新增的 provider 永远轮不到。**
 - **不把 provider 失败写进会话状态**：每次查询都从固定顺序重新尝试，用户隔很久回来时已恢复的服务会立刻被用上。若将来加 429 冷却，必须是带 TTL 的内存态且不跨会话持久化，否则会出现「过时失败判定长期禁用可用服务」的问题。
 - 五家同时不可用时搜索功能不可用，这是显式且可感知的失败，不是静默降级；模型可选择缩短关键词重试或用 WebFetch 抓取用户已给出的 URL。
+- 请求头 `USER_AGENT` 是 `OpenCode-User/1.0; +https://opencode.ai`：五家 keyless 额度按这个 UA 放行，换成 Answra 自己的 UA 会失去免费额度。若 provider 将来按 UA 审计或收紧，需重新实测并考虑申请自有额度；改动 UA 前必须跑通五家真实请求。
 
 ## 验证
 
 - 真实请求（不带 Key）：五家全部返回 200 与真实岗位结果；`numResults` / `limit` 生效。
 - 端到端工具调用：截图中的两条失败查询现在返回具体岗位详情页，带摘要与发布时间，摘要按预期截断。
 - 全失败路径：五家均失败时返回 `handler-failed`，且不发出任何 Bing 请求（测试断言）。
+- 故障转移：第一家永不响应时按 60ms 注入超时切换到第二家并返回其结果（测试断言）。
 - `apps/agent` 全量测试、`pnpm notes:check`、`git diff --check`、所改文件的 lint / typecheck 通过（提交前复核）。

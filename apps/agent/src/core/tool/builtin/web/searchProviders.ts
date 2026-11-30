@@ -8,6 +8,7 @@ const PARALLEL_MCP_ENDPOINT = "https://search.parallel.ai/mcp";
 const FIRECRAWL_MCP_ENDPOINT = "https://mcp.firecrawl.dev/v2/mcp";
 const TINYFISH_MCP_ENDPOINT = "https://agent.tinyfish.ai/mcp";
 const TAVILY_ENDPOINT = "https://api.tavily.com/search";
+// 五家的 keyless 额度按这个 UA 放行；换成 Answra 自己的 UA 会失去免费额度，改动前必须重新实测。
 const USER_AGENT =
   "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OpenCode-User/1.0; +https://opencode.ai";
 
@@ -125,11 +126,8 @@ async function postBody(
     } catch {
       // 取消响应体只是清理，失败不影响主流程。
     }
-    const message =
-      response.status === 429
-        ? "搜索服务暂时限流，请稍后重试"
-        : `搜索服务返回 HTTP ${response.status}`;
-    throw new WebRequestError("http-error", message);
+    // 具体状态码被 executeWebSearch 的内层 catch 吞掉并换下一家，不在这里构造用户可见文案。
+    throw new WebRequestError("http-error", `搜索服务返回 HTTP ${response.status}`);
   }
   const bounded = await readBoundedBody(response, options.maxBytes);
   return new TextDecoder().decode(bounded.bytes);

@@ -36,7 +36,15 @@ export const WEB_FETCH_DEFAULT_MAX_CHARS = Math.floor(
 export const WEB_FETCH_MAX_CHARS =
   DEFAULT_CONTEXT_BUDGET_POLICY.postCompactTarget + DEFAULT_CONTEXT_BUDGET_POLICY.summaryMaxTokens;
 
-const WEB_TIMEOUT_MS = 25_000;
+/** WebFetch 的单次请求超时；它只发一次请求，沿用原预算。 */
+const WEB_FETCH_TIMEOUT_MS = 25_000;
+/** 单个搜索 provider 的超时：连上但不响应时快速放弃，把剩余预算留给下一家。 */
+const WEB_PROVIDER_TIMEOUT_MS = 8_000;
+/**
+ * WebSearch 工具级兜底超时。必须大于 WEB_PROVIDER_TIMEOUT_MS × provider 数（当前 5 × 8s = 40s），
+ * 否则 executor 的整体超时会抢在最后一家之前 abort，把「换下一家」掐断。
+ */
+const WEB_SEARCH_TOOL_TIMEOUT_MS = 45_000;
 const WEB_MAX_BYTES = 2 * 1024 * 1024;
 const WEB_MAX_REDIRECTS = 5;
 // WebFetch 用真实桌面 UA 换取站点的标准响应，避免被精简页/跳转页挡住；只是请求头，不启动浏览器。
@@ -46,7 +54,7 @@ const WEB_USER_AGENT =
 /** WebSearch 的模型可见字符上限；结果条数与摘要长度都由它兜底。 */
 const WEB_SEARCH_MAX_MODEL_CHARS = 24_000;
 /** 搜索 provider 返回的是整段正文；单条摘要压到这个长度，既有可读内容又不会两页吃满预算。 */
-const EXA_SNIPPET_MAX_CHARS = 1_200;
+const SEARCH_SNIPPET_MAX_CHARS = 1_200;
 /**
  * `max_chars` 按字符计数，而执行器的 `maxOutputBytes` 与 resultBudget 按 UTF-8 字节计数。
  * 一个 UTF-16 码元最多占 4 字节（中文 3 字节），再留出前缀与截断提示的包装余量，
@@ -70,6 +78,8 @@ export interface WebToolsOptions {
   readonly fetch?: typeof fetch;
   /** 仅用于测试注入；传空数组可关闭全部搜索 provider，用来验证全失败路径。 */
   readonly searchProviders?: readonly SearchProvider[];
+  /** 仅用于测试注入；缩短以验证挂起 provider 的故障转移。 */
+  readonly searchProviderTimeoutMs?: number;
 }
 
 /**
@@ -95,7 +105,10 @@ export interface WebTools {
 
 /** 两个工具共用的运行期依赖；注入点只在 createWebTools。 */
 interface WebRuntime {
+  /** WebFetch 用；超时为 WEB_FETCH_TIMEOUT_MS。 */
   readonly httpOptions: WebHttpOptions;
+  /** WebSearch provider 用；超时为 WEB_PROVIDER_TIMEOUT_MS，与工具级兜底分开。 */
+  readonly searchHttpOptions: WebHttpOptions;
   readonly searchProviders: readonly SearchProvider[];
 }
 
@@ -218,7 +231,7 @@ function validateWebFetchInput(input: unknown): ToolHandlerFailure | undefined {
 
 function compactHits(hits: readonly WebSearchHit[]): WebSearchHit[] {
   return hits.map((hit) => {
-    const clipped = truncateByChars(hit.snippet, EXA_SNIPPET_MAX_CHARS);
+    const clipped = truncateByChars(hit.snippet, SEARCH_SNIPPET_MAX_CHARS);
     return clipped === undefined ? hit : { ...hit, snippet: `${clipped}\n[摘要已截断]` };
   });
 }
@@ -233,7 +246,7 @@ async function executeWebSearch(
     const limit = input.limit ?? WEB_SEARCH_DEFAULT_LIMIT;
     for (const provider of runtime.searchProviders) {
       try {
-        const hits = await provider.search(query, limit, context, runtime.httpOptions);
+        const hits = await provider.search(query, limit, context, runtime.searchHttpOptions);
         if (hits.length > 0) return formatSearchResults(query, compactHits(hits));
       } catch (error) {
         // 用户取消时立即收口，不继续打下一家；其他失败静默换下一家。
@@ -310,7 +323,7 @@ function createWebSearchTool(runtime: WebRuntime): ToolEntry<WebSearchInput, str
       destructive: false,
       concurrentSafe: true,
       sideEffectScope: "network",
-      timeoutMs: WEB_TIMEOUT_MS,
+      timeoutMs: WEB_SEARCH_TOOL_TIMEOUT_MS,
       maxOutputBytes:
         WEB_SEARCH_MAX_MODEL_CHARS * WEB_OUTPUT_BYTES_PER_CHAR + WEB_OUTPUT_PACKAGING_RESERVE_BYTES,
       resultBudget: {
@@ -336,7 +349,7 @@ function createWebFetchTool(runtime: WebRuntime): ToolEntry<WebFetchInput, WebFe
       destructive: false,
       concurrentSafe: true,
       sideEffectScope: "network",
-      timeoutMs: WEB_TIMEOUT_MS,
+      timeoutMs: WEB_FETCH_TIMEOUT_MS,
       maxOutputBytes:
         WEB_FETCH_MAX_CHARS * WEB_OUTPUT_BYTES_PER_CHAR + WEB_OUTPUT_PACKAGING_RESERVE_BYTES,
       resultBudget: {
@@ -354,13 +367,18 @@ function createWebFetchTool(runtime: WebRuntime): ToolEntry<WebFetchInput, WebFe
 
 /** 建两个网络工具；它们只在被领域 policy 授权后才进入模型请求。 */
 export function createWebTools(options: WebToolsOptions = {}): WebTools {
+  const httpOptions: WebHttpOptions = {
+    fetch: options.fetch ?? globalThis.fetch,
+    timeoutMs: WEB_FETCH_TIMEOUT_MS,
+    maxBytes: WEB_MAX_BYTES,
+    maxRedirects: WEB_MAX_REDIRECTS,
+    userAgent: WEB_USER_AGENT,
+  };
   const runtime: WebRuntime = {
-    httpOptions: {
-      fetch: options.fetch ?? globalThis.fetch,
-      timeoutMs: WEB_TIMEOUT_MS,
-      maxBytes: WEB_MAX_BYTES,
-      maxRedirects: WEB_MAX_REDIRECTS,
-      userAgent: WEB_USER_AGENT,
+    httpOptions,
+    searchHttpOptions: {
+      ...httpOptions,
+      timeoutMs: options.searchProviderTimeoutMs ?? WEB_PROVIDER_TIMEOUT_MS,
     },
     searchProviders: options.searchProviders ?? SEARCH_PROVIDERS,
   };

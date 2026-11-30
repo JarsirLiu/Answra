@@ -152,6 +152,43 @@ describe("keyless search provider failover", () => {
     expect(result).toContain("参与法律领域大模型应用开发");
   });
 
+  it("falls through a hung provider to the next one instead of timing out the whole tool", async () => {
+    const seen: string[] = [];
+    const { webSearch } = createWebTools({
+      searchProviderTimeoutMs: 60,
+      fetch: fakeFetch((url, init) => {
+        if (url.hostname === "mcp.exa.ai") {
+          seen.push("exa");
+          // 模拟“连上但不响应”：只在信号中止时结束，和真实 fetch 的 abort 行为一致。
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(new DOMException("aborted", "AbortError"));
+            });
+          });
+        }
+        if (url.hostname === "search.parallel.ai") {
+          seen.push("parallel");
+          return mcpResult(undefined, {
+            results: [
+              {
+                url: "https://careers.tencent.com/job/backup",
+                title: "备用岗位",
+                publish_date: "2026-11-30",
+                excerpts: ["由 Parallel 返回"],
+              },
+            ],
+          });
+        }
+        return failed();
+      }),
+    });
+
+    const result = await webSearch.handler({ query: "AI 应用工程师 招聘" }, context());
+
+    expect(seen).toEqual(["exa", "parallel"]);
+    expect(result).toContain("[备用岗位](https://careers.tencent.com/job/backup)");
+  });
+
   it("fails explicitly after all keyless providers fail and never requests Bing", async () => {
     const seen: URL[] = [];
     const { webSearch } = createWebTools({
