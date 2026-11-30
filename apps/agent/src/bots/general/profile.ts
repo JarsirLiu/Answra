@@ -24,6 +24,7 @@ export const CHAT_PROFILES = {
       toolId("workspace.edit"),
       toolId("workspace.run-command"),
     ],
+    skills: ["browser-skill"],
   },
 } as const satisfies Record<string, ChatProfile>;
 
@@ -40,6 +41,7 @@ export const BROWSER_CHAT_PROFILE: ChatProfile = {
   ].join("\n"),
   includeHistory: true,
   tools: [...CHAT_PROFILES["general-chat"].tools, toolId("browser.js")],
+  skills: ["browser-skill"],
 };
 
 export type ChatProfileId = keyof typeof CHAT_PROFILES;

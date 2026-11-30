@@ -32,5 +32,5 @@ export const CODING_POLICY = {
     toolId("web.fetch"),
   ],
   // 编码场景可使用本仓库的开发者 skill（工作区来源即可索引到，无需打包）。
-  skills: ["answra-arch", "answra-change", "answra-code", "answra-vision"],
+  skills: ["answra-arch", "answra-change", "answra-code", "answra-vision", "browser-skill"],
 } as const satisfies CodingPolicy;
