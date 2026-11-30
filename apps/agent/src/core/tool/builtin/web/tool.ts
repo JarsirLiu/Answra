@@ -1,5 +1,6 @@
 /** 免 Key 的联网工具：WebSearch（公开搜索结果）与 WebFetch（公开网页正文）。 */
 import type { JSONSchema7 } from "ai";
+import { DEFAULT_CONTEXT_BUDGET_POLICY } from "../../../context/budget";
 import {
   defineTool,
   type ToolContext,
@@ -9,13 +10,8 @@ import {
 } from "../../contracts";
 import { WEB_FETCH_TOOL_ID, WEB_SEARCH_TOOL_ID } from "../../ids";
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "../../names";
-import {
-  decodeHtmlEntities,
-  formatSearchResults,
-  htmlToText,
-  normalizeText,
-  parseBingResults,
-} from "./html";
+import { decodeHtmlEntities, formatSearchResults, normalizeText, parseBingResults } from "./html";
+import { htmlToMarkdown } from "./htmlMarkdown";
 import {
   fetchWebText,
   type WebHttpOptions,
@@ -28,8 +24,16 @@ export const WEB_SEARCH_MAX_LIMIT = 10;
 export const WEB_QUERY_MAX_CHARS = 200;
 export const WEB_URL_MAX_CHARS = 2048;
 export const WEB_FETCH_MIN_CHARS = 1000;
-export const WEB_FETCH_DEFAULT_MAX_CHARS = 20_000;
-export const WEB_FETCH_MAX_CHARS = 50_000;
+/**
+ * 单次抓取的正文预算直接挂在上下文预算上，而不是拍一个固定数。
+ * 256k 窗口下压缩后软目标为 16000 token，中文按最坏 1 token/字折算：默认取一半（8000 字符），
+ * 连续抓两个页面约占压缩后目标，不会一次把上下文吃满；硬上限对齐其他工具的 20k house budget。
+ */
+export const WEB_FETCH_DEFAULT_MAX_CHARS = Math.floor(
+  DEFAULT_CONTEXT_BUDGET_POLICY.postCompactTarget / 2,
+);
+export const WEB_FETCH_MAX_CHARS =
+  DEFAULT_CONTEXT_BUDGET_POLICY.postCompactTarget + DEFAULT_CONTEXT_BUDGET_POLICY.summaryMaxTokens;
 
 const DEFAULT_SEARCH_ENDPOINT = "https://www.bing.com/search";
 const WEB_TIMEOUT_MS = 25_000;
@@ -73,6 +77,7 @@ export interface WebToolsOptions {
 export interface WebFetchOutput {
   readonly url: string;
   readonly text: string;
+  readonly charset: string;
   readonly bytes: number;
   readonly status: number;
   readonly statusText: string;
@@ -100,10 +105,11 @@ const WEB_SEARCH_DESCRIPTION = [
 ].join("\n");
 
 const WEB_FETCH_DESCRIPTION = [
-  "抓取公开网页并提取纯文本，输入必须是 http(s) URL，无需 API Key。",
-  "`max_chars` 控制返回正文长度，默认 20000 字符。",
+  "抓取公开网页并提取 Markdown 正文，输入必须是 http(s) URL，无需 API Key。",
+  `\`max_chars\` 控制返回正文长度，默认 ${WEB_FETCH_DEFAULT_MAX_CHARS} 字符，最多 ${WEB_FETCH_MAX_CHARS}；连续抓取多个页面时用较小值，避免占满上下文预算。`,
   "URL 来自 WebSearch 结果或用户明确提供的地址；不访问本机、内网或需要登录的页面。",
-  "返回内容可能被截断；脚本、样式和导航标签会被丢弃，不执行页面脚本。",
+  "保留标题、链接、列表、代码块与表格结构；脚本、样式和隐藏内容会被丢弃，不执行页面脚本。",
+  "返回内容可能被截断；非 UTF-8 页面按 charset 或 meta charset 解码，UTF-8 失败时回退 GBK。",
 ].join("\n");
 
 const WEB_SEARCH_INPUT_SCHEMA: JSONSchema7 = {
@@ -222,6 +228,23 @@ async function executeWebSearch(
   }
 }
 
+/**
+ * 按码点截断，避免把 emoji 等代理对切一半。
+ * 不用 Array.from：一个 2 MiB 页面渲染后可能有数百万码元，一次性建数组会造成明显 GC 尖峰。
+ */
+function truncateByChars(text: string, maxChars: number): string | undefined {
+  if (text.length <= maxChars) return undefined;
+  let count = 0;
+  for (let index = 0; index < text.length; ) {
+    const code = text.codePointAt(index);
+    if (code === undefined) break;
+    if (count === maxChars) return text.slice(0, index);
+    count += 1;
+    index += code > 0xffff ? 2 : 1;
+  }
+  return undefined;
+}
+
 async function executeWebFetch(
   input: WebFetchInput,
   context: ToolContext,
@@ -229,15 +252,18 @@ async function executeWebFetch(
 ): Promise<WebFetchOutput | ToolHandlerFailure> {
   try {
     const page = await fetchWebText(input.url.trim(), context, runtime.httpOptions);
-    const text = /html/i.test(page.contentType)
-      ? htmlToText(page.text)
-      : normalizeText(decodeHtmlEntities(page.text));
     const maxChars = input.max_chars ?? WEB_FETCH_DEFAULT_MAX_CHARS;
-    const textTruncated = text.length > maxChars;
-    const body = textTruncated ? `${text.slice(0, maxChars)}\n[内容已截断]` : text;
+    const text = /html/i.test(page.contentType)
+      ? // 渲染期提前停笔的预算（UTF-16 码元）；模型可见长度仍由下面的码点截断精确控制。
+        htmlToMarkdown(page.text, page.finalUrl, maxChars * 2 + 512)
+      : normalizeText(decodeHtmlEntities(page.text));
+    const truncatedAt = truncateByChars(text, maxChars);
+    const textTruncated = truncatedAt !== undefined;
+    const body = textTruncated ? `${truncatedAt}\n[内容已截断]` : text;
     return {
       url: page.finalUrl,
       text: text.length === 0 ? `页面没有可提取的文本：${page.finalUrl}` : body,
+      charset: page.charset,
       bytes: page.bytes,
       status: page.status,
       statusText: page.statusText,

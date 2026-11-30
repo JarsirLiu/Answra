@@ -4,6 +4,7 @@ import { createBuiltinToolRegistry } from "../../../src/core/tool";
 import { fetchWebText } from "../../../src/core/tool/builtin/web/http";
 import {
   createWebTools,
+  WEB_FETCH_DEFAULT_MAX_CHARS,
   WEB_FETCH_MAX_CHARS,
   WEB_URL_MAX_CHARS,
   type WebFetchOutput,
@@ -51,6 +52,12 @@ function fetchOutput(value: WebFetchOutput | ToolHandlerFailure): WebFetchOutput
 }
 
 describe("web tools", () => {
+  it("ties the fetch budget to the context budget instead of a fixed number", () => {
+    // 256k 窗口：压缩后目标 16000 token，默认取一半，硬上限与其他工具的 20k house budget 对齐。
+    expect(WEB_FETCH_DEFAULT_MAX_CHARS).toBe(8_000);
+    expect(WEB_FETCH_MAX_CHARS).toBe(20_000);
+  });
+
   it("parses Bing result blocks into numbered links with decoded snippets", async () => {
     const seen: URL[] = [];
     const { webSearch } = createWebTools({
@@ -98,8 +105,9 @@ describe("web tools", () => {
       await webFetch.handler({ url: "https://example.com/page" }, context()),
     );
 
-    expect(result.text).toContain("Hello & 世界");
-    expect(result.text).toContain("One line\nTwo");
+    expect(result.text).toContain("# Hello & 世界");
+    expect(result.text).toContain("One line");
+    expect(result.text).toContain("Two");
     expect(result.text).not.toContain("alert(1)");
     expect(result.text).not.toContain("color:red");
     expect(result).toMatchObject({ status: 200, statusText: "OK", bytes: expect.any(Number) });

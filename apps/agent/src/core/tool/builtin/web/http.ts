@@ -1,5 +1,6 @@
 /** 公开 HTTP 取文本：只允许公网 http(s)，跟随有限次重定向，限制响应体大小。 */
 import type { ToolContext } from "../../contracts";
+import { decodeWebBody } from "./encoding";
 
 export type WebRequestErrorCode =
   | "invalid-url"
@@ -30,10 +31,12 @@ export interface WebHttpOptions {
 
 export interface WebTextResponse {
   readonly text: string;
+  /** 实际用于解码的编码标签，供 UI 与测试核对；不进入模型文本。 */
+  readonly charset: string;
   readonly contentType: string;
   readonly finalUrl: string;
   readonly truncated: boolean;
-  /** 原始响应体字节数与 HTTP 状态，供 UI 展示；不进入模型文本。 */
+  /** 网络响应的原始字节数，供 UI 展示；不进入模型文本。 */
   readonly bytes: number;
   readonly status: number;
   readonly statusText: string;
@@ -134,11 +137,14 @@ async function discardBody(response: Response): Promise<void> {
 async function readBoundedBody(
   response: Response,
   maxBytes: number,
-): Promise<{ text: string; truncated: boolean }> {
+): Promise<{ bytes: Uint8Array; truncated: boolean }> {
   const reader = response.body?.getReader();
   if (reader === undefined) {
-    const text = await response.text();
-    return { text: text.slice(0, maxBytes), truncated: text.length > maxBytes };
+    const bytes = new TextEncoder().encode(await response.text());
+    return {
+      bytes: bytes.subarray(0, maxBytes),
+      truncated: bytes.byteLength > maxBytes,
+    };
   }
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -168,7 +174,7 @@ async function readBoundedBody(
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return { text: new TextDecoder().decode(merged), truncated };
+  return { bytes: merged, truncated };
 }
 
 /** 取一个公开网页的文本；重定向目标同样要过地址检查。 */
@@ -215,12 +221,19 @@ export async function fetchWebText(
         );
       }
       const body = await readBoundedBody(response, options.maxBytes);
+      const mime = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+      const decoded = decodeWebBody(
+        body.bytes,
+        contentType,
+        mime === "text/html" || mime === "application/xhtml+xml",
+      );
       return {
-        text: body.text,
+        text: decoded.text,
+        charset: decoded.charset,
         contentType,
         finalUrl: current.toString(),
         truncated: body.truncated,
-        bytes: new TextEncoder().encode(body.text).byteLength,
+        bytes: body.bytes.byteLength,
         status: response.status,
         statusText: response.statusText,
       };

@@ -11,7 +11,7 @@ CLI coding 领域只授权 `workspace.read`、`workspace.grep`、`workspace.edit
 ## 涉及范围
 
 - 代码/模块：
-  - `apps/agent/src/core/tool/builtin/web/`（新增）：`http.ts`、`html.ts`、`tool.ts`。
+  - `apps/agent/src/core/tool/builtin/web/`（新增）：`http.ts`、`html.ts`、`tool.ts`；2026-11-30 增加 `encoding.ts`（响应体编码探测）与 `htmlMarkdown.ts`（HTML → Markdown 结构化渲染）。
   - `apps/agent/src/core/tool/{ids,names,index}.ts`：新增 `web.search` / `web.fetch` 静态 ID、`WebSearch` / `WebFetch` wire name 与公开工厂导出。
   - `apps/agent/src/core/tool/builtin/index.ts`：注册两个网络工具。
   - `apps/agent/src/coding/policy.ts`、`apps/agent/src/bots/coding/policy.ts`：两份 coding policy 同时授权两个工具，并补充提示词。
@@ -26,7 +26,7 @@ CLI coding 领域只授权 `workspace.read`、`workspace.grep`、`workspace.edit
 - UI/进程/协议/持久化表面：
   - 不新增 IPC 频道、不改 worker 线协议；复用既有 `tool-execution-started` / `tool-execution-finished` 事件。2026-11-30 起 `packages/shared/src/schema/conversation.ts` 的工具 part 增加可选 `durationMs`，只承载该事件已有的耗时，旧会话缺字段时降级显示。
   - 不新增环境变量、不读写 `config.json`、不访问 keychain、不落盘。
-  - 不引入新依赖：HTML 文本化是约 100 行的纯函数，不引入 cheerio/htmlparser2。
+  - 依赖：2026-11-28 首版零新增依赖；2026-11-30 为保证结构与链接不丢失，新增唯一依赖 `htmlparser2@12.0.0`（理由见「决定 6」），仍不引入 cheerio/jsdom/turndown/readability。
 - 相关 Note：
   - [2026-11-09 Agent 工具系统基础](../architecture/2026-11-09-agent-tool-system-foundation.md)
   - [2026-11-10 工作区 Edit 工具](2026-11-10-workspace-edit-tool.md)
@@ -37,7 +37,7 @@ CLI coding 领域只授权 `workspace.read`、`workspace.grep`、`workspace.edit
 ### 1. 两个工具，职责分开
 
 - `WebSearch`（`web.search`）：输入 `query`（必填，≤200 字符）与可选 `limit`（1–10，默认 5），请求 Bing 结果页，返回带编号的标题、链接与摘要。
-- `WebFetch`（`web.fetch`）：输入 `url`（必填）与可选 `max_chars`（1000–50000，默认 20000），抓取公开网页并提取纯文本。
+- `WebFetch`（`web.fetch`）：输入 `url`（必填）与可选 `max_chars`（1000–20000，默认 8000），抓取公开网页并提取 Markdown 正文。
 - 两者都是 `readOnly: true`、`destructive: false`、`concurrentSafe: true`、`sideEffectScope: "network"`，`exposeOutput: true`。超时 25s，结果按字符截断，不把原始 HTML 塞进模型上下文。
 - 输出预算同时声明字符上限与字节上限（单字符按 4 字节预留 + 包装余量）。执行器按 UTF-8 字节先判 `output-too-large`，只按字符定预算会让长中文页面直接失败而不是截断；`skill.load` 已有同样处理，这里沿用。
 - 只在 coding 领域授权；其他领域（面试、general chat）保持原有工具集，不受影响。
@@ -90,6 +90,33 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 - TUI 沿用 `Label(target)` 格式，但把名词从 Grep 的 `pattern` 改为 `query`（`ToolPresentation.searchTerm`）：最初是 `Search(query: "node.js")`，2026-11-30 起改为 `Web Search("node.js")` 以对齐参考实现的工具名；结果行改为 `Did 1 search in 842ms`，耗时来自事件，缺失时不显示。Grep 的 `pattern:` 文案不变，避免为对齐参考实现而改动既有工具行。
 - 解析失败时（Bing 改版或输出被截断）回退为原样文本面板，不猜结构、不生成假链接。
 
+### 6. 文本质量升级：结构、链接与编码（2026-11-30）
+
+背景：首版 `htmlToText()` 用正则去掉所有标签，包括 `<a href>`——模型读完页面拿不到任何目标链接，标题、列表、代码块与表格也被压平。同时 `new TextDecoder().decode()` 固定按 UTF-8 解码，国内常见的 GBK/GB2312 页面会成片乱码。对照 `D:\apps\opencode` 的 webfetch，它的 `html-markdown.ts` 用 `htmlparser2` 保留链接、标题、代码围栏、列表与表格，但**编码同样只支持 UTF-8**（不读 charset、不探 BOM）。因此本轮把它的渲染优势吸纳进来，编码做得比它更完整。
+
+决定：
+
+- **渲染**：新增 `htmlMarkdown.ts`，用 `htmlparser2` 解析 DOM 后渲染 Markdown。`WebFetch` 正文保留 h1–h6、Markdown 链接（锚文本与目标 URL）、相对链接按最终 URL 解析、`**`/`*`/`~~`、行内代码与带语言的代码围栏、嵌套有序/无序列表、引用、`---`、规整表格；`colspan`/`rowspan` 表格退回逐行文本，避免列错位。跳过 `script/style/noscript/iframe/object/embed/svg/head/template/meta/link`、`hidden`、`aria-hidden="true"` 与未展开的 `details`。`javascript:` / `data:` / `vbscript:` / `file:` 的 href 不生成链接，只保留锚文本；href 中的 `()`/`\` 转义、空白转 `%20`。
+- **依赖翻转**：首版「不引入 htmlparser2」的决定在只做 Bing 结果块解析与纯文本投影时成立；当目标变成保留结构与链接，正则投影做不到，`htmlparser2` 是 OpenCode 已验证的最小可行选择。改用 `htmlparser2@12.0.0`（MIT、纯 JS、无原生依赖），仍拒绝 `cheerio`/`jsdom`（多余 DOM 与 bundle 成本）、`turndown`/`readability`（再叠一层策略且行为不透明）。`WebSearch` 仍用 `html.ts` 的固定结果块解析，两条路径不混。
+- **编码**：新增 `encoding.ts`，候选顺序固定为 BOM（UTF-8/UTF-16LE/BE）→ HTTP `Content-Type` charset → HTML 前 1 KiB 的 `<meta charset>` / `http-equiv=content-type` → 严格 UTF-8 → GBK 回退。显式非 UTF-8 charset 直接采用；未声明或声明 UTF-8 但严格解码失败时回退 GBK，既避免误判 UTF-8 页面，也覆盖中文 Windows 常见页面。实际使用的编码标签作为 `WebFetchOutput.charset` 进入 UI 元数据，不进入模型文本。
+- **字节与截断**：`WebFetchOutput.bytes` 改为网络响应原始字节数，不再是「解码后重新编码」的长度；`response.body === undefined` 的回退分支先把文本编码成字节再按字节切片。`max_chars` 截断改为按 Unicode 码点，避免把 emoji 代理对切一半。
+- **不照搬**：`WebFetch` 仍无按站点授权弹窗、无 Cloudflare 挑战重试、无 robots/缓存、无 PDF 抽取。硬 URL 黑名单继续作为主要 SSRF 边界；加入这些会改变用户交互或扩大权限面，需另立 Note。
+
+### 7. 上下文预算对齐与渲染收口（2026-11-30）
+
+背景：第 6 轮把正文从纯文本升级成结构化 Markdown 后，单次结果体积变大；用户明确提出「看俩网页不能把上下文撑爆」。上下文预算在 `core/context/budget.ts`：256k 窗口下 `postCompactTarget=16000` token、`summaryMaxTokens=4000`，其他工具的模型输出 house budget 是 20k 字符。首版 `WebFetch` 默认 20000、上限 50000 字符，两次抓取就可能吃掉压缩后的全部目标，且渲染期没有预算、截断时 `Array.from(text)` 会为数百万码元建临时数组。
+
+决定：
+
+- **默认额度挂在预算上**：`WEB_FETCH_DEFAULT_MAX_CHARS = floor(postCompactTarget / 2)`（256k 下 8000 字符），硬上限 `postCompactTarget + summaryMaxTokens`（20000 字符，与其他工具 20k house budget 对齐）。中文按最坏 1 token/字折算，连续抓两个默认页面约占压缩后目标；模型仍可显式传更小的 `max_chars`。工具描述用常量插值生成，避免预算调整后文案过期。
+- **渲染期提前停笔**：`htmlToMarkdown(html, baseUrl, maxChars)` 新增 UTF-16 码元工作预算（调用方传 `maxChars * 2 + 512`），由产出文本的 `renderText` / `renderCode` / `renderPre` 记账而非父子节点重复扣减；`renderNode` 在预算耗尽后直接停。模型可见长度仍由调用方按码点精确截断，两层职责不混。
+- **码点截断不再建数组**：`truncateByChars` 改为 `codePointAt` 迭代，扫到第一个越界码点即返回，避免大页面渲染后的百万级临时数组与 GC 尖峰。
+- **表格回退保留列边界**：`colspan` / `rowspan` 或列数不齐时，回退分支原来直接拼接子节点，实测把 `<th colspan=2>Head</th>` 与下一行的 `A` / `B` 粘成 `HeadAB`；改为逐行 `cells.join(" | ")`，并复用已渲染的 `rows`，不再二次遍历 DOM。
+- **链接标签压成单行**：卡片式 `<a>` 里常有块级子元素，原输出会把链接锚文本写成跨空行的两行，不是合法 CommonMark link label；`renderLink` 在生成链接前把标签内的换行折叠为空格。
+- **重复图片去重**：按 `(解析后的 src, alt)` 去重，同一张图标/跟踪像素只输出一次，重复项输出空串。
+- **`<base href>` 参与相对链接解析**：`htmlparser2` 已建好的 DOM 里只扫顶层到 `<html>/<head>/<body>` 的直接子节点取 `<base href>`，不二次解析 HTML、不建第二棵 DOM，开销与顶层节点数线性。相对链接以它为基准（再按页面最终 URL 解析），非 http(s) 的 base 一律忽略并回退页面 URL。只修正已有链接的基准字符串，不新增链接、不发任何额外请求。
+- **不做上下文感知的动态工具额度**：工具定义在 `createBuiltinToolRegistry()` 时创建，早于模型请求，拿不到当前端点的 `contextWindow`；为此改组合根签名会波及所有 host 与测试。用静态保守额度 + 模型可下调的 `max_chars` 代替。
+
 ## 影响表面
 
 - 用户行为：CLI coding 在需要最新公开信息时可以自己搜索并抓取正文；不需要配任何 Key。其他领域行为不变。
@@ -100,9 +127,11 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 
 ## 模块边界
 
-- `builtin/web/http.ts`：只做 URL 判定、重定向与有界读取；不知道 Bing，也不知道模型。
-- `builtin/web/html.ts`：纯文本投影与 Bing 结果块解析；不联网。
-- `builtin/web/tool.ts`：工具契约与输入校验；不发请求之外的策略判断。
+- `builtin/web/http.ts`：只做 URL 判定、重定向、有界字节读取与解码调度；不知道 Bing，也不知道模型。
+- `builtin/web/encoding.ts`：纯函数编码探测与解码；不联网、不判断页面语义。
+- `builtin/web/html.ts`：Bing 结果块解析与实体/空白工具函数；不联网。
+- `builtin/web/htmlMarkdown.ts`：DOM → Markdown 纯投影，含渲染工作预算、`<base href>` 基准修正与图片去重；不联网、不解析 HTTP 头、不决定模型可见长度。
+- `builtin/web/tool.ts`：工具契约、输入校验与模型可见额度（从 `core/context/budget.ts` 的预算策略派生）；不发请求之外的策略判断。
 - `packages/ui` / `apps/cli`：只做展示投影，不解析 HTML、不判断网络错误。
 
 ## 曾考虑的替代方案
@@ -111,14 +140,17 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 - **Bing RSS（`format=rss`）：** 舍弃。XML 结构比 HTML 好解析，但响应自带版权声明限制复用，不适合产品内长期调用。
 - **DuckDuckGo HTML / lite、Wikipedia、Google：** 舍弃。本机全部超时；不把核心能力押在不通的端点上。
 - **做成 desktop 侧平台工具，用键鼠/浏览器自动化代查：** 舍弃。与「Agent 工具在 Agent 进程执行、不通过反向 RPC 让 desktop 代执行」冲突，且需要用户已登录浏览器，权限面过大。
-- **引入 cheerio / htmlparser2：** 舍弃。只解析固定结构的结果块与做文本化，新增依赖的收益不足以覆盖 bundle 与供应链成本。
+- **引入 cheerio / jsdom / turndown / readability：** 仍舍弃。需要的是可读 Markdown 而不是完整 DOM 或阅读器策略；这些库带来的 bundle 与行为不透明成本高于 `htmlparser2`。
+- **首版坚持零依赖、只用正则保留结构：** 2026-11-30 已否决。正则无法可靠处理嵌套、隐藏子树、相对链接与表格；OpenCode 的实现证明 `htmlparser2` + 自写投影是更小的代价。
 - **把搜索端点做成配置项 / 环境变量：** 舍弃。用户要求零配置；固定端点也让安全边界可审计。
 
 ## 后果与防回退
 
 - `builtinTools.test.ts` 锁住注册清单顺序，新增工具必须显式更新断言；授权列表为空的测试锁住「注册 ≠ 暴露」。
 - `test/coding/agent.test.ts` 锁住 coding 实际发出的模型工具集，注册了新工具却漏授权会在这一层失败。
-- `web.test.ts` 覆盖 Bing 结果解析、实体解码、脚本剔除、`max_chars` 截断、长中文正文仍走截断而非 `output-too-large`、内网/IPv6/file/凭据 URL 阻断、超长 URL 拒绝、重定向二次校验、HTTP 失败、超时与取消的码映射。
+- `web.test.ts` 覆盖 Bing 结果解析、实体解码、脚本剔除、`max_chars` 截断、长中文正文仍走截断而非 `output-too-large`、内网/IPv6/file/凭据 URL 阻断、超长 URL 拒绝、重定向二次校验、HTTP 失败、超时与取消的码映射；并锁住默认 8000 / 上限 20000 的预算常量，调整预算必须同步改断言。
+- `webQuality.test.ts` 锁住 Markdown 结构与链接（含相对链接解析、`<base href>` 绝对与相对两种基准、不安全 base 回退、危险 href 不生成链接）、隐藏子树剔除、畸形 HTML 有界、码点安全截断、表格回退列边界、卡片链接单行标签、重复图片去重、超大页面渲染提前停笔；`webEncoding.test.ts` 锁住 BOM、HTTP charset、meta charset、UTF-8 失败回退 GBK 与未知标签降级。渲染或编码改动必须同步更新这些断言。
+- 新依赖只能有 `htmlparser2`；再引入 cheerio/jsdom/turndown/readability 前必须先在 Note 中说明为什么 `htmlparser2` 不够。
 - 两份 coding policy 必须同步：只改其中一份会让 CLI 与桌面 coding 的工具集分叉。
 - 不在其他领域 policy 中加入 `web.*`：面试 intake 的 Note 明确要求「不 clone、不联网抓取」。
 - 用户浏览器自动化（登录态、填表）明确不在本 Note 范围；需要另立产品方向与架构 Note，走扩展 + Native Messaging 或 desktop 独立能力流，不得伪装成普通 Agent 工具。
@@ -126,7 +158,8 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 ## 验证
 
 - `pnpm --filter @answra/agent typecheck`、`pnpm --filter @answra/ui typecheck`、`pnpm --filter @answra/cli typecheck` 通过。
-- `apps/agent`：`web.test.ts` + `builtinTools.test.ts` 共 25 个测试通过；`coding/agent.test.ts` 的工具集断言同步更新后，全包 855 个测试通过。
-- `packages/ui`：`toolPresentation.test.ts` 覆盖 WebFetch 元数据结果行与 WebSearch 耗时，`toolCallRenderers.test.tsx` 覆盖搜索框、WebFetch 卡片折叠展开、空结果与原样回退，全包 458 个通过；`apps/cli`：`toolLine.test.ts` 与 `tui.toolPresentation.test.tsx` 覆盖 `Fetch(url)` / `Received … (200 OK) (ctrl+o to expand)` / `Web Search("query")` / `Did 1 search in 842ms` / `Searching: query` / `Fetching…`，全包 421 个通过。`apps/agent` 全包 922 个通过，其中 `web.test.ts` 另断言模型文本不变、结构化元数据为真值。
+- `apps/agent`：`web.test.ts`、`webQuality.test.ts`、`webEncoding.test.ts` 共 33 个 web 测试通过（其中结构/链接 13 例、编码 6 例）；`builtinTools.test.ts` 与 `coding/agent.test.ts` 无回归，全包 945 个测试通过。
+- `packages/ui`：`toolPresentation.test.ts` 覆盖 WebFetch 元数据结果行与 WebSearch 耗时，`toolCallRenderers.test.tsx` 覆盖搜索框、WebFetch 卡片折叠展开、空结果与原样回退，全包 458 个通过；`apps/cli`：`toolLine.test.ts` 与 `tui.toolPresentation.test.tsx` 覆盖 `Fetch(url)` / `Received … (200 OK) (ctrl+o to expand)` / `Web Search("query")` / `Did 1 search in 842ms` / `Searching: query` / `Fetching…`，全包 424 个通过。`web.test.ts` 另断言模型文本不变、结构化元数据为真值。
+- 全量 `pnpm verify` EXIT=0（lint、全包 typecheck、`db:check`、vitest、`profiles:check`、架构守护、`tokens:check` 全绿）。`pnpm notes:check` 严格门禁通过。
 - 实机连通性：在用户机器上直接 `fetch` Bing 结果页返回 200，结果块结构稳定；Tavily 免密模式返回 `daily_cap_reached`，DuckDuckGo / Wikipedia / Google 超时。
 - 端到端冒烟：用真实 `createWebTools()` 调 `WebSearch` 得到 3 条带链接与摘要的结果；随后 `WebFetch` 抓取其中链接，对反爬站点正确返回 403 失败，`example.com` / `nodejs.org` / `bing.com` 返回可读正文并按 `max_chars` 截断。
