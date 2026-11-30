@@ -10,7 +10,7 @@ import {
 } from "../../contracts";
 import { WEB_FETCH_TOOL_ID, WEB_SEARCH_TOOL_ID } from "../../ids";
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "../../names";
-import { decodeHtmlEntities, formatSearchResults, normalizeText, parseBingResults } from "./html";
+import { decodeHtmlEntities, formatSearchResults, normalizeText, type WebSearchHit } from "./html";
 import { htmlToMarkdown } from "./htmlMarkdown";
 import {
   fetchWebText,
@@ -18,6 +18,7 @@ import {
   WebRequestError,
   type WebRequestErrorCode,
 } from "./http";
+import { SEARCH_PROVIDERS, type SearchProvider } from "./searchProviders";
 
 export const WEB_SEARCH_DEFAULT_LIMIT = 5;
 export const WEB_SEARCH_MAX_LIMIT = 10;
@@ -35,16 +36,17 @@ export const WEB_FETCH_DEFAULT_MAX_CHARS = Math.floor(
 export const WEB_FETCH_MAX_CHARS =
   DEFAULT_CONTEXT_BUDGET_POLICY.postCompactTarget + DEFAULT_CONTEXT_BUDGET_POLICY.summaryMaxTokens;
 
-const DEFAULT_SEARCH_ENDPOINT = "https://www.bing.com/search";
 const WEB_TIMEOUT_MS = 25_000;
 const WEB_MAX_BYTES = 2 * 1024 * 1024;
 const WEB_MAX_REDIRECTS = 5;
-// 用桌面浏览器 UA 换 Bing 的标准结果页；无 UA 时会拿到精简或跳转页，解析不到结果块。
+// WebFetch 用真实桌面 UA 换取站点的标准响应，避免被精简页/跳转页挡住；只是请求头，不启动浏览器。
 const WEB_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 /** WebSearch 的模型可见字符上限；结果条数与摘要长度都由它兜底。 */
 const WEB_SEARCH_MAX_MODEL_CHARS = 24_000;
+/** 搜索 provider 返回的是整段正文；单条摘要压到这个长度，既有可读内容又不会两页吃满预算。 */
+const EXA_SNIPPET_MAX_CHARS = 1_200;
 /**
  * `max_chars` 按字符计数，而执行器的 `maxOutputBytes` 与 resultBudget 按 UTF-8 字节计数。
  * 一个 UTF-16 码元最多占 4 字节（中文 3 字节），再留出前缀与截断提示的包装余量，
@@ -66,8 +68,8 @@ export interface WebFetchInput {
 export interface WebToolsOptions {
   /** 仅用于测试注入；生产走全局 fetch。 */
   readonly fetch?: typeof fetch;
-  /** 仅用于测试注入；生产固定 Bing。 */
-  readonly searchEndpoint?: string;
+  /** 仅用于测试注入；传空数组可关闭全部搜索 provider，用来验证全失败路径。 */
+  readonly searchProviders?: readonly SearchProvider[];
 }
 
 /**
@@ -94,13 +96,15 @@ export interface WebTools {
 /** 两个工具共用的运行期依赖；注入点只在 createWebTools。 */
 interface WebRuntime {
   readonly httpOptions: WebHttpOptions;
-  readonly searchEndpoint: string;
+  readonly searchProviders: readonly SearchProvider[];
 }
 
 const WEB_SEARCH_DESCRIPTION = [
   "联网搜索公开网页，返回标题、链接和摘要，用于获取训练数据截止后的最新信息；无需 API Key。",
+  `当前年份是 ${new Date().getFullYear()}，搜索最新信息时带上年份。`,
   "`limit` 控制返回条数，默认 5，最多 10。",
-  "需要页面正文时，用 WebFetch 抓取结果里的链接。",
+  "用「岗位名 + 招聘」这类短关键词；不要堆砌品牌名、年份或多个限定词，也别用 site: 语法。",
+  "结果带正文摘要与发布时间；需要完整正文时，用 WebFetch 抓取结果里的链接。",
   "不访问需要登录的页面；搜索失败时换关键词重试，不要编造结果。",
   "需要登录、点击或填写的站点不在本工具范围：用 Skill 工具加载 browser-skill。",
 ].join("\n");
@@ -148,6 +152,7 @@ const WEB_FAILURE_CODES: Readonly<Record<WebRequestErrorCode, ToolFailureCode>> 
   "blocked-address": "invalid-input",
   "unsupported-content-type": "handler-failed",
   "http-error": "handler-failed",
+  "invalid-response": "handler-failed",
   network: "handler-failed",
   timeout: "timeout",
   aborted: "aborted",
@@ -211,6 +216,13 @@ function validateWebFetchInput(input: unknown): ToolHandlerFailure | undefined {
   return validateMaxChars(candidate.max_chars);
 }
 
+function compactHits(hits: readonly WebSearchHit[]): WebSearchHit[] {
+  return hits.map((hit) => {
+    const clipped = truncateByChars(hit.snippet, EXA_SNIPPET_MAX_CHARS);
+    return clipped === undefined ? hit : { ...hit, snippet: `${clipped}\n[摘要已截断]` };
+  });
+}
+
 async function executeWebSearch(
   input: WebSearchInput,
   context: ToolContext,
@@ -219,12 +231,16 @@ async function executeWebSearch(
   try {
     const query = input.query.trim();
     const limit = input.limit ?? WEB_SEARCH_DEFAULT_LIMIT;
-    const url = new URL(runtime.searchEndpoint);
-    url.searchParams.set("q", query);
-    url.searchParams.set("count", String(limit));
-    url.searchParams.set("setlang", "zh-CN");
-    const page = await fetchWebText(url.toString(), context, runtime.httpOptions);
-    return formatSearchResults(query, parseBingResults(page.text, limit));
+    for (const provider of runtime.searchProviders) {
+      try {
+        const hits = await provider.search(query, limit, context, runtime.httpOptions);
+        if (hits.length > 0) return formatSearchResults(query, compactHits(hits));
+      } catch (error) {
+        // 用户取消时立即收口，不继续打下一家；其他失败静默换下一家。
+        if (context.signal.aborted) throw error;
+      }
+    }
+    return failure("handler-failed", "所有搜索服务均不可用，请稍后重试");
   } catch (error) {
     return toHandlerFailure(error);
   }
@@ -346,7 +362,7 @@ export function createWebTools(options: WebToolsOptions = {}): WebTools {
       maxRedirects: WEB_MAX_REDIRECTS,
       userAgent: WEB_USER_AGENT,
     },
-    searchEndpoint: options.searchEndpoint ?? DEFAULT_SEARCH_ENDPOINT,
+    searchProviders: options.searchProviders ?? SEARCH_PROVIDERS,
   };
   return {
     webSearch: createWebSearchTool(runtime),

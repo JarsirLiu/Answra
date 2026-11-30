@@ -53,9 +53,11 @@ CLI coding 领域只授权 `workspace.read`、`workspace.grep`、`workspace.edit
 | DuckDuckGo HTML / lite、Wikipedia API、Google | 本机请求超时 |
 | Tavily 免密钥模式（`X-Tavily-Access-Mode: keyless`） | 返回 `daily_cap_reached`，有日额度上限 |
 
-对照 `D:\apps\opencode`：它的 `websearch` 没有本地公共搜索抓取器，所谓「免密」是 Tavily / TinyFish 等厂商授予的 keyless 模式；Exa / Firecrawl / Parallel 也只是未带 Key 时直连其 MCP。这类额度不受我们控制，因此不照搬。Bing 结果页是当前机器上唯一实测可用且无需任何凭据的公开搜索入口。
+对照 `D:\apps\opencode`：它的 `websearch` 没有本地公共搜索抓取器，所谓「免密」是 Tavily / TinyFish 等厂商授予的 keyless 模式；Exa / Firecrawl / Parallel 也只是未带 Key 时直连其 MCP。这类额度不受我们控制，因此首版不照搬。Bing 结果页是当时机器上唯一实测可用且无需任何凭据的公开搜索入口。
 
-搜索端点是 Agent 内的固定常量，不进配置、不进环境变量；`createWebTools({ searchEndpoint, fetch })` 只用于测试注入。
+2026-11-30 复核决定部分翻转：Exa / Parallel / Firecrawl / TinyFish / Tavily 的免 Key 端点全部实测可用，现组成搜索后端组；Bing 结果页抓取已整体移除，不再是兜底。详见 [2026-11-30 WebSearch 接入免 Key 搜索后端组并移除 Bing 抓取](./2026-11-30-websearch-exa-keyless-provider.md)。
+
+搜索端点现写死在各 provider 内（见新 Note），不进配置、不进环境变量；`createWebTools({ searchProviders, fetch })` 只用于测试注入。
 
 ### 3. 抓取的安全边界
 
@@ -135,7 +137,8 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 
 - `builtin/web/http.ts`：只做 URL 判定、重定向、有界字节读取与解码调度；不知道 Bing，也不知道模型。
 - `builtin/web/encoding.ts`：纯函数编码探测与解码；不联网、不判断页面语义。
-- `builtin/web/html.ts`：Bing 结果块解析与实体/空白工具函数；不联网。
+- `builtin/web/html.ts`：实体/空白工具函数与搜索结果格式化；不联网（2026-11-30 移除 Bing 结果块解析）。
+- `builtin/web/searchProviders.ts`（2026-11-30）：五家免 Key 搜索后端的 HTTP/JSON-RPC 调用与结构化结果转换；不决定模型可见长度，不做回退决策。
 - `builtin/web/htmlMarkdown.ts`：DOM → Markdown 纯投影，含渲染工作预算、`<base href>` 基准修正与图片去重；不联网、不解析 HTTP 头、不决定模型可见长度。
 - `builtin/web/tool.ts`：工具契约、输入校验与模型可见额度（从 `core/context/budget.ts` 的预算策略派生）；不发请求之外的策略判断。
 - `packages/ui` / `apps/cli`：只做展示投影，不解析 HTML、不判断网络错误。
@@ -154,7 +157,7 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 
 - `builtinTools.test.ts` 锁住注册清单顺序，新增工具必须显式更新断言；授权列表为空的测试锁住「注册 ≠ 暴露」。
 - `test/coding/agent.test.ts` 锁住 coding 实际发出的模型工具集，注册了新工具却漏授权会在这一层失败。
-- `web.test.ts` 覆盖 Bing 结果解析、实体解码、脚本剔除、`max_chars` 截断、长中文正文仍走截断而非 `output-too-large`、内网/IPv6/file/凭据 URL 阻断、超长 URL 拒绝、重定向二次校验、HTTP 失败、超时与取消的码映射；并锁住默认 8000 / 上限 20000 的预算常量，调整预算必须同步改断言。
+- `web.test.ts` 覆盖搜索全失败不编造链接、实体解码、脚本剔除、`max_chars` 截断、长中文正文仍走截断而非 `output-too-large`、内网/IPv6/file/凭据 URL 阻断、超长 URL 拒绝、重定向二次校验、HTTP 失败、超时与取消的码映射；并锁住默认 8000 / 上限 20000 的预算常量，调整预算必须同步改断言。Bing 结果解析测试已随该路径移除。
 - `webQuality.test.ts` 锁住 Markdown 结构与链接（含相对链接解析、`<base href>` 绝对与相对两种基准、不安全 base 回退、危险 href 不生成链接）、隐藏子树剔除、畸形 HTML 有界、码点安全截断、表格回退列边界、卡片链接单行标签、重复图片去重、超大页面渲染提前停笔；`webEncoding.test.ts` 锁住 BOM、HTTP charset、meta charset、UTF-8 失败回退 GBK 与未知标签降级。渲染或编码改动必须同步更新这些断言。
 - 新依赖只能有 `htmlparser2`；再引入 cheerio/jsdom/turndown/readability 前必须先在 Note 中说明为什么 `htmlparser2` 不够。
 - 两份 coding policy 必须同步：只改其中一份会让 CLI 与桌面 coding 的工具集分叉。
