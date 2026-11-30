@@ -13,13 +13,6 @@ import type { ToolHandlerFailure } from "../../../src/core/tool/contracts";
 import { executeToolCall } from "../../../src/core/tool/executor/executeToolCall";
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "../../../src/core/tool/names";
 
-const BING_PAGE = `<html><body>
-<li class="b_algo" data-id="1"><h2><a href="https://nodejs.org/" h="ID=SERP,1"><strong>Node</strong>.js &amp; friends</a></h2>
-<div class="b_caption"><p class="b_lineclamp2">Node.js&nbsp;is opensource&nbsp;&mdash; fast.</p></div></li>
-<li class="b_algo" data-id="2"><h2><a href="https://example.com/docs">Docs</a></h2>
-<div class="b_caption"><p>Read the docs.</p></div></li>
-</body></html>`;
-
 function context(signal: AbortSignal = new AbortController().signal): ToolContext {
   return {
     toolCallId: "web-1",
@@ -58,30 +51,18 @@ describe("web tools", () => {
     expect(WEB_FETCH_MAX_CHARS).toBe(20_000);
   });
 
-  it("parses Bing result blocks into numbered links with decoded snippets", async () => {
-    const seen: URL[] = [];
+  it("fails clearly instead of inventing links when no search provider is available", async () => {
     const { webSearch } = createWebTools({
-      fetch: fakeFetch((url) => {
-        seen.push(url);
-        return htmlResponse(BING_PAGE);
-      }),
-      searchEndpoint: "https://www.bing.com/search",
+      fetch: fakeFetch(() => htmlResponse("<html></html>")),
+      searchProviders: [],
     });
 
-    const result = await webSearch.handler({ query: " node.js ", limit: 2 }, context());
-
-    expect(seen[0]?.searchParams.get("q")).toBe("node.js");
-    expect(seen[0]?.searchParams.get("count")).toBe("2");
-    expect(result).toContain("搜索「node.js」（2 条）");
-    expect(result).toContain("1. [Node.js & friends](https://nodejs.org/)");
-    expect(result).toContain("Node.js is opensource — fast.");
-    expect(result).toContain("2. [Docs](https://example.com/docs)");
-  });
-
-  it("reports an empty search result instead of inventing links", async () => {
-    const { webSearch } = createWebTools({ fetch: fakeFetch(() => htmlResponse("<html></html>")) });
     const result = await webSearch.handler({ query: "nothing" }, context());
-    expect(result).toContain("未找到");
+
+    expect(result).toMatchObject({ ok: false, code: "handler-failed" });
+    expect(
+      typeof result === "object" && result !== null && "message" in result ? result.message : "",
+    ).toContain("所有搜索服务均不可用");
   });
 
   it("rejects invalid search input before making a request", () => {

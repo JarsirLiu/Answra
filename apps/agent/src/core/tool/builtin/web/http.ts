@@ -7,6 +7,7 @@ export type WebRequestErrorCode =
   | "blocked-address"
   | "unsupported-content-type"
   | "http-error"
+  | "invalid-response"
   | "network"
   | "timeout"
   | "aborted";
@@ -134,7 +135,7 @@ async function discardBody(response: Response): Promise<void> {
   }
 }
 
-async function readBoundedBody(
+export async function readBoundedBody(
   response: Response,
   maxBytes: number,
 ): Promise<{ bytes: Uint8Array; truncated: boolean }> {
