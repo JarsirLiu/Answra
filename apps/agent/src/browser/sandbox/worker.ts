@@ -34,6 +34,8 @@ export function runBrowserJsWorker(): void {
     throw new Error("BrowserJS worker 缺少代码载荷");
 
   let sequence = 0;
+  /** 模型写脚本片段常常不写 return；记录最后一次 helper 结果作为隐式输出。 */
+  let lastHelperResult: unknown;
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
 
   port.on("message", (message: unknown) => {
@@ -42,8 +44,10 @@ export function runBrowserJsWorker(): void {
     const entry = pending.get(reply.id);
     if (entry === undefined) return;
     pending.delete(reply.id);
-    if (reply.ok) entry.resolve(reply.value);
-    else entry.reject(new Error(reply.error));
+    if (reply.ok) {
+      lastHelperResult = reply.value;
+      entry.resolve(reply.value);
+    } else entry.reject(new Error(reply.error));
   });
 
   function request(method: string, args: readonly unknown[]): Promise<unknown> {
@@ -148,11 +152,14 @@ export function runBrowserJsWorker(): void {
         timeout: SYNC_TIMEOUT_MS,
         filename: "browser.js",
       }) as Promise<unknown>;
-      const value = await promise;
+      const returned = await promise;
+      // 显式 return 优先；否则退回最后一次 helper 结果，让不写 return 的脚本也有观察。
+      const value = returned !== undefined ? returned : lastHelperResult;
+      const text = stringify(value);
       port.postMessage({
         kind: "done",
         ok: true,
-        value: stringify(value),
+        value: text.length > 0 ? text : "(脚本已执行，没有可显示的输出)",
       } satisfies BrowserJsWorkerDone);
     } catch (error) {
       port.postMessage({

@@ -86,7 +86,7 @@
 
 - 自动化（2026-11-29，本地 `pnpm.cmd verify` 全绿）：
   - `packages/shared`：9 个文件 / 92 例通过，覆盖 evaluate / screenshot 命令与结果 schema 往返、拒绝任意 CDP 方法与非 http(s) URL、超长脚本。
-  - `apps/agent`：120 个文件 / 913 例通过。新增 `browserJsTool.test.ts`（5 例：空代码与缺 worker 拒绝、单次运行格式化、唯一工具注册、截图收集、截图队列上限）、`browserJsSandbox.test.ts`（5 例：无 `require`/`process`/`fetch`/`Buffer`、`Function`/`eval` 被禁用、受控 timer 可用、同步死循环 5s 内被 terminate、未知 helper 明确报错、helper 映射与截图收集），并在 `providerStepRunner.test.ts` 增加一例证明截图在 context 准备之后注入 `messages`、不写进事件、取走即清空。
+  - `apps/agent`：120 个文件 / 915 例通过。新增 `browserJsTool.test.ts`（5 例：空代码与缺 worker 拒绝、单次运行格式化、唯一工具注册、截图收集、截图队列上限）、`browserJsSandbox.test.ts`（7 例：无 `require`/`process`/`fetch`/`Buffer`、`Function`/`eval` 被禁用、受控 timer 可用、无 return 时用最后一次 helper 结果、空结果兜底文本、同步死循环 5s 内被 terminate、未知 helper 明确报错、helper 映射与截图收集），并在 `providerStepRunner.test.ts` 增加一例证明截图在 context 准备之后注入 `messages`、不写进事件、取走即清空。
   - `apps/desktop`：62 个文件 / 447 例通过，覆盖 `browserSession.execute` 的 evaluate / screenshot 分支、tabId 校验、截图字节上限。
   - 其余包测试、`ui` typecheck、biome、`tokens:check`、`architecture:check`、`profiles:check`、`notes:check` 均通过。
 - 实机验证：用户在 Windows 11 + Electron 35.0.0 上发现 `ReferenceError: setTimeout is not defined`（见下节），已修复；其余项（必应搜索、多标签、截图读图、取消 Turn）仍待用户复验。
@@ -97,6 +97,13 @@
 - 原因：`vm` 沙盒只注入了 `browser` 与 `console`，缺 timer 全局；模型写等待逻辑是常态，不该要求它改用 `browser.wait` 才知道怎么做。
 - 决定：在 `apps/agent/src/browser/sandbox/worker.ts` 注入受控 `setTimeout` / `clearTimeout` / `setInterval` / `clearInterval`，只返回自增数字 id，不让 Node 的 `Timeout` 对象逃逸到沙盒；延迟上限 10s，仍受 Worker 30s 硬超时与取消约束。
 - 验证：`apps/agent/test/browser/browserJsSandbox.test.ts` 新增一例确认四个全局可用且 `setTimeout` 回调能 resolve；agent typecheck、biome 与沙盒用例通过。
+
+### 工具卡片输出为空（第二次实机反馈）
+
+- 症状：工具调用卡片「输出」空白，但页面其实已打开成功；模型因此判断「页面打开似乎没有返回可见内容」。
+- 原因：模型写的 JS 片段常常不写 `return`，`stringify(undefined)` 返回空串，工具结果里没有可展示内容；副作用已经发生，但模型拿不到观察，误以为失败。
+- 决定：沙盒像 REPL 一样记录最后一次 helper 调用结果——显式 `return` 优先，否则退回最后一次结果；两者都没有时输出固定兜底文本，不再空串。工具描述明确提示「以 `browser.snapshot()` 收尾才会看到页面」，`return` 非必需。
+- 验证：`browserJsSandbox.test.ts` 新增两例（无 return 时输出最后一次 evaluate 结果、无任何输出时给兜底文本），7 例沙盒测试全过。
 
 ## 风险
 

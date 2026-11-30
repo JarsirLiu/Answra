@@ -66,6 +66,28 @@ describe("browser JS sandbox", () => {
     expect(result.text).toBe("function,function,function,function");
   });
 
+  it("uses the last helper result as output when the script has no return", async () => {
+    const port = await setup();
+    const result = await runBrowserJs({
+      port,
+      workerPath: workerEntry,
+      signal: signal(),
+      code: ["await browser.tabs();", 'await browser.evaluate("document.title");'].join("\n"),
+    });
+    expect(result.text).toContain("document.title");
+  });
+
+  it("gives a non-empty fallback when the script produces no observable output", async () => {
+    const port = await setup();
+    const result = await runBrowserJs({
+      port,
+      workerPath: workerEntry,
+      signal: signal(),
+      code: "const x = 1;",
+    });
+    expect(result.text).toBe("(脚本已执行，没有可显示的输出)");
+  });
+
   it("hard-stops a synchronous infinite loop", async () => {
     const port = await setup();
     await expect(
