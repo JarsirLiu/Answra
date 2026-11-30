@@ -30,6 +30,9 @@ async function renderStatusLine(model: string, contextUsage: ContextUsage = USAG
       stdin: new CursorProbeStdin() as unknown as NodeJS.ReadStream,
       exitOnCtrlC: false,
       patchConsole: false,
+      // Ink 在 CI 下把 interactive 强制为 false，非交互分支不写正文帧；
+      // 这里用假 stdout 抓帧，必须显式打开交互渲染，否则 CI 上拿到空字符串。
+      interactive: true,
     },
   );
   await nextFrame();
