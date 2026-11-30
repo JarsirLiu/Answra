@@ -17,6 +17,8 @@ import {
   GREP_TOOL_NAME,
   READ_TOOL_NAME,
   RUN_COMMAND_TOOL_NAME,
+  WEB_FETCH_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
 } from "../../../../src/core/tool/names";
 
 const OPEN_POLICY: ToolResultPruningPolicy = {
@@ -110,6 +112,35 @@ describe("pruneOldToolResults", () => {
     expect(result.request.messages.map(textOutput)).toEqual([
       ...Array.from({ length: 8 }, () => PRUNED_TOOL_RESULT_TEXT),
       ...values.slice(8),
+    ]);
+  });
+
+  it("clears old WebSearch and WebFetch results with the default policy", () => {
+    const messages = [
+      toolResult(WEB_SEARCH_TOOL_NAME, "s".repeat(400), "web-c0"),
+      toolResult(WEB_FETCH_TOOL_NAME, "f".repeat(400), "web-c1"),
+      toolResult(EDIT_TOOL_NAME, "e".repeat(400), "edit-c2"),
+      toolResult(WEB_SEARCH_TOOL_NAME, "s".repeat(400), "web-c3"),
+      toolResult(WEB_FETCH_TOOL_NAME, "f".repeat(400), "web-c4"),
+    ];
+    const result = pruneOldToolResults({
+      request: request(messages),
+      targetTokens: 0,
+      policy: {
+        ...DEFAULT_TOOL_RESULT_PRUNING_POLICY,
+        protectedRecentResults: 0,
+        protectedRecentMessages: 0,
+      },
+    });
+
+    expect(result.prunedCount).toBe(4);
+    expect(result.prunedToolCallIds).toEqual(["web-c0", "web-c1", "web-c3", "web-c4"]);
+    expect(result.request.messages.map(textOutput)).toEqual([
+      PRUNED_TOOL_RESULT_TEXT,
+      PRUNED_TOOL_RESULT_TEXT,
+      "e".repeat(400),
+      PRUNED_TOOL_RESULT_TEXT,
+      PRUNED_TOOL_RESULT_TEXT,
     ]);
   });
 
@@ -289,7 +320,13 @@ describe("mergePrunedToolCallIds", () => {
 describe("assertToolResultPruningPolicy", () => {
   it("keeps the default policy aligned with the clearable builtin tools", () => {
     expect(DEFAULT_TOOL_RESULT_PRUNING_POLICY).toEqual({
-      clearableToolNames: [READ_TOOL_NAME, GREP_TOOL_NAME, RUN_COMMAND_TOOL_NAME],
+      clearableToolNames: [
+        READ_TOOL_NAME,
+        GREP_TOOL_NAME,
+        RUN_COMMAND_TOOL_NAME,
+        WEB_SEARCH_TOOL_NAME,
+        WEB_FETCH_TOOL_NAME,
+      ],
       protectedRecentResults: 5,
       protectedRecentMessages: 12,
     });

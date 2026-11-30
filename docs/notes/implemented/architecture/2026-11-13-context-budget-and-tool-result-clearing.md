@@ -126,10 +126,10 @@ interface AgentModelRequest {
 
 #### 4.1 可清理范围
 
-- 首版处理模型工具名 `Read`、`Grep`、`RunCommand`（内部 ToolId 分别是 `workspace.read`、`workspace.grep`、`workspace.run-command`）。清理读取的是 `ModelMessage.toolName`，不能用 ToolId 匹配；名称常量统一放在 `core/tool/toolNames.ts`，工具定义和清理策略共用，默认名单集中在一处。
+- 处理模型工具名 `Read`、`Grep`、`RunCommand`（内部 ToolId 分别是 `workspace.read`、`workspace.grep`、`workspace.run-command`）；2026-11-30 起加入 `WebSearch`、`WebFetch`（`web.search`、`web.fetch`）。清理读取的是 `ModelMessage.toolName`，不能用 ToolId 匹配；名称常量统一放在 `core/tool/names.ts`，工具定义和清理策略共用，默认名单集中在一处。
 - 只处理 `ModelMessage` 中 `tool-result` 的文本输出。当前投影把 completed/failed/denied/interrupted 都投影成 `text`，所以首版按 `text` 输出处理；其他 `output.type` 先跳过，避免误改结构。
 - `RunCommand` 必须纳入：Claude Code 的本地微压缩和 API 工具清理都包含 `Bash`/`PowerShell` 结果（`COMPACTABLE_TOOLS`、`TOOLS_CLEARABLE_RESULTS` 均展开 `SHELL_TOOL_NAMES`），而 shell 输出通常是最大的旧结果来源。清的是模型投影，不是命令执行记录。
-- 首版不处理 `Edit`、`WriteStdin`：编辑类结果的事实价值高，`WriteStdin` 是交互会话轮询，先不扩大范围。
+- 首版不处理 `Edit`、`WriteStdin`：编辑类结果的事实价值高，`WriteStdin` 是交互会话轮询，先不扩大范围。2026-11-30 也没有加入 `Edit`、`Skill`、`BrowserJS`：编辑 diff 短且上下文价值高，技能正文属内置内容包，`BrowserJS` 当时仍在他人未提交的改动中。
 - 最近 5 个可清理工具结果和最近 12 条模型消息不参与清理。当前请求在消息尾部，因此天然受最近消息保护。
 - 不按输出哈希、不判重。Claude Code 的本地微压缩也是按工具名和顺序清旧结果，不按重复输出清。
 - 失败/拒绝/中断结果不单独保护。它们在 transcript 和 UI 中仍有真实状态；模型侧只看到“已清理”占位。若后续要保护，必须从 transcript 传入状态，不在最终 `ModelMessage` 上猜。
@@ -295,8 +295,8 @@ definition.prepare()
 - 可观察结果：
   - 模型能力配置为 256k 时，预算显示 `compactionBuffer=40k`、`inputLimit=216k`、`compactAt=216k`、`pruneAt=172k`、`pruneTarget=40k`；固定开销变化时，`compactAt` 自动下降。
   - 当前请求的文本和图片进入预算，但不会被摘要或清理。
-  - 172k 触发时，按旧到新清理 `Read`/`Grep`/`RunCommand` 结果；保留最近 5 个可清理结果和最近 12 条模型消息；净节省不足 132k 时投影不变。
-  - 不清理 `Edit`、`WriteStdin` 等非白名单结果，不清 assistant 文本、用户文本或 thinking。
+  - 172k 触发时，按旧到新清理 `Read`/`Grep`/`RunCommand`/`WebSearch`/`WebFetch` 结果；保留最近 5 个可清理结果和最近 12 条模型消息；净节省不足 132k 时投影不变。
+  - 不清理 `Edit`、`WriteStdin`、`Skill`、`BrowserJS` 等非白名单结果，不清 assistant 文本、用户文本或 thinking。
   - 工具结果清理后 transcript 和 UI 历史不变，tool-call/tool-result 配对完整。
   - 上下文占用、阈值与清理结果已进入 snapshot；自动清理没有用户开关，跳过原因只保留在 core 内部判断。
 - 自动化验证：
