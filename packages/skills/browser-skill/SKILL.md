@@ -1,6 +1,6 @@
 ---
 name: browser-skill
-description: 当用户要求在「自己已登录的 Chrome / Edge」里完成任务、要求安装或接入浏览器自动化扩展、或明确说不要用内置浮窗浏览器时使用。通过 bsk CLI + 浏览器扩展操作真实浏览器，复用用户现有登录态；桌面端默认浏览器任务用内置 BrowserJS、CLI 公开网页用 WebFetch/WebSearch，不走本 skill。
+description: 当用户要求操作浏览器、打开或浏览网页、在网站里查看/填写/提交内容，或要求用自己已登录的 Chrome/Edge / 真实浏览器完成任务、安装或接入浏览器自动化扩展时使用。通过 bsk CLI + 浏览器扩展操作真实浏览器并复用现有登录态。只是查一条公开资料时用 WebFetch/WebSearch；但只要涉及浏览器操作、登录态或交互，就用本 skill。本 skill 含 bsk 的安装与连接指引，未安装时按指引安装，不要假设环境不存在而拒绝。
 ---
 
 # 用真实浏览器完成任务（BrowserSkill）
@@ -9,9 +9,9 @@ description: 当用户要求在「自己已登录的 Chrome / Edge」里完成�
 
 ## 何时用、何时不用
 
-- **用本 skill**：用户明确要求「用我的浏览器 / 已登录的 Chrome / Edge / 真实浏览器」，或要求安装浏览器扩展、接入 BrowserSkill。
-- **不用本 skill**：用户没点名真实浏览器时按宿主已有的网页能力处理——桌面端用内置浏览器的 `BrowserJS` 工具；CLI 没有浮窗也没有 `BrowserJS`，公开网页用 `WebFetch` / `WebSearch`。两套浏览器能力不要混用，模型也不要自己猜用哪套。
-- 本 skill 依赖 shell 工具 `workspace.run-command`，无需额外工具注册。
+- **用本 skill**：用户要求「操作浏览器 / 打开网页 / 在网站里查看、填写、提交」，明确要求「用我的浏览器 / 已登录的 Chrome / Edge / 真实浏览器」，或要求安装浏览器扩展、接入 BrowserSkill。只要有浏览器操作意图，先加载本 skill 并按规程判断下一步，不要凭印象判断环境是否具备。
+- **不用本 skill**：用户只想查一条公开资料、读一篇公开网页时，直接用宿主的 `WebFetch` / `WebSearch`；桌面端默认浏览器任务用内置 `BrowserJS`。涉及登录态、人机交互或需要点击/填写的站点一律用本 skill，两套浏览器能力不要混用。
+- 本 skill 依赖 shell 工具 `workspace.run-command`，无需额外工具注册；环境未就绪时按 [install.md](./references/install.md) 引导安装，不要因为假设 `bsk` 不存在就直接拒绝用户。
 
 ## 必须先取得同意
 

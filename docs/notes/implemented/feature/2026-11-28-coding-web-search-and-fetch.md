@@ -14,7 +14,7 @@ CLI coding 领域只授权 `workspace.read`、`workspace.grep`、`workspace.edit
   - `apps/agent/src/core/tool/builtin/web/`（新增）：`http.ts`、`html.ts`、`tool.ts`；2026-11-30 增加 `encoding.ts`（响应体编码探测）与 `htmlMarkdown.ts`（HTML → Markdown 结构化渲染）。
   - `apps/agent/src/core/tool/{ids,names,index}.ts`：新增 `web.search` / `web.fetch` 静态 ID、`WebSearch` / `WebFetch` wire name 与公开工厂导出。
   - `apps/agent/src/core/tool/builtin/index.ts`：注册两个网络工具。
-  - `apps/agent/src/coding/policy.ts`、`apps/agent/src/bots/coding/policy.ts`：两份 coding policy 同时授权两个工具，并补充提示词。
+  - `apps/agent/src/coding/policy.ts`、`apps/agent/src/bots/coding/policy.ts`：两份 coding policy 同时授权两个工具。2026-11-30 晚删掉原先写在 system prompt 里的「用 WebSearch/WebFetch」指示，场景与退路改写在两个工具的 `description` 里（见下方「工具描述承载路由」）。
   - `packages/ui/src/tool-presentation/`：新增 `WebSearch` / `WebFetch` canonical name、别名与 presenter；`ToolPresentation` 增加搜索名词 `searchTerm`。
   - `packages/ui/src/components/tool-call/`：新增 `WebSearch` 搜索框 renderer 与 `ToolCallCard` 的 `search` variant。
   - `apps/cli/src/presentation/toolLabels.ts`、`toolSummary.ts`：补齐 CLI 标签与 `query:` 摘要。
@@ -116,6 +116,12 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 - **重复图片去重**：按 `(解析后的 src, alt)` 去重，同一张图标/跟踪像素只输出一次，重复项输出空串。
 - **`<base href>` 参与相对链接解析**：`htmlparser2` 已建好的 DOM 里只扫顶层到 `<html>/<head>/<body>` 的直接子节点取 `<base href>`，不二次解析 HTML、不建第二棵 DOM，开销与顶层节点数线性。相对链接以它为基准（再按页面最终 URL 解析），非 http(s) 的 base 一律忽略并回退页面 URL。只修正已有链接的基准字符串，不新增链接、不发任何额外请求。
 - **不做上下文感知的动态工具额度**：工具定义在 `createBuiltinToolRegistry()` 时创建，早于模型请求，拿不到当前端点的 `contextWindow`；为此改组合根签名会波及所有 host 与测试。用静态保守额度 + 模型可下调的 `max_chars` 代替。
+
+### 8. 工具描述承载路由（2026-11-30 晚）
+
+实机发现模型把「操作浏览器找招聘信息」误判成公开网页查询，回答「我没有浏览器能力」，没有加载已就绪的 browser-skill。根因是 coding policy 的 system prompt 写着「需要最新或公开网页信息时用 WebSearch 搜索、WebFetch 抓取正文」，而 WebFetch 描述只说「不访问需要登录的页面」、没给替代路径。
+
+决定：**system prompt 不写任何工具名与用法**。`WebSearch` / `WebFetch` 的 `description` 补上「需要登录、点击或填写的站点用 Skill 工具加载 browser-skill」；`Skill` 工具描述补上「匹配即加载、返回正文即完整规程与环境准备步骤、不要先假设环境缺失就放弃」。两份 coding policy 的对应句子已删除，`toolGuidance.test.ts` 锁住这一边界。与 [browser-skill 实机路由失败与修正](./2026-11-30-browser-skill-integration.md#实机暴露的路由失败与修正2026-11-30-晚) 是同一次修正。
 
 ## 影响表面
 

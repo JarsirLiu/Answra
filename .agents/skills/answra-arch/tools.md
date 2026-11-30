@@ -36,5 +36,6 @@
 - 不要让 desktop 代执行工具或提供"万能 RPC"。
 - 不要用 renderer 传入的 prompt/工具覆盖静态注册。
 - 不要在 UI 里解析工具输出；用 `@answra/ui/tool-presentation`。
+- 不要在 system prompt 里写工具名、场景或用法：场景、步骤、失败退路只写在工具的 `description` 或对应 skill 的描述/正文里；`apps/agent/test/core/skill/toolGuidance.test.ts` 锁住这条边界。
 
 相关：`events.md`（工具事实）、`projection.md`（工具展示）。

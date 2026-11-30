@@ -41,6 +41,7 @@ const SKILL_TOOL_DESCRIPTION = [
   "Loads a specialized skill whose instructions are needed for the current task.",
   "",
   "- `name` must match one skill listed in the available skills section of the system prompt.",
+  "- Load a skill as soon as its description matches the request. The returned body is the complete procedure, including any environment setup steps; read it before deciding what is possible. Do not assume a missing environment or give up before loading it.",
   "- Returns the skill's instructions plus its base directory and a sample of sibling files.",
   "- Relative paths inside a skill (e.g. templates/, reference/) resolve against that base directory.",
   "- Calling this for a name that is not in the available list is an error.",

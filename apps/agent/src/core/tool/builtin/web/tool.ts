@@ -102,6 +102,7 @@ const WEB_SEARCH_DESCRIPTION = [
   "`limit` 控制返回条数，默认 5，最多 10。",
   "需要页面正文时，用 WebFetch 抓取结果里的链接。",
   "不访问需要登录的页面；搜索失败时换关键词重试，不要编造结果。",
+  "需要登录、点击或填写的站点不在本工具范围：用 Skill 工具加载 browser-skill。",
 ].join("\n");
 
 const WEB_FETCH_DESCRIPTION = [
@@ -110,6 +111,7 @@ const WEB_FETCH_DESCRIPTION = [
   "URL 来自 WebSearch 结果或用户明确提供的地址；不访问本机、内网或需要登录的页面。",
   "保留标题、链接、列表、代码块与表格结构；脚本、样式和隐藏内容会被丢弃，不执行页面脚本。",
   "返回内容可能被截断；非 UTF-8 页面按 charset 或 meta charset 解码，UTF-8 失败时回退 GBK。",
+  "只适合公开静态正文；需要登录或交互的站点用 Skill 工具加载 browser-skill。",
 ].join("\n");
 
 const WEB_SEARCH_INPUT_SCHEMA: JSONSchema7 = {

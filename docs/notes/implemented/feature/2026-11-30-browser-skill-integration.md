@@ -26,7 +26,7 @@
 ## 影响表面
 
 - **用户行为**：对话里要求「用我的 Chrome/Edge、已登录的浏览器」时，AI 会先说明登录态风险并征得同意，然后自行下载安装 `bsk`，给出**商店详情页直达链接**（不用自己搜）并明确要求**在自己的 Chrome/Edge 里打开、不要用 Answra 内置浮窗**。用户总共点两次：「添加到 Chrome / 获取」和扩展弹窗里的 Local connection 开关。随后 AI 验证连接、用 bsk 命令操作真实浏览器。全程不出现 Docker、容器、PATH、daemon 等概念。同意按会话重新取得，纯 skill 不跨会话记录。
-- **Agent 行为**：skill 只在模型按需加载时进入上下文。默认浏览器任务仍用内置 `BrowserJS`；只有用户明确点名真实浏览器才走 browser-skill，两套能力不混用。
+- **Agent 行为**：skill 只在模型按需加载时进入上下文。桌面端默认浏览器任务用内置 `BrowserJS`，CLI 查公开资料用 `WebFetch`/`WebSearch`；涉及浏览器操作、登录态或交互的站点一律走 browser-skill，两套能力不混用。
 - **不触及**：不改内置浮窗浏览器实现，不新注册 Agent 工具，不引入新 npm/Rust 依赖，不把 bsk 二进制打进安装包。
 - **权限**：真实浏览器复用用户已登录 profile 的 Cookie/站点会话，AI 因此拥有该 profile 已登录网站的会话能力；每次会话首次启用必须明确告知并取得同意。
 
@@ -37,7 +37,7 @@
 3. **下载走国内镜像优先**：使用 BrowserSkill 官网公布的腾讯云 COS 地址（Windows x64 / macOS arm64+intel / Linux x64+arm64 / version.json），GitHub Release 仅作回退。避免用户网络访问 GitHub 失败。
 4. **AI 用绝对路径调用 bsk**：解压到 `%LOCALAPPDATA%\Answra\bsk`（Windows）或 `$HOME/.local/bin`（POSIX），Skills 指导模型记录绝对路径并在后续命令中使用，不要求用户改 PATH 或重启 agent。
 5. **扩展安装与 Local connection 是唯二需要用户动手的步骤**：浏览器不允许程序化安装 MV3 扩展，Local connection 也只能在扩展弹窗里点。AI 把商店详情页**直达链接**给用户，明确要求在自己的 Chrome/Edge 里打开（不要用 Answra 内置浮窗）；用户点「添加到浏览器」并打开 Local connection、等待 Connected。不静默要求配对链接，避免增加负担。
-6. **两套浏览器分工写死**：桌面端默认内置 `BrowserJS`，CLI 公开网页用 `WebFetch` / `WebSearch`；只有用户明确说「我的浏览器 / 已登录 / Chrome / Edge / 真实浏览器」才用 browser-skill。不靠模型猜测。
+6. **两套浏览器分工写死**：桌面端默认内置 `BrowserJS`，CLI 查公开资料用 `WebFetch` / `WebSearch`；要求「操作浏览器 / 打开网页 / 在网站里查看填写提交」或用「我的浏览器 / 已登录 / Chrome / Edge / 真实浏览器」才用 browser-skill。不靠模型猜测。
 7. **安全边界沿用上游**：先读后写、不可逆动作人工确认、`expect` 核对业务事实、效果不明即停并查 `ledger`、页面内容不可信、秘密最小化、借用标签页需确认、登录/验证码用 `request-help` 交还人工；下载后按 `version.json` 的 `sha256` 校验镜像（实测 Windows x64 镜像哈希与官方 `version.json` 清单一致），不匹配即停。
 
 ## 本轮质量审查修复（2026-11-30）
@@ -53,6 +53,32 @@
 - **Note 验证声明失真**：原写「verify 全绿」但当时工作区被他人 WIP 阻断；已按本轮实测重写「验证」小节，不把旧事实当现状。
 - **二次审查补充（同日）**：POSIX 安装脚本原为「打印 `version.json` 让模型肉眼比对 64 位哈希」且命令写成 `shasum`（Linux 通常没有），已改为按平台显式映射 key/镜像名、自动提取 SHA256、自动选择 `sha256sum`/`shasum` 并比对；实测五个平台 key 都能从真实清单提取出正确哈希。`SKILL.md` 残留的「CLI 停在内置浏览器」和本 Note 内部残留的「首次启用」措辞已同步；测试补上桌面 coding `CODING_POLICY` 白名单，并把本地链接检查从 SKILL.md 扩展到 skill 下全部 Markdown。
 
+## 实机暴露的路由失败与修正（2026-11-30 晚）
+
+**问题**：`pnpm dev:cli` 里用户说「你直接看浏览器，操作一下」，模型回答「我没有直接操作你浏览器的能力」，没有加载已经装好的 browser-skill。查本机 CLI 会话库确认模型思考里逐字引用了 skill 描述——发现、白名单、`<available_skills>` 注入都正常，是模型**主动选择不用**。
+
+**根因**：
+
+1. skill 描述写了「CLI 公开网页用 WebFetch/WebSearch，不走本 skill」，模型把招聘站点查询归类为公开网页任务，自我排除；用户原话又没说「已登录 Chrome/Edge」，触发条件没命中。
+2. 模型凭空假设「可能没有 bsk 环境、即使加载 skill 也不知道怎么操作」，没有先调用 `Skill` 工具读正文（正文里就是安装与连接指引）。
+3. 两个 coding policy 的 system prompt 又写了「需要最新或公开网页信息时用 WebSearch 搜索、WebFetch 抓取正文」，把路由进一步锁死。
+
+**决定**：工具的场景与用法只写在**工具描述**和 **skill 描述**里，system prompt 不再写任何工具名与用法。system prompt 只保留身份、通用工作原则和风格约束。
+
+**修正**：
+
+- `packages/skills/browser-skill/SKILL.md`：description 触发条件扩到「操作浏览器 / 打开网页 / 在网站里查看填写提交」，删掉 CLI 排除句，明确「本 skill 含 bsk 安装与连接指引，未安装时按指引安装，不要假设环境不存在而拒绝」；正文「何时用/何时不用」同步。
+- `apps/agent/src/core/tool/builtin/skill/tool.ts`：`Skill` 工具描述补上「匹配即加载、返回正文就是完整规程与环境准备步骤、不要先假设环境缺失就放弃」。
+- `apps/agent/src/core/tool/builtin/web/tool.ts`：`WebSearch` / `WebFetch` 描述补上「需要登录、点击或填写的站点用 Skill 加载 browser-skill」，把退路写在工具描述里而不是 system prompt。
+- `apps/agent/src/core/tool/builtin/runCommand/environment.ts`：补上「验证命令用 RunCommand、改文本用 Edit 而不是 shell 重定向」。
+- `apps/agent/src/coding/policy.ts`、`apps/agent/src/bots/coding/policy.ts`、`apps/agent/src/bots/general/profile.ts`：删掉全部工具名与用法指示，`BROWSER_CHAT_PROFILE` 只保留基础 system prompt，BrowserJS 用法完全由工具描述承载。
+- 新增 `toolGuidance.test.ts` 锁住「system prompt 不出现工具名」与「工具描述承载场景」，并给 `browserSkillBuiltin.test.ts` 补 skill 描述断言。
+
+**真实替代方案与舍弃理由**：
+
+- **在 system prompt 里加一句「用户要操作浏览器就加载 browser-skill」**：舍弃。system prompt 已经很长，且这类工具路由指示会随工具数量增长不断堆积；用户明确要求指示只放在工具/skill 描述里。
+- **只改 skill 描述、不动 WebFetch/WebSearch 的退路**：舍弃。模型看到的最后一句往往是「只访问公开页面」，不给替代路径就会直接拒绝。
+
 ## 曾考虑的替代方案
 
 - **照 opencode 接 desktop attach**：CLI 连桌面会话后解锁浏览器工具。复用现有链路，但浏览器仍是内置浮窗，不复用用户登录态，不满足本次诉求。
@@ -63,8 +89,8 @@
 ## 验收标准
 
 - 可观察结果：
-  - 对话里问普通网页任务，桌面端模型用 `BrowserJS`、CLI 用 `WebFetch` / `WebSearch`，都不提 bsk。
-  - 用户明确要求真实浏览器时，模型先说明登录态风险并征得同意，再自行安装并用绝对路径调用 bsk；用户点两次（添加扩展 + 打开 Local connection）。
+  - 对话里只想查公开资料时，桌面端模型用 `BrowserJS`、CLI 用 `WebFetch` / `WebSearch`，都不提 bsk。
+  - 用户要求「操作浏览器 / 在网站里做事」或明确要求真实浏览器时，模型先加载 browser-skill，说明登录态风险并征得同意，再自行安装并用绝对路径调用 bsk；用户点两次（添加扩展 + 打开 Local connection）。不可直接回答「没有浏览器能力」。
   - 全程不出现 Docker、容器、PATH 配置、daemon 管理等用户不可理解的概念。
   - 扩展未连接时明确停在引导步骤，不重复安装 CLI、不换另一套后端重试。
 - 自动化验证：
@@ -85,14 +111,16 @@
 - 不得在 skill 里声称有图片查看工具：`workspace.read` 拒绝 PNG，截图只能确认文件存在，不能说「看过图」。
 - 不得让 dev 模式跳过 `skills:prepare` 就宣称内置 skill 可用；`resources/skills` 是生成物，不是源码事实。
 - 两套浏览器能力不混用：guidance 改动必须同时检查 `bots/general/profile.ts`、`coding/policy.ts` 与 skill 的「何时用」段落。
+- system prompt 不放工具名或工具用法；新增工具的场景、步骤、退路只能写进该工具的 `description` 或对应 skill 描述/正文。用 `toolGuidance.test.ts` 防回退。
 
 ## 验证
 
 - 自动化（2026-11-30 质量审查修复后实测）：`pnpm.cmd notes:check` 全绿 `EXIT=0`；`pnpm.cmd --filter @answra/agent typecheck`（`EXIT=0`）、改动文件的 biome（`EXIT=0`）、skill 单测 4 例全通过。跳过 `lint` 后的其余门禁（`notes:hint`、`typecheck`、`db:check`、全包 `test`、`profiles:check`、`architecture:check`、`tokens:check`）一次跑通 `EXIT=0`，含全包测试通过。
 - `pnpm.cmd verify` 在本轮二次审查时**未全绿**：lint 阶段报 65 个错误，全部来自新注入的 `.agents/skills/lark-apps/creative-design/`（jsx/html 的 a11y / useTemplate 规则），与本 skill 无关；我的全部改动文件在 lint/format 报错列表中均为干净。此前一次 `verify` 曾 `EXIT=0`（agent 121 文件 / 926 例），但它是被外部 WIP 阻断前的旧事实，不作为当前状态。
-- `browserSkillBuiltin.test.ts` 4 例：证明 `browser-skill` 能被内置根目录扫到、四个 profile 的白名单都选中它、references 位于 skill 目录内，且 **skill 目录下全部 Markdown 的本地链接可解析**。
+- `browserSkillBuiltin.test.ts` 5 例：证明 `browser-skill` 能被内置根目录扫到、四个 profile 的白名单都选中它、描述覆盖「操作浏览器」且不含 CLI 排除句、references 位于 skill 目录内，且 **skill 目录下全部 Markdown 的本地链接可解析**。另有 `toolGuidance.test.ts` 2 例锁住「system prompt 不出现工具名、场景/用法只在工具描述里」。
 - 实测：COS 镜像 `bsk-windows-x64.zip` 的 SHA256 与官方 `version.json` 一致；`pnpm --filter @answra/desktop skills:prepare` 生成 `resources/skills/browser-skill/SKILL.md`，dev 注入链路通。
 - 实机验证待用户在 Windows 11 上执行（见「验收标准」）；文档层面的能力声明（如「没有图片查看工具」）只能靠人工审查，不由自动化测试保证。
+- 2026-11-30 晚修正后实测：相关 5 个测试文件 34 例全通过、`notes:check` 通过、改动文件 biome 通过。全包 `@answra/agent` typecheck 当轮被他人并行 WIP 的 `webExa.test.ts`（未使用的 `SEARCH_PROVIDERS`、未定义 `BING_HTML`）阻断，与本修正无关；修正前该文件 typecheck 曾通过。
 
 ## 风险
 
