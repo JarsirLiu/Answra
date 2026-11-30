@@ -78,12 +78,14 @@
 .setting-status--saved {
   color: var(--success);
 }
+/* 表单标签与输入是正文标签，取 --font-sm（与 .setting-row strong 同档）；
+   --font-xs 只留给状态/错误等次要说明，正文用 xs 会让表单比行标签小一档。 */
 .setting-field {
   display: grid;
   gap: 5px;
   padding: 8px 0;
   color: var(--ink-soft);
-  font-size: var(--font-xs);
+  font-size: var(--font-sm);
 }
 .setting-field input,
 .setting-field select {
@@ -168,14 +170,15 @@
   border-radius: 6px;
   color: var(--ink);
   background: var(--field);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--app-mono-font-family);
   font-size: var(--font-xs);
   word-break: break-all;
 }
 .setting-key-id {
   display: block;
   margin-top: var(--space-1);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--app-mono-font-family);
+  font-size: var(--font-xs);
 }
 
 /* 语音合成：供应商下拉。触发器与输入框同高；菜单覆盖在表单之上，选中态只抬起控件面。 */
@@ -241,7 +244,7 @@
 .setting-tts-vendor-option[aria-selected="true"] {
   background: var(--field-strong);
 }
-/* 语音识别：供应商下拉与语音合成同形；ASR 预设没有品牌图标。 */
+/* 语音识别：供应商下拉与语音合成同形，品牌图标也走同一份映射。 */
 .setting-asr-vendor {
   position: relative;
 }
@@ -283,6 +286,7 @@
   height: var(--menu-item-h);
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   padding: 0 var(--ctl-pad-x);
   border: 0;
   border-radius: var(--ctl-radius);
@@ -319,7 +323,8 @@
 .setting-link:hover {
   color: var(--ink);
 }
-.setting-tts-form {
+.setting-tts-form,
+.setting-asr-form {
   display: flex;
   flex-direction: column;
 }

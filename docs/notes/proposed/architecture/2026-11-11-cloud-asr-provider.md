@@ -255,6 +255,7 @@ packages/ui/src/asr/                 # 设置页分组
 - seam 解耦：`TranscriptionPump` 改为消费 `SegmentTranscriptionProvider`；新增 `interview/transcription/providerSource.ts` 按会话装配本地/云端；`InterviewRuntime.start()` 接受可选云端配置；`interview-start` 命令新增可选 `transcription` 字段。
 - 宿主接线：`@answra/config` 的 `asr` 段、`@answra/credentials` 的 `asr-api-key:` 前缀、desktop `AsrSettingsStore`/`AsrIpc`、`agentService.resolveTranscription` 按 provider 注入、preload bridge、`packages/ui/src/asr/` 与设置页分组；`AGENTS.md` 依赖图与包说明已同步。
 - UI 对齐（2026-11-30 用户纠正）：去掉「识别方式」本地/云端开关与描述性说明文字，设置页与「语音合成」同形——直接给带品牌图标的供应商下拉、模型 ID、API Key + 「获取 API Key」链接；未配置即本地，配置即 BYO 云端。原先 `font: inherit` 的说明文字会回落到浏览器默认 16px，直接删除而非改字号。品牌图标从 `tts/providerIcons.tsx` 抽为 `packages/ui/src/providerIcons.tsx`，TTS/ASR 共用同一份映射，避免 ASR 下拉缺图标。
+- 字体层级核对（2026-11-30）：设置页标题 `--font-md`（12px）、行标签与表单正文 `--font-sm`（11px）、状态/错误/数值 `--font-xs`（10px）、角标 `--font-2xs`（9.5px），全部走令牌，组件 CSS 不出现字号 px 字面量。表单正文原先误用 `--font-xs`，比行标签小一档，已改为 `--font-sm`；等宽文字统一到 `--app-mono-font-family`；ASR 下拉补上与 TTS 相同的图标间距。
 - 测试：ASR 包 4 文件 16 测试（WAV 头、multipart、Data URL、`api-key`/Bearer、错误映射、取消、registry fail-closed）、shared catalog 3 测试（每个预设的 `apiKeyUrl` 必须是 https、协议全覆盖、按 id 查表）、config 4 测试、UI 7 测试（`AsrProviderForm` 3 + `AsrSettingsGroup` 4，含「获取 API Key」直达厂商控制台、无本地/云端开关、自定义模式隐藏链接）；agent 全量 125 文件 958 测试通过，证明本地路径行为未变。
 
 未完成（决定本 Note 仍是提案）：
