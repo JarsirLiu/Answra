@@ -74,15 +74,21 @@ export {
 } from "./reconnect/remoteControllerConnection";
 export {
   type RemoteHostAttempt,
+  type RemoteHostAttemptContext,
   RemoteHostConnection,
   type RemoteHostConnectionOptions,
   type RemoteHostConnectionState,
 } from "./reconnect/remoteHostConnection";
 export {
   REMOTE_SIGNALING_JOIN_TIMEOUT_MS,
+  type RemoteSignalingConnection,
   type RemoteSignalingJoined,
   type RemoteSignalingSessionOptions,
   type RemoteSignalingState,
   type RemoteSignalingTimers,
 } from "./signaling/contracts";
+export {
+  type RemoteIceServerSelection,
+  selectRemoteIceServers,
+} from "./signaling/iceServers";
 export { RemoteSignalingSession } from "./signaling/remoteSignalingSession";

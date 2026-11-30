@@ -1,7 +1,7 @@
 import type { RemoteHostSession } from "../host/remoteHostSession";
 import type { Unsubscribe } from "../ports/subscription";
 import { RemoteOperationError } from "../protocol/errors";
-import type { RemoteSignalingTimers } from "../signaling/contracts";
+import type { RemoteSignalingConnection, RemoteSignalingTimers } from "../signaling/contracts";
 import type { RemoteSignalingSession } from "../signaling/remoteSignalingSession";
 import { isTerminalRemoteError, toRemoteUnreachable } from "./errors";
 import { RemoteReconnectPolicy } from "./policy";
@@ -20,9 +20,15 @@ export interface RemoteHostAttempt {
   close(): void;
 }
 
+/** 单次尝试所需的信令面与服务端下发的 STUN 配置；两者来自同一次 ticket。 */
+export interface RemoteHostAttemptContext {
+  readonly signaling: RemoteSignalingSession;
+  readonly iceServers: readonly string[];
+}
+
 export interface RemoteHostConnectionOptions {
-  createSignaling(): Promise<RemoteSignalingSession>;
-  createAttempt(signaling: RemoteSignalingSession): RemoteHostAttempt;
+  createSignaling(): Promise<RemoteSignalingConnection>;
+  createAttempt(context: RemoteHostAttemptContext): RemoteHostAttempt;
   timers: RemoteSignalingTimers;
   policy?: RemoteReconnectPolicy;
   onStatus?(line: string): void;
@@ -33,8 +39,8 @@ export interface RemoteHostConnectionOptions {
  * 不创建 WebSocket/WebRTC，不持有 Agent run；host 命令端口在重连间保持不变。
  */
 export class RemoteHostConnection {
-  private readonly createSignaling: () => Promise<RemoteSignalingSession>;
-  private readonly createAttempt: (signaling: RemoteSignalingSession) => RemoteHostAttempt;
+  private readonly createSignaling: () => Promise<RemoteSignalingConnection>;
+  private readonly createAttempt: (context: RemoteHostAttemptContext) => RemoteHostAttempt;
   private readonly timers: RemoteSignalingTimers;
   private readonly policy: RemoteReconnectPolicy;
   private readonly onStatus?: (line: string) => void;
@@ -45,6 +51,7 @@ export class RemoteHostConnection {
   private rejectDone: (error: unknown) => void = () => undefined;
   private currentState: RemoteHostConnectionState = "idle";
   private signaling?: RemoteSignalingSession;
+  private iceServers: readonly string[] = [];
   private signalingUnsubscribers: Unsubscribe[] = [];
   private active?: RemoteHostAttempt;
   private activeUnsubscribers: Unsubscribe[] = [];
@@ -112,9 +119,9 @@ export class RemoteHostConnection {
     if (this.closed || this.stopping || generation !== this.generation + 1) return;
     this.generation = generation;
     this.setState(initial ? "starting" : "reconnecting");
-    let signaling: RemoteSignalingSession;
+    let connection: RemoteSignalingConnection;
     try {
-      signaling = await this.createSignaling();
+      connection = await this.createSignaling();
     } catch (error) {
       if (generation !== this.generation || this.closed || this.stopping) return;
       this.lastError = error;
@@ -126,11 +133,13 @@ export class RemoteHostConnection {
       return;
     }
     if (this.closed || this.stopping || generation !== this.generation) {
-      signaling.close();
+      connection.session.close();
       return;
     }
 
-    this.signaling = signaling;
+    this.signaling = connection.session;
+    this.iceServers = connection.iceServers;
+    const signaling = this.signaling;
     this.attachSignaling(signaling, generation);
     this.policy.reset();
     this.setState("waiting");
@@ -164,7 +173,7 @@ export class RemoteHostConnection {
     const signaling = this.signaling;
     if (signaling === undefined) return;
     try {
-      const attempt = this.createAttempt(signaling);
+      const attempt = this.createAttempt({ signaling, iceServers: this.iceServers });
       this.active = attempt;
       this.attachAttempt(attempt, generation);
       this.setState("ready");
@@ -234,6 +243,7 @@ export class RemoteHostConnection {
   private closeSignaling(): void {
     const signaling = this.signaling;
     this.signaling = undefined;
+    this.iceServers = [];
     for (const unsubscribe of this.signalingUnsubscribers.splice(0)) unsubscribe();
     signaling?.close();
   }

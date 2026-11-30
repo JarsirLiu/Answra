@@ -18,6 +18,8 @@ import {
 
 const NOW = new Date("2026-11-21T00:00:00.000Z");
 const ROOM_ID = "room-1";
+const FIRST_ICE_SERVERS = ["stun:first.test:3478"] as const;
+const SECOND_ICE_SERVERS = ["stun:second.test:3478"] as const;
 
 interface ManualTimers {
   timers: RemoteSignalingTimers;
@@ -70,10 +72,12 @@ async function createHostConnection(timers: ManualTimers) {
   const hostKeys = createMemoryHostKeyStore([record]);
   const hostPort = createFakeHostCommandPort();
   const attempts: RemoteHostAttempt[] = [];
+  const receivedIceServers: Array<readonly string[]> = [];
   let signalingSessions = 0;
 
-  const createSignaling = async (): Promise<RemoteSignalingSession> => {
+  const createSignaling = async () => {
     signalingSessions += 1;
+    const iceServers = signalingSessions === 1 ? FIRST_ICE_SERVERS : SECOND_ICE_SERVERS;
     const signaling = new RemoteSignalingSession({
       channel: server.connect(),
       roomId: ROOM_ID,
@@ -82,14 +86,15 @@ async function createHostConnection(timers: ManualTimers) {
       timers: timers.timers,
     });
     await signaling.join();
-    return signaling;
+    return { session: signaling, iceServers, ignoredIceServers: 0 };
   };
 
   const connection = new RemoteHostConnection({
     timers: timers.timers,
     policy: policy(),
     createSignaling,
-    createAttempt(_signaling) {
+    createAttempt({ iceServers }) {
+      receivedIceServers.push(iceServers);
       const link = createFakeRemoteLinkPair();
       const session = new RemoteHostSession({
         host: hostPort,
@@ -115,6 +120,7 @@ async function createHostConnection(timers: ManualTimers) {
     connection,
     server,
     attempts,
+    receivedIceServers,
     signalingSessions: () => signalingSessions,
   };
 }
@@ -137,7 +143,8 @@ async function joinController(
 describe("remote host connection", () => {
   it("rejoins signaling after the channel closes and accepts a new controller", async () => {
     const timers = createManualTimers();
-    const { connection, server, attempts, signalingSessions } = await createHostConnection(timers);
+    const { connection, server, attempts, receivedIceServers, signalingSessions } =
+      await createHostConnection(timers);
 
     await connection.start();
     expect(connection.state()).toBe("waiting");
@@ -146,6 +153,7 @@ describe("remote host connection", () => {
     const controller = await joinController(server);
     await vi.waitFor(() => expect(connection.state()).toBe("ready"));
     expect(attempts).toHaveLength(1);
+    expect(receivedIceServers[0]).toEqual([...FIRST_ICE_SERVERS]);
 
     controller.close();
     await vi.waitFor(() => expect(connection.state()).toBe("waiting"));
@@ -161,6 +169,7 @@ describe("remote host connection", () => {
     const reconnectedController = await joinController(server);
     await vi.waitFor(() => expect(connection.state()).toBe("ready"));
     expect(attempts.length).toBeGreaterThanOrEqual(2);
+    expect(receivedIceServers.at(-1)).toEqual([...SECOND_ICE_SERVERS]);
 
     server.disconnectAll();
     await vi.waitFor(() => expect(connection.state()).toBe("interrupted"));

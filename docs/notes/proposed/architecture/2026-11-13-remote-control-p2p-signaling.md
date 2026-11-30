@@ -373,6 +373,56 @@ interface HostModelSettingsPort {
 - 不把 `AgentCommand`/`AgentFrame` 直接暴露到公网。
 - 首版不承诺多 controller 同时写、不承诺 host 重启恢复、不承诺所有网络可 P2P。
 
+### 10. STUN 契约与连接层质量收口（2026-11-30 提案）
+
+**问题与落差**：上面第 8 节写了"WebRTC 的 STUN/ICE 连接""只允许 host/srflx/prflx candidate"，但代码里 `NodeWebRtcLink` 的 `iceServers` 默认空数组，CLI 与桌面两处 `createLink` 都不传，底层 `node-datachannel` 也没有内嵌默认 STUN。实际只收集 host candidate，跨 NAT 连通全靠两端恰好有 IPv6 或宽松 NAT。同轮质量评审还发现一个实测复现的连接层缺陷和若干状态归属问题。
+
+**决定 1：STUN 由服务端下发，客户端不写死地址。** 服务器已经存在，账户登录已经走它；只在一次性信令 ticket 响应里加可选 `iceServers` 字段，服务端改这一处即可。契约放在 `packages/shared/src/schema/remote/service.ts`：
+
+- `iceServers` 是 `string[]`，ticket 层只做结构校验；每项用 `isRemoteStunUrl`（`remoteStunUrlSchema` 的唯一判定）过滤，**只消费 `stun:`**，`turn:` 与畸形地址被丢弃，relay 不会进入 `RtcConfig`。原因见第 11 节：语义错误不能让整张 ticket 失败。
+- 字段可选以保持对未改版的服务端兼容；缺失即空数组，行为与今天一致，不静默编造默认值。
+- 数据流向固定为：ticket → `RemoteSignalingConnection`（`@answra/remote`，携带 `session` 与 `iceServers`）→ `RemoteHostConnection` → `createAttempt` → `RemoteLinkFactory` → `NodeWebRtcLink` → `RtcConfig.iceServers`。每一跳都有显式来源与单一 writer，不在链路里推演配置。
+- 两端都要配：WebRTC 候选收集是双方行为。移动端将来接 `react-native-webrtc` 时从同一契约取 `iceServers`，不另起常量；桌面与 CLI 的 host 是首版消费者。
+- **不自托管 STUN，不给 AnswraSite 开任何新端口**：客户端直接连公共/第三方 STUN，服务端只在既有 HTTPS ticket 响应里多吐一个字符串字段，攻击面与今天相同。自建开放 STUN 会引入公网 UDP 入口、DDoS 反射/放大风险和运维负担，收益不足以抵消。
+- **选型证据（2026-11-30）**：本机对候选地址发 RFC 8489 Binding 请求，开梯子与关梯子各三轮，共六轮——`stun.l.google.com:19302`、`global.stun.twilio.com:3478`、`stun.chat.bilibili.com:3478`、`stun.hitv.com:3478` 六轮全通；`stun.cloudflare.com:3478` 五轮通、关梯子后有一次超时；`stun.miwifi.com:3478` 开梯子三轮全超时、关梯子后两轮通一轮超时（不稳定）；`stun.qq.com:3478` 六轮全超时，不作为候选。说明单靠一个地址不可靠，梯子开关也会改变结果。公开条款上 Cloudflare 明确 "free and unlimited"、Twilio 标为 free，Google 长期使用但无面向第三方的条款；社区公共列表里大量条目已失效（一次探测 269 条中仅 79 条应答）。因此服务端下发**多个不同运营商的地址**（契约是数组），不依赖单一地址、不依赖社区列表，也不把小众/实测不稳的地址放进默认列表。
+- 仍然**不配置 TURN、不做服务器 relay**；P2P 建不起来显式 `remote-unreachable`。
+
+**决定 2：连接层质量收口（与 STUN 同轮评审，分笔实施）。**
+
+- **P0（已实测复现）**：`RemoteHostSession.close()` 先置 `closed = true` 再调 `cleanup()`，导致 `cleanup()` 里 `wasClosed` 恒为 true、`onClosed` 永不触发；controller 发 `close` 帧后 `RemoteHostConnection` 收不到通知。根因是同一状态两个 writer，修复为 `cleanup()` 单点置位并通知。
+- **P1**：`RemoteControllerSession.sendCommand` 的 pending 只靠响应或链路关闭收口，链路假死会永久悬挂；加可注入超时，`wait-queue` 等合法长命令单独预算。
+- **P2**：`lastUsedAt` 被解析、被移动端 `hostCatalog` 消费，却全仓无写入方——补 `HostKeyStore.touch()` 或删除该字段；`secretHash` 改恒定时间比较或说明为何不需要；`remoteSignalingSession.ts`（482 行）已有规模例外注释，加能力前先拆 listener fanout；`RemoteControllerConnection`/`RemoteControllerSession` 目前只有测试与移动端骨架类型引用，移动端接真实链路必须复用，禁止另起重连与错误码。
+
+**实施状态**：客户端契约、接线与降级（见第 11 节）本轮落地；服务端下发字段待服务端改版。该 Note 保持提案状态直到服务端接入并实机验证。
+
+### 11. STUN 不稳定时的降级方案（2026-11-30 提案）
+
+**问题**：STUN 不可靠有两个失败面，处理方式必须分开。
+
+1. **STUN 服务不可达/超时**：实测在 `NodeWebRtcLink` 注入 `iceServers: ["stun:127.0.0.1:9"]` 后，两端仍通过 host candidate 打开 DataChannel。WebRTC 层天然降级，不需要额外代码。
+2. **服务端下发的 `iceServers` 语义非法**（含 `turn:`、畸形 URL、超长数组）：改动前 `remoteSignalingTicketSchema.safeParse` 会让整张 ticket 失败，`requestRemoteSignalingTicket` 抛 `invalid-frame`，`startRemoteHost` 在 initial 阶段 `fail()` 直接终止 host。**这是必须修的**：STUN 是增强项，不能成为连接前置条件。
+
+**核心原则**：STUN 是 best-effort 的传输提示。任何 STUN 相关失败都不得阻止信令加入、P2P 尝试或重连；最差降级到"只有 host candidate"，行为与加 STUN 之前完全一致。不终止、不静默编造地址、不进 TURN。
+
+**方案**：
+
+- **契约层（`@answra/shared/schema`）**：把 ticket 的 `iceServers` 降为纯结构校验 `z.array(z.string()).optional()`——任何数组内容都不让 ticket 失败。保留 `remoteStunUrlSchema` / `isRemoteStunUrl` 作为"合法 STUN URL"的唯一定义，另加 `REMOTE_ICE_SERVERS_MAX` 上限。
+- **过滤函数 `selectRemoteIceServers(raw)`**：属于 `@answra/remote` 的纯函数（`src/signaling/iceServers.ts`），逐项用 `isRemoteStunUrl` 过滤、去重、截断到上限，返回 `{ iceServers, ignored }`。`turn:`、畸形项、重复项、超长部分被丢弃并计数，不静默吞掉。
+- **获取层（`connectRemoteSignaling`）**：调用过滤函数，把结果放进 `RemoteSignalingConnection`；新增 `ignoredIceServers: number`，让"被丢弃"成为可见事实而非隐藏行为。
+- **组合根（`startRemoteHost`）**：在 `createSignaling` 里若 `ignored > 0`，通过既有 `onStatus` 输出一行非错误提示；**不调用 `fail()`、不抛错**，连接继续。
+- **链路层（`NodeWebRtcLink`）**：`iceServers` 允许空数组；空即只收 host candidate。STUN 超时只是不产出 srflx，不影响 ICE 完成。STUN 失败**不计入重连预算**——`RemoteReconnectPolicy` 只由信令/P2P 真正断连触发。
+- **重连**：每个 generation 重新请求 ticket 并重新过滤；`closeSignaling()` 清零旧值，不缓存上一代地址。服务端改/撤 STUN 配置，下次重连自动生效，无需重启 host。
+- **显式不做**：不内置客户端默认 STUN 地址（避免写死第三方、避免"服务端没下发就偷偷用 Google"）；不把 STUN 失败上报为 `remote-unreachable`（那个错误只留给真正的 P2P 建连失败）；不用 TURN/relay 兜底。
+
+**验收标准补充**：
+
+- ticket 含 `turn:` / 畸形 URL / 超长数组 → ticket 仍成功、`ignoredIceServers > 0`、传给 `RtcConfig` 的只有合法 STUN 地址，host 不停。
+- 唯一 STUN 地址不可达 → loopback DataChannel 仍 `open`（已实测）；不进入重连退避。
+- ticket 缺 `iceServers` → 空数组，行为等同加 STUN 之前。
+- 重连后 `iceServers` 按新 ticket 更新，旧代际地址不残留。
+
+**实施状态（2026-11-30）**：客户端降级已落地——ticket 结构校验、`selectRemoteIceServers` 过滤、`ignoredIceServers` 可见计数、`startRemoteHost` 非错误提示与对应回归测试；服务端 `iceServers` 字段与真实跨网 P2P 仍未验证，故保持提案。
+
 ## 模块边界
 
 - `packages/shared/src/schema/remote/`：只放跨端 schema、稳定错误码、信令帧和无 secret 的 `RemoteModelSettingsView`；不放访问密钥校验流程、重连状态机、WebRTC 或 host 实现。
@@ -447,6 +497,14 @@ interface HostModelSettingsPort {
 - **现在就建 `packages/remote-node`：** 舍弃。首版只有 CLI 一个 Node 消费者；等桌面也真实需要同一 WebRTC/信令适配时再上提，避免为不存在的第二消费者预建平台包。
 - **先做服务端历史再谈 P2P：** 舍弃。会先制造带宽和内容托管问题，且掩盖 NAT 可达性；P2P 验证必须先做。
 - **完全无鉴权、只靠 session ID：** 舍弃。远程可执行 shell/edit，链接泄露即远程 RCE；至少需要高熵访问密钥、host 显式开启和撤销。key-only 不等于无鉴权。
+- **STUN 地址写死在客户端常量里：** 舍弃。服务器已经存在且账户已走它，地址应由 ticket 下发；写死会逼用户发版换地址，且把单一第三方（如 Google，大陆不可达）变成事实标准。
+- **在 AnswraSite 或本地自托管 STUN（开 UDP 3478）：** 舍弃。会给服务端新增公网 UDP 入口；开放 STUN 是经典 DDoS 反射/放大向量，还要承担运维与封禁处置。用公共/第三方 STUN 即可，客户端直连，服务端零新增监听。
+- **让 `turn:` 把整张 ticket 判为非法：** 舍弃。实测这会让 host 在 initial `fail()` 直接终止，等于把增强项变成连接前置条件；改为在适配层丢弃非法项并计入 `ignoredIceServers`，relay 同样进不了 `RtcConfig`。
+- **把 `iceServers` 挂在 `RemoteSignalingSession` 上作为隐藏配置：** 舍弃。信令状态机不该知道传输配置；改为 `RemoteSignalingConnection` 显式携带 `session` 与 `iceServers`，由连接协调器按 generation 写入并传给 attempt/link。
+- **靠对端退出房间的 `peer-left` 兜底，不修 P0 的 `onClosed`：** 舍弃。本地资源释放不应依赖对端时序；已实测 `close` 帧后 `onClosed` 确实为 0。
+- **非法 `iceServers` 让整张 ticket 失败（改动前行为）：** 舍弃。实测会让 host 在 initial `fail()` 终止，把增强项变成前置条件；改为适配层过滤并计数。
+- **客户端写死公共 STUN 做兜底：** 舍弃。会让"服务端下发"失去意义，换地址要发版，且把第三方地址变成事实标准；最差降级到 host candidate 即可。
+- **STUN 失败进入重连退避：** 舍弃。STUN 不通时 P2P 仍可能成功，重连预算必须留给真正的信令/链路断连。
 
 ## 验收标准
 
@@ -478,6 +536,9 @@ interface HostModelSettingsPort {
   - `apps/desktop`：`AgentService` host 适配与 main 侧 peer 生命周期；renderer 不接触 peer。
   - 架构检查：远程代码无 `createServer(` / `.listen(`；`packages/remote` 只 import `@answra/shared`；`apps/cli/src/tui` 不 import `@answra/remote`；renderer 不 import `@answra/remote`。
   - `pnpm verify` 全绿。
+   - STUN 契约：`remoteSignalingTicketSchema` 对 `iceServers` 只做结构校验（缺字段兼容，`turn:`/畸形项不拒绝整张 ticket）；`selectRemoteIceServers` 只放行合法 `stun:`、去重并限长；`connectRemoteSignaling` 把 ticket 的 `iceServers` 与 `ignoredIceServers` 交给 `RemoteSignalingConnection`；`RemoteHostConnection` 按 generation 传给 `createAttempt`；`NodeWebRtcLink` 注入的 `createPeerConnection` 收到同一份非空列表。
+   - 连接层回归：controller 发 `close` 帧后 host `onClosed` 被调用（P0）；`sendCommand` 超时后 pending 以稳定错误码收口（P1）。
+   - 降级回归：`turn:`/畸形/超长 `iceServers` 不使 ticket 失败且被计数丢弃；唯一 STUN 不可达时 DataChannel 仍 open；重连按新 ticket 更新地址且旧值清零。
 - 需要的实机验证：
   - 家庭 NAT + 公司网络：UDP 可用时 P2P 直连；UDP 被封/对称 NAT 时记录为 `remote-unreachable`，确认没有任何 TURN 或 relay 流量。
   - Windows 家里 CLI 休眠/唤醒、断网重连、host 重启后会话丢失行为。

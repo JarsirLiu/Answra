@@ -76,8 +76,10 @@ export {
   remoteSendResultSchema,
 } from "./results";
 export {
+  isRemoteStunUrl,
   REMOTE_DATA_CHANNEL_LABEL,
   REMOTE_DATA_CHANNEL_PROTOCOL,
+  REMOTE_ICE_SERVERS_MAX,
   REMOTE_SERVICE_BASE_URL,
   REMOTE_SIGNALING_MAX_FRAME_BYTES,
   REMOTE_SIGNALING_PATH,
@@ -85,7 +87,9 @@ export {
   REMOTE_SIGNALING_TICKET_PATH,
   REMOTE_SIGNALING_TICKET_TTL_SECONDS,
   type RemoteSignalingTicket,
+  type RemoteStunUrl,
   remoteSignalingTicketSchema,
+  remoteStunUrlSchema,
 } from "./service";
 export {
   type RemoteIceCandidate,

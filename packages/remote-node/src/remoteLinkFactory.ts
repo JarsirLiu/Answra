@@ -15,6 +15,8 @@ export interface RemoteSignalingFacade {
 export interface CreateRemoteLinkOptions {
   role: RemoteRole;
   signaling: RemoteSignalingFacade;
+  /** 服务端通过 ticket 下发的 STUN 地址；由连接协调器按代际传入，不自行缓存。 */
+  iceServers: readonly string[];
 }
 
 export type RemoteLinkFactory = (options: CreateRemoteLinkOptions) => RemoteLink;

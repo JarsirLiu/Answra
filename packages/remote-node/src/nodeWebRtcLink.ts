@@ -24,7 +24,8 @@ const DEFAULT_PEER_NAME = "answra-remote";
 export interface NodeWebRtcLinkOptions {
   role: RemoteRole;
   signaling: RemoteSignalingFacade;
-  iceServers?: readonly string[];
+  /** 必填：由 ticket 下发并由连接协调器传入；不在此处编造默认地址。 */
+  iceServers: readonly string[];
   peerName?: string;
   createPeerConnection?: (peerName: string, config: RtcConfig) => PeerConnection;
 }
@@ -47,7 +48,7 @@ export class NodeWebRtcLink implements RemoteLink {
   constructor({
     role,
     signaling,
-    iceServers = [],
+    iceServers,
     peerName = DEFAULT_PEER_NAME,
     createPeerConnection = (name, config) => new nodeDataChannel.PeerConnection(name, config),
   }: NodeWebRtcLinkOptions) {

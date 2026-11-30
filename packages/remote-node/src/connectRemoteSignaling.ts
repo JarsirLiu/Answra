@@ -1,5 +1,10 @@
 /** 组合 ticket、WebSocket 与信令房间状态机；host/controller 只拿到已 join 的会话。 */
-import { RemoteSignalingSession, type RemoteSignalingTimers } from "@answra/remote";
+import {
+  type RemoteSignalingConnection,
+  RemoteSignalingSession,
+  type RemoteSignalingTimers,
+  selectRemoteIceServers,
+} from "@answra/remote";
 import type { RemoteRole } from "@answra/shared/schema";
 import type { RemoteSignalingService } from "./remoteSignalingService";
 
@@ -19,7 +24,7 @@ export async function connectRemoteSignaling({
   roomId,
   peerId,
   joinTimeoutMs,
-}: ConnectRemoteSignalingOptions): Promise<RemoteSignalingSession> {
+}: ConnectRemoteSignalingOptions): Promise<RemoteSignalingConnection> {
   const ticket = await service.requestTicket();
   const channel = service.openChannel(ticket.ticket);
   const session = new RemoteSignalingSession({
@@ -33,7 +38,8 @@ export async function connectRemoteSignaling({
 
   try {
     await session.join();
-    return session;
+    const { iceServers, ignored } = selectRemoteIceServers(ticket.iceServers);
+    return { session, iceServers, ignoredIceServers: ignored };
   } catch (error) {
     session.close();
     throw error;

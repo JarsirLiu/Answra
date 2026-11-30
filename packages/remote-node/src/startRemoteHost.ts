@@ -41,16 +41,23 @@ export async function startRemoteHost({
   const connection = new RemoteHostConnection({
     timers: runtime.timers,
     onStatus,
-    createSignaling: () =>
-      connectRemoteSignaling({
+    createSignaling: async () => {
+      const signalingConnection = await connectRemoteSignaling({
         service: runtime.signaling,
         timers: runtime.timers,
         role: "host",
         roomId,
         peerId: hostId,
-      }),
-    createAttempt(signaling) {
-      const link = runtime.createLink({ role: "host", signaling });
+      });
+      if (signalingConnection.ignoredIceServers > 0) {
+        onStatus?.(
+          `已忽略 ${signalingConnection.ignoredIceServers} 条不可用的 STUN 地址；连接继续。`,
+        );
+      }
+      return signalingConnection;
+    },
+    createAttempt({ signaling, iceServers }) {
+      const link = runtime.createLink({ role: "host", signaling, iceServers });
       const session = new RemoteHostSession({
         host,
         link,
