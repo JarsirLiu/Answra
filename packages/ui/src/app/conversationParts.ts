@@ -121,7 +121,12 @@ export function applyConversationPartEvent(
       return upsertPart(
         parts,
         event.result.success
-          ? { ...current, state: "completed", output: event.result.output }
+          ? {
+              ...current,
+              state: "completed",
+              output: event.result.output,
+              ...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
+            }
           : { ...current, state: "failed", errorText: event.result.errorText },
       );
     }

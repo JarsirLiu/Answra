@@ -24,7 +24,7 @@ CLI coding 领域只授权 `workspace.read`、`workspace.grep`、`workspace.edit
   - `apps/agent/test/coding/agent.test.ts`（扩展 coding 工具集断言）
   - `packages/ui/test/toolPresentation.test.ts`、`apps/cli/test/presentation/toolLine.test.ts`（扩展）
 - UI/进程/协议/持久化表面：
-  - 不新增 IPC 频道、不改 worker 线协议、不改 `packages/shared/src/schema/`；复用既有 `tool-execution-started` / `tool-execution-finished` 事件。
+  - 不新增 IPC 频道、不改 worker 线协议；复用既有 `tool-execution-started` / `tool-execution-finished` 事件。2026-11-30 起 `packages/shared/src/schema/conversation.ts` 的工具 part 增加可选 `durationMs`，只承载该事件已有的耗时，旧会话缺字段时降级显示。
   - 不新增环境变量、不读写 `config.json`、不访问 keychain、不落盘。
   - 不引入新依赖：HTML 文本化是约 100 行的纯函数，不引入 cheerio/htmlparser2。
 - 相关 Note：
@@ -87,7 +87,7 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 
 - 桌面端 `WebSearch` 使用只读搜索框外观：整行是一条带放大镜、关键词与结果数的字段（`ToolCallCard` 的 `search` variant），展开后按条列出标题、链接与摘要。URL 只作为文本展示，不渲染 `<a>`，避免在 Electron 渲染进程里直接导航；点击行为仍是展开/收起。
 - 不把搜索框做成可编辑输入：工具调用由 Agent 发起，可编辑框会暗示「输入即可重新搜索」，而重跑搜索需要新的会话动作和 IPC，超出本 Note 范围。
-- TUI 沿用 `Label(target)` 格式，但把名词从 Grep 的 `pattern` 改为 `query`（`ToolPresentation.searchTerm`）：`Search(query: "node.js")`；结果行仍是 `N results`。Grep 的 `pattern:` 文案不变，避免为对齐参考实现而改动既有工具行。
+- TUI 沿用 `Label(target)` 格式，但把名词从 Grep 的 `pattern` 改为 `query`（`ToolPresentation.searchTerm`）：最初是 `Search(query: "node.js")`，2026-11-30 起改为 `Web Search("node.js")` 以对齐参考实现的工具名；结果行改为 `Did 1 search in 842ms`，耗时来自事件，缺失时不显示。Grep 的 `pattern:` 文案不变，避免为对齐参考实现而改动既有工具行。
 - 解析失败时（Bing 改版或输出被截断）回退为原样文本面板，不猜结构、不生成假链接。
 
 ## 影响表面
@@ -95,6 +95,7 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 - 用户行为：CLI coding 在需要最新公开信息时可以自己搜索并抓取正文；不需要配任何 Key。其他领域行为不变。
 - 工具集：`registry.list()` 多两个条目；只有授权它们的 Agent 才会把工具 schema 发给模型。模型 step 上限仍是原来的 `createToolStepLimit()`。
 - UI/CLI：`WebSearch` 在桌面端渲染为搜索框并展开结果列表，在 TUI 渲染为 `Search(query: …)`；`WebFetch` 保持普通工具行。页面正文不进入摘要行。
+- 后续更新（2026-11-30）：CLI 的 `WebSearch` / `WebFetch` 与桌面 `WebFetch` 按 Claude Code 的信息结构重做。`WebFetch` 工具输出新增结构化元数据（`status` / `statusText` / `bytes` / `text`），`formatModelContent` 仍生成原来的 `抓取 <url>：\n<body>`，模型可见文本逐字不变。CLI 变为 `Fetch(url)` → `Fetching…` → `Received 12.3KB (200 OK)`，`Web Search("query")` → `Searching: query` → `Did 1 search in 842ms`；正文默认折叠，按 Ctrl+O 展开。桌面新增 `WebFetch` 卡片（URL + HTTP 结果 + 展开正文），`WebSearch` 搜索框仍按本 Note 保留。联网工具使用独立的 `web` 折叠类别（action 仍是 `fetch` / `search`），不进入本地 Grep/Read 的 `search` / `read` / `list` 折叠组；多次 WebFetch / WebSearch 逐条显示，不会出现 `Searched N patterns`，与参考实现一致。`Searched N patterns` 只属于 Grep/Glob/Read/Bash 的读取搜索折叠组，不是联网工具文案；`bytes` 文案保持现状，不改成 `chars`。
 - 网络：Agent 进程首次具备出站 HTTP 能力，仅由这两个工具触发；不经过 desktop，不做反向 RPC。
 
 ## 模块边界
@@ -126,6 +127,6 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 
 - `pnpm --filter @answra/agent typecheck`、`pnpm --filter @answra/ui typecheck`、`pnpm --filter @answra/cli typecheck` 通过。
 - `apps/agent`：`web.test.ts` + `builtinTools.test.ts` 共 25 个测试通过；`coding/agent.test.ts` 的工具集断言同步更新后，全包 855 个测试通过。
-- `packages/ui`：`toolPresentation.test.ts` 18 个测试通过，`toolCallRenderers.test.tsx` 覆盖搜索框、空结果与原样回退，全包 403 个通过；`apps/cli`：`toolLine.test.ts` 4 个通过，全包 414 个通过。
+- `packages/ui`：`toolPresentation.test.ts` 覆盖 WebFetch 元数据结果行与 WebSearch 耗时，`toolCallRenderers.test.tsx` 覆盖搜索框、WebFetch 卡片折叠展开、空结果与原样回退，全包 458 个通过；`apps/cli`：`toolLine.test.ts` 与 `tui.toolPresentation.test.tsx` 覆盖 `Fetch(url)` / `Received … (200 OK) (ctrl+o to expand)` / `Web Search("query")` / `Did 1 search in 842ms` / `Searching: query` / `Fetching…`，全包 421 个通过。`apps/agent` 全包 922 个通过，其中 `web.test.ts` 另断言模型文本不变、结构化元数据为真值。
 - 实机连通性：在用户机器上直接 `fetch` Bing 结果页返回 200，结果块结构稳定；Tavily 免密模式返回 `daily_cap_reached`，DuckDuckGo / Wikipedia / Google 超时。
 - 端到端冒烟：用真实 `createWebTools()` 调 `WebSearch` 得到 3 条带链接与摘要的结果；随后 `WebFetch` 抓取其中链接，对反爬站点正确返回 403 失败，`example.com` / `nodejs.org` / `bing.com` 返回可读正文并按 `max_chars` 截断。

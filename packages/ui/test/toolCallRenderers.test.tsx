@@ -4,6 +4,7 @@ import { EditToolCall } from "../src/components/tool-call/renderers/edit";
 import { GrepToolCall } from "../src/components/tool-call/renderers/grep";
 import { ReadToolCall } from "../src/components/tool-call/renderers/read";
 import { RunCommandToolCall } from "../src/components/tool-call/renderers/runCommand";
+import { WebFetchToolCall } from "../src/components/tool-call/renderers/webFetch";
 import { WebSearchToolCall } from "../src/components/tool-call/renderers/webSearch";
 import { resolveToolCallRenderer } from "../src/components/tool-call/resolveToolCallRenderer";
 import { ToolCallFallback } from "../src/components/tool-call/ToolCallFallback";
@@ -600,6 +601,39 @@ describe("tool call renderers", () => {
       .join("\n");
     expect(details).toContain('"target": "prod"');
     expect(details).toContain('"ok": true');
+  });
+
+  it("maps the WebFetch tool name to its own renderer", () => {
+    expect(resolveToolCallRenderer("WebFetch")).toBe(WebFetchToolCall);
+  });
+
+  it("renders WebFetch with URL, HTTP result, and body behind an expand", () => {
+    const { container } = render(
+      <WebFetchToolCall
+        part={toolPart(
+          "WebFetch",
+          { url: "https://example.com/docs/page" },
+          {
+            url: "https://example.com/docs/page",
+            text: "hello from page",
+            bytes: 12_600,
+            status: 200,
+            statusText: "OK",
+            responseTruncated: false,
+            textTruncated: false,
+            empty: false,
+          },
+        )}
+      />,
+    );
+
+    expect(screen.getByText("https://example.com/docs/page")).toBeInTheDocument();
+    expect(screen.getByText("Received 12.3KB (200 OK)")).toBeInTheDocument();
+    expect(screen.queryByText("hello from page")).toBeNull();
+
+    expand(/抓取网页/);
+    expect(screen.getByText("hello from page")).toBeInTheDocument();
+    expect(container.querySelectorAll("pre")).toHaveLength(1);
   });
 
   it("maps the WebSearch tool name to its search-box renderer", () => {

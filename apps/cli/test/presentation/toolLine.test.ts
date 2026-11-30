@@ -7,7 +7,7 @@ describe("tool lines", () => {
     expect(toolLabel("workspace.read")).toBe("Read");
     expect(toolLabel("Read")).toBe("Read");
     expect(toolLabel("workspace.grep")).toBe("Search");
-    expect(toolLabel("web.search")).toBe("Search");
+    expect(toolLabel("web.search")).toBe("Web Search");
     expect(toolLabel("WebFetch")).toBe("Fetch");
     expect(toolLabel("custom.tool")).toBe("custom.tool");
   });
@@ -30,7 +30,16 @@ describe("tool lines", () => {
         toolName: "WebSearch",
         input: { query: "node.js" },
       }),
-    ).toBe('Search(query: "node.js")');
+    ).toBe('Web Search("node.js")');
+  });
+
+  it("summarizes web fetch with the full URL", () => {
+    expect(
+      toolStartLine({
+        toolName: "web.fetch",
+        input: { url: "https://example.com/docs/page" },
+      }),
+    ).toBe("Fetch(https://example.com/docs/page)");
   });
 
   it("summarizes read and run-command inputs", () => {

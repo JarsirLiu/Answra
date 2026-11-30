@@ -38,6 +38,8 @@ const toolPartSchema = z.strictObject({
   inputText: z.string().optional(),
   output: z.unknown().optional(),
   errorText: z.string().optional(),
+  /** 工具执行耗时；来自 tool-execution-finished 或 tool-result 条目，旧会话可能没有。 */
+  durationMs: z.number().nonnegative().optional(),
 });
 export const conversationMessagePartSchema = z.discriminatedUnion("kind", [
   textPartSchema,

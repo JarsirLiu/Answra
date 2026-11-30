@@ -33,6 +33,10 @@ export interface WebTextResponse {
   readonly contentType: string;
   readonly finalUrl: string;
   readonly truncated: boolean;
+  /** 原始响应体字节数与 HTTP 状态，供 UI 展示；不进入模型文本。 */
+  readonly bytes: number;
+  readonly status: number;
+  readonly statusText: string;
 }
 
 function v4(a: number, b: number, c: number, d: number): number {
@@ -216,6 +220,9 @@ export async function fetchWebText(
         contentType,
         finalUrl: current.toString(),
         truncated: body.truncated,
+        bytes: new TextEncoder().encode(body.text).byteLength,
+        status: response.status,
+        statusText: response.statusText,
       };
     }
   } catch (error) {

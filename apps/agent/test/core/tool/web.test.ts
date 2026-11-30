@@ -6,7 +6,9 @@ import {
   createWebTools,
   WEB_FETCH_MAX_CHARS,
   WEB_URL_MAX_CHARS,
+  type WebFetchOutput,
 } from "../../../src/core/tool/builtin/web/tool";
+import type { ToolHandlerFailure } from "../../../src/core/tool/contracts";
 import { executeToolCall } from "../../../src/core/tool/executor/executeToolCall";
 import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "../../../src/core/tool/names";
 
@@ -27,8 +29,12 @@ function context(signal: AbortSignal = new AbortController().signal): ToolContex
   };
 }
 
-function htmlResponse(body: string, status = 200): Response {
-  return new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8" } });
+function htmlResponse(body: string, status = 200, statusText = "OK"): Response {
+  return new Response(body, {
+    status,
+    statusText,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
 }
 
 function fakeFetch(handler: (url: URL) => Response | Promise<Response>): typeof fetch {
@@ -37,6 +43,11 @@ function fakeFetch(handler: (url: URL) => Response | Promise<Response>): typeof 
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     return handler(new URL(raw));
   }) as typeof fetch;
+}
+
+function fetchOutput(value: WebFetchOutput | ToolHandlerFailure): WebFetchOutput {
+  if ("text" in value) return value;
+  throw new Error("expected WebFetch output");
 }
 
 describe("web tools", () => {
@@ -83,12 +94,15 @@ describe("web tools", () => {
       ),
     });
 
-    const result = await webFetch.handler({ url: "https://example.com/page" }, context());
+    const result = fetchOutput(
+      await webFetch.handler({ url: "https://example.com/page" }, context()),
+    );
 
-    expect(result).toContain("Hello & 世界");
-    expect(result).toContain("One line\nTwo");
-    expect(result).not.toContain("alert(1)");
-    expect(result).not.toContain("color:red");
+    expect(result.text).toContain("Hello & 世界");
+    expect(result.text).toContain("One line\nTwo");
+    expect(result.text).not.toContain("alert(1)");
+    expect(result.text).not.toContain("color:red");
+    expect(result).toMatchObject({ status: 200, statusText: "OK", bytes: expect.any(Number) });
   });
 
   it("bounds extracted text with max_chars", async () => {
@@ -99,9 +113,26 @@ describe("web tools", () => {
       { url: "https://example.com", max_chars: 1200 },
       context(),
     );
-    const text = typeof result === "string" ? result : "";
-    expect(text).toContain("[内容已截断]");
-    expect(text.length).toBeLessThan(1500);
+    const output = fetchOutput(result);
+    expect(output.text).toContain("[内容已截断]");
+    expect(output.text.length).toBeLessThan(1500);
+    expect(output.textTruncated).toBe(true);
+  });
+
+  it("keeps the model-facing fetch text unchanged while exposing UI metadata", async () => {
+    const { webFetch } = createWebTools({
+      fetch: fakeFetch(() => htmlResponse("<p>hello</p>")),
+    });
+    const result = await executeToolCall(webFetch, { url: "https://example.com/page" }, context());
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.modelContent).toBe("抓取 https://example.com/page：\nhello");
+      expect(result.output).toMatchObject({
+        status: 200,
+        statusText: "OK",
+        bytes: expect.any(Number),
+      });
+    }
   });
 
   it("keeps multibyte page text inside the byte budget instead of failing the call", async () => {

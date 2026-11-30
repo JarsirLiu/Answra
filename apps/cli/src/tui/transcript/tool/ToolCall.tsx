@@ -30,6 +30,7 @@ export const ToolCall = memo(function ToolCall({
         output: part.output,
         errorText: part.errorText,
         title: part.title,
+        ...(part.durationMs === undefined ? {} : { durationMs: part.durationMs }),
       }),
     [part],
   );

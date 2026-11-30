@@ -66,9 +66,24 @@ export interface WebToolsOptions {
   readonly searchEndpoint?: string;
 }
 
+/**
+ * WebFetch 的模型文本仍由 formatModelContent 生成；元数据只通过 exposeOutput
+ * 进入 UI 事件，不把 HTTP 状态或字节数塞进模型可见内容。
+ */
+export interface WebFetchOutput {
+  readonly url: string;
+  readonly text: string;
+  readonly bytes: number;
+  readonly status: number;
+  readonly statusText: string;
+  readonly responseTruncated: boolean;
+  readonly textTruncated: boolean;
+  readonly empty: boolean;
+}
+
 export interface WebTools {
   readonly webSearch: ToolEntry<WebSearchInput, string>;
-  readonly webFetch: ToolEntry<WebFetchInput, string>;
+  readonly webFetch: ToolEntry<WebFetchInput, WebFetchOutput>;
 }
 
 /** 两个工具共用的运行期依赖；注入点只在 createWebTools。 */
@@ -211,21 +226,34 @@ async function executeWebFetch(
   input: WebFetchInput,
   context: ToolContext,
   runtime: WebRuntime,
-): Promise<string | ToolHandlerFailure> {
+): Promise<WebFetchOutput | ToolHandlerFailure> {
   try {
     const page = await fetchWebText(input.url.trim(), context, runtime.httpOptions);
     const text = /html/i.test(page.contentType)
       ? htmlToText(page.text)
       : normalizeText(decodeHtmlEntities(page.text));
-    if (text.length === 0) return `页面没有可提取的文本：${page.finalUrl}`;
     const maxChars = input.max_chars ?? WEB_FETCH_DEFAULT_MAX_CHARS;
-    const truncated = text.length > maxChars;
-    const body = truncated ? `${text.slice(0, maxChars)}\n[内容已截断]` : text;
-    const note = page.truncated ? "（响应过大，抓取时已截断）" : "";
-    return `抓取 ${page.finalUrl}${note}：\n${body}`;
+    const textTruncated = text.length > maxChars;
+    const body = textTruncated ? `${text.slice(0, maxChars)}\n[内容已截断]` : text;
+    return {
+      url: page.finalUrl,
+      text: text.length === 0 ? `页面没有可提取的文本：${page.finalUrl}` : body,
+      bytes: page.bytes,
+      status: page.status,
+      statusText: page.statusText,
+      responseTruncated: page.truncated,
+      textTruncated,
+      empty: text.length === 0,
+    };
   } catch (error) {
     return toHandlerFailure(error);
   }
+}
+
+function formatWebFetchModelContent(output: WebFetchOutput): string {
+  if (output.empty) return output.text;
+  const note = output.responseTruncated ? "（响应过大，抓取时已截断）" : "";
+  return `抓取 ${output.url}${note}：\n${output.text}`;
 }
 
 function createWebSearchTool(runtime: WebRuntime): ToolEntry<WebSearchInput, string> {
@@ -254,8 +282,8 @@ function createWebSearchTool(runtime: WebRuntime): ToolEntry<WebSearchInput, str
   });
 }
 
-function createWebFetchTool(runtime: WebRuntime): ToolEntry<WebFetchInput, string> {
-  return defineTool<WebFetchInput, string>({
+function createWebFetchTool(runtime: WebRuntime): ToolEntry<WebFetchInput, WebFetchOutput> {
+  return defineTool<WebFetchInput, WebFetchOutput>({
     id: WEB_FETCH_TOOL_ID,
     metadata: {
       name: WEB_FETCH_TOOL_NAME,
@@ -275,7 +303,7 @@ function createWebFetchTool(runtime: WebRuntime): ToolEntry<WebFetchInput, strin
     inputSchema: WEB_FETCH_INPUT_SCHEMA,
     validateInput: validateWebFetchInput,
     exposeOutput: true,
-    formatModelContent: (output) => output,
+    formatModelContent: formatWebFetchModelContent,
     handler: (input, context) => executeWebFetch(input, context, runtime),
   });
 }

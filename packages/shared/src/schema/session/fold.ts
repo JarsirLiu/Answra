@@ -173,6 +173,7 @@ function applyItem(draft: AssistantDraft, item: SessionItem): void {
         state: toolStateOf(payload.outcome),
         ...(payload.outcome === "output" ? { output: payload.output } : {}),
         ...(payload.outcome === "error" ? { errorText: payload.errorText } : {}),
+        ...(payload.durationMs === undefined ? {} : { durationMs: payload.durationMs }),
       };
       draft.resolvedToolCalls.add(payload.toolCallId);
       return;

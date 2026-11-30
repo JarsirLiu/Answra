@@ -8,6 +8,7 @@ import {
 const ACTION_LABELS: Readonly<Record<ToolAction, string>> = {
   read: "Read",
   search: "Search",
+  fetch: "Fetch",
   edit: "Update",
   create: "Create",
   write: "Write",
@@ -21,7 +22,7 @@ const CANONICAL_LABELS: Readonly<Record<CanonicalToolName, string>> = {
   Edit: "Update",
   RunCommand: "Bash",
   Skill: "Skill",
-  WebSearch: "Search",
+  WebSearch: "Web Search",
   WebFetch: "Fetch",
 };
 

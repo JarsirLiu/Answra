@@ -1,6 +1,6 @@
 /** Tool summary shared by the TUI and the non-TTY presenter. */
-import type { ToolPresentation } from "@answra/ui/tool-presentation";
-import { actionLabel } from "./toolLabels";
+import { canonicalToolName, type ToolPresentation } from "@answra/ui/tool-presentation";
+import { actionLabel, toolLabel } from "./toolLabels";
 
 export interface ToolSummary {
   readonly label: string;
@@ -18,7 +18,19 @@ export function summarizePresentation(presentation: ToolPresentation): ToolSumma
         target: joinPath(presentation.secondary, presentation.primary),
         ...(presentation.meta ? { extra: ` ${presentation.meta}` } : {}),
       };
+    case "fetch":
+      return {
+        label: actionLabel("fetch"),
+        target: presentation.primary,
+        ...(presentation.meta ? { extra: ` ${presentation.meta}` } : {}),
+      };
     case "search": {
+      if (canonicalToolName(presentation.toolName) === "WebSearch") {
+        return {
+          label: toolLabel("WebSearch"),
+          target: `"${presentation.primary}"`,
+        };
+      }
       const term = presentation.searchTerm ?? "pattern";
       const parts = [`${term}: "${presentation.primary}"`];
       if (presentation.secondary) parts.push(`path: "${presentation.secondary}"`);

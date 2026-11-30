@@ -443,35 +443,64 @@ describe("tool presentation", () => {
     ).toMatchObject({ action: "read", primary: "a.ts" });
   });
 
-  it("summarizes web tools without putting page content in the header", () => {
+  it("shows a WebSearch query, progress, and real duration", () => {
+    const completed = presentToolCall({
+      toolName: "web.search",
+      state: "completed",
+      input: { query: "node.js" },
+      output:
+        "搜索「node.js」（2 条）：\n1. [Node](https://nodejs.org/)\n2. [Docs](https://example.com)",
+      durationMs: 842,
+    });
+    expect(completed).toMatchObject({
+      action: "search",
+      category: "web",
+      primary: "node.js",
+      searchTerm: "query",
+      resultLine: "Did 1 search in 842ms",
+    });
+    expect(completed.details).toEqual([]);
+
     expect(
       presentToolCall({
         toolName: "web.search",
-        state: "completed",
+        state: "running",
         input: { query: "node.js" },
-        output:
-          "搜索「node.js」（2 条）：\n1. [Node](https://nodejs.org/)\n2. [Docs](https://example.com)",
       }),
-    ).toMatchObject({
-      action: "search",
-      category: "search",
-      primary: "node.js",
-      searchTerm: "query",
-      resultLine: "2 results",
+    ).toMatchObject({ resultLine: "Searching: node.js" });
+  });
+
+  it("shows a WebFetch URL, HTTP result, and body only in details", () => {
+    const completed = presentToolCall({
+      toolName: "WebFetch",
+      state: "completed",
+      input: { url: "https://example.com/docs/page" },
+      output: {
+        url: "https://example.com/docs/page",
+        text: "hello",
+        bytes: 12_600,
+        status: 200,
+        statusText: "OK",
+        responseTruncated: false,
+        textTruncated: false,
+        empty: false,
+      },
     });
+    expect(completed).toMatchObject({
+      action: "fetch",
+      category: "web",
+      primary: "https://example.com/docs/page",
+      resultLine: "Received 12.3KB (200 OK)",
+      expandable: true,
+    });
+    expect(completed.details[0]).toMatchObject({ kind: "text", label: "正文", text: "hello" });
 
     expect(
       presentToolCall({
         toolName: "WebFetch",
-        state: "completed",
+        state: "running",
         input: { url: "https://example.com/docs/page" },
-        output: "抓取 https://example.com/docs/page：\nhello",
       }),
-    ).toMatchObject({
-      action: "read",
-      category: "read",
-      primary: "example.com",
-      secondary: "/docs/page",
-    });
+    ).toMatchObject({ resultLine: "Fetching…" });
   });
 });

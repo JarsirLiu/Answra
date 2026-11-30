@@ -14,6 +14,7 @@ import { TOOL_RESULT_GUTTER, TOOL_RESULT_GUTTER_WIDTH } from "./toolLayout";
 /** 这些类别的正文只在展开时渲染：折叠态保留一行摘要，避免把大段内容挤进 transcript。 */
 const COLLAPSED_HIDDEN_CATEGORIES: ReadonlySet<ToolPresentation["category"]> = new Set([
   "search",
+  "web",
   "skill",
 ]);
 

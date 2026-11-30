@@ -1,3 +1,4 @@
+import type { ConversationMessagePart } from "@answra/shared";
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 import { Transcript } from "../../../../src/tui/transcript/Transcript";
@@ -482,6 +483,177 @@ describe("TUI tool presentation", () => {
     await nextFrame();
     expect(expanded.lastFrame()).toContain("needle found");
     expanded.unmount();
+  });
+
+  it("renders web tools with Claude Code style rows and compact result lines", async () => {
+    const instance = render(
+      <Transcript
+        view={{
+          lastSeq: 0,
+          messages: [
+            {
+              id: "assistant-1",
+              role: "assistant",
+              text: "",
+              status: "complete",
+              images: [],
+              parts: [
+                {
+                  id: "tool-fetch",
+                  kind: "tool",
+                  toolCallId: "fetch-1",
+                  toolName: "WebFetch",
+                  state: "completed",
+                  input: { url: "https://example.com/docs" },
+                  output: {
+                    url: "https://example.com/docs",
+                    text: "hello from page",
+                    bytes: 12_600,
+                    status: 200,
+                    statusText: "OK",
+                    responseTruncated: false,
+                    textTruncated: false,
+                    empty: false,
+                  },
+                },
+                {
+                  id: "tool-search",
+                  kind: "tool",
+                  toolCallId: "search-1",
+                  toolName: "WebSearch",
+                  state: "completed",
+                  input: { query: "node.js" },
+                  output: "搜索「node.js」（2 条）：\n1. [Node](https://nodejs.org/)",
+                  durationMs: 842,
+                },
+              ],
+            },
+          ],
+        }}
+        workspaceRoot="D:\\workspace"
+      />,
+    );
+    await nextFrame();
+
+    const frame = instance.lastFrame();
+    expect(frame).toContain("Fetch(https://example.com/docs)");
+    expect(frame).toContain("Received 12.3KB (200 OK) (ctrl+o to expand)");
+    expect(frame).not.toContain("hello from page");
+    expect(frame).toContain('Web Search("node.js")');
+    expect(frame).toContain("Did 1 search in 842ms");
+    instance.unmount();
+  });
+
+  it("keeps consecutive web tool calls as separate rows instead of a searched-patterns group", async () => {
+    const webPart = (
+      id: string,
+      toolName: string,
+      input: unknown,
+      output: unknown,
+    ): ConversationMessagePart => ({
+      id,
+      kind: "tool",
+      toolCallId: id,
+      toolName,
+      state: "completed",
+      input,
+      output,
+    });
+    const fetchOutput = (url: string) => ({
+      url,
+      text: "hello",
+      bytes: 100,
+      status: 200,
+      statusText: "OK",
+    });
+
+    const instance = render(
+      <Transcript
+        view={{
+          lastSeq: 0,
+          messages: [
+            {
+              id: "assistant-1",
+              role: "assistant",
+              text: "",
+              status: "complete",
+              images: [],
+              parts: [
+                webPart("s1", "WebSearch", { query: "node.js" }, "搜索「node.js」（1 条）"),
+                webPart("s2", "WebSearch", { query: "langgraph" }, "搜索「langgraph」（1 条）"),
+                webPart(
+                  "f1",
+                  "WebFetch",
+                  { url: "https://example.com/a" },
+                  fetchOutput("https://example.com/a"),
+                ),
+                webPart(
+                  "f2",
+                  "WebFetch",
+                  { url: "https://example.com/b" },
+                  fetchOutput("https://example.com/b"),
+                ),
+              ],
+            },
+          ],
+        }}
+        workspaceRoot="D:\\workspace"
+      />,
+    );
+    await nextFrame();
+
+    const frame = instance.lastFrame();
+    expect(frame).toContain('Web Search("node.js")');
+    expect(frame).toContain('Web Search("langgraph")');
+    expect(frame).toContain("Fetch(https://example.com/a)");
+    expect(frame).toContain("Fetch(https://example.com/b)");
+    expect(frame).not.toContain("Searched");
+    expect(frame).not.toContain("tool calls");
+    instance.unmount();
+  });
+
+  it("shows progress lines while web tools are running", async () => {
+    const instance = render(
+      <Transcript
+        view={{
+          lastSeq: 0,
+          messages: [
+            {
+              id: "assistant-1",
+              role: "assistant",
+              text: "",
+              status: "streaming",
+              images: [],
+              parts: [
+                {
+                  id: "tool-fetch",
+                  kind: "tool",
+                  toolCallId: "fetch-1",
+                  toolName: "WebFetch",
+                  state: "running",
+                  input: { url: "https://example.com/docs" },
+                },
+                {
+                  id: "tool-search",
+                  kind: "tool",
+                  toolCallId: "search-1",
+                  toolName: "WebSearch",
+                  state: "running",
+                  input: { query: "node.js" },
+                },
+              ],
+            },
+          ],
+        }}
+        workspaceRoot="D:\\workspace"
+      />,
+    );
+    await nextFrame();
+
+    const frame = instance.lastFrame();
+    expect(frame).toContain("Fetching…");
+    expect(frame).toContain("Searching: node.js");
+    instance.unmount();
   });
 
   it("renders the welcome state and transcript errors", async () => {
