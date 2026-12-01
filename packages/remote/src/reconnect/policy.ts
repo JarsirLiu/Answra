@@ -11,9 +11,6 @@ export const REMOTE_RECONNECT_JITTER_RATIO = 0.2;
 /** 从第一次失败到放弃的总预算。 */
 export const REMOTE_RECONNECT_MAX_ELAPSED_MS = 120_000;
 
-/** L2 重建最多尝试 3 次，达到后进入 remote-unreachable。 */
-export const REMOTE_RECONNECT_MAX_ATTEMPTS = 3;
-
 export type RemoteReconnectDecision =
   | { readonly kind: "retry"; readonly attempt: number; readonly delayMs: number }
   | { readonly kind: "exhausted"; readonly attempts: number; readonly elapsedMs: number };
@@ -24,12 +21,18 @@ export interface RemoteReconnectPolicyOptions {
   baseDelaysMs?: readonly number[];
   jitterRatio?: number;
   maxElapsedMs?: number;
+  /**
+   * 指数档位内最多尝试几次；缺省等于档位长度。
+   * 次数用尽后不终止，改用最后一档持续重试，直到时间预算耗尽。
+   */
   maxAttempts?: number;
 }
 
 /**
  * 单次断线恢复的预算。调用方在连接恢复时 reset；这里不保存连接状态。
  * attempt 从 1 开始，表示即将进行的第几次重建。
+ *
+ * 时间预算是唯一终态条件：档位用尽只降低重试频率，不会提前 `remote-unreachable`。
  */
 export class RemoteReconnectPolicy {
   private readonly now: () => number;
@@ -47,7 +50,7 @@ export class RemoteReconnectPolicy {
     baseDelaysMs = REMOTE_RECONNECT_BASE_DELAYS_MS,
     jitterRatio = REMOTE_RECONNECT_JITTER_RATIO,
     maxElapsedMs = REMOTE_RECONNECT_MAX_ELAPSED_MS,
-    maxAttempts = REMOTE_RECONNECT_MAX_ATTEMPTS,
+    maxAttempts,
   }: RemoteReconnectPolicyOptions = {}) {
     if (baseDelaysMs.length === 0) throw new Error("reconnect base delays must not be empty");
     this.now = now;
@@ -55,7 +58,8 @@ export class RemoteReconnectPolicy {
     this.baseDelaysMs = baseDelaysMs;
     this.jitterRatio = jitterRatio;
     this.maxElapsedMs = maxElapsedMs;
-    this.maxAttempts = maxAttempts;
+    this.maxAttempts = Math.min(maxAttempts ?? baseDelaysMs.length, baseDelaysMs.length);
+    if (this.maxAttempts <= 0) throw new Error("reconnect max attempts must be positive");
   }
 
   start(): void {
@@ -80,14 +84,15 @@ export class RemoteReconnectPolicy {
   next(): RemoteReconnectDecision {
     this.start();
     const elapsedMs = this.elapsedMs();
-    if (this.attempts >= this.maxAttempts || elapsedMs >= this.maxElapsedMs) {
+    if (elapsedMs >= this.maxElapsedMs) {
       return { kind: "exhausted", attempts: this.attempts, elapsedMs };
     }
 
     this.attempts += 1;
+    // 次数用尽后停在最后一档（默认 30 秒），由时间预算决定何时放弃。
+    const ladderIndex = Math.min(this.attempts - 1, this.maxAttempts - 1);
     const baseDelay =
-      this.baseDelaysMs[Math.min(this.attempts - 1, this.baseDelaysMs.length - 1)] ??
-      this.baseDelaysMs[this.baseDelaysMs.length - 1];
+      this.baseDelaysMs[ladderIndex] ?? this.baseDelaysMs[this.baseDelaysMs.length - 1];
     if (baseDelay === undefined) {
       throw new Error("reconnect base delay is missing");
     }

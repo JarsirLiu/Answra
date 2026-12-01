@@ -60,7 +60,6 @@ export {
 export {
   REMOTE_RECONNECT_BASE_DELAYS_MS,
   REMOTE_RECONNECT_JITTER_RATIO,
-  REMOTE_RECONNECT_MAX_ATTEMPTS,
   REMOTE_RECONNECT_MAX_ELAPSED_MS,
   type RemoteReconnectDecision,
   RemoteReconnectPolicy,
