@@ -80,7 +80,7 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
     answer.clearMessages();
   }, [answer.clearMessages, connection?.status]);
   useEffect(() => {
-    const getConfig = platform?.getConversationConfig;
+    const getConfig = platform?.getModelSettings;
     if (!getConfig) return;
     let cancelled = false;
     void getConfig()
@@ -91,7 +91,7 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
     return () => {
       cancelled = true;
     };
-  }, [platform?.getConversationConfig]);
+  }, [platform?.getModelSettings]);
   useEffect(() => {
     if (!platform?.getAuthStatus) return;
     let cancelled = false;

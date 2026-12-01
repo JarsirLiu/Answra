@@ -4,7 +4,6 @@ import {
   ActiveInterviewConversationId,
   authRequiredError,
   ConversationChannels,
-  type ConversationModelSettingsView,
   type ConversationSelection,
   type ConversationSendCommand,
   type InterviewChatRole,
@@ -22,23 +21,15 @@ import {
   sendSessionFrame,
 } from "../window";
 
-/** 模型设置侧的只读/写入面，由 `ModelRouter` 实现。 */
-export interface ConversationModelSettingsPort {
-  getView(): ConversationModelSettingsView;
-  save(input: unknown): Promise<ConversationModelSettingsView>;
-  clear(): Promise<ConversationModelSettingsView>;
-  revealApiKey(): Promise<string | null>;
-}
-
 export interface ConversationIpcDeps {
   /** 发送门禁：本地来源直接放行，云端来源需要登录态。 */
   canSend: () => boolean;
-  modelSettings: ConversationModelSettingsPort;
 }
 
 /**
  * @param canSend 是否允许发起模型调用（本地来源或已登录）。
- * @param modelSettings 模型来源与本地端点的读写面。
+ *
+ * 模型设置的读写已拆到 `main/model/modelIpc.ts`，不在这里注册。
  */
 export function registerConversationIpc(service: AgentService, deps: ConversationIpcDeps): void {
   ipcMain.handle(ConversationChannels.Send, (event, payload: ConversationSendCommand) => {
@@ -175,22 +166,6 @@ export function registerConversationIpc(service: AgentService, deps: Conversatio
       service.cancelTurn(payload.conversationId, payload.turnId, payload.role);
     },
   );
-  ipcMain.handle(ConversationChannels.GetConfig, async (event) => {
-    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用方");
-    return deps.modelSettings.getView();
-  });
-  ipcMain.handle(ConversationChannels.Configure, (event, settings: unknown) => {
-    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用方");
-    return deps.modelSettings.save(settings);
-  });
-  ipcMain.handle(ConversationChannels.GetApiKey, async (event) => {
-    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用方");
-    return { apiKey: await deps.modelSettings.revealApiKey() };
-  });
-  ipcMain.handle(ConversationChannels.ClearConfig, (event) => {
-    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用方");
-    return deps.modelSettings.clear();
-  });
   service.onSessionFrame(sendSessionFrame);
   service.onLiveFrame(sendLiveFrame);
   service.onSnapshot(sendConversationSnapshot);

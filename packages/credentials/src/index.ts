@@ -2,7 +2,16 @@
 import { createRequire } from "node:module";
 
 export const MODEL_CREDENTIAL_SERVICE = "Answra";
+/** 旧版单一模型 Key 的 account：CLI 仍按它读写，桌面只在一次性迁移时读取。 */
 export const MODEL_CREDENTIAL_ACCOUNT = "local-model-api-key";
+
+/** 桌面对话模型的 Key 按 provider 隔离：换厂商不会沿用上一家的 Key。 */
+export const MODEL_CREDENTIAL_ACCOUNT_PREFIX = "model-api-key:";
+
+/** providerId 由调用方保证已收敛为目录 id 或 `custom`。 */
+export function modelCredentialAccount(providerId: string): string {
+  return `${MODEL_CREDENTIAL_ACCOUNT_PREFIX}${providerId}`;
+}
 
 /** TTS provider 的 Key 与本地模型 Key 隔离：每个 provider 一个 account。 */
 export const TTS_CREDENTIAL_ACCOUNT_PREFIX = "tts-api-key:";

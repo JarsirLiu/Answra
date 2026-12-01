@@ -66,9 +66,6 @@ export {
   type ConversationImage,
   type ConversationMessage,
   type ConversationModelConfig,
-  type ConversationModelSettings,
-  type ConversationModelSettingsView,
-  type ConversationModelSource,
   type ConversationQueueCompletion,
   type ConversationSelection,
   type ConversationSendCommand,
@@ -109,8 +106,8 @@ export {
   isInterviewConversationId,
   isInterviewOnboardingStatus,
   isInterviewOnboardingStep,
-  isModelRequiredError,
-  MODEL_REQUIRED_NOTICE,
+  type ModelChannelMap,
+  ModelChannels,
   normalizeBrowserUrl,
   parseBrowserUrl,
   type RegionCaptureOptions,
@@ -164,6 +161,7 @@ export {
   CLOUD_SITE_BASE_URL,
   parseAnswraEnv,
 } from "./env";
+export * from "./model";
 export {
   FEATURE_IDS,
   type FeatureId,

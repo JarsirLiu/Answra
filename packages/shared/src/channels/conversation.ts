@@ -19,7 +19,7 @@ export type {
   ConversationSnapshot,
 } from "../schema";
 
-/** 对话运行、模型设置与会话快照的 IPC 频道和载荷契约。 */
+/** 对话运行与会话快照的 IPC 频道和载荷契约。 */
 export const ConversationChannels = {
   Send: "answra:conversation:send",
   WaitQueue: "answra:conversation:wait-queue",
@@ -28,14 +28,6 @@ export const ConversationChannels = {
   Cancel: "answra:conversation:cancel",
   GetSnapshot: "answra:conversation:get-snapshot",
   Create: "answra:conversation:create",
-  /** 读取模型来源与本地端点摘要（不含 API Key）。 */
-  GetConfig: "answra:conversation:get-config",
-  /** 切换模型来源并保存本地端点；Key 留空表示沿用已保存的值。 */
-  Configure: "answra:conversation:configure",
-  /** 仅在用户点开明文时读取本机保存的 API Key。 */
-  GetApiKey: "answra:conversation:get-api-key",
-  /** 清除本地端点与 Key，恢复云端订阅。 */
-  ClearConfig: "answra:conversation:clear-config",
   /** 清空会话消息（仅空闲会话生效；发布 snapshot change 通知所有订阅方）。 */
   ClearMessages: "answra:conversation:clear-messages",
   /** 手动压缩上下文（仅空闲且队列为空的会话生效）。 */
@@ -67,9 +59,6 @@ export const AUTH_REQUIRED_CODE = "auth-required";
 /** 未登录调用模型时的用户可见文案；对话与截图答题共用同一句（同一失败同一提示）。 */
 export const AUTH_REQUIRED_NOTICE = "请先登录后再使用（设置 → 账户）";
 
-/** 本地来源已选中但没有端点时的统一失败文案；与登录失败一样属于正常引导，不是崩溃。 */
-export const MODEL_REQUIRED_NOTICE = "请先在设置 → 模型中配置本地模型服务";
-
 /**
  * 识别任意层抛上来的错误（含 Electron IPC 重新包装后的 Error）是否表示「需要登录」。
  * 也接受裸字符串：流式 error chunk 与状态里保存的都是错误文案本身。
@@ -83,13 +72,6 @@ export function isAuthRequiredError(error: unknown): boolean {
 /** 构造带失败码的「需要登录」错误，供 main 侧门禁抛出。 */
 export function authRequiredError(): Error {
   return new Error(`${AUTH_REQUIRED_CODE}: ${AUTH_REQUIRED_NOTICE}`);
-}
-
-/** 本地来源缺端点时由 ModelRouter 抛出；渲染层按统一文案给出「配置本地模型」动作。 */
-export function isModelRequiredError(error: unknown): boolean {
-  const message =
-    error instanceof Error ? error.message : typeof error === "string" ? error : String(error);
-  return message.includes(MODEL_REQUIRED_NOTICE);
 }
 
 /**
@@ -153,39 +135,6 @@ export interface ConversationModelConfig {
   chat: ConversationCapabilityEndpoint;
   /** 截图答题能力（`DesktopCapability.ImageAnswer`）。 */
   answer: ConversationCapabilityEndpoint;
-}
-
-/**
- * 模型调用来源：`local` 走本机保存的自定义端点（OpenAI 兼容），`cloud` 走云端订阅。
- *
- * 这是显式切换，不是优先级兜底：选哪一路就只用哪一路。本地来源在开发态和
- * answer 打包版可选；full 打包版固定云端，避免绕过订阅。
- */
-export type ConversationModelSource = "local" | "cloud";
-
-/** 保存给主进程的模型设置；`apiKey` 留空表示沿用已保存的 Key。 */
-export interface ConversationModelSettings {
-  source: ConversationModelSource;
-  /** OpenAI 兼容地址，如 `http://127.0.0.1:1234/v1`。 */
-  baseUrl: string;
-  /** 对话模型 ID。 */
-  model: string;
-  /** 截图答题模型 ID；留空沿用 `model`。 */
-  answerModel?: string;
-  /** 本地端点的 API Key；留空表示沿用已保存的值。 */
-  apiKey?: string;
-}
-
-/** 渲染层可见的模型设置摘要（不含任何凭据）。 */
-export interface ConversationModelSettingsView {
-  source: ConversationModelSource;
-  /** 是否允许选择本地来源（开发态或 answer 打包版为 true）。 */
-  localAvailable: boolean;
-  baseUrl: string;
-  model: string;
-  answerModel: string;
-  /** 本地端点是否已配置可用。 */
-  configured: boolean;
 }
 
 /** 用户随消息发送的图片；桌面边界统一校验媒体类型、大小与数量。 */
@@ -280,19 +229,6 @@ export interface ConversationChannelMap {
   [ConversationChannels.Create]: {
     request: { conversationId: string; selection?: ConversationSelection };
     response: ConversationSnapshot;
-  };
-  [ConversationChannels.GetConfig]: {
-    request: undefined;
-    response: ConversationModelSettingsView;
-  };
-  [ConversationChannels.Configure]: {
-    request: ConversationModelSettings;
-    response: ConversationModelSettingsView;
-  };
-  [ConversationChannels.GetApiKey]: { request: undefined; response: { apiKey: string | null } };
-  [ConversationChannels.ClearConfig]: {
-    request: undefined;
-    response: ConversationModelSettingsView;
   };
   [ConversationChannels.ClearMessages]: {
     request: { conversationId: string };

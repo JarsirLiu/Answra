@@ -1,10 +1,10 @@
 import {
   authRequiredError,
   type ConversationModelConfig,
-  type ConversationModelSettings,
-  type ConversationModelSettingsView,
   type FeatureId,
   MODEL_REQUIRED_NOTICE,
+  type ModelSettings,
+  type ModelSettingsView,
 } from "@answra/shared";
 import { type StoredModelSettings, toView, validateModelSettings } from "./modelSettings";
 
@@ -30,7 +30,7 @@ export function isLocalModelAvailable(
 export interface ModelSettingsStorePort {
   init(): Promise<void>;
   read(): StoredModelSettings;
-  save(settings: ConversationModelSettings): Promise<void>;
+  save(settings: ModelSettings): Promise<void>;
   clear(): Promise<void>;
   revealApiKey(): Promise<string | null>;
 }
@@ -54,12 +54,12 @@ export interface ResolvedModel {
 export class ModelRouter {
   constructor(private readonly deps: ModelRouterDeps) {}
 
-  getView(): ConversationModelSettingsView {
+  getView(): ModelSettingsView {
     return toView(this.deps.store.read(), this.deps.localAvailable);
   }
 
   /** 保存来源与本地端点；打包版拒绝本地来源。 */
-  async save(input: unknown): Promise<ConversationModelSettingsView> {
+  async save(input: unknown): Promise<ModelSettingsView> {
     const settings = validateModelSettings(input);
     if (settings.source === "local" && !this.deps.localAvailable) {
       throw new Error("当前版本仅支持云端订阅");
@@ -68,7 +68,7 @@ export class ModelRouter {
     return this.getView();
   }
 
-  async clear(): Promise<ConversationModelSettingsView> {
+  async clear(): Promise<ModelSettingsView> {
     await this.deps.store.clear();
     return this.getView();
   }

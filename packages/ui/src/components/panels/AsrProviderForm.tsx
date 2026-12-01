@@ -89,29 +89,29 @@ export function AsrProviderForm({
   const vendorLabel = preset?.label ?? "自定义";
 
   return (
-    <div className="setting-asr-form">
+    <div className="setting-provider-form">
       <div className="setting-field">
         <span>供应商</span>
-        <div className="setting-asr-vendor" ref={pickerRef}>
+        <div className="setting-vendor" ref={pickerRef}>
           <button
             aria-expanded={menuOpen}
             aria-haspopup="listbox"
             aria-label="ASR 供应商"
-            className="setting-asr-vendor-trigger"
+            className="setting-vendor-trigger"
             disabled={busy}
             onClick={() => setMenuOpen((open) => !open)}
             type="button"
           >
             <ProviderVendorIcon presetId={form.presetId} />
             <span>{vendorLabel}</span>
-            <ChevronDown aria-hidden="true" className="setting-asr-vendor-chevron" size={14} />
+            <ChevronDown aria-hidden="true" className="setting-vendor-chevron" size={14} />
           </button>
           {menuOpen && (
-            <div aria-label="ASR 供应商" className="setting-asr-vendor-menu" role="listbox">
+            <div aria-label="ASR 供应商" className="setting-vendor-menu" role="listbox">
               {ASR_PROVIDER_CATALOG.map((item) => (
                 <button
                   aria-selected={form.presetId === item.id}
-                  className="setting-asr-vendor-option"
+                  className="setting-vendor-option"
                   key={item.id}
                   onClick={() => selectVendor(item.id)}
                   role="option"
@@ -123,7 +123,7 @@ export function AsrProviderForm({
               ))}
               <button
                 aria-selected={form.presetId === null}
-                className="setting-asr-vendor-option"
+                className="setting-vendor-option"
                 onClick={() => selectVendor(CUSTOM_PRESET_VALUE)}
                 role="option"
                 type="button"

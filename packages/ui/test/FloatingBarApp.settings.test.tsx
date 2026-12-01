@@ -36,18 +36,20 @@ describe("floating bar settings", () => {
   it("offers local model configuration in development and switches to cloud subscription", async () => {
     const bridge = {
       ...createConversationBridge(),
-      getConversationConfig: vi.fn().mockResolvedValue({
+      getModelSettings: vi.fn().mockResolvedValue({
         source: "local",
         localAvailable: true,
+        providerId: "custom",
         baseUrl: "http://127.0.0.1:1234/v1",
         model: "local-model",
         answerModel: "",
         configured: true,
       }),
-      getConversationApiKey: vi.fn().mockResolvedValue({ apiKey: "secret-key" }),
-      configureConversation: vi.fn().mockImplementation(async (settings) => ({
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: "secret-key" }),
+      saveModelSettings: vi.fn().mockImplementation(async (settings) => ({
         source: settings.source,
         localAvailable: true,
+        providerId: settings.providerId ?? "custom",
         baseUrl: settings.baseUrl,
         model: settings.model,
         answerModel: settings.answerModel ?? "",
@@ -71,7 +73,7 @@ describe("floating bar settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "云端订阅" }));
     await waitFor(() =>
-      expect(bridge.configureConversation).toHaveBeenCalledWith(
+      expect(bridge.saveModelSettings).toHaveBeenCalledWith(
         expect.objectContaining({ source: "cloud" }),
       ),
     );
@@ -81,7 +83,7 @@ describe("floating bar settings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "本地模型" }));
     await waitFor(() =>
-      expect(bridge.configureConversation).toHaveBeenCalledWith(
+      expect(bridge.saveModelSettings).toHaveBeenCalledWith(
         expect.objectContaining({ source: "local", model: "local-model" }),
       ),
     );
@@ -91,8 +93,63 @@ describe("floating bar settings", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() =>
-      expect(bridge.configureConversation).toHaveBeenCalledWith(
+      expect(bridge.saveModelSettings).toHaveBeenCalledWith(
         expect.objectContaining({ source: "local", model: "edited-model" }),
+      ),
+    );
+  });
+
+  it("picks a catalog provider, locks the endpoint, and saves the provider id", async () => {
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue({
+        source: "local",
+        localAvailable: true,
+        providerId: "custom",
+        baseUrl: "http://127.0.0.1:1234/v1",
+        model: "local-model",
+        answerModel: "",
+        configured: true,
+      }),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+      saveModelSettings: vi.fn().mockImplementation(async (settings) => ({
+        source: settings.source,
+        localAvailable: true,
+        providerId: settings.providerId ?? "custom",
+        baseUrl: settings.baseUrl,
+        model: settings.model,
+        answerModel: settings.answerModel ?? "",
+        configured: Boolean(settings.baseUrl && settings.model),
+      })),
+      openExternal: vi.fn(),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+
+    fireEvent.click(screen.getByRole("button", { name: "模型供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "DeepSeek" }));
+
+    // 选中目录厂商后端点由目录锁定，只有「自定义」才给端点输入框。
+    expect(screen.queryByPlaceholderText("http://127.0.0.1:1234/v1")).not.toBeInTheDocument();
+    // 模型名属于具体厂商，换厂商后要重新填；旧 Key 也不能沿用。
+    expect(screen.getByPlaceholderText("必填")).toHaveValue("");
+    expect(screen.getByLabelText("API Key")).toHaveValue("");
+    expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "粘贴 API Key");
+
+    fireEvent.click(screen.getByRole("button", { name: "获取 API Key" }));
+    expect(bridge.openExternal).toHaveBeenCalledWith("https://platform.deepseek.com/api_keys");
+
+    fireEvent.change(screen.getByPlaceholderText("必填"), { target: { value: "deepseek-chat" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(bridge.saveModelSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: "local",
+          providerId: "deepseek",
+          baseUrl: "https://api.deepseek.com/v1",
+          model: "deepseek-chat",
+        }),
       ),
     );
   });
@@ -100,9 +157,10 @@ describe("floating bar settings", () => {
   it("hides local model configuration in packaged builds", async () => {
     const bridge = {
       ...createConversationBridge(),
-      getConversationConfig: vi.fn().mockResolvedValue({
+      getModelSettings: vi.fn().mockResolvedValue({
         source: "cloud",
         localAvailable: false,
+        providerId: "custom",
         baseUrl: "",
         model: "",
         answerModel: "",
@@ -122,15 +180,16 @@ describe("floating bar settings", () => {
   it("keeps local model configuration when the saved key cannot be read", async () => {
     const bridge = {
       ...createConversationBridge(),
-      getConversationConfig: vi.fn().mockResolvedValue({
+      getModelSettings: vi.fn().mockResolvedValue({
         source: "local",
         localAvailable: true,
+        providerId: "custom",
         baseUrl: "http://127.0.0.1:1234/v1",
         model: "local-model",
         answerModel: "",
         configured: true,
       }),
-      getConversationApiKey: vi
+      revealModelApiKey: vi
         .fn()
         .mockRejectedValue(new Error("CredentialStoreUnavailableError: 系统凭据库不可用")),
     };

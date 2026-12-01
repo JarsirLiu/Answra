@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import {
+  CHAT_PROVIDER_CATALOG,
+  CUSTOM_CHAT_PROVIDER_ID,
+  chatProviderAccountId,
+  findChatProviderPreset,
+  normalizeChatProviderId,
+} from "../../src/model";
+
+describe("chat provider catalog", () => {
+  it("has a unique id and verified https endpoints for every entry", () => {
+    const ids = CHAT_PROVIDER_CATALOG.map((preset) => preset.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const preset of CHAT_PROVIDER_CATALOG) {
+      expect(preset.label).not.toBe("");
+      // 模型名迭代快，目录里不写死模型 ID，由用户自己填。
+      expect(preset).not.toHaveProperty("model");
+      expect(preset.baseUrl).toMatch(/^https:\/\//);
+      expect(preset.apiKeyUrl).toMatch(/^https:\/\//);
+    }
+  });
+
+  it("covers the first batch of providers", () => {
+    expect(CHAT_PROVIDER_CATALOG.map((preset) => preset.id)).toEqual([
+      "nvidia",
+      "openai",
+      "deepseek",
+      "qwen",
+      "moonshot",
+      "minimax",
+    ]);
+  });
+
+  it("looks presets up by catalog id without guessing", () => {
+    expect(findChatProviderPreset("deepseek")?.baseUrl).toBe("https://api.deepseek.com/v1");
+    expect(findChatProviderPreset("unknown")).toBeUndefined();
+  });
+
+  it("folds anything outside the catalog into the custom account", () => {
+    expect(normalizeChatProviderId("qwen")).toBe("qwen");
+    expect(normalizeChatProviderId("unknown")).toBe(CUSTOM_CHAT_PROVIDER_ID);
+    expect(normalizeChatProviderId(undefined)).toBe(CUSTOM_CHAT_PROVIDER_ID);
+    expect(chatProviderAccountId("")).toBe(CUSTOM_CHAT_PROVIDER_ID);
+    expect(chatProviderAccountId("minimax")).toBe("minimax");
+  });
+});

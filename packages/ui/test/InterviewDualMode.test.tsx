@@ -161,9 +161,10 @@ describe("interview rehearsal and assist modes", () => {
   it("offers local model configuration alongside sign-in in the interview panel", async () => {
     const bridge = {
       ...createDualModeBridge(),
-      getConversationConfig: vi.fn(async () => ({
+      getModelSettings: vi.fn(async () => ({
         source: "cloud" as const,
         localAvailable: true,
+        providerId: "custom",
         baseUrl: "",
         model: "",
         answerModel: "",

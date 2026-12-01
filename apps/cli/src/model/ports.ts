@@ -3,7 +3,7 @@
  * 唯一文件实现位于 `apps/cli/src/adapters/sharedModelStore.ts`，由 `main.ts` 注入。
  */
 import type { ClientConfig, LocalModelConfig } from "@answra/config";
-import type { ConversationModelConfig, ConversationModelSource } from "@answra/shared";
+import type { ConversationModelConfig, ModelSource } from "@answra/shared";
 
 /**
  * 单次解析中的一层覆盖。字段缺省表示继续向下一层查找，空字符串视为未提供。
@@ -23,7 +23,7 @@ export interface LocalModelInput {
 
 /** 无 secret 的模型设置摘要，供 `config show` 与 `/model` 展示。 */
 export interface ModelSettingsSnapshot {
-  readonly source: ConversationModelSource;
+  readonly source: ModelSource;
   readonly local: LocalModelConfig;
   readonly configured: boolean;
 }

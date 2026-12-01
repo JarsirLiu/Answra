@@ -39,6 +39,7 @@ import { loadDevDotEnv } from "./devEnv";
 import { registerAmbientIpc } from "./ipc/ambientIpc";
 import { registerWindowIpc } from "./ipc/windowIpc";
 import { activateMainWindow } from "./mainWindowActivation";
+import { registerModelIpc } from "./model/modelIpc";
 import { DesktopRemoteHostService } from "./remote/host/desktopRemoteHostService";
 import { registerRemoteHostIpc } from "./remote/remoteIpc";
 import { registerSurfaceIpc } from "./surface/surfaceIpc";
@@ -281,8 +282,8 @@ if (!app.requestSingleInstanceLock()) {
     registerAmbientIpc((enabled) => ambientController?.setEnabled(enabled));
     registerConversationIpc(agentService, {
       canSend: () => modelRouter.canSend(),
-      modelSettings: modelRouter,
     });
+    registerModelIpc(modelRouter);
     registerConversationSessionIpc(agentService);
     registerConnectionIpc(agentService);
     registerAuthIpc(authService);

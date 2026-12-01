@@ -1,0 +1,33 @@
+/**
+ * 模型设置 IPC 频道与载荷契约。
+ *
+ * 模型设置不再挂在对话域下：频道使用 `answra:model:*`，与语音等域平级。
+ */
+import type { ModelSettings, ModelSettingsView } from "../model/contracts";
+
+export const ModelChannels = {
+  /** 读取模型来源与端点摘要（不含 API Key）。 */
+  GetConfig: "answra:model:get-config",
+  /** 切换模型来源并保存端点；Key 留空表示沿用已保存的值。 */
+  Configure: "answra:model:configure",
+  /** 仅在用户点开明文时读取本机保存的 API Key。 */
+  GetApiKey: "answra:model:get-api-key",
+  /** 清除本地端点与 Key，恢复云端订阅。 */
+  ClearConfig: "answra:model:clear-config",
+} as const;
+
+export interface ModelChannelMap {
+  [ModelChannels.GetConfig]: {
+    request: undefined;
+    response: ModelSettingsView;
+  };
+  [ModelChannels.Configure]: {
+    request: ModelSettings;
+    response: ModelSettingsView;
+  };
+  [ModelChannels.GetApiKey]: { request: undefined; response: { apiKey: string | null } };
+  [ModelChannels.ClearConfig]: {
+    request: undefined;
+    response: ModelSettingsView;
+  };
+}

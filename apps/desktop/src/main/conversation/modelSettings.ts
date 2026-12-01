@@ -10,11 +10,19 @@ import {
   readClientConfig,
   writeClientConfig,
 } from "@answra/config";
-import { createSystemModelCredentialStore, type ModelCredentialStore } from "@answra/credentials";
-import type {
-  ConversationModelSettings,
-  ConversationModelSettingsView,
-  ConversationModelSource,
+import {
+  createSystemModelCredentialStore,
+  MODEL_CREDENTIAL_ACCOUNT,
+  type ModelCredentialStore,
+  modelCredentialAccount,
+} from "@answra/credentials";
+import {
+  CUSTOM_CHAT_PROVIDER_ID,
+  chatProviderAccountId,
+  type ModelSettings,
+  type ModelSettingsView,
+  type ModelSource,
+  normalizeChatProviderId,
 } from "@answra/shared";
 import { updateClientConfig } from "../config/clientConfigFile";
 import { decryptLegacyApiKey, ModelSecretStore } from "./modelSecret";
@@ -22,8 +30,8 @@ import { decryptLegacyApiKey, ModelSecretStore } from "./modelSecret";
 /**
  * 模型来源设置：非 secret 字段写共享 `Answra/config.json`，API Key 写 OS keychain。
  *
- * 旧版 `userData/conversation-model-key.json` 与 `conversation-model.json.encryptedKey`
- * 只在启动时迁移；迁移成功即删除旧文件。
+ * Key 按 provider 隔离（`model-api-key:<providerId>`），换厂商不会沿用上一家的 Key。
+ * 旧版单一 account 与 `userData/conversation-model-key.json` 只在启动时迁移一次。
  */
 
 export const MODEL_SETTINGS_FILE = "conversation-model.json";
@@ -31,7 +39,8 @@ export const MODEL_SECRET_FILE = "conversation-model-key.json";
 
 /** 内存里的合并视图：共享配置；API Key 不进入这个结构。 */
 export interface StoredModelSettings {
-  source: ConversationModelSource;
+  source: ModelSource;
+  providerId?: string;
   baseUrl: string;
   model: string;
   answerModel?: string;
@@ -50,16 +59,25 @@ export interface ModelSettingsStorePaths {
   readonly secretPath: string;
 }
 
+export interface ModelSettingsStoreOptions {
+  /** 测试注入；缺省使用系统 keychain 的 `model-api-key:<providerId>` account。 */
+  readonly createCredential?: (providerId: string) => ModelCredentialStore;
+  /** 旧版单一 Key 的 account；只在首次加载时读取并复制到当前 provider。 */
+  readonly legacyCredential?: ModelCredentialStore;
+  readonly log?: (message: string, error?: unknown) => void;
+}
+
 export function defaultModelSettings(): StoredModelSettings {
   return { source: "cloud", baseUrl: "", model: "" };
 }
 
 /** 校验并归一化渲染层提交的设置；不合法直接抛错，由 IPC 层转成用户可见文案。 */
-export function validateModelSettings(input: unknown): ConversationModelSettings {
+export function validateModelSettings(input: unknown): ModelSettings {
   if (typeof input !== "object" || input === null) throw new Error("模型设置无效");
   const record = input as Record<string, unknown>;
-  const source: ConversationModelSource =
+  const source: ModelSource =
     record.source === "local" || record.source === "cloud" ? record.source : "cloud";
+  const providerId = normalizeChatProviderId(record.providerId);
   const baseUrl = typeof record.baseUrl === "string" ? record.baseUrl.trim() : "";
   const model = typeof record.model === "string" ? record.model.trim() : "";
   const answerModelRaw =
@@ -73,6 +91,7 @@ export function validateModelSettings(input: unknown): ConversationModelSettings
   }
   return {
     source,
+    ...(providerId === CUSTOM_CHAT_PROVIDER_ID ? {} : { providerId }),
     baseUrl,
     model,
     answerModel: answerModelRaw ? answerModelRaw : undefined,
@@ -81,15 +100,12 @@ export function validateModelSettings(input: unknown): ConversationModelSettings
 }
 
 /** 渲染层摘要：full 打包版强制云端；开发态与 answer 打包版保留本地来源。 */
-export function toView(
-  settings: StoredModelSettings,
-  localAvailable: boolean,
-): ConversationModelSettingsView {
-  const source: ConversationModelSource =
-    localAvailable && settings.source === "local" ? "local" : "cloud";
+export function toView(settings: StoredModelSettings, localAvailable: boolean): ModelSettingsView {
+  const source: ModelSource = localAvailable && settings.source === "local" ? "local" : "cloud";
   return {
     source,
     localAvailable,
+    providerId: chatProviderAccountId(settings.providerId ?? ""),
     baseUrl: settings.baseUrl,
     model: settings.model,
     answerModel: settings.answerModel ?? "",
@@ -101,12 +117,17 @@ export class ModelSettingsStore {
   private current: StoredModelSettings = defaultModelSettings();
   private ready?: Promise<void>;
   private readonly legacySecret: ModelSecretStore;
+  private readonly credentials = new Map<string, ModelCredentialStore>();
+  private readonly legacyCredential: ModelCredentialStore;
 
   constructor(
     private readonly paths: ModelSettingsStorePaths,
-    private readonly secret: ModelCredentialStore = createSystemModelCredentialStore(),
+    private readonly options: ModelSettingsStoreOptions = {},
   ) {
     this.legacySecret = new ModelSecretStore(paths.secretPath);
+    this.legacyCredential =
+      options.legacyCredential ??
+      createSystemModelCredentialStore({ account: MODEL_CREDENTIAL_ACCOUNT });
   }
 
   /**
@@ -122,12 +143,16 @@ export class ModelSettingsStore {
     return this.current;
   }
 
-  async save(settings: ConversationModelSettings): Promise<void> {
+  async save(settings: ModelSettings): Promise<void> {
     await this.init();
-    const local = this.resolveLocal(settings);
-    if (settings.source === "local" && settings.apiKey) {
-      await this.secret.write(settings.apiKey);
+    const providerId = chatProviderAccountId(settings.providerId ?? "");
+    if (settings.source === "local") {
+      const previousId = chatProviderAccountId(this.current.providerId ?? "");
+      // 换 provider 时清掉旧 Key：它不是新 provider 的凭据，留下只会造成 401。
+      if (previousId !== providerId) await this.clearCredential(previousId);
+      if (settings.apiKey) await this.credential(providerId).write(settings.apiKey);
     }
+    const local = this.resolveLocal(settings);
     // 只改 model / answer 段，tts 段必须原样保留：两个设置域共用同一个文件。
     const config = await updateClientConfig(this.paths.configPath, (current) => ({
       version: CLIENT_CONFIG_VERSION,
@@ -142,7 +167,7 @@ export class ModelSettingsStore {
 
   async clear(): Promise<void> {
     await this.init();
-    await this.secret.clear();
+    await this.clearCredential(chatProviderAccountId(this.current.providerId ?? ""));
     await Promise.all([rm(this.paths.legacyPath, { force: true }), this.legacySecret.remove()]);
     // 有 TTS 配置时写回默认模型段而不是删文件，否则清除模型会把语音设置一起删掉。
     await updateClientConfig(this.paths.configPath, (current) =>
@@ -157,20 +182,22 @@ export class ModelSettingsStore {
     this.current = defaultModelSettings();
   }
 
-  /** 仅在渲染层点开明文时调用；没有 Key 时返回 null。 */
+  /** 仅在渲染层点开明文时调用；读当前 provider 的 Key，没有时返回 null。 */
   async revealApiKey(): Promise<string | null> {
     await this.init();
-    return this.secret.read();
+    return this.credential(chatProviderAccountId(this.current.providerId ?? "")).read();
   }
 
-  private resolveLocal(settings: ConversationModelSettings): LocalModelConfig {
+  private resolveLocal(settings: ModelSettings): LocalModelConfig {
     return mergeLocalModel(
       {
+        ...(this.current.providerId === undefined ? {} : { providerId: this.current.providerId }),
         baseUrl: this.current.baseUrl,
         chatModel: this.current.model,
         ...(this.current.answerModel ? { answerModel: this.current.answerModel } : {}),
       },
       {
+        providerId: settings.providerId,
         baseUrl: settings.baseUrl,
         chatModel: settings.model,
         ...(settings.answerModel === undefined ? {} : { answerModel: settings.answerModel }),
@@ -180,63 +207,69 @@ export class ModelSettingsStore {
 
   private async load(): Promise<void> {
     const shared = await readClientConfig(this.paths.configPath).catch((error: unknown) => {
-      console.warn("[model-settings] 共享配置无法读取，按默认云端处理", error);
+      this.log("[model-settings] 共享配置无法读取，按默认云端处理", error);
       return null;
     });
     const legacy = await this.readLegacy();
-    const config = await this.migrateLegacy(shared, legacy);
+    const config = await this.migrateLegacyConfig(shared, legacy);
     this.current = storedSettings(config);
+    await this.migrateLegacySecrets(legacy);
   }
 
-  private async migrateLegacy(
+  private async migrateLegacyConfig(
     shared: ClientConfig | null,
     legacy: LegacyStoredModelSettings | null,
   ): Promise<ClientConfig> {
-    let config = shared;
-    let configReady = shared !== null;
-    if (config === null && legacy !== null) {
-      try {
-        config = parseClientConfig(legacyConfig(legacy));
-        await writeClientConfig(this.paths.configPath, config);
-        configReady = true;
-      } catch (error) {
-        console.warn("[model-settings] 旧配置迁移失败，保留旧文件", error);
-      }
+    if (shared !== null || legacy === null) return shared ?? defaultClientConfig();
+    try {
+      const config = parseClientConfig(legacyConfig(legacy));
+      await writeClientConfig(this.paths.configPath, config);
+      return config;
+    } catch (error) {
+      this.log("[model-settings] 旧配置迁移失败，保留旧文件", error);
+      return defaultClientConfig();
     }
+  }
 
-    let secretReady = true;
+  /** 旧 Key 复制到当前 provider 的 account；任一环节失败都保留旧文件以便重试。 */
+  private async migrateLegacySecrets(legacy: LegacyStoredModelSettings | null): Promise<void> {
     let legacyKey: string | null = null;
+    let secretReady = true;
     try {
       legacyKey = await this.readLegacyApiKey(legacy);
     } catch (error) {
       secretReady = false;
-      console.warn("[model-settings] 旧 API Key 迁移失败，保留旧文件", error);
+      this.log("[model-settings] 旧 API Key 迁移失败，保留旧文件", error);
     }
     if (legacyKey !== null && secretReady) {
       try {
-        const existing = await this.secret.read();
-        if (existing === null) await this.secret.write(legacyKey);
+        const target = this.credential(chatProviderAccountId(this.current.providerId ?? ""));
+        if ((await target.read()) === null) await target.write(legacyKey);
       } catch (error) {
         secretReady = false;
-        console.warn("[model-settings] 旧 API Key 写入系统凭据库失败，保留旧文件", error);
+        this.log("[model-settings] 旧 API Key 写入系统凭据库失败，保留旧文件", error);
       }
     }
-
-    if (configReady && secretReady) {
-      await Promise.all([
-        rm(this.paths.legacyPath, { force: true }),
-        this.legacySecret.remove(),
-      ]).catch((error: unknown) => {
-        console.warn("[model-settings] 旧配置文件删除失败", error);
+    if (secretReady) {
+      await this.legacySecret.remove().catch((error: unknown) => {
+        this.log("[model-settings] 旧密钥文件删除失败", error);
       });
     }
-    return config ?? defaultClientConfig();
+    // 配置文件已在 migrateLegacyConfig 成功迁移；这里只清旧文件本身。
+    if (legacy !== null) {
+      await rm(this.paths.legacyPath, { force: true }).catch((error: unknown) => {
+        this.log("[model-settings] 旧配置文件删除失败", error);
+      });
+    }
   }
 
+  /** 先读旧 safeStorage 密文文件，再读旧 keychain account。 */
   private async readLegacyApiKey(legacy: LegacyStoredModelSettings | null): Promise<string | null> {
     await this.legacySecret.init();
     const fromSecretFile = await this.legacySecret.reveal();
     if (fromSecretFile !== null) return fromSecretFile;
+    const fromKeychain = await this.legacyCredential.read();
+    if (fromKeychain !== null) return fromKeychain;
     return legacy?.encryptedKey ? decryptLegacyApiKey(legacy.encryptedKey) : null;
   }
 
@@ -246,7 +279,7 @@ export class ModelSettingsStore {
       raw = await readFile(this.paths.legacyPath, "utf8");
     } catch (error) {
       if (isNotFound(error)) return null;
-      console.warn("[model-settings] 旧配置无法读取", error);
+      this.log("[model-settings] 旧配置无法读取", error);
       return null;
     }
     try {
@@ -259,9 +292,32 @@ export class ModelSettingsStore {
         ...(typeof parsed.encryptedKey === "string" ? { encryptedKey: parsed.encryptedKey } : {}),
       };
     } catch (error) {
-      console.warn("[model-settings] 旧配置文件无法解析", error);
+      this.log("[model-settings] 旧配置文件无法解析", error);
       return null;
     }
+  }
+
+  private credential(providerId: string): ModelCredentialStore {
+    const cached = this.credentials.get(providerId);
+    if (cached !== undefined) return cached;
+    const created =
+      this.options.createCredential?.(providerId) ??
+      createSystemModelCredentialStore({ account: modelCredentialAccount(providerId) });
+    this.credentials.set(providerId, created);
+    return created;
+  }
+
+  private async clearCredential(providerId: string): Promise<void> {
+    try {
+      await this.credential(providerId).clear();
+    } catch (error) {
+      this.log("[model-settings] 清理模型 Key 失败", error);
+    }
+  }
+
+  private log(message: string, error?: unknown): void {
+    if (this.options.log !== undefined) this.options.log(message, error);
+    else console.warn(message, error);
   }
 }
 
@@ -271,6 +327,7 @@ function legacyConfig(settings: StoredModelSettings): ClientConfig {
     model: {
       source: settings.source,
       local: {
+        ...(settings.providerId === undefined ? {} : { providerId: settings.providerId }),
         baseUrl: settings.baseUrl,
         chatModel: settings.model,
         ...(settings.answerModel ? { answerModel: settings.answerModel } : {}),
@@ -282,6 +339,9 @@ function legacyConfig(settings: StoredModelSettings): ClientConfig {
 function storedSettings(config: ClientConfig): StoredModelSettings {
   return {
     source: config.model.source,
+    ...(config.model.local.providerId === undefined
+      ? {}
+      : { providerId: config.model.local.providerId }),
     baseUrl: config.model.local.baseUrl,
     model: config.model.local.chatModel,
     ...(config.model.local.answerModel ? { answerModel: config.model.local.answerModel } : {}),

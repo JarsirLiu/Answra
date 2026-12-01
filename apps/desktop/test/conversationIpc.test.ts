@@ -46,8 +46,10 @@ import {
   AUTH_REQUIRED_CODE,
   ConversationChannels,
   MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS,
+  ModelChannels,
 } from "@answra/shared";
 import { registerConversationIpc } from "../src/main/conversation/conversationIpc";
+import { registerModelIpc } from "../src/main/model/modelIpc";
 
 const service = {
   getSnapshot: vi
@@ -76,6 +78,7 @@ const modelSettings = {
   getView: vi.fn().mockReturnValue({
     source: shared.modelSource,
     localAvailable: true,
+    providerId: "custom",
     baseUrl: "http://127.0.0.1:1234/v1",
     model: "local-model",
     answerModel: "",
@@ -84,6 +87,7 @@ const modelSettings = {
   save: vi.fn().mockResolvedValue({
     source: "local" as const,
     localAvailable: true,
+    providerId: "custom",
     baseUrl: "http://127.0.0.1:1234/v1",
     model: "local-model",
     answerModel: "",
@@ -92,6 +96,7 @@ const modelSettings = {
   clear: vi.fn().mockResolvedValue({
     source: "cloud" as const,
     localAvailable: true,
+    providerId: "custom",
     baseUrl: "",
     model: "",
     answerModel: "",
@@ -111,7 +116,8 @@ function getHandler(channel: string): (...args: unknown[]) => unknown {
 }
 
 function register(): void {
-  registerConversationIpc(service as never, { canSend, modelSettings });
+  registerConversationIpc(service as never, { canSend });
+  registerModelIpc(modelSettings);
 }
 
 describe("conversation IPC read access for reply renderer", () => {
@@ -352,7 +358,7 @@ describe("conversation IPC read access for reply renderer", () => {
   });
 });
 
-describe("conversation IPC model settings", () => {
+describe("model IPC settings", () => {
   beforeEach(() => {
     shared.handlers = {};
     shared.onSessionFrame.mockClear();
@@ -380,15 +386,15 @@ describe("conversation IPC model settings", () => {
 
   it("returns the model settings view to the main renderer", async () => {
     await expect(
-      getHandler(ConversationChannels.GetConfig)({ sender: { id: "main" } }),
+      getHandler(ModelChannels.GetConfig)({ sender: { id: "main" } }),
     ).resolves.toMatchObject({ source: "cloud", configured: true });
     expect(modelSettings.getView).toHaveBeenCalledTimes(1);
   });
 
   it("rejects model settings reads from the reply renderer", async () => {
-    await expect(
-      getHandler(ConversationChannels.GetConfig)({ sender: { id: "reply" } }),
-    ).rejects.toThrow("非法调用方");
+    await expect(getHandler(ModelChannels.GetConfig)({ sender: { id: "reply" } })).rejects.toThrow(
+      "非法调用方",
+    );
     expect(modelSettings.getView).not.toHaveBeenCalled();
   });
 
@@ -401,14 +407,14 @@ describe("conversation IPC model settings", () => {
       apiKey: "new-key",
     };
     await expect(
-      getHandler(ConversationChannels.Configure)({ sender: { id: "main" } }, settings),
+      getHandler(ModelChannels.Configure)({ sender: { id: "main" } }, settings),
     ).resolves.toMatchObject({ source: "local", configured: true });
     expect(modelSettings.save).toHaveBeenCalledWith(settings);
   });
 
   it("rejects model settings writes from the reply renderer", async () => {
     await expect(() =>
-      getHandler(ConversationChannels.Configure)(
+      getHandler(ModelChannels.Configure)(
         { sender: { id: "reply" } },
         { source: "local", baseUrl: "http://x", model: "m" },
       ),
@@ -417,22 +423,22 @@ describe("conversation IPC model settings", () => {
   });
 
   it("reveals the saved api key only to the main renderer", async () => {
-    await expect(
-      getHandler(ConversationChannels.GetApiKey)({ sender: { id: "main" } }),
-    ).resolves.toEqual({ apiKey: "secret-key" });
+    await expect(getHandler(ModelChannels.GetApiKey)({ sender: { id: "main" } })).resolves.toEqual({
+      apiKey: "secret-key",
+    });
     expect(modelSettings.revealApiKey).toHaveBeenCalledTimes(1);
-    await expect(
-      getHandler(ConversationChannels.GetApiKey)({ sender: { id: "reply" } }),
-    ).rejects.toThrow("非法调用方");
+    await expect(getHandler(ModelChannels.GetApiKey)({ sender: { id: "reply" } })).rejects.toThrow(
+      "非法调用方",
+    );
   });
 
   it("clears local model settings through the port", async () => {
     await expect(
-      getHandler(ConversationChannels.ClearConfig)({ sender: { id: "main" } }),
+      getHandler(ModelChannels.ClearConfig)({ sender: { id: "main" } }),
     ).resolves.toMatchObject({ source: "cloud", configured: false });
     expect(modelSettings.clear).toHaveBeenCalledTimes(1);
-    await expect(() =>
-      getHandler(ConversationChannels.ClearConfig)({ sender: { id: "reply" } }),
-    ).toThrow("非法调用方");
+    await expect(() => getHandler(ModelChannels.ClearConfig)({ sender: { id: "reply" } })).toThrow(
+      "非法调用方",
+    );
   });
 });

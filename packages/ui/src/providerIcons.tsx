@@ -1,13 +1,31 @@
 /**
- * 厂商品牌图标：语音合成与语音识别的供应商下拉共用，按目录 id 映射。
+ * 厂商品牌图标：TTS / ASR / 模型三处供应商下拉共用，按目录 id 映射。
  *
- * 图形取自 opencode（MIT）的 provider icons；商标归各厂商所有，这里只用于标识服务商。
+ * MiniMax、小米与 OpenAI 取自 opencode（MIT）的 provider icons；其余品牌取自
+ * simple-icons（CC0）。商标归各厂商所有，这里只用于标识服务商。
  * MiMo 是小米的模型，沿用小米品牌图标；自定义 provider 用通用滑杆图标。
  */
 import { SlidersHorizontal } from "lucide-react";
 import type { ComponentType, SVGProps } from "react";
+import { siDeepseek, siKimi, siNvidia, siQwen } from "simple-icons";
 
 type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
+
+/** simple-icons 只给 24×24 的路径数据，这里统一渲染成与手绘图标的同形组件。 */
+function simpleIcon(path: string): IconComponent {
+  return function BrandIcon(props: SVGProps<SVGSVGElement>) {
+    return (
+      <svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" {...props}>
+        <path d={path} />
+      </svg>
+    );
+  };
+}
+
+const NvidiaIcon = simpleIcon(siNvidia.path);
+const DeepSeekIcon = simpleIcon(siDeepseek.path);
+const QwenIcon = simpleIcon(siQwen.path);
+const KimiIcon = simpleIcon(siKimi.path);
 
 function MiniMaxIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -37,6 +55,11 @@ const VENDOR_ICONS: Readonly<Record<string, IconComponent>> = {
   minimax: MiniMaxIcon,
   mimo: XiaomiIcon,
   openai: OpenAiIcon,
+  nvidia: NvidiaIcon,
+  deepseek: DeepSeekIcon,
+  qwen: QwenIcon,
+  // Moonshot 的对外品牌是 Kimi，simple-icons 里用 kimi 这个 slug。
+  moonshot: KimiIcon,
 };
 
 /** 按目录 id 取图标；未命中（含自定义）用通用图标，不猜测厂商。 */

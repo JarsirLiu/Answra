@@ -34,6 +34,36 @@ describe("local model helpers", () => {
     });
   });
 
+  it("keeps a catalog provider id and drops an unknown one", () => {
+    expect(
+      normalizeLocalModel({
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        chatModel: "deepseek-chat",
+      }),
+    ).toEqual({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+    expect(
+      normalizeLocalModel({
+        providerId: "custom",
+        baseUrl: "http://127.0.0.1:1234/v1",
+        chatModel: "m",
+      }),
+    ).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", chatModel: "m" });
+  });
+
+  it("preserves the current provider when the patch omits it", () => {
+    expect(
+      mergeLocalModel(
+        { providerId: "qwen", baseUrl: "http://old/v1", chatModel: "old" },
+        { baseUrl: "http://new/v1", chatModel: "new" },
+      ),
+    ).toEqual({ providerId: "qwen", baseUrl: "http://new/v1", chatModel: "new" });
+  });
+
   it("treats whitespace-only patch fields as absent", () => {
     expect(
       mergeLocalModel(

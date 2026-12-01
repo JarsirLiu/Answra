@@ -1,20 +1,11 @@
-import type {
-  AuthStatus,
-  ConversationModelSettingsView,
-  ConversationModelSource,
-  DesktopAnnouncement,
-  DesktopBridge,
-} from "@answra/shared";
-import { Eye, EyeOff } from "lucide-react";
+import type { AuthStatus, DesktopAnnouncement, DesktopBridge } from "@answra/shared";
 import { useEffect, useState } from "react";
-import { IconButton } from "../controls/IconButton";
 import { RangeSlider } from "../controls/RangeSlider";
-import { SurfaceButton } from "../controls/SurfaceButton";
 import { Switch } from "../controls/Switch";
-import { Tooltip } from "../controls/Tooltip";
 import { AccountPanel } from "./AccountPanel";
 import { AnnouncementList } from "./AnnouncementList";
 import { AsrSettingsGroup } from "./AsrSettingsGroup";
+import { ModelSettingsGroup } from "./ModelSettingsGroup";
 import { PanelShell, type PanelTab } from "./PanelShell";
 import { RemoteHostSettings } from "./RemoteHostSettings";
 import { TtsSettingsGroup } from "./TtsSettingsGroup";
@@ -78,24 +69,12 @@ export function SettingsPanel({
   const [authError, setAuthError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
 
-  const [modelView, setModelView] = useState<ConversationModelSettingsView | null>(null);
-  const [source, setSource] = useState<ConversationModelSource>("cloud");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [model, setModel] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [revealKey, setRevealKey] = useState(false);
-  const [modelBusy, setModelBusy] = useState(false);
-  const [modelError, setModelError] = useState("");
-  const [modelNotice, setModelNotice] = useState("");
-
   // Tab 是面板内的入口切换，属于面板自身的展示状态；面板重开时回到「设置」页。
   const [tab, setTab] = useState<SettingsTab>("settings");
 
   const getAuthStatus = bridge?.getAuthStatus;
   const syncAuthStatus = bridge?.syncAuthStatus;
   const onAuthStatus = bridge?.onAuthStatus;
-  const getConversationConfig = bridge?.getConversationConfig;
-  const getConversationApiKey = bridge?.getConversationApiKey;
 
   useEffect(() => {
     if (!getAuthStatus) return;
@@ -150,33 +129,6 @@ export function SettingsPanel({
     }
   }
 
-  useEffect(() => {
-    if (!getConversationConfig) return;
-    let cancelled = false;
-    getConversationConfig()
-      .then((view) => {
-        if (cancelled) return;
-        setModelView(view);
-        setSource(view.source);
-        setBaseUrl(view.baseUrl);
-        setModel(view.model);
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) setModelError(error instanceof Error ? error.message : "无法读取模型配置");
-      });
-    // 本机凭据库不可用只影响已保存 Key 的回填；配置与「模型」分组照常展示。
-    getConversationApiKey?.()
-      .then((key) => {
-        if (!cancelled) setApiKey(key.apiKey ?? "");
-      })
-      .catch(() => {
-        if (!cancelled) setModelNotice("无法读取已保存的 API Key，如需更换请重新填写");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [getConversationConfig, getConversationApiKey]);
-
   async function signOut() {
     if (!bridge?.logoutAccount) return;
     setAuthBusy(true);
@@ -188,87 +140,6 @@ export function SettingsPanel({
       setAuthError(error instanceof Error ? error.message : "退出登录失败");
     } finally {
       setAuthBusy(false);
-    }
-  }
-
-  async function saveModelSettings() {
-    if (!bridge?.configureConversation) return;
-    setModelBusy(true);
-    setModelError("");
-    setModelNotice("");
-    try {
-      const view = await bridge.configureConversation({
-        source,
-        baseUrl,
-        model,
-        apiKey: apiKey || undefined,
-      });
-      setModelView(view);
-      setSource(view.source);
-      setBaseUrl(view.baseUrl);
-      setModel(view.model);
-      setModelNotice("已保存");
-    } catch (error) {
-      setModelError(error instanceof Error ? error.message : "保存失败");
-    } finally {
-      setModelBusy(false);
-    }
-  }
-
-  /** 切换来源即生效；本地地址/模型为空时只展开表单，等用户填完再保存。 */
-  async function selectSource(next: ConversationModelSource) {
-    if (next === source) return;
-    if (!bridge?.configureConversation) {
-      setSource(next);
-      return;
-    }
-    if (next === "local" && (!baseUrl.trim() || !model.trim())) {
-      setSource("local");
-      return;
-    }
-    setModelBusy(true);
-    setModelError("");
-    setModelNotice("");
-    try {
-      const view = await bridge.configureConversation({
-        source: next,
-        baseUrl,
-        model,
-        apiKey: apiKey || undefined,
-      });
-      setModelView(view);
-      setSource(view.source);
-      setBaseUrl(view.baseUrl);
-      setModel(view.model);
-      if (next === "cloud") {
-        setApiKey("");
-        setRevealKey(false);
-      }
-    } catch (error) {
-      setModelError(error instanceof Error ? error.message : "切换失败");
-    } finally {
-      setModelBusy(false);
-    }
-  }
-
-  async function clearModelSettings() {
-    if (!bridge?.clearConversationConfig) return;
-    setModelBusy(true);
-    setModelError("");
-    setModelNotice("");
-    try {
-      const view = await bridge.clearConversationConfig();
-      setModelView(view);
-      setSource(view.source);
-      setBaseUrl(view.baseUrl);
-      setModel(view.model);
-      setApiKey("");
-      setRevealKey(false);
-      setModelNotice("已清除本地配置");
-    } catch (error) {
-      setModelError(error instanceof Error ? error.message : "清除失败");
-    } finally {
-      setModelBusy(false);
     }
   }
 
@@ -342,130 +213,7 @@ export function SettingsPanel({
             </div>
           </section>
 
-          {/* full 打包版 localAvailable=false：本地来源不可用，整块「模型」分组不渲染；answer 打包版与开发态会显示。 */}
-          {modelView?.localAvailable && (
-            <section className="settings-group">
-              <h2>模型</h2>
-              <div className="setting-row">
-                <span>
-                  <strong>模型来源</strong>
-                </span>
-                <span className="setting-source-switch">
-                  <SurfaceButton
-                    aria-pressed={source === "local"}
-                    className="setting-source-option"
-                    disabled={modelBusy}
-                    onClick={() => void selectSource("local")}
-                    size="sm"
-                  >
-                    本地模型
-                  </SurfaceButton>
-                  <SurfaceButton
-                    aria-pressed={source === "cloud"}
-                    className="setting-source-option"
-                    disabled={modelBusy}
-                    onClick={() => void selectSource("cloud")}
-                    size="sm"
-                  >
-                    云端订阅
-                  </SurfaceButton>
-                </span>
-              </div>
-              {source === "local" && (
-                <>
-                  <label className="setting-field">
-                    <span>OpenAI 兼容地址</span>
-                    <input
-                      autoComplete="off"
-                      onChange={(event) => setBaseUrl(event.target.value)}
-                      placeholder="http://127.0.0.1:1234/v1"
-                      spellCheck={false}
-                      value={baseUrl}
-                    />
-                  </label>
-                  <label className="setting-field">
-                    <span>模型 ID</span>
-                    <input
-                      autoComplete="off"
-                      onChange={(event) => setModel(event.target.value)}
-                      placeholder="必填"
-                      spellCheck={false}
-                      value={model}
-                    />
-                  </label>
-                  <label className="setting-field">
-                    <span>API Key（可选）</span>
-                    <span className="setting-secret-field">
-                      <input
-                        autoComplete="off"
-                        onChange={(event) => setApiKey(event.target.value)}
-                        placeholder="留空沿用已保存的 Key"
-                        spellCheck={false}
-                        type={revealKey ? "text" : "password"}
-                        value={apiKey}
-                      />
-                      <Tooltip label={revealKey ? "隐藏" : "显示"}>
-                        <IconButton
-                          aria-pressed={revealKey}
-                          className="setting-secret-toggle"
-                          icon={revealKey ? EyeOff : Eye}
-                          label={revealKey ? "隐藏密钥" : "显示密钥"}
-                          onClick={() => setRevealKey((value) => !value)}
-                          variant="quiet"
-                        />
-                      </Tooltip>
-                    </span>
-                  </label>
-                  <div className="setting-model-footer">
-                    <span
-                      className={
-                        modelNotice ? "setting-status setting-status--saved" : "setting-status"
-                      }
-                    >
-                      {modelNotice === "已保存"
-                        ? "已保存"
-                        : modelView.configured
-                          ? "已配置"
-                          : "尚未配置"}
-                    </span>
-                    <span className="setting-model-actions">
-                      <SurfaceButton
-                        className="setting-action"
-                        disabled={modelBusy}
-                        onClick={() => void saveModelSettings()}
-                        size="sm"
-                        variant="primary"
-                      >
-                        保存
-                      </SurfaceButton>
-                      {modelView.configured && (
-                        <SurfaceButton
-                          className="setting-action"
-                          disabled={modelBusy}
-                          onClick={() => void clearModelSettings()}
-                          size="sm"
-                          variant="quiet"
-                        >
-                          清除
-                        </SurfaceButton>
-                      )}
-                    </span>
-                  </div>
-                  <p className="setting-status">本地模式不需要登录，密钥只保存在本机。</p>
-                </>
-              )}
-              {modelError && (
-                <p className="setting-error" role="alert">
-                  {modelError}
-                </p>
-              )}
-              {modelNotice && modelNotice !== "已保存" && (
-                <p className="setting-status" role="status">
-                  {modelNotice}
-                </p>
-              )}
-            </section>
-          )}
+          <ModelSettingsGroup bridge={bridge} />
 
           <RemoteHostSettings bridge={bridge} signedIn={signedIn} />
 

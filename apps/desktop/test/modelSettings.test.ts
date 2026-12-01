@@ -30,20 +30,45 @@ async function createPaths(): Promise<ModelSettingsStorePaths> {
   };
 }
 
-function createCredentials(initial: string | null = null): ModelCredentialStore & {
-  current(): string | null;
-} {
-  let apiKey = initial;
+/** 每个 provider 一个 account，和真实 keychain 的 `model-api-key:<id>` 结构一致。 */
+interface CredentialHarness {
+  readonly createCredential: (providerId: string) => ModelCredentialStore;
+  readonly legacyCredential: ModelCredentialStore;
+  key(providerId: string): string | null;
+  rejectWrites(): void;
+}
+
+function createCredentials(initial: Record<string, string> = {}): CredentialHarness {
+  const keys = new Map(Object.entries(initial));
+  let failure: Error | null = null;
+  const storeOf = (providerId: string): ModelCredentialStore => ({
+    read: async () => keys.get(providerId) ?? null,
+    write: async (value: string) => {
+      if (failure !== null) throw failure;
+      keys.set(providerId, value);
+    },
+    clear: async () => {
+      keys.delete(providerId);
+    },
+  });
   return {
-    read: vi.fn(async () => apiKey),
-    write: vi.fn(async (value: string) => {
-      apiKey = value;
-    }),
-    clear: vi.fn(async () => {
-      apiKey = null;
-    }),
-    current: () => apiKey,
+    createCredential: storeOf,
+    legacyCredential: storeOf("legacy"),
+    key: (providerId) => keys.get(providerId) ?? null,
+    rejectWrites: () => {
+      failure = new Error("keychain unavailable");
+    },
   };
+}
+
+function createStore(
+  paths: ModelSettingsStorePaths,
+  credentials: CredentialHarness,
+): ModelSettingsStore {
+  return new ModelSettingsStore(paths, {
+    createCredential: credentials.createCredential,
+    legacyCredential: credentials.legacyCredential,
+  });
 }
 
 function legacyKey(value: string): string {
@@ -69,6 +94,20 @@ async function writeLegacySecret(paths: ModelSettingsStorePaths, apiKey: string)
   await writeFile(paths.secretPath, JSON.stringify({ encryptedKey: legacyKey(apiKey) }));
 }
 
+async function writeSharedLocal(paths: ModelSettingsStorePaths, extra: object = {}): Promise<void> {
+  await mkdir(path.dirname(paths.configPath), { recursive: true });
+  await writeFile(
+    paths.configPath,
+    JSON.stringify({
+      version: 1,
+      model: {
+        source: "local",
+        local: { baseUrl: "http://127.0.0.1:1234/v1", chatModel: "qwen", ...extra },
+      },
+    }),
+  );
+}
+
 afterEach(async () => {
   await Promise.all(
     temporaryDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
@@ -79,7 +118,7 @@ describe("ModelSettingsStore", () => {
   it("writes non-secret model settings to the shared file and the key to the keychain", async () => {
     const paths = await createPaths();
     const credentials = createCredentials();
-    const store = new ModelSettingsStore(paths, credentials);
+    const store = createStore(paths, credentials);
 
     await store.save({
       source: "local",
@@ -90,7 +129,7 @@ describe("ModelSettingsStore", () => {
     });
 
     await expect(store.revealApiKey()).resolves.toBe("secret-key");
-    expect(credentials.current()).toBe("secret-key");
+    expect(credentials.key("custom")).toBe("secret-key");
     expect(store.read()).toMatchObject({
       source: "local",
       baseUrl: "http://127.0.0.1:1234/v1",
@@ -113,6 +152,90 @@ describe("ModelSettingsStore", () => {
     await expect(access(paths.secretPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("stores the catalog provider id next to the endpoint", async () => {
+    const paths = await createPaths();
+    const credentials = createCredentials();
+    const store = createStore(paths, credentials);
+
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      apiKey: "deepseek-key",
+    });
+
+    expect(store.read()).toMatchObject({ providerId: "deepseek" });
+    expect(credentials.key("deepseek")).toBe("deepseek-key");
+    const shared = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(shared.model.local.providerId).toBe("deepseek");
+  });
+
+  it("ignores an unknown provider id and falls back to the custom account", async () => {
+    const paths = await createPaths();
+    const credentials = createCredentials();
+    const store = createStore(paths, credentials);
+
+    await store.save({
+      source: "local",
+      providerId: "not-in-catalog",
+      baseUrl: "https://example.com/v1",
+      model: "x",
+      apiKey: "k",
+    });
+
+    expect(store.read().providerId).toBeUndefined();
+    expect(credentials.key("custom")).toBe("k");
+  });
+
+  it("isolates keys per provider and clears the previous one on switch", async () => {
+    const paths = await createPaths();
+    const credentials = createCredentials();
+    const store = createStore(paths, credentials);
+
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      apiKey: "deepseek-key",
+    });
+    await store.save({
+      source: "local",
+      providerId: "moonshot",
+      baseUrl: "https://api.moonshot.cn/v1",
+      model: "kimi-k2",
+      apiKey: "moonshot-key",
+    });
+
+    expect(credentials.key("deepseek")).toBeNull();
+    expect(credentials.key("moonshot")).toBe("moonshot-key");
+    await expect(store.revealApiKey()).resolves.toBe("moonshot-key");
+  });
+
+  it("does not reuse the previous provider key when the new one is saved without a key", async () => {
+    const paths = await createPaths();
+    const credentials = createCredentials({ deepseek: "deepseek-key" });
+    const store = createStore(paths, credentials);
+
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+    });
+    await store.save({
+      source: "local",
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-max",
+    });
+
+    expect(credentials.key("deepseek")).toBeNull();
+    expect(credentials.key("qwen")).toBeNull();
+    await expect(store.revealApiKey()).resolves.toBeNull();
+  });
+
   it("loads answer provider options and preserves them when saving from the UI", async () => {
     const paths = await createPaths();
     await mkdir(path.dirname(paths.configPath), { recursive: true });
@@ -124,7 +247,7 @@ describe("ModelSettingsStore", () => {
         answer: { providerOptions: { thinking: { type: "enabled" } } },
       }),
     );
-    const store = new ModelSettingsStore(paths, createCredentials());
+    const store = createStore(paths, createCredentials());
 
     await store.init();
 
@@ -137,7 +260,7 @@ describe("ModelSettingsStore", () => {
   it("keeps the shared local endpoint and key when switching to cloud", async () => {
     const paths = await createPaths();
     const credentials = createCredentials();
-    const store = new ModelSettingsStore(paths, credentials);
+    const store = createStore(paths, credentials);
     await store.save({
       source: "local",
       baseUrl: "http://127.0.0.1:1234/v1",
@@ -154,14 +277,14 @@ describe("ModelSettingsStore", () => {
       model: "qwen",
       answerModel: "qwen-vl",
     });
-    expect(credentials.current()).toBe("secret-key");
+    expect(credentials.key("custom")).toBe("secret-key");
     await expect(store.revealApiKey()).resolves.toBe("secret-key");
   });
 
   it("keeps an existing keychain key when local settings are saved without a new key", async () => {
     const paths = await createPaths();
-    const credentials = createCredentials("existing-key");
-    const store = new ModelSettingsStore(paths, credentials);
+    const credentials = createCredentials({ custom: "existing-key" });
+    const store = createStore(paths, credentials);
 
     await store.save({
       source: "local",
@@ -169,7 +292,7 @@ describe("ModelSettingsStore", () => {
       model: "qwen",
     });
 
-    expect(credentials.current()).toBe("existing-key");
+    expect(credentials.key("custom")).toBe("existing-key");
     await expect(store.revealApiKey()).resolves.toBe("existing-key");
   });
 
@@ -177,7 +300,7 @@ describe("ModelSettingsStore", () => {
     const paths = await createPaths();
     await writeLegacy(paths);
     const credentials = createCredentials();
-    const store = new ModelSettingsStore(paths, credentials);
+    const store = createStore(paths, credentials);
 
     await store.init();
 
@@ -188,6 +311,7 @@ describe("ModelSettingsStore", () => {
       answerModel: "legacy-answer",
     });
     await expect(store.revealApiKey()).resolves.toBe("legacy-key");
+    expect(credentials.key("custom")).toBe("legacy-key");
     await expect(readFile(paths.configPath, "utf8")).resolves.toContain(
       '"chatModel": "legacy-model"',
     );
@@ -195,22 +319,11 @@ describe("ModelSettingsStore", () => {
     await expect(access(paths.secretPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("migrates the old safeStorage key file into the keychain", async () => {
+  it("migrates the old safeStorage key file into the current provider account", async () => {
     const paths = await createPaths();
-    await mkdir(path.dirname(paths.configPath), { recursive: true });
-    await writeFile(
-      paths.configPath,
-      JSON.stringify({
-        version: 1,
-        model: {
-          source: "local",
-          local: { baseUrl: "http://127.0.0.1:1234/v1", chatModel: "qwen" },
-        },
-      }),
-    );
     await writeLegacySecret(paths, "old-secret");
     const credentials = createCredentials();
-    const store = new ModelSettingsStore(paths, credentials);
+    const store = createStore(paths, credentials);
 
     await store.init();
 
@@ -218,26 +331,35 @@ describe("ModelSettingsStore", () => {
     await expect(access(paths.secretPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("migrates the old single keychain account into the current provider", async () => {
+    const paths = await createPaths();
+    await writeSharedLocal(paths);
+    const credentials = createCredentials({ legacy: "account-key" });
+    const store = createStore(paths, credentials);
+
+    await store.init();
+
+    await expect(store.revealApiKey()).resolves.toBe("account-key");
+    expect(credentials.key("custom")).toBe("account-key");
+  });
+
+  it("does not overwrite a provider key that is already saved", async () => {
+    const paths = await createPaths();
+    await writeSharedLocal(paths);
+    const credentials = createCredentials({ custom: "current", legacy: "account-key" });
+    const store = createStore(paths, credentials);
+
+    await store.init();
+
+    await expect(store.revealApiKey()).resolves.toBe("current");
+  });
+
   it("preserves legacy files when the keychain migration fails", async () => {
     const paths = await createPaths();
-    await mkdir(path.dirname(paths.configPath), { recursive: true });
-    await writeFile(
-      paths.configPath,
-      JSON.stringify({
-        version: 1,
-        model: {
-          source: "local",
-          local: { baseUrl: "http://127.0.0.1:1234/v1", chatModel: "qwen" },
-        },
-      }),
-    );
     await writeLegacySecret(paths, "old-secret");
     const credentials = createCredentials();
-    credentials.read = vi.fn(async () => null);
-    credentials.write = vi.fn(async () => {
-      throw new Error("keychain unavailable");
-    });
-    const store = new ModelSettingsStore(paths, credentials);
+    credentials.rejectWrites();
+    const store = createStore(paths, credentials);
 
     await store.init();
 
@@ -248,7 +370,7 @@ describe("ModelSettingsStore", () => {
     const paths = await createPaths();
     await writeLegacy(paths);
     const credentials = createCredentials();
-    const store = new ModelSettingsStore(paths, credentials);
+    const store = createStore(paths, credentials);
     await store.save({
       source: "local",
       baseUrl: "http://127.0.0.1:1234/v1",
@@ -259,7 +381,7 @@ describe("ModelSettingsStore", () => {
     await store.clear();
 
     expect(store.read()).toEqual({ source: "cloud", baseUrl: "", model: "" });
-    expect(credentials.current()).toBeNull();
+    expect(credentials.key("custom")).toBeNull();
     await expect(access(paths.configPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(access(paths.secretPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(access(paths.legacyPath)).rejects.toMatchObject({ code: "ENOENT" });

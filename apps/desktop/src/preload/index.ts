@@ -15,7 +15,6 @@ import {
   type ContentSize,
   ConversationChannels,
   type ConversationImage,
-  type ConversationModelSettings,
   type ConversationSelection,
   type ConversationSendCommand,
   type ConversationSnapshot,
@@ -30,6 +29,8 @@ import {
   type InterviewResumeImportRequest,
   isInterviewAvailable,
   type LiveFrame,
+  ModelChannels,
+  type ModelSettings,
   type RegionCaptureOptions,
   type ReleaseManifest,
   RemoteHostChannels,
@@ -242,11 +243,11 @@ const bridge: DesktopBridge = {
     ipcRenderer.on(ConnectionChannels.StateChanged, wrapped);
     return () => ipcRenderer.removeListener(ConnectionChannels.StateChanged, wrapped);
   },
-  getConversationConfig: () => ipcRenderer.invoke(ConversationChannels.GetConfig),
-  configureConversation: (settings: ConversationModelSettings) =>
-    ipcRenderer.invoke(ConversationChannels.Configure, settings),
-  getConversationApiKey: () => ipcRenderer.invoke(ConversationChannels.GetApiKey),
-  clearConversationConfig: () => ipcRenderer.invoke(ConversationChannels.ClearConfig),
+  getModelSettings: () => ipcRenderer.invoke(ModelChannels.GetConfig),
+  saveModelSettings: (settings: ModelSettings) =>
+    ipcRenderer.invoke(ModelChannels.Configure, settings),
+  revealModelApiKey: () => ipcRenderer.invoke(ModelChannels.GetApiKey),
+  clearModelSettings: () => ipcRenderer.invoke(ModelChannels.ClearConfig),
   startInterview: (conversationId: string, role?: InterviewChatRole) =>
     ipcRenderer.invoke(InterviewChannels.Start, { conversationId, role }),
   sendInterviewMessage: (conversationId: string, text: string) =>

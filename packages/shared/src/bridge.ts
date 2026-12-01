@@ -1,4 +1,5 @@
 import type { AsrSettingsPatch, AsrSettingsView } from "./asr";
+import type { ModelSettings, ModelSettingsView } from "./model/contracts";
 import type {
   AgentConnectionState,
   AmbientColorPayload,
@@ -8,8 +9,6 @@ import type {
   BrowserWindowState,
   ContentSize,
   ConversationImage,
-  ConversationModelSettings,
-  ConversationModelSettingsView,
   ConversationSelection,
   ConversationSendCommand,
   ConversationSendResponse,
@@ -220,15 +219,13 @@ export interface DesktopBridge {
   onRemoteHostStatus?: (listener: (status: RemoteHostStatus) => void) => () => void;
   // ---- 模型来源（本地自定义端点 / 云端订阅；可选，实现由 preload 注入） ----
   /** 读取当前模型来源与本地端点摘要（不含 API Key）。 */
-  getConversationConfig?: () => Promise<ConversationModelSettingsView>;
+  getModelSettings?: () => Promise<ModelSettingsView>;
   /** 切换模型来源并保存本地端点；`apiKey` 留空表示沿用已保存的值。 */
-  configureConversation?: (
-    settings: ConversationModelSettings,
-  ) => Promise<ConversationModelSettingsView>;
+  saveModelSettings?: (settings: ModelSettings) => Promise<ModelSettingsView>;
   /** 仅在渲染层需要明文时读取本机保存的 API Key。 */
-  getConversationApiKey?: () => Promise<{ apiKey: string | null }>;
+  revealModelApiKey?: () => Promise<{ apiKey: string | null }>;
   /** 清除本地端点与 Key，恢复云端订阅。 */
-  clearConversationConfig?: () => Promise<ConversationModelSettingsView>;
+  clearModelSettings?: () => Promise<ModelSettingsView>;
   startInterview?: (
     conversationId: string,
     role?: InterviewChatRole,

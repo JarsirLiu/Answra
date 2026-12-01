@@ -22,7 +22,7 @@ vi.mock("electron", () => ({
   },
 }));
 
-import { AUTH_REQUIRED_CODE, type ConversationModelSettings } from "@answra/shared";
+import { AUTH_REQUIRED_CODE, type ModelSettings } from "@answra/shared";
 import {
   isLocalModelAvailable,
   ModelRouter,
@@ -45,7 +45,7 @@ function createFakeStore(
     current: () => current,
     init: vi.fn(async () => undefined),
     read: vi.fn(() => current),
-    save: vi.fn(async (settings: ConversationModelSettings) => {
+    save: vi.fn(async (settings: ModelSettings) => {
       current = {
         source: settings.source,
         baseUrl: settings.baseUrl,
@@ -284,6 +284,25 @@ describe("model settings validation", () => {
   it("defaults an unknown source to cloud", () => {
     expect(validateModelSettings({ source: "other", baseUrl: "", model: "" }).source).toBe("cloud");
   });
+
+  it("keeps a catalog provider id and drops an unknown one", () => {
+    expect(
+      validateModelSettings({
+        source: "local",
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        model: "deepseek-chat",
+      }).providerId,
+    ).toBe("deepseek");
+    expect(
+      validateModelSettings({
+        source: "local",
+        providerId: "not-in-catalog",
+        baseUrl: "https://example.com/v1",
+        model: "m",
+      }).providerId,
+    ).toBeUndefined();
+  });
 });
 
 describe("model settings view", () => {
@@ -300,5 +319,22 @@ describe("model settings view", () => {
     const view = toView({ source: "local", baseUrl: "http://127.0.0.1:1234/v1", model: "m" }, true);
     expect(view.source).toBe("local");
     expect(view.configured).toBe(true);
+  });
+
+  it("exposes the catalog provider id and falls back to custom", () => {
+    expect(
+      toView(
+        {
+          source: "local",
+          providerId: "qwen",
+          baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          model: "qwen-max",
+        },
+        true,
+      ).providerId,
+    ).toBe("qwen");
+    expect(
+      toView({ source: "local", baseUrl: "http://127.0.0.1:1234/v1", model: "m" }, true).providerId,
+    ).toBe("custom");
   });
 });

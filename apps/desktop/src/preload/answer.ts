@@ -10,11 +10,12 @@ import {
   CaptureChannels,
   type ContentSize,
   ConversationChannels,
-  type ConversationModelSettings,
   type ConversationSendCommand,
   type ConversationSnapshot,
   type DesktopBridge,
   type LiveFrame,
+  ModelChannels,
+  type ModelSettings,
   type RegionCaptureOptions,
   RemoteHostChannels,
   type RemoteHostStatus,
@@ -152,11 +153,11 @@ const bridge: DesktopBridge = {
     ipcRenderer.on(RemoteHostChannels.Status, wrapped);
     return () => ipcRenderer.removeListener(RemoteHostChannels.Status, wrapped);
   },
-  getConversationConfig: () => ipcRenderer.invoke(ConversationChannels.GetConfig),
-  configureConversation: (settings: ConversationModelSettings) =>
-    ipcRenderer.invoke(ConversationChannels.Configure, settings),
-  getConversationApiKey: () => ipcRenderer.invoke(ConversationChannels.GetApiKey),
-  clearConversationConfig: () => ipcRenderer.invoke(ConversationChannels.ClearConfig),
+  getModelSettings: () => ipcRenderer.invoke(ModelChannels.GetConfig),
+  saveModelSettings: (settings: ModelSettings) =>
+    ipcRenderer.invoke(ModelChannels.Configure, settings),
+  revealModelApiKey: () => ipcRenderer.invoke(ModelChannels.GetApiKey),
+  clearModelSettings: () => ipcRenderer.invoke(ModelChannels.ClearConfig),
   getWorkspaceRoot: () => ipcRenderer.invoke(WorkspaceChannels.GetRoot),
   pickWorkspaceRoot: () => ipcRenderer.invoke(WorkspaceChannels.PickRoot),
   listWorkspaceTree: () => ipcRenderer.invoke(WorkspaceChannels.ListTree),

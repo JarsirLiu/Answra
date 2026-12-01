@@ -94,29 +94,29 @@ export function TtsProviderForm({
   const vendorLabel = preset?.label ?? "自定义";
 
   return (
-    <div className="setting-tts-form">
+    <div className="setting-provider-form">
       <div className="setting-field">
         <span>供应商</span>
-        <div className="setting-tts-vendor" ref={pickerRef}>
+        <div className="setting-vendor" ref={pickerRef}>
           <button
             aria-expanded={menuOpen}
             aria-haspopup="listbox"
             aria-label="供应商"
-            className="setting-tts-vendor-trigger"
+            className="setting-vendor-trigger"
             disabled={busy}
             onClick={() => setMenuOpen((open) => !open)}
             type="button"
           >
             <ProviderVendorIcon presetId={form.presetId} />
             <span>{vendorLabel}</span>
-            <ChevronDown aria-hidden="true" className="setting-tts-vendor-chevron" size={14} />
+            <ChevronDown aria-hidden="true" className="setting-vendor-chevron" size={14} />
           </button>
           {menuOpen && (
-            <div aria-label="供应商" className="setting-tts-vendor-menu" role="listbox">
+            <div aria-label="供应商" className="setting-vendor-menu" role="listbox">
               {TTS_PROVIDER_CATALOG.map((item) => (
                 <button
                   aria-selected={form.presetId === item.id}
-                  className="setting-tts-vendor-option"
+                  className="setting-vendor-option"
                   key={item.id}
                   onClick={() => selectVendor(item.id)}
                   role="option"
@@ -128,7 +128,7 @@ export function TtsProviderForm({
               ))}
               <button
                 aria-selected={form.presetId === null}
-                className="setting-tts-vendor-option"
+                className="setting-vendor-option"
                 onClick={() => selectVendor(CUSTOM_PRESET_VALUE)}
                 role="option"
                 type="button"

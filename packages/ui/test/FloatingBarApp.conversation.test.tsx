@@ -324,9 +324,10 @@ describe("floating bar conversation", () => {
         .mockResolvedValue({ signedIn: false, plan: null, capabilities: [], cloudBaseUrl: null }),
       onAuthStatus: vi.fn(() => () => undefined),
       loginAccount: vi.fn().mockResolvedValue({ opened: true }),
-      getConversationConfig: vi.fn().mockResolvedValue({
+      getModelSettings: vi.fn().mockResolvedValue({
         source: "cloud",
         localAvailable: true,
+        providerId: "custom",
         baseUrl: "",
         model: "",
         answerModel: "",

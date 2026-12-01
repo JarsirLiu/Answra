@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { CUSTOM_CHAT_PROVIDER_ID, normalizeChatProviderId } from "@answra/shared";
 import { parseClientAsrConfig } from "./asr";
 import { normalizeBaseUrl } from "./baseUrl";
 import {
@@ -83,11 +84,13 @@ function parseLocalModel(input: Record<string, unknown>): LocalModelConfig {
   const rawBaseUrl = readText(input.baseUrl, "model.local.baseUrl");
   const chatModel = readText(input.chatModel, "model.local.chatModel");
   const answerModel = readText(input.answerModel, "model.local.answerModel");
+  const providerId = normalizeChatProviderId(readText(input.providerId, "model.local.providerId"));
   if ((rawBaseUrl === "") !== (chatModel === "")) {
     throw new Error("model.local.baseUrl 与 model.local.chatModel 必须同时设置或同时留空。");
   }
   const baseUrl = rawBaseUrl === "" ? "" : normalizeBaseUrl(rawBaseUrl);
   return {
+    ...(providerId === CUSTOM_CHAT_PROVIDER_ID ? {} : { providerId }),
     baseUrl,
     chatModel,
     ...(answerModel === "" ? {} : { answerModel }),
