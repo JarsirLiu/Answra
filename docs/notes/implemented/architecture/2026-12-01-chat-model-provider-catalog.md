@@ -67,6 +67,14 @@ Moonshot 的旧 Key 页面 `platform.moonshot.cn/console/api-keys` 已 301 到 `
 
 仓库唯一的图标库 `lucide-react` 不含品牌 logo，原有的 MiniMax / 小米 / OpenAI 图标是从 opencode（MIT）手抄的内联 SVG。本轮新增 `simple-icons`（CC0）覆盖 NVIDIA、DeepSeek、Qwen、Kimi；Moonshot 用它的 `kimi` slug，MiniMax 与 OpenAI 沿用现有手绘图标。`providerIcons.tsx` 仍是唯一映射表，TTS/ASR/模型三处共用。
 
+图标形状统一用 `fill="currentColor"`，颜色不由 SVG 自带，而是由 `SettingsPanel.css` 按 `data-vendor-icon` 绑定：
+
+- 五家有辨识色相的品牌取 `--brand-*`（NVIDIA `#76B900`、DeepSeek `#5786FE`、Qwen `#6950EF`、MiniMax `#E73562`、小米 `#FF6900`，取自 `simple-icons` 的 `hex` 数据）。
+- OpenAI 与 Kimi 的品牌本身就是黑色单色标，固定黑会在深色面板上消失，因此跟随 `--ink`。
+- 自定义与未收录供应商保持 `--icon` 中性灰。
+
+品牌色只用于「这是哪家」，不承担强调或状态语义；原始色写在 `tokens.css` 的 `--brand-*-tint`，感知层 `--brand-*` 同样乘 `--fade`，否则用户把透明度滑杆调低时只有 logo 保持实色。
+
 ### 5. 配置与凭据
 
 - `LocalModelConfig` 增加可选 `providerId?`，不升 `CLIENT_CONFIG_VERSION`；旧配置没有该字段照常读取（视为自定义）。
@@ -88,6 +96,7 @@ Moonshot 的旧 Key 页面 `platform.moonshot.cn/console/api-keys` 已 301 到 `
 - **继续用单一 `local-model-api-key` account：** 舍弃。换厂商后留空 Key 会沿用上一家 Key，产生隐蔽 401；按 provider 隔离与语音两栏一致。
 - **保留在对话域、只加 `providerId` 字段：** 舍弃。模型设置与对话编排没有耦合，长期挂在 `answra:conversation:*` 会让域边界继续模糊；先拆域再一次改到位的返工成本更低。
 - **手抄新厂商 SVG 而不加依赖：** 舍弃。五家厂商逐个找图、逐个核对许可不可持续，且后续新增厂商仍要人工搬运。
+- **把品牌色直接写进组件 CSS（`color: #76B900`）：** 舍弃。组件 CSS 不得出现颜色字面量（`tokens:check` 强制），且写死色值不乘 `--fade`，透明度滑杆调低时 logo 会独自保持实色。
 
 ## 后果与防回退
 
@@ -95,11 +104,14 @@ Moonshot 的旧 Key 页面 `platform.moonshot.cn/console/api-keys` 已 301 到 `
 - `ModelSettingsView` 增加 `providerId`，任何新增的 bridge 假件与测试快照都要同步，否则渲染层会因缺字段退回自定义分支。
 - 目录条目的 `baseUrl`/`apiKeyUrl` 变化必须实测后再改，不把猜测值写进发布目录。
 - 品牌图标用 `simple-icons` 的 `path` 数据渲染，不与厂商官方素材混用；新增图标优先走同一库。
+- 品牌色是第三方标识，不是设计系统强调色：新增厂商只加 `--brand-*-tint` / `--brand-*` 与一条 `data-vendor-icon` 选择器，不得拿品牌色去做按钮、选中态或状态提示。
+- 纯黑品牌标一律走 `--ink`：写死 `#000` 在深色主题下面板是 `#1A1F23`，logo 会直接消失。
 
 ## 验证
 
 - 类型与测试：`shared` / `config` / `credentials` / `ui` / `desktop` / `cli` typecheck 全绿；`shared` 99、`config` 27、`ui` 466、`desktop` 457、`cli` 全过。
 - 单测覆盖：目录唯一性与 https 端点、未知 id 收敛到 custom、按 provider 隔离 Key、换 provider 清旧 Key、旧 keychain account 与旧密文迁移、`toView` 的 `providerId` 回落。
 - UI 测试：选择 DeepSeek 后端点锁定、模型清空、「获取 API Key」跳转、保存载荷带 `providerId`。
+- 主题守卫（`packages/ui/test/themeCss.test.ts`）：五家品牌标必须绑定 `--brand-*`，OpenAI/Kimi 必须走 `--ink`，且每个感知令牌都由 `tokens.css` 的原始色按 `--fade` 合成。
 - 门禁：`architecture:check`、`tokens:check`、`notes:check` 通过。
 - 待实机验证：至少用 NVIDIA NIM 与另一家真实端点各发一条对话，确认流式与非流式都通，且换厂商后不会误用旧 Key。

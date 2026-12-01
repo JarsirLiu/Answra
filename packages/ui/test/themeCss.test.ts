@@ -199,6 +199,34 @@ describe("theme CSS integrity", () => {
     expect(settings).toContain("var(--success)");
   });
 
+  it("paints catalog brand marks in brand color and keeps monochrome brands on --ink", () => {
+    // 品牌标曾统一吃 --icon，三个下拉里六家厂商是同一块灰，认不出是谁。
+    // 品牌色只允许定义在 tokens.css；组件 CSS 引用感知令牌，单色品牌跟随主题文字色。
+    const settings = stripComments(
+      readFileSync(join(sourceRoot, "components", "panels", "SettingsPanel.css"), "utf8"),
+    );
+    const colorOf = (id: string) =>
+      settings.match(new RegExp(`\\[data-vendor-icon="${id}"\\][^{}]*\\{([^}]*)\\}`))?.[1] ?? "";
+    const brandTokens: Array<readonly [string, string]> = [
+      ["nvidia", "--brand-nvidia"],
+      ["deepseek", "--brand-deepseek"],
+      ["qwen", "--brand-qwen"],
+      ["minimax", "--brand-minimax"],
+      ["mimo", "--brand-xiaomi"],
+    ];
+    for (const [id, token] of brandTokens) {
+      expect(colorOf(id), id).toContain(`var(${token})`);
+    }
+    // 纯黑品牌标在深色面板上会消失，必须跟随 --ink 而不是写死黑色。
+    for (const id of ["openai", "moonshot"]) {
+      expect(colorOf(id), id).toContain("var(--ink)");
+    }
+    const tokens = stripComments(readFileSync(join(sourceRoot, "styles", "tokens.css"), "utf8"));
+    for (const [, token] of brandTokens) {
+      expect(tokens).toContain(`${token}: rgb(var(${token}-tint) / var(--fade));`);
+    }
+  });
+
   it("keeps the stealth-gated glyph bubble on palette tokens, without hardcoded colors", () => {
     const css = stripComments(
       readFileSync(join(sourceRoot, "components", "controls", "Tooltip.css"), "utf8"),

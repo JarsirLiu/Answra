@@ -200,10 +200,31 @@
   text-align: left;
   cursor: pointer;
 }
-/* 供应商下拉的品牌图标。 */
+/* 供应商下拉的品牌图标：默认中性灰，已收录厂商按品牌色渲染。 */
 .setting-vendor-icon {
   flex: 0 0 auto;
   color: var(--icon);
+}
+/* 品牌只用于区分服务商，不当强调色；单色品牌（OpenAI、Kimi）跟随文字色，
+   固定用纯黑会在深色主题里消失。 */
+.setting-vendor-icon[data-vendor-icon="nvidia"] {
+  color: var(--brand-nvidia);
+}
+.setting-vendor-icon[data-vendor-icon="deepseek"] {
+  color: var(--brand-deepseek);
+}
+.setting-vendor-icon[data-vendor-icon="qwen"] {
+  color: var(--brand-qwen);
+}
+.setting-vendor-icon[data-vendor-icon="minimax"] {
+  color: var(--brand-minimax);
+}
+.setting-vendor-icon[data-vendor-icon="mimo"] {
+  color: var(--brand-xiaomi);
+}
+.setting-vendor-icon[data-vendor-icon="openai"],
+.setting-vendor-icon[data-vendor-icon="moonshot"] {
+  color: var(--ink);
 }
 .setting-vendor-chevron {
   flex: 0 0 auto;

@@ -169,6 +169,14 @@
   --success-tint: 31 122 83; /* #1f7a53 */
   --success-wash-tint: 237 247 242;
 
+  /* 【厂商品牌】供应商下拉里的第三方标识色：只用于品牌标，不参与变色龙采样，
+     也不代表强调或状态。单色品牌（OpenAI、Kimi）不在此列，跟随 --ink。 */
+  --brand-nvidia-tint: 118 185 0; /* #76B900 */
+  --brand-deepseek-tint: 87 134 254; /* #5786FE */
+  --brand-qwen-tint: 105 80 239; /* #6950EF */
+  --brand-minimax-tint: 231 53 98; /* #E73562 */
+  --brand-xiaomi-tint: 255 105 0; /* #FF6900 */
+
   /* 【遮罩】图片缩略图上的浮层按钮底 */
   --scrim-base: 0.55;
 
@@ -222,6 +230,12 @@
   --warning-wash: rgb(var(--warning-wash-tint) / var(--fade));
   --success: rgb(var(--success-tint) / var(--fade));
   --success-wash: rgb(var(--success-wash-tint) / var(--fade));
+  /* 品牌标同样按 --fade 衰减：透明度滑杆调低时不能只有 logo 保持实色。 */
+  --brand-nvidia: rgb(var(--brand-nvidia-tint) / var(--fade));
+  --brand-deepseek: rgb(var(--brand-deepseek-tint) / var(--fade));
+  --brand-qwen: rgb(var(--brand-qwen-tint) / var(--fade));
+  --brand-minimax: rgb(var(--brand-minimax-tint) / var(--fade));
+  --brand-xiaomi: rgb(var(--brand-xiaomi-tint) / var(--fade));
   --scrim: rgb(0 0 0 / max(calc(var(--scrim-base) * var(--fade)), 0.45));
   --scrim-strong: rgb(0 0 0 / max(calc((var(--scrim-base) + 0.2) * var(--fade)), 0.6));
   /* 表面投影 = none：透明窗口四周只有 4/8px 透明余量，任何大 blur/offset
