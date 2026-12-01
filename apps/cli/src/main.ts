@@ -5,7 +5,6 @@ import { join } from "node:path";
 import process from "node:process";
 import { SqliteConversationStore, startCodingHost } from "@answra/agent/composition";
 import { resolveDefaultConfigDir } from "@answra/config";
-import { createSystemModelCredentialStore } from "@answra/credentials";
 import {
   createNodeSignalingTimers,
   createRemoteSignalingService,
@@ -14,6 +13,7 @@ import {
 import { createAgentCodingSessionHost } from "./adapters/agentCodingHost";
 import { withLocalProviderProfiles } from "./adapters/localProviderProfiles";
 import { createOpenAiModelCatalog } from "./adapters/openAiModelCatalog";
+import { createProviderModelCredentials } from "./adapters/providerModelCredentials";
 import { createSharedModelStore } from "./adapters/sharedModelStore";
 import { runCli } from "./cli/runCli";
 import { isPackagedCliRuntime, resolveCliCloudEndpoints } from "./config/cloudEndpoints";
@@ -35,10 +35,11 @@ import { createInkTuiRunner } from "./tui/runTui";
 
 async function main(): Promise<void> {
   try {
-    const modelSettings = withLocalProviderProfiles(
-      new ModelSettingsService(createSharedModelStore()),
-    );
-    const modelCredentials = createSystemModelCredentialStore();
+    const sharedModelStore = createSharedModelStore();
+    const modelSettings = withLocalProviderProfiles(new ModelSettingsService(sharedModelStore));
+    const modelCredentials = createProviderModelCredentials({
+      readConfig: () => sharedModelStore.read(),
+    });
     const sessionStore = new SqliteConversationStore(
       join(resolveDefaultConfigDir(), "cli", "sessions"),
     );

@@ -26,6 +26,11 @@ function createSettings(initial: ClientConfig | null = null) {
     write: async (next) => {
       config = next;
     },
+    update: async (update) => {
+      const next = update(config);
+      config = next;
+      return next;
+    },
   };
   return { settings: new ModelSettingsService(store), read: () => config };
 }
@@ -186,6 +191,28 @@ describe("ModelSettingsService persistence", () => {
     expect(read()).toEqual({
       version: 1,
       model: { source: "cloud", local: { baseUrl: "", chatModel: "" } },
+    });
+  });
+
+  it("only replaces the model section and keeps tts, asr and answer", async () => {
+    // 桌面与 CLI 共用一个 config.json；整份覆盖会把桌面配好的语音设置抹掉。
+    const { settings, read } = createSettings({
+      ...sharedConfig(),
+      answer: { providerOptions: { thinking: { type: "enabled" } } },
+      tts: { provider: null },
+      asr: { provider: null },
+    });
+
+    await settings.addLocal({
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+
+    expect(read()).toMatchObject({
+      model: { source: "local", local: { baseUrl: "https://api.deepseek.com/v1" } },
+      answer: { providerOptions: { thinking: { type: "enabled" } } },
+      tts: { provider: null },
+      asr: { provider: null },
     });
   });
 });

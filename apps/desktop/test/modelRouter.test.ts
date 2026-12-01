@@ -285,7 +285,7 @@ describe("model settings validation", () => {
     expect(validateModelSettings({ source: "other", baseUrl: "", model: "" }).source).toBe("cloud");
   });
 
-  it("keeps a catalog provider id and drops an unknown one", () => {
+  it("keeps a catalog provider id and folds an unknown one into custom", () => {
     expect(
       validateModelSettings({
         source: "local",
@@ -299,6 +299,14 @@ describe("model settings validation", () => {
         source: "local",
         providerId: "not-in-catalog",
         baseUrl: "https://example.com/v1",
+        model: "m",
+      }).providerId,
+    ).toBe("custom");
+    // 完全没给 id 时保持缺省，交给下层按端点反查。
+    expect(
+      validateModelSettings({
+        source: "local",
+        baseUrl: "https://api.deepseek.com/v1",
         model: "m",
       }).providerId,
     ).toBeUndefined();

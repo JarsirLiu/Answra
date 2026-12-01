@@ -2,7 +2,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { CUSTOM_CHAT_PROVIDER_ID, normalizeChatProviderId } from "@answra/shared";
+import {
+  CUSTOM_CHAT_PROVIDER_ID,
+  inferChatProviderId,
+  normalizeChatProviderId,
+} from "@answra/shared";
 import { parseClientAsrConfig } from "./asr";
 import { normalizeBaseUrl } from "./baseUrl";
 import {
@@ -84,7 +88,12 @@ function parseLocalModel(input: Record<string, unknown>): LocalModelConfig {
   const rawBaseUrl = readText(input.baseUrl, "model.local.baseUrl");
   const chatModel = readText(input.chatModel, "model.local.chatModel");
   const answerModel = readText(input.answerModel, "model.local.answerModel");
-  const providerId = normalizeChatProviderId(readText(input.providerId, "model.local.providerId"));
+  // 旧配置与 CLI 写入都不带 providerId：按端点认厂商，否则桌面会把它们
+  // 一律显示成「自定义」，Key 也会落到 custom account。
+  const providerId =
+    input.providerId === undefined
+      ? inferChatProviderId(rawBaseUrl)
+      : normalizeChatProviderId(readText(input.providerId, "model.local.providerId"));
   if ((rawBaseUrl === "") !== (chatModel === "")) {
     throw new Error("model.local.baseUrl 与 model.local.chatModel 必须同时设置或同时留空。");
   }

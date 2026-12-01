@@ -1,10 +1,10 @@
 /**
- * 共享 config.json 的唯一读改写入口：model 与 tts 分段写入。
- *
- * 两个设置域写同一个文件，必须读-改-写并串行执行，否则后写的一方会覆盖另一方。
+ * 共享配置的读-改-写：桌面与 CLI 写同一个 `config.json`，
+ * 每次更新都必须基于磁盘上的最新内容，否则后写的一方会覆盖别人的段。
  */
 import { rm } from "node:fs/promises";
-import { type ClientConfig, readClientConfig, writeClientConfig } from "@answra/config";
+import type { ClientConfig } from "./contracts";
+import { readClientConfig, writeClientConfig } from "./store";
 
 const queues = new Map<string, Promise<unknown>>();
 

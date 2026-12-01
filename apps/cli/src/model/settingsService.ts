@@ -1,5 +1,10 @@
 /** CLI 模型设置应用服务：实现 ModelSettings 端口，只组合共享纯函数与文件端口。 */
-import { type ClientConfig, defaultClientConfig, normalizeLocalModel } from "@answra/config";
+import {
+  type ClientConfig,
+  defaultClientConfig,
+  type LocalModelConfig,
+  normalizeLocalModel,
+} from "@answra/config";
 import type { ConversationModelConfig } from "@answra/shared";
 import type {
   LocalModelInput,
@@ -29,12 +34,8 @@ export class ModelSettingsService implements ModelSettings {
   }
 
   async addLocal(input: LocalModelInput): Promise<ConversationModelConfig> {
-    const config = await this.load();
     const local = selectLocalModel(input);
-    await this.store.write({
-      version: config.version,
-      model: { source: "local", local },
-    });
+    await this.writeModel("local", local);
     return resolveLocalModel([], local);
   }
 
@@ -42,23 +43,34 @@ export class ModelSettingsService implements ModelSettings {
     const config = await this.load();
     if (!isConfigured(config)) throw new Error("尚未配置本地模型，请先运行 `answra config set`。");
     const local = normalizeLocalModel({
+      // 只换模型不换端点：保留当前厂商，不要按端点重新推断。
+      ...(config.model.local.providerId === undefined
+        ? {}
+        : { providerId: config.model.local.providerId }),
       baseUrl: config.model.local.baseUrl,
       chatModel: selectChatModel(chatModel),
       ...(config.model.local.answerModel ? { answerModel: config.model.local.answerModel } : {}),
     });
-    await this.store.write({
-      version: config.version,
-      model: { source: "local", local },
-    });
+    await this.writeModel("local", local);
     return resolveLocalModel([], local);
   }
 
   async clearLocal(): Promise<void> {
-    const config = await this.load();
-    await this.store.write({
-      version: config.version,
-      model: { source: "cloud", local: { baseUrl: "", chatModel: "" } },
-    });
+    await this.writeModel("cloud", { baseUrl: "", chatModel: "" });
+  }
+
+  /**
+   * 只替换 `model` 段：桌面与 CLI 共用同一个 config.json，整份覆盖会把
+   * 桌面的 tts / asr / answer 一起抹掉。
+   */
+  private async writeModel(
+    source: ClientConfig["model"]["source"],
+    local: LocalModelConfig,
+  ): Promise<void> {
+    await this.store.update((current) => ({
+      ...(current ?? defaultClientConfig()),
+      model: { source, local },
+    }));
   }
 
   private async load(): Promise<ClientConfig> {

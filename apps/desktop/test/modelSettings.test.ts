@@ -188,7 +188,7 @@ describe("ModelSettingsStore", () => {
     expect(credentials.key("custom")).toBe("k");
   });
 
-  it("isolates keys per provider and clears the previous one on switch", async () => {
+  it("isolates keys per provider and keeps the previous one on switch", async () => {
     const paths = await createPaths();
     const credentials = createCredentials();
     const store = createStore(paths, credentials);
@@ -208,7 +208,8 @@ describe("ModelSettingsStore", () => {
       apiKey: "moonshot-key",
     });
 
-    expect(credentials.key("deepseek")).toBeNull();
+    // 切走不删旧 Key：多厂商列表要能随时切回来，不用重填。
+    expect(credentials.key("deepseek")).toBe("deepseek-key");
     expect(credentials.key("moonshot")).toBe("moonshot-key");
     await expect(store.revealApiKey()).resolves.toBe("moonshot-key");
   });
@@ -231,7 +232,8 @@ describe("ModelSettingsStore", () => {
       model: "qwen-max",
     });
 
-    expect(credentials.key("deepseek")).toBeNull();
+    // 旧 Key 属于 deepseek，不删也不再被当前 provider 读到。
+    expect(credentials.key("deepseek")).toBe("deepseek-key");
     expect(credentials.key("qwen")).toBeNull();
     await expect(store.revealApiKey()).resolves.toBeNull();
   });

@@ -65,6 +65,7 @@ function createDependencies(
   const store: ModelSettingsStore = {
     read: async () => null,
     write: async () => {},
+    update: async (update) => update(null),
   };
   const host: CodingSessionHost = {
     configure: vi.fn(),

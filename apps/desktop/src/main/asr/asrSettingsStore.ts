@@ -14,6 +14,7 @@ import {
   defaultClientConfig,
   parseClientAsrConfig,
   readClientConfig,
+  updateClientConfig,
 } from "@answra/config";
 import {
   asrCredentialAccount,
@@ -28,7 +29,6 @@ import type {
   AsrSettingsView,
   AsrTranscriptionConfig,
 } from "@answra/shared";
-import { updateClientConfig } from "../config/clientConfigFile";
 
 export interface AsrSettingsStoreOptions {
   readonly configPath: string;

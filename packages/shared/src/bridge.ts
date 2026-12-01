@@ -1,5 +1,4 @@
 import type { AsrSettingsPatch, AsrSettingsView } from "./asr";
-import type { ModelSettings, ModelSettingsView } from "./model/contracts";
 import type {
   AgentConnectionState,
   AmbientColorPayload,
@@ -42,6 +41,7 @@ import type {
   WorkspaceFileContent,
   WorkspaceNode,
 } from "./channels";
+import type { ModelSettings, ModelSettingsView } from "./model/contracts";
 import type {
   BotSummary,
   BrowserTabId,

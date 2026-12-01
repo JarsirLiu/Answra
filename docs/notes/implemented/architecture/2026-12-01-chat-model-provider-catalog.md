@@ -80,7 +80,7 @@ Moonshot 的旧 Key 页面 `platform.moonshot.cn/console/api-keys` 已 301 到 `
 - `LocalModelConfig` 增加可选 `providerId?`，不升 `CLIENT_CONFIG_VERSION`；旧配置没有该字段照常读取（视为自定义）。
 - Key 按 provider 隔离：`model-api-key:<providerId>`，自定义用 `model-api-key:custom`；换 provider 保存时清理旧 provider 的 account，避免旧 Key 残留。
 - 旧 account `local-model-api-key` 与旧 safeStorage 密文只在首次加载时复制到当前 provider 的 account；已有 Key 不被覆盖，迁移失败保留旧文件。
-- CLI 仍使用默认 account `local-model-api-key` 与不带 `providerId` 的配置，行为不变。
+- CLI 与桌面共用 `model-api-key:<providerId>` account：CLI 按配置里的 `providerId` 取 Key，旧 `local-model-api-key` 只作读取回退。见 `../proposed/architecture/2026-12-01-unify-model-credentials-across-hosts.md`。
 
 ## 模块边界
 

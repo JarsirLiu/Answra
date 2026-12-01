@@ -61,6 +61,11 @@ function createModelSettings(initial: ClientConfig | null = null): ModelSettings
     write: vi.fn(async (next) => {
       config = next;
     }),
+    update: vi.fn(async (update: (current: ClientConfig | null) => ClientConfig) => {
+      const next = update(config);
+      config = next;
+      return next;
+    }),
   };
   return new ModelSettingsService(store);
 }

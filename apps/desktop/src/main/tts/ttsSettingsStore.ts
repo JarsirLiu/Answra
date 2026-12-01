@@ -12,6 +12,7 @@ import {
   defaultClientTtsConfig,
   parseClientTtsConfig,
   readClientConfig,
+  updateClientConfig,
 } from "@answra/config";
 import {
   createSystemModelCredentialStore,
@@ -26,7 +27,6 @@ import type {
   TtsSettingsView,
 } from "@answra/shared";
 import { createTtsProviderPort } from "@answra/tts";
-import { updateClientConfig } from "../config/clientConfigFile";
 
 export interface TtsSettingsStoreOptions {
   readonly configPath: string;

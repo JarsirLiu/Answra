@@ -73,3 +73,19 @@ export function normalizeChatProviderId(value: unknown): string {
 export function chatProviderAccountId(providerId: string): string {
   return findChatProviderPreset(providerId) === undefined ? CUSTOM_CHAT_PROVIDER_ID : providerId;
 }
+
+/**
+ * 按端点反查目录 id：只认精确匹配（忽略尾部斜杠），不做模糊猜测。
+ *
+ * CLI 没有厂商选择器，保存时只有 baseUrl。靠这一条把 CLI 写的配置归到与
+ * 桌面相同的 provider，Key 才会落到同一个 keychain account；目录外端点
+ * 与空值一律落到 `custom`。
+ */
+export function inferChatProviderId(baseUrl: string): string {
+  const normalized = baseUrl.trim().replace(/\/+$/, "");
+  if (normalized === "") return CUSTOM_CHAT_PROVIDER_ID;
+  const preset = CHAT_PROVIDER_CATALOG.find(
+    (item) => item.baseUrl.replace(/\/+$/, "") === normalized,
+  );
+  return preset?.id ?? CUSTOM_CHAT_PROVIDER_ID;
+}

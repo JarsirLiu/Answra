@@ -8,6 +8,7 @@ import {
   mergeLocalModel,
   parseClientConfig,
   readClientConfig,
+  updateClientConfig,
   writeClientConfig,
 } from "@answra/config";
 import {
@@ -17,14 +18,12 @@ import {
   modelCredentialAccount,
 } from "@answra/credentials";
 import {
-  CUSTOM_CHAT_PROVIDER_ID,
   chatProviderAccountId,
   type ModelSettings,
   type ModelSettingsView,
   type ModelSource,
   normalizeChatProviderId,
 } from "@answra/shared";
-import { updateClientConfig } from "../config/clientConfigFile";
 import { decryptLegacyApiKey, ModelSecretStore } from "./modelSecret";
 
 /**
@@ -77,7 +76,9 @@ export function validateModelSettings(input: unknown): ModelSettings {
   const record = input as Record<string, unknown>;
   const source: ModelSource =
     record.source === "local" || record.source === "cloud" ? record.source : "cloud";
-  const providerId = normalizeChatProviderId(record.providerId);
+  // 只归一化「调用方确实给了 id」的情况；缺省保持缺省，交给下层按端点反查。
+  const providerId =
+    record.providerId === undefined ? undefined : normalizeChatProviderId(record.providerId);
   const baseUrl = typeof record.baseUrl === "string" ? record.baseUrl.trim() : "";
   const model = typeof record.model === "string" ? record.model.trim() : "";
   const answerModelRaw =
@@ -91,7 +92,9 @@ export function validateModelSettings(input: unknown): ModelSettings {
   }
   return {
     source,
-    ...(providerId === CUSTOM_CHAT_PROVIDER_ID ? {} : { providerId }),
+    // 显式 `custom` 也要保留：省略会让下层按端点反查，把用户选的自定义端点
+    // 认成同名厂商，Key 就落到厂商 account 而不是 custom。
+    ...(providerId === undefined ? {} : { providerId }),
     baseUrl,
     model,
     answerModel: answerModelRaw ? answerModelRaw : undefined,
@@ -146,11 +149,10 @@ export class ModelSettingsStore {
   async save(settings: ModelSettings): Promise<void> {
     await this.init();
     const providerId = chatProviderAccountId(settings.providerId ?? "");
-    if (settings.source === "local") {
-      const previousId = chatProviderAccountId(this.current.providerId ?? "");
-      // 换 provider 时清掉旧 Key：它不是新 provider 的凭据，留下只会造成 401。
-      if (previousId !== providerId) await this.clearCredential(previousId);
-      if (settings.apiKey) await this.credential(providerId).write(settings.apiKey);
+    if (settings.source === "local" && settings.apiKey) {
+      // Key 按 provider 各留一份：切走再切回来不用重填，也不会有别家的 Key
+      // 被误用——读取永远只取当前 providerId 的 account。
+      await this.credential(providerId).write(settings.apiKey);
     }
     const local = this.resolveLocal(settings);
     // 只改 model / answer 段，tts 段必须原样保留：两个设置域共用同一个文件。

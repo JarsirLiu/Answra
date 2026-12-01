@@ -35,6 +35,8 @@ export interface ModelSettingsSnapshot {
 export interface ModelSettingsStore {
   read(): Promise<ClientConfig | null>;
   write(config: ClientConfig): Promise<void>;
+  /** 基于磁盘最新内容做读-改-写：只改 model 段，tts/asr/answer 必须原样保留。 */
+  update(update: (current: ClientConfig | null) => ClientConfig): Promise<ClientConfig>;
 }
 
 /**

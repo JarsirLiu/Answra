@@ -55,13 +55,51 @@ describe("local model helpers", () => {
     ).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", chatModel: "m" });
   });
 
-  it("preserves the current provider when the patch omits it", () => {
+  it("preserves the current provider when only the model changes", () => {
     expect(
       mergeLocalModel(
         { providerId: "qwen", baseUrl: "http://old/v1", chatModel: "old" },
-        { baseUrl: "http://new/v1", chatModel: "new" },
+        { baseUrl: "http://old/v1", chatModel: "new" },
       ),
-    ).toEqual({ providerId: "qwen", baseUrl: "http://new/v1", chatModel: "new" });
+    ).toEqual({ providerId: "qwen", baseUrl: "http://old/v1", chatModel: "new" });
+  });
+
+  it("re-infers the provider when the endpoint changes", () => {
+    // CLI 只提交 baseUrl；沿用上一家的 providerId 会把 Key 写到错 account。
+    expect(
+      mergeLocalModel(
+        { providerId: "qwen", baseUrl: "http://old/v1", chatModel: "old" },
+        { baseUrl: "https://api.deepseek.com/v1", chatModel: "deepseek-chat" },
+      ),
+    ).toEqual({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+    expect(
+      mergeLocalModel(
+        {
+          providerId: "qwen",
+          baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          chatModel: "qwen-max",
+        },
+        { baseUrl: "http://127.0.0.1:1234/v1", chatModel: "local" },
+      ),
+    ).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", chatModel: "local" });
+  });
+
+  it("infers the provider from a catalog endpoint when the id is absent", () => {
+    expect(normalizeLocalModel({ baseUrl: "https://api.deepseek.com/v1", chatModel: "m" })).toEqual(
+      {
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        chatModel: "m",
+      },
+    );
+    expect(normalizeLocalModel({ baseUrl: "http://127.0.0.1:1234/v1", chatModel: "m" })).toEqual({
+      baseUrl: "http://127.0.0.1:1234/v1",
+      chatModel: "m",
+    });
   });
 
   it("treats whitespace-only patch fields as absent", () => {

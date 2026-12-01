@@ -14,6 +14,13 @@ export async function runConfigCommand(
       deps.output.write(formatModelSummary(await deps.modelSettings.snapshot()));
       return 0;
     case "set": {
+      // 先写配置再写 Key：Key 端口按配置里的 providerId 选 account，
+      // 顺序反了会把 Key 写到上一家厂商名下。
+      const model = await deps.modelSettings.addLocal({
+        baseUrl: options.baseUrl,
+        chatModel: options.model,
+        ...(options.answerModel === undefined ? {} : { answerModel: options.answerModel }),
+      });
       if (options.apiKey !== undefined) {
         if (options.apiKey.trim() === "") {
           await deps.modelCredentials.clear();
@@ -21,11 +28,6 @@ export async function runConfigCommand(
           await deps.modelCredentials.write(options.apiKey);
         }
       }
-      const model = await deps.modelSettings.addLocal({
-        baseUrl: options.baseUrl,
-        chatModel: options.model,
-        ...(options.answerModel === undefined ? {} : { answerModel: options.answerModel }),
-      });
       deps.output.write(`已保存本地模型：${model.chat.model}\n`);
       return 0;
     }

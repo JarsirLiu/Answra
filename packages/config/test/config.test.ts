@@ -102,6 +102,24 @@ describe("shared client config", () => {
     });
   });
 
+  it("infers the provider from the endpoint when the file has no provider id", async () => {
+    const file = await configFile();
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        model: {
+          source: "local",
+          local: { baseUrl: "https://api.deepseek.com/v1", chatModel: "deepseek-chat" },
+        },
+      }),
+    );
+
+    await expect(readClientConfig(file)).resolves.toMatchObject({
+      model: { local: { providerId: "deepseek" } },
+    });
+  });
+
   it("returns null when the shared file does not exist", async () => {
     await expect(readClientConfig(await configFile())).resolves.toBeNull();
   });

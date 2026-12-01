@@ -27,3 +27,4 @@ export {
 export { readProviderOptions } from "./providerOptions";
 export { normalizeBaseUrl, parseClientConfig, readClientConfig, writeClientConfig } from "./store";
 export { defaultClientTtsConfig, parseClientTtsConfig } from "./tts";
+export { updateClientConfig } from "./update";

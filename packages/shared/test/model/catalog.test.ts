@@ -4,6 +4,7 @@ import {
   CUSTOM_CHAT_PROVIDER_ID,
   chatProviderAccountId,
   findChatProviderPreset,
+  inferChatProviderId,
   normalizeChatProviderId,
 } from "../../src/model";
 
@@ -42,5 +43,15 @@ describe("chat provider catalog", () => {
     expect(normalizeChatProviderId(undefined)).toBe(CUSTOM_CHAT_PROVIDER_ID);
     expect(chatProviderAccountId("")).toBe(CUSTOM_CHAT_PROVIDER_ID);
     expect(chatProviderAccountId("minimax")).toBe("minimax");
+  });
+
+  it("infers the catalog provider from an exact endpoint match only", () => {
+    expect(inferChatProviderId("https://api.deepseek.com/v1")).toBe("deepseek");
+    // 尾斜杠是同一端点；路径再深一层就是另一个地址，不能猜。
+    expect(inferChatProviderId("https://api.deepseek.com/v1/")).toBe("deepseek");
+    expect(inferChatProviderId("https://dashscope.aliyuncs.com/compatible-mode/v1")).toBe("qwen");
+    expect(inferChatProviderId("http://127.0.0.1:1234/v1")).toBe(CUSTOM_CHAT_PROVIDER_ID);
+    expect(inferChatProviderId("https://api.deepseek.com/v1/chat")).toBe(CUSTOM_CHAT_PROVIDER_ID);
+    expect(inferChatProviderId("")).toBe(CUSTOM_CHAT_PROVIDER_ID);
   });
 });

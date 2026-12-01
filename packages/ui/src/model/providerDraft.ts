@@ -61,7 +61,9 @@ export function draftOfForm(form: ModelProviderFormState, source: ModelSource): 
   const apiKey = form.apiKey.trim();
   return {
     source,
-    ...(form.providerId === CUSTOM_CHAT_PROVIDER_ID ? {} : { providerId: form.providerId }),
+    // 显式带上 `custom`：省略会让主进程按端点反查，把用户选的自定义端点
+    // 认成目录厂商。
+    providerId: form.providerId,
     baseUrl: form.baseUrl.trim(),
     model: form.model.trim(),
     ...(apiKey === "" ? {} : { apiKey }),
