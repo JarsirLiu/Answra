@@ -1,16 +1,22 @@
 /**
  * 多厂商模型配置的身份与切换：纯函数，不读写文件、不读凭据。
  *
- * `local` 是当前生效的配置，`saved` 是其它已保存的配置。条目身份由
- * `providerId + baseUrl` 决定——`custom` 只能靠端点区分不同厂商。
+ * `local` 是当前生效的配置，`saved` 是其它已保存的配置。目录厂商的身份由
+ * `providerId + baseUrl` 决定；`custom` 只有 `custom` 一个身份（见下）。
  */
-import { inferChatProviderId, type ModelSource } from "@answra/shared";
+import { CUSTOM_CHAT_PROVIDER_ID, inferChatProviderId, type ModelSource } from "@answra/shared";
 import type { ClientModelConfig, LocalModelConfig } from "./contracts";
 import { normalizeLocalModel } from "./localModel";
 
-/** 条目身份：厂商 id 与端点；缺省 providerId 时按端点反查。 */
+/**
+ * 条目身份：目录厂商用 `providerId + baseUrl`，`custom` 只有 `custom` 一个身份。
+ *
+ * 自定义端点共用 `model-api-key:custom` 一把 Key，存两条只会「切过去用错 Key」，
+ * 因此按厂商收敛成一条：保存新端点即替换旧条目，和「要改就再改这个供应商」一致。
+ */
 export function localModelIdentity(local: LocalModelConfig): string {
   const providerId = local.providerId ?? inferChatProviderId(local.baseUrl);
+  if (providerId === CUSTOM_CHAT_PROVIDER_ID) return providerId;
   return `${providerId}\u0000${local.baseUrl}`;
 }
 

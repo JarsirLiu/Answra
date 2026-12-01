@@ -17,7 +17,7 @@ export interface ClientModelConfig {
   readonly source: ModelSource;
   /** 当前生效的配置。 */
   readonly local: LocalModelConfig;
-  /** 其它已保存的配置，不含当前生效这份；身份由 providerId + baseUrl 决定。 */
+  /** 其它已保存的配置，不含当前生效这份；目录厂商身份由 providerId + baseUrl 决定，`custom` 只有一条。 */
   readonly saved?: readonly LocalModelConfig[];
 }
 

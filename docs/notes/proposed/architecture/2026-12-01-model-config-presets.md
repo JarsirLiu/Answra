@@ -16,7 +16,6 @@ Key 已经按 `model-api-key:<providerId>` 分 account 保存，切走不删、�
   - `apps/desktop/src/main/{conversation/modelSettings,conversation/modelIpc}.ts`
   - `packages/ui/src/{model/providerDraft,components/panels/ModelSettingsGroup}.tsx`
   - `apps/cli/src/model/settingsService.ts`
-  - `packages/credentials/src/index.ts`（自定义端点的 account 命名）
 - 持久化表面：`config.json` 的 `model.saved`；不升 `CLIENT_CONFIG_VERSION`。
 - 相关 Note：[桌面与 CLI 共用按厂商隔离的模型凭据](2026-12-01-unify-model-credentials-across-hosts.md)、[对话模型的厂商目录与按 provider 隔离 Key](../../implemented/architecture/2026-12-01-chat-model-provider-catalog.md)。
 
@@ -34,7 +33,7 @@ interface ClientModelConfig {
 }
 ```
 
-- 条目身份 = `providerId + baseUrl`。`custom` 靠 `baseUrl` 区分，不能只按 `providerId` 去重。
+- 条目身份 = `providerId + baseUrl`；`custom` 例外，只有 `custom` 一个身份（见「自定义端点只保留一条」）。
 - `saved` 不含当前生效条目，避免同一份配置出现两个副本后互相漂移。
 - 空配置（`baseUrl` 与 `chatModel` 都为空）不进列表。
 - **显式 `custom` 必须落盘。** 用户从某家厂商切到「自定义」时，表单会保留原端点；若此时不写 `providerId`，重新读盘会按端点反查回那家厂商，Key 就找错 account。规则：调用方给了 `providerId`（含 `custom`）就原样保留；只有完全没给时才按端点推断，推断结果为自定义则省略字段。
@@ -54,11 +53,18 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
 
 桌面表单保存、列表点选切换、CLI `config set` 全部走这一个函数，两端的「切走保留」语义不会分叉。
 
-### `custom` 的 Key
+### 自定义端点只保留一条
 
-现在所有自定义端点共用 `model-api-key:custom`。列表里可以同时存在两个自定义端点（LM Studio + Ollama），共用一把 Key 会互相覆盖。
+所有自定义端点共用 `model-api-key:custom` 一把 Key，`providerId` 也统一收敛为 `custom`——自定义没有可区分的厂商名，account 无法按端点拆开。
 
-改为 `custom-<baseUrl 短哈希>`（取 sha256 前 8 位十六进制）；读取顺序为「新 account → 旧 `custom` account」，旧 account 不写回、不删除，与 CLI 的旧 account 回退同一套做法。
+因此不支持「同时保存多个自定义端点」：
+
+- `localModelIdentity` 对 `custom` 只返回 `custom`，不带 `baseUrl`；
+- 保存新的自定义端点等于替换上一条（与「要改就再改这个供应商」一致），列表里最多一条自定义；
+- 读盘时已存在的多条自定义按身份去重，只留第一条；
+- `activateSaved` 查找自定义条目时额外比对端点，避免激活成另一条。
+
+如果以后确实要并存，得先给自定义端点加上「名称」并把它纳入 account 命名，这是另一套数据模型，不在本次范围。
 
 ### 桌面 IPC / UI
 
@@ -87,6 +93,7 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
 ## 曾考虑的替代方案
 
 - **`providers[] + activeId`：** 舍弃。`local` 会退化为引用，要处理悬空 id，`ModelRouter`、CLI `resolve`、视图契约全部要改；`local + saved` 让这些消费方零改动。
+- **按 `baseUrl` 短哈希给自定义端点分 account：** 舍弃。需要新增迁移与旧 account 回退，且仍要靠端点而不是用户可见的名字认配置；用户选择干脆只用一个自定义端点，成本更低。
 - **`saved` 包含当前条目：** 舍弃。同一份配置存两处，任一写入方只更新其一就会漂移。
 - **提供删除条目按钮：** 舍弃。用户明确不要；条目只在切换时使用，清空配置即等于不需要，删除反而要额外定义「删条目是否删 Key」。
 - **每家企业一个配置文件：** 舍弃。`config.json` 是桌面与 CLI 的单一约定，拆文件会让 CLI、TTS、ASR 都要跟着改。
@@ -100,15 +107,15 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
   - CLI `config set` 换到另一家后，桌面列表里仍能看到上一家；
   - `saved` 不含当前生效条目，重复保存同一家不产生重复条目。
 - 自动化验证：
-  - `config`：`activateLocalModel` 的 upsert / 去重 / 空配置不保存 / 身份变化；`parseClientConfig` 丢弃与 `local` 同身份的条目与非法条目；
+  - `config`：`activateLocalModel` 的 upsert / 去重 / 空配置不保存 / 身份变化 / 自定义端点收敛为一条；`parseClientConfig` 丢弃与 `local` 同身份的条目、重复的自定义条目与非法条目；
   - `cli`：`config set` 换端点后旧配置进入 `saved`；
   - `desktop`：保存、切换后 `tts` / `asr` / `answer` 不变；
   - `ui`：列表渲染与点选切换的提交载荷。
-- 实机验证：两家各配 Key，来回切换各发一条消息；`custom` 两个本地端点各存一把 Key，切换后可用。
+- 实机验证：两家各配 Key，来回切换各发一条消息；自定义端点换地址后旧条目被替换，切回目录厂商仍可用。
 
 ## 风险
 
 - 旧版本读到新配置会丢掉 `saved`（Key 仍在 account 里，切回时只需重新填模型 ID）。这是不升版本换来的兼容代价。
 - 没有删除入口，录错的条目会一直留在列表里；用户已确认接受，靠切换后修改配置来纠正。
-- `custom` 的 account 从 `custom` 变成 `custom-<hash>`：旧 Key 靠读取回退可用，但一旦用户在新 account 写入新 Key，旧 account 就再也不会被读取。
+- `custom` 只能保存一条：第二个自定义端点的模型名会被替换（它的 Key 本来也被共用覆盖，保留下来切过去也是错的凭据）。
 - `saved` 的写入依赖 `activateLocalModel` 单一入口；任何绕过它、直接构造 `model` 的代码都会丢列表，测试需要覆盖桌面与 CLI 两条路径。

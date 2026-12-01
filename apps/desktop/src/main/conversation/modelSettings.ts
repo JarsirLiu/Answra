@@ -190,16 +190,18 @@ export class ModelSettingsStore {
    */
   async activateSaved(target: SavedModelTarget): Promise<void> {
     await this.init();
+    const baseUrl = target.baseUrl.trim().replace(/\/+$/, "");
     const identity = localModelIdentity({
       providerId: normalizeChatProviderId(target.providerId),
-      baseUrl: target.baseUrl.trim().replace(/\/+$/, ""),
+      baseUrl,
       chatModel: "",
     });
     let found = false;
     const config = await updateClientConfig(this.paths.configPath, (current) => {
       if (current === null) return null;
+      // 自定义端点身份只有 `custom`，因此还要比对端点，避免激活成另一条自定义配置。
       const entry = (current.model.saved ?? []).find(
-        (item) => localModelIdentity(item) === identity,
+        (item) => localModelIdentity(item) === identity && item.baseUrl === baseUrl,
       );
       if (entry === undefined) return current;
       found = true;

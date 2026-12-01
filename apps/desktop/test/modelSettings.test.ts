@@ -334,6 +334,33 @@ describe("ModelSettingsStore", () => {
     await expect(store.revealApiKey()).resolves.toBe("existing-key");
   });
 
+  it("replaces the previous custom endpoint instead of saving two that share one key", async () => {
+    const paths = await createPaths();
+    const store = createStore(paths, createCredentials());
+
+    await store.save({
+      source: "local",
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:1234/v1",
+      model: "lm-studio-model",
+    });
+    await store.save({
+      source: "local",
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "llama3",
+      apiKey: "ollama-key",
+    });
+
+    // 两个自定义端点共用 `model-api-key:custom`，并存只会切过去用错 Key。
+    expect(store.readSaved()).toEqual([]);
+    expect(store.read()).toMatchObject({
+      baseUrl: "http://127.0.0.1:11434/v1",
+      model: "llama3",
+    });
+    await expect(store.revealApiKey()).resolves.toBe("ollama-key");
+  });
+
   it("migrates the legacy desktop file into shared config and the keychain", async () => {
     const paths = await createPaths();
     await writeLegacy(paths);

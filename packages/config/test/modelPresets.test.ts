@@ -62,7 +62,7 @@ describe("activateLocalModel", () => {
     expect(duplicated.saved).toEqual([deepseek, qwen]);
   });
 
-  it("treats custom endpoints as different entries by endpoint", () => {
+  it("collapses custom endpoints into one entry because they share a single key", () => {
     const lmStudio: LocalModelConfig = {
       providerId: "custom",
       baseUrl: "http://127.0.0.1:1234/v1",
@@ -74,9 +74,15 @@ describe("activateLocalModel", () => {
       chatModel: "llama3",
     };
 
-    expect(localModelIdentity(lmStudio)).not.toBe(localModelIdentity(ollama));
-    const next = activateLocalModel(modelOf(lmStudio), "local", ollama);
-    expect(next.saved).toEqual([lmStudio]);
+    expect(localModelIdentity(lmStudio)).toBe(localModelIdentity(ollama));
+
+    // 换自定义端点等于改这一家的配置：旧条目被替换，而不是并排存两条。
+    const next = activateLocalModel(modelOf(lmStudio, [ollama]), "local", {
+      ...ollama,
+      chatModel: "llama3:70b",
+    });
+    expect(next.local.chatModel).toBe("llama3:70b");
+    expect(next.saved).toBeUndefined();
   });
 });
 
@@ -104,6 +110,29 @@ describe("parseClientConfig model.saved", () => {
     ]);
 
     expect(config.model.saved).toEqual([moonshot]);
+  });
+
+  it("drops a second custom entry because both would read the same key", () => {
+    const config = parseClientConfig({
+      version: 1,
+      model: {
+        source: "local",
+        local: {
+          providerId: "custom",
+          baseUrl: "http://127.0.0.1:1234/v1",
+          chatModel: "lm-studio-model",
+        },
+        saved: [
+          {
+            providerId: "custom",
+            baseUrl: "http://127.0.0.1:11434/v1",
+            chatModel: "llama3",
+          },
+        ],
+      },
+    });
+
+    expect(config.model.saved).toBeUndefined();
   });
 
   it("omits saved when nothing survives parsing", () => {
