@@ -2,6 +2,8 @@
 
 状态：提案
 
+> 补充（2026-12-01）：coding Bot 的迁移已补齐，旧 `apps/agent/src/coding/{agent,bot,policy}.ts` 已删除，见[删除重复的 coding Bot 定义](../../implemented/simplification/2026-12-01-coding-bot-definition-dedup.md)。general 侧的 `conversation/agent.ts` 与 `bots/general/agent.ts`、`conversation/bots/create.ts` 与 `bots/general/bot.ts` 重复仍未处理，本提案仍为部分实施。
+
 ## 问题
 
 当前 bot 组织结构存在职责混乱和扩展性问题：

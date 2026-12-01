@@ -11,6 +11,8 @@ import type {
   ManualCompactionResult,
 } from "@answra/shared";
 import type { SessionFrame, TurnOutcome } from "@answra/shared/schema";
+import type { CodingAgentInput } from "../bots/coding/agent";
+import type { CodingBot } from "../bots/coding/bot";
 import { ProviderStepRunner } from "../core/agent/providerStepRunner";
 import type { AgentRuntime } from "../core/agent/runtime";
 import { ContextCompactor } from "../core/context/compaction/compactor";
@@ -34,8 +36,6 @@ import type {
   ConversationSessionSeed,
   ConversationStore,
 } from "../core/transcript/store";
-import type { CodingAgentInput } from "./agent";
-import type { CodingBot } from "./bot";
 import { createCodingStepBinding } from "./stepBinding";
 
 const MANUAL_COMPACTION_AGENT_RUN = "manual-compaction";

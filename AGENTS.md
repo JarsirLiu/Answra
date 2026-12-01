@@ -74,7 +74,8 @@
 | `src/conversation/agent.ts`、`src/answer/agent.ts` | 各领域静态 Agent 定义，组装 prompt、上下文和授权工具 | 不接收 renderer 提供的任意 prompt 或工具实现 |
 | `src/conversation/bots` | Conversation Bot 工厂：把身份、执行器与 profile 装配成目录项 | 新增 Bot 不改会话编排；不接收 renderer 注入 prompt、工具或发现关系 |
 | `src/answer/application.ts` | 截图答题用例、一次性 transcript 清理和事件回调 | 不实现模型调用、重试或第二套事件；答题会话只在内存，不持久化 |
-| `src/coding` | CLI coding 领域：独立 Bot、prompt/policy、transcript 上下文、`StepStart` 绑定与单 Bot 会话用例；Turn/Step 状态与恢复由 `core/session` 持有 | 不 import `conversation`/`interview`；不启动 VAD/ASR；不做 team/handoff；排队按 Turn 原子启动，不在 tool step 间插入下一条消息 |
+| `src/bots` | Bot 注册中心：各领域 Bot 的身份、Agent 定义、prompt/policy 与工厂（`general/`、`coding/`） | 不持有 store、不创建 run、不做领域编排；领域只从 `bots/<domain>` 取 Bot，不在此目录写会话逻辑 |
+| `src/coding` | CLI coding 领域：transcript 上下文、`StepStart` 绑定、单 Bot 会话用例与宿主装配；Bot 定义来自 `bots/coding`；Turn/Step 状态与恢复由 `core/session` 持有 | 不 import `conversation`/`interview`；不启动 VAD/ASR；不做 team/handoff；排队按 Turn 原子启动，不在 tool step 间插入下一条消息 |
 | `src/conversation/profiles` | Conversation 内部提示词、上下文策略与工具授权清单 | 只声明授权 `ToolId[]`，不接收 renderer 提供的任意 prompt 或工具实现 |
 | `src/<domain>/tools` | 领域专属工具实现，实现 `core/tool` 契约 | 不执行桌面平台能力；不得由 desktop 反向 RPC 代执行 |
 | `src/interview` | 语音采集后的转录、turn 与自动回复领域，包括 worker DTO adapter | 与 Conversation 保持平级，不把面试状态塞进会话目录；领域逻辑不放入 `worker/` |

@@ -1,9 +1,9 @@
 /** Coding 领域 Step 绑定：按 StepStart 构建单 Bot 模型输入；不写 transcript 或 Turn 状态。 */
 import type { ConversationSendRequest } from "@answra/shared";
+import type { CodingAgentInput } from "../bots/coding/agent";
+import type { CodingBot } from "../bots/coding/bot";
 import type { AgentModelRequest, AgentToolOutputEmitter } from "../core/agent/definition";
 import type { StepStart } from "../core/session/contracts";
-import type { CodingAgentInput } from "./agent";
-import type { CodingBot } from "./bot";
 
 export interface CodingStepBindingOptions {
   bot: CodingBot;

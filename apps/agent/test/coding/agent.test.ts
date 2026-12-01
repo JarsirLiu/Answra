@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { CODING_AGENT_ID, createCodingAgentDefinition } from "../../src/coding/agent";
-import { CODING_POLICY } from "../../src/coding/policy";
+import {
+  CODING_AGENT_ID,
+  createAgentDefinition as createCodingAgentDefinition,
+} from "../../src/bots/coding/agent";
+import { CODING_POLICY } from "../../src/bots/coding/policy";
 import { createBuiltinToolRegistry } from "../../src/core/tool";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
 import { createUserMessage } from "../../src/core/transcript/message";

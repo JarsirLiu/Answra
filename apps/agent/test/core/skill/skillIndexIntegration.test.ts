@@ -6,8 +6,11 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { CODING_AGENT_ID, createCodingAgentDefinition } from "../../../src/coding/agent";
-import { CODING_POLICY } from "../../../src/coding/policy";
+import {
+  CODING_AGENT_ID,
+  createAgentDefinition as createCodingAgentDefinition,
+} from "../../../src/bots/coding/agent";
+import { CODING_POLICY } from "../../../src/bots/coding/policy";
 import { createLazySkillCatalog } from "../../../src/core/skill/catalog";
 import type { SkillRoots } from "../../../src/core/skill/contracts";
 import { createBuiltinToolRegistry } from "../../../src/core/tool";
@@ -104,11 +107,7 @@ describe("skill index reaches the model request", () => {
 
   it("includes a skill no profile names, because there is no allowlist", async () => {
     const workspaceRoot = await makeWorkspaceWithSkills();
-    await writeSkill(
-      path.join(workspaceRoot, ".agents", "skills"),
-      "lark-approval",
-      "飞书审批",
-    );
+    await writeSkill(path.join(workspaceRoot, ".agents", "skills"), "lark-approval", "飞书审批");
     const skills = createLazySkillCatalog(rootsWith({ workspaceRoot }));
     await skills.ready();
 

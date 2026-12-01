@@ -10,10 +10,10 @@ import {
 } from "@answra/agent/composition";
 import type { LiveFrame, SessionFrame } from "@answra/shared/schema";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CodingAgentInput } from "../../src/coding/agent";
+import type { CodingAgentInput } from "../../src/bots/coding/agent";
+import type { CodingBot } from "../../src/bots/coding/bot";
+import { CODING_POLICY } from "../../src/bots/coding/policy";
 import { CodingApplication } from "../../src/coding/application";
-import type { CodingBot } from "../../src/coding/bot";
-import { CODING_POLICY } from "../../src/coding/policy";
 import type { AgentExecutor } from "../../src/core/agent/definition";
 import type { AgentRuntime } from "../../src/core/agent/runtime";
 import { type StepRunner, sessionId } from "../../src/core/session/contracts";

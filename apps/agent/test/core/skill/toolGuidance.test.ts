@@ -1,8 +1,7 @@
 /** 工具的场景与用法写在工具描述里，不写进 system prompt。 */
 import { describe, expect, it } from "vitest";
-import { CODING_POLICY as DESKTOP_CODING_POLICY } from "../../../src/bots/coding/policy";
+import { CODING_POLICY } from "../../../src/bots/coding/policy";
 import { BROWSER_CHAT_PROFILE, CHAT_PROFILES } from "../../../src/bots/general/profile";
-import { CODING_POLICY as CLI_CODING_POLICY } from "../../../src/coding/policy";
 import { createBuiltinToolRegistry, type ToolId, toolId } from "../../../src/core/tool";
 
 const TOOL_NAME_TOKENS = [
@@ -18,8 +17,7 @@ const TOOL_NAME_TOKENS = [
 ];
 
 const SYSTEM_PROMPTS = [
-  CLI_CODING_POLICY.systemPrompt,
-  DESKTOP_CODING_POLICY.systemPrompt,
+  CODING_POLICY.systemPrompt,
   CHAT_PROFILES["general-chat"].systemPrompt,
   BROWSER_CHAT_PROFILE.systemPrompt,
 ];
