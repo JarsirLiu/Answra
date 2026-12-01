@@ -6,8 +6,6 @@ export interface CodingPolicy {
   systemPrompt: string;
   includeHistory: boolean;
   tools: readonly ToolId[];
-  /** 可加载的 skill 名单；缺省表示不使用 skill，不接受通配符。 */
-  skills?: readonly string[];
 }
 
 const CODING_SYSTEM_PROMPT = [
@@ -29,6 +27,4 @@ export const CODING_POLICY = {
     toolId("web.search"),
     toolId("web.fetch"),
   ],
-  // 编码场景可使用本仓库的开发者 skill（工作区来源即可索引到，无需打包）。
-  skills: ["answra-code", "answra-change", "answra-vision", "browser-skill"],
 } as const satisfies CodingPolicy;

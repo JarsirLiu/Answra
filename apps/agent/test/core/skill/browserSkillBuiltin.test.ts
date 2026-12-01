@@ -1,14 +1,11 @@
-/** 内置 browser-skill 必须能被宿主注入的内置根目录扫到，并通过四个 profile 的白名单。 */
+/** 内置 browser-skill 必须能被宿主注入的内置根目录扫到，并进入模型索引。 */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { CODING_POLICY as DESKTOP_CODING_POLICY } from "../../../src/bots/coding/policy";
-import { BROWSER_CHAT_PROFILE, CHAT_PROFILES } from "../../../src/bots/general/profile";
-import { CODING_POLICY as CLI_CODING_POLICY } from "../../../src/coding/policy";
 import { createLazySkillCatalog } from "../../../src/core/skill/catalog";
 import type { SkillRoots } from "../../../src/core/skill/contracts";
-import { selectSkills } from "../../../src/core/skill/guidance";
+import { renderSkillIndex } from "../../../src/core/skill/guidance";
 
 const BUILTIN_ROOT = fileURLToPath(new URL("../../../../../packages/skills", import.meta.url));
 const roots: SkillRoots = { builtin: BUILTIN_ROOT, user: null, workspaceRoot: null };
@@ -22,21 +19,10 @@ describe("built-in browser-skill", () => {
     catalog.dispose();
   });
 
-  it("is selected by all four profiles that can reach a shell", async () => {
+  it("enters the rendered index without any per-profile allowlist", async () => {
     const catalog = createLazySkillCatalog(roots);
     await catalog.ready();
-    const profiles = [
-      CHAT_PROFILES["general-chat"],
-      BROWSER_CHAT_PROFILE,
-      DESKTOP_CODING_POLICY,
-      CLI_CODING_POLICY,
-    ];
-    for (const profile of profiles) {
-      expect(profile.skills).toContain("browser-skill");
-      expect(selectSkills(catalog.catalog.list(), profile.skills).map((s) => s.name)).toContain(
-        "browser-skill",
-      );
-    }
+    expect(renderSkillIndex(catalog.catalog.list())).toContain("<name>browser-skill</name>");
     catalog.dispose();
   });
 

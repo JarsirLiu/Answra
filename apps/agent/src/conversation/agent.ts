@@ -13,7 +13,7 @@ import { createToolStepLimit } from "../core/agent/toolStepLimit";
 import type { InstructionLoader } from "../core/instruction";
 import { createInstructionLoader, renderInstructionContext } from "../core/instruction";
 import type { SkillCatalog } from "../core/skill/catalog";
-import { renderSkillIndex, selectSkills } from "../core/skill/guidance";
+import { renderSkillIndex } from "../core/skill/guidance";
 import type { ToolRegistry } from "../core/tool";
 import { SKILL_TOOL_ID } from "../core/tool/ids";
 import type { ConversationStore } from "../core/transcript/store";
@@ -107,9 +107,7 @@ export function createConversationAgentDefinition({
               sessionId: input.conversationId,
               ...(emitter ? { onToolOutput: emitter.toolOutput } : {}),
             });
-      const skillIndex = skills
-        ? renderSkillIndex(selectSkills(skills.list(), activeProfile.skills))
-        : "";
+      const skillIndex = skills ? renderSkillIndex(skills.list()) : "";
       const system = toolSet
         ? [
             activeProfile.systemPrompt,

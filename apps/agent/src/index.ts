@@ -44,7 +44,7 @@ export type {
   SkillRoots,
   SkillSourceKind,
 } from "./core/skill/contracts";
-export { renderSkillIndex, selectSkills } from "./core/skill/guidance";
+export { renderSkillIndex } from "./core/skill/guidance";
 export type {
   ConversationMessageCatalog,
   ConversationMessagePage,

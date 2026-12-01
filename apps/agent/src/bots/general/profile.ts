@@ -5,8 +5,6 @@ export interface ChatProfile {
   systemPrompt: string;
   includeHistory: boolean;
   tools: readonly ToolId[];
-  /** 可加载的 skill 名单；缺省表示该 profile 不使用 skill，不接受通配符。 */
-  skills?: readonly string[];
 }
 
 export const CHAT_PROFILES = {
@@ -23,7 +21,6 @@ export const CHAT_PROFILES = {
       toolId("workspace.edit"),
       toolId("workspace.run-command"),
     ],
-    skills: ["browser-skill"],
   },
 } as const satisfies Record<string, ChatProfile>;
 
@@ -35,7 +32,6 @@ export const BROWSER_CHAT_PROFILE: ChatProfile = {
   systemPrompt: CHAT_PROFILES["general-chat"].systemPrompt,
   includeHistory: true,
   tools: [...CHAT_PROFILES["general-chat"].tools, toolId("browser.js")],
-  skills: ["browser-skill"],
 };
 
 export type ChatProfileId = keyof typeof CHAT_PROFILES;

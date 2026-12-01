@@ -11,4 +11,4 @@ export {
   type SkillRoots,
   type SkillSourceKind,
 } from "./contracts";
-export { renderSkillIndex, selectSkills } from "./guidance";
+export { renderSkillIndex } from "./guidance";

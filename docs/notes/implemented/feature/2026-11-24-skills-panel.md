@@ -48,10 +48,19 @@ CLI 只有 Skill 工具调用卡片，没有浏览入口。用户无法在不触
 - `/skills` 的 access 固定为 `ALWAYS_AVAILABLE`；若未来允许写操作，必须新增独立命令与 `idleOnly` 策略，不要给只读面板加隐式副作用。
 - 空状态提示的是三类来源的通用位置，不打印猜测的绝对路径；需要精确路径时应扩展 `listSkills()` 返回 roots，而不是在 UI 里拼路径。
 
+## 补充（2026-12-01）：不做白名单，面板展示扫描全量
+
+面板与模型索引原先存在两套口径：面板返回 `host.listSkills()` 的扫描全量，模型索引却按 `policy.skills` / `profile.skills` 硬编码白名单过滤。结果是 `.agents/skills` 下的 `lark-*` 显示在面板里，但模型不知道它们。
+
+- 决定：**移除 skill 白名单**，扫描到即进入模型索引、即显示在面板；面板与索引同源。
+- `CodingHost.listSkills()` 恢复为返回扫描全量（按名称排序）；`selectSkills` 与 `skills` 字段一并删除。
+- 新增 skill 不再需要改代码；上下文占用仍由 `SKILL_INDEX_MAX_ENTRIES` 与 `SKILL_DESCRIPTION_MAX_CHARS` 控制。
+- 代价：依赖宿主未注册工具（如飞书 MCP）的 skill 也会出现在索引里，模型加载后可能发现没有对应工具；这与 Claude Code 的行为一致，由 skill 作者与宿主能力约定，不再用静态名单兜底。
+
 ## 验证
 
 - `pnpm --filter @answra/cli typecheck`：通过。
 - `pnpm --filter @answra/cli exec vitest run test/tui/panels/skillsPanel.test.tsx test/tui/commands/commands.test.ts`：16 项通过，覆盖分组、焦点详情、滚动、空目录、加载失败与命令目录。
 - `pnpm --filter @answra/cli exec vitest run test/tui/runTui.test.ts`：30 项通过，覆盖 `/skills` 打开面板与 `loadSkills()` 调用会话端口。
-- `pnpm --filter @answra/agent exec vitest run test/coding/hostSkills.test.ts`：2 项通过，覆盖工作区扫描结果与无 roots 空列表。
+- `pnpm --filter @answra/agent exec vitest run test/coding/hostSkills.test.ts`：2 项通过，覆盖扫描全量（`answra-code` 与 `lark-approval` 都返回）与无 roots 空列表。
 - 实机验证（人工）：配置模型后运行 `/skills`，确认分组、选中项描述/目录与 Esc 关闭。

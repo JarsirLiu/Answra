@@ -4,7 +4,7 @@ import {
   SKILL_INDEX_MAX_ENTRIES,
   type SkillInfo,
 } from "../../../src/core/skill/contracts";
-import { renderSkillIndex, selectSkills } from "../../../src/core/skill/guidance";
+import { renderSkillIndex } from "../../../src/core/skill/guidance";
 
 function skill(name: string, description = `${name} 描述`): SkillInfo {
   return {
@@ -15,20 +15,6 @@ function skill(name: string, description = `${name} 描述`): SkillInfo {
     source: "builtin",
   };
 }
-
-describe("selectSkills", () => {
-  it("hides every skill when the profile declares no allowlist", () => {
-    expect(selectSkills([skill("a"), skill("b")], undefined)).toEqual([]);
-    expect(selectSkills([skill("a")], [])).toEqual([]);
-  });
-
-  it("keeps only allowlisted names and never treats a wildcard as a match", () => {
-    const selected = selectSkills([skill("a"), skill("b"), skill("c")], ["a", "c"]);
-
-    expect(selected.map((item) => item.name)).toEqual(["a", "c"]);
-    expect(selectSkills([skill("a")], ["*"])).toEqual([]);
-  });
-});
 
 describe("renderSkillIndex", () => {
   it("returns an empty string when there is nothing to list", () => {

@@ -12,6 +12,16 @@ async function makeRoot(): Promise<string> {
   return root;
 }
 
+async function writeSkill(workspaceRoot: string, name: string, description: string): Promise<void> {
+  const skillDir = path.join(workspaceRoot, ".agents", "skills", name);
+  await fs.mkdir(skillDir, { recursive: true });
+  await fs.writeFile(
+    path.join(skillDir, "SKILL.md"),
+    ["---", `name: ${name}`, `description: ${description}`, "---", "", "正文"].join("\n"),
+    "utf8",
+  );
+}
+
 afterEach(async () => {
   await Promise.all(
     tempRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })),
@@ -19,24 +29,27 @@ afterEach(async () => {
 });
 
 describe("coding host skill catalog", () => {
-  it("exposes the scanned workspace skills through listSkills", async () => {
+  it("exposes every scanned workspace skill through listSkills", async () => {
     const workspaceRoot = await makeRoot();
-    const skillDir = path.join(workspaceRoot, ".agents", "skills", "demo");
-    await fs.mkdir(skillDir, { recursive: true });
-    await fs.writeFile(
-      path.join(skillDir, "SKILL.md"),
-      ["---", "name: demo", "description: 演示 skill", "---", "", "正文"].join("\n"),
-      "utf8",
-    );
+    await writeSkill(workspaceRoot, "answra-code", "工程规范");
+    await writeSkill(workspaceRoot, "lark-approval", "飞书审批");
     const host = startCodingHost({
       workspaceRoot,
       skillRoots: { builtin: null, user: null, workspaceRoot },
     });
 
+    // 扫描到即对宿主可见；没有白名单，按名称排序。
     await expect(host.listSkills()).resolves.toEqual([
       {
-        name: "demo",
-        description: "演示 skill",
+        name: "answra-code",
+        description: "工程规范",
+        source: "workspace",
+        directory: expect.any(String),
+        content: expect.stringContaining("正文"),
+      },
+      {
+        name: "lark-approval",
+        description: "飞书审批",
         source: "workspace",
         directory: expect.any(String),
         content: expect.stringContaining("正文"),

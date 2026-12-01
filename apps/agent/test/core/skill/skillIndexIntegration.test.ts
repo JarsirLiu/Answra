@@ -82,7 +82,7 @@ describe("skill index reaches the model request", () => {
     return { prepared, tools };
   }
 
-  it("puts an allowlisted workspace skill into the system prompt", async () => {
+  it("puts a workspace skill into the system prompt", async () => {
     const workspaceRoot = await makeWorkspaceWithSkills();
     await writeSkill(
       path.join(workspaceRoot, ".agents", "skills"),
@@ -102,21 +102,22 @@ describe("skill index reaches the model request", () => {
     await tools.dispose();
   });
 
-  it("keeps a skill outside the profile allowlist out of the prompt and unloadable", async () => {
+  it("includes a skill no profile names, because there is no allowlist", async () => {
     const workspaceRoot = await makeWorkspaceWithSkills();
     await writeSkill(
       path.join(workspaceRoot, ".agents", "skills"),
-      "not-allowlisted",
-      "不该出现的 skill",
+      "lark-approval",
+      "飞书审批",
     );
     const skills = createLazySkillCatalog(rootsWith({ workspaceRoot }));
     await skills.ready();
 
     const { prepared, tools } = await prepare(skills);
 
-    expect(prepared.system).not.toContain("not-allowlisted");
-    // 工具仍注册（随时可能加载别的 skill），但查不到未授权的名字。
-    expect(skills.catalog.find("not-allowlisted")).toBeDefined();
+    expect(prepared.system).toContain("<name>lark-approval</name>");
+    expect(prepared.system).toContain("飞书审批");
+    // 索引里的名字必须能被 Skill 工具查到，否则是一条死链。
+    expect(skills.catalog.find("lark-approval")).toBeDefined();
     await tools.dispose();
   });
 

@@ -123,14 +123,7 @@ ToolEntry<{ name: string }, SkillInfo>
 - 单个 description 超 `SKILL_DESCRIPTION_MAX_CHARS` 截断
 - skill 总数超 `SKILL_INDEX_MAX_ENTRIES` 按 name 排序取前 N，并在索引中显式告知模型"列表已截断"
 
-按 profile 白名单过滤，**不给通配符**：
-
-```ts
-interface ChatProfile { /* 既有字段 */ skills?: readonly string[] }
-interface CodingPolicy { /* 既有字段 */ skills?: readonly string[] }
-```
-
-这与既有 `tools: readonly ToolId[]` 同构，也符合红线"不做 renderer 可注入的灵活性"：白名单在代码里静态声明，renderer 永远不能注入 skill 名单或正文。
+**（2026-12-01 已移除白名单）** 原设计按 profile 白名单过滤且不给通配符；现改为扫描到即进入索引，新增 skill 不需要改代码。上下文仍受上方 token 预算约束，理由与取舍见 [移除 skill 白名单](../../implemented/architecture/2026-12-01-skill-availability-without-allowlist.md)。
 
 ### 6. 工具输出形态
 
@@ -221,7 +214,7 @@ apps/agent/src/core/tool/builtin/skill/tool.ts
 ## 验收标准
 
 - 可观察结果：
-  - 新会话的 system prompt 中出现 `<available_skills>` 索引，只含被 profile 白名单允许且带 `description` 的 skill
+  - 新会话的 system prompt 中出现 `<available_skills>` 索引，只含带 `description` 的 skill
   - 模型调用 `Skill` 后，正文与 base directory、文件清单进入 transcript
   - `~/.answra/skills/` 新增 skill 后，新会话可加载
   - 同名 skill 按 工作区 > 用户 > 内置 顺序生效
@@ -232,7 +225,7 @@ apps/agent/src/core/tool/builtin/skill/tool.ts
   - 软链接指向扫描根之外的条目被跳过
   - 正文超长被 `resultBudget` 截断且提示模型
   - description 超长被截断、总数超限时索引告知已截断
-  - profile 白名单外的 skill 不出现在索引、直接调用返回失败码
+  - 扫描到的 skill 都出现在索引；`Skill` 工具按名称查表，未知名称返回失败码
   - 未注入 `skillRoots` 时不注册 `Skill` 工具且索引为空（不猜目录）
 - 需要的实机验证：
   - CLI 与 desktop 两个宿主分别确认能索引到 `packages/skills` 与 `~/.answra/skills`
