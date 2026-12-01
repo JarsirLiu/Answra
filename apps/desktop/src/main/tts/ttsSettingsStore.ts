@@ -5,7 +5,6 @@
  * Key 明文只经 `revealApiKey` 显式读取，`view()` 只给出 `hasApiKey`。
  */
 import {
-  CLIENT_CONFIG_VERSION,
   type ClientTtsConfig,
   type ClientTtsProviderConfig,
   defaultClientConfig,
@@ -77,9 +76,8 @@ export class TtsSettingsStore {
     }
 
     const written = await updateClientConfig(this.options.configPath, (existing) => ({
-      version: CLIENT_CONFIG_VERSION,
-      model: existing?.model ?? defaultClientConfig().model,
-      ...(existing?.answer === undefined ? {} : { answer: existing.answer }),
+      // 展开磁盘配置：只替换 tts 段，model / asr / answer 原样保留。
+      ...(existing ?? defaultClientConfig()),
       tts: next,
     }));
     if (written === null) throw new Error("TTS 设置写入失败。");

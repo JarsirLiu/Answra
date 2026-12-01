@@ -7,7 +7,6 @@
 
 import { createAsrProviderPort, notConfiguredError } from "@answra/asr";
 import {
-  CLIENT_CONFIG_VERSION,
   type ClientAsrConfig,
   type ClientAsrProviderConfig,
   defaultClientAsrConfig,
@@ -79,10 +78,8 @@ export class AsrSettingsStore {
     }
 
     const written = await updateClientConfig(this.options.configPath, (existing) => ({
-      version: CLIENT_CONFIG_VERSION,
-      model: existing?.model ?? defaultClientConfig().model,
-      ...(existing?.answer === undefined ? {} : { answer: existing.answer }),
-      ...(existing?.tts === undefined ? {} : { tts: existing.tts }),
+      // 展开磁盘配置：只替换 asr 段，model / tts / answer 原样保留。
+      ...(existing ?? defaultClientConfig()),
       asr: next,
     }));
     if (written === null) throw new Error("ASR 设置写入失败。");

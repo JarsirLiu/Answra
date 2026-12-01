@@ -155,14 +155,11 @@ export class ModelSettingsStore {
       await this.credential(providerId).write(settings.apiKey);
     }
     const local = this.resolveLocal(settings);
-    // 只改 model / answer 段，tts 段必须原样保留：两个设置域共用同一个文件。
+    // 展开磁盘上的配置，只替换 model 段：tts / asr / answer 必须原样保留，
+    // 三个设置域共用同一个文件，任何一个域都不能重建整份配置。
     const config = await updateClientConfig(this.paths.configPath, (current) => ({
-      version: CLIENT_CONFIG_VERSION,
+      ...(current ?? defaultClientConfig()),
       model: { source: settings.source, local },
-      ...(this.current.answerProviderOptions === undefined
-        ? {}
-        : { answer: { providerOptions: this.current.answerProviderOptions } }),
-      ...(current?.tts === undefined ? {} : { tts: current.tts }),
     }));
     this.current = storedSettings(config ?? defaultClientConfig());
   }
@@ -171,16 +168,14 @@ export class ModelSettingsStore {
     await this.init();
     await this.clearCredential(chatProviderAccountId(this.current.providerId ?? ""));
     await Promise.all([rm(this.paths.legacyPath, { force: true }), this.legacySecret.remove()]);
-    // 有 TTS 配置时写回默认模型段而不是删文件，否则清除模型会把语音设置一起删掉。
-    await updateClientConfig(this.paths.configPath, (current) =>
-      current?.tts === undefined
-        ? null
-        : {
-            version: CLIENT_CONFIG_VERSION,
-            model: defaultClientConfig().model,
-            tts: current.tts,
-          },
-    );
+    // 有其它设置段时写回默认模型段而不是删文件，否则清除模型会把语音设置一起删掉。
+    await updateClientConfig(this.paths.configPath, (current) => {
+      if (current === null) return null;
+      if (current.tts === undefined && current.asr === undefined && current.answer === undefined) {
+        return null;
+      }
+      return { ...current, model: defaultClientConfig().model };
+    });
     this.current = defaultModelSettings();
   }
 

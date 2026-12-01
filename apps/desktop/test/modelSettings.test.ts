@@ -108,6 +108,39 @@ async function writeSharedLocal(paths: ModelSettingsStorePaths, extra: object = 
   );
 }
 
+/** 桌面完整配置：语音与答题段都配好了，模型段是默认值。 */
+function configWithEverySection() {
+  return {
+    version: 1,
+    model: { source: "cloud", local: { baseUrl: "", chatModel: "" } },
+    answer: { providerOptions: { thinking: { type: "enabled" } } },
+    tts: {
+      provider: {
+        id: "minimax",
+        label: "MiniMax",
+        protocol: "minimax-native",
+        baseUrl: "https://api.minimax.chat/v1",
+        model: "speech-01",
+        voice: "female-shaonv",
+      },
+    },
+    asr: {
+      provider: {
+        id: "mimo",
+        label: "MiMo",
+        protocol: "mimo-chat-audio",
+        baseUrl: "https://api.xiaomimimo.com/v1",
+        model: "mimo-audio",
+      },
+    },
+  };
+}
+
+async function writeConfig(paths: ModelSettingsStorePaths, config: object): Promise<void> {
+  await mkdir(path.dirname(paths.configPath), { recursive: true });
+  await writeFile(paths.configPath, JSON.stringify(config));
+}
+
 afterEach(async () => {
   await Promise.all(
     temporaryDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
@@ -366,6 +399,51 @@ describe("ModelSettingsStore", () => {
     await store.init();
 
     await expect(access(paths.secretPath)).resolves.toBeUndefined();
+  });
+
+  it("keeps tts, asr and answer when saving model settings", async () => {
+    // 三个设置域共用一个 config.json：改模型不能抹掉语音与答题配置。
+    const paths = await createPaths();
+    const original = configWithEverySection();
+    await writeConfig(paths, original);
+    const store = createStore(paths, createCredentials());
+    await store.init();
+
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+    });
+
+    const saved = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(saved.tts).toEqual(original.tts);
+    expect(saved.asr).toEqual(original.asr);
+    expect(saved.answer).toEqual(original.answer);
+    expect(saved.model).toMatchObject({
+      source: "local",
+      local: {
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        chatModel: "deepseek-chat",
+      },
+    });
+  });
+
+  it("keeps tts, asr and answer when clearing model settings", async () => {
+    const paths = await createPaths();
+    const original = configWithEverySection();
+    await writeConfig(paths, original);
+    const store = createStore(paths, createCredentials());
+    await store.init();
+
+    await store.clear();
+
+    const saved = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(saved.tts).toEqual(original.tts);
+    expect(saved.asr).toEqual(original.asr);
+    expect(saved.answer).toEqual(original.answer);
+    expect(saved.model).toEqual({ source: "cloud", local: { baseUrl: "", chatModel: "" } });
   });
 
   it("clears shared config, keychain, and legacy files", async () => {
