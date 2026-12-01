@@ -204,7 +204,7 @@ describe("ModelSettingsStore", () => {
     expect(shared.model.local.providerId).toBe("deepseek");
   });
 
-  it("ignores an unknown provider id and falls back to the custom account", async () => {
+  it("folds an unknown provider id into custom and keeps it on disk", async () => {
     const paths = await createPaths();
     const credentials = createCredentials();
     const store = createStore(paths, credentials);
@@ -217,8 +217,11 @@ describe("ModelSettingsStore", () => {
       apiKey: "k",
     });
 
-    expect(store.read().providerId).toBeUndefined();
+    // 显式 custom 会落盘：否则重新读盘时会按端点再反查一遍。
+    expect(store.read().providerId).toBe("custom");
     expect(credentials.key("custom")).toBe("k");
+    const saved = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(saved.model.local.providerId).toBe("custom");
   });
 
   it("isolates keys per provider and keeps the previous one on switch", async () => {
@@ -399,6 +402,37 @@ describe("ModelSettingsStore", () => {
     await store.init();
 
     await expect(access(paths.secretPath)).resolves.toBeUndefined();
+  });
+
+  it("keeps the previous provider in saved when switching", async () => {
+    // 多厂商切换：旧配置留在 saved，切回来不用重填；Key 仍各自留在 account 里。
+    const paths = await createPaths();
+    const credentials = createCredentials();
+    const store = createStore(paths, credentials);
+
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      apiKey: "deepseek-key",
+    });
+    await store.save({
+      source: "local",
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-max",
+    });
+
+    const saved = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(saved.model.local).toMatchObject({ providerId: "qwen", chatModel: "qwen-max" });
+    expect(saved.model.saved).toEqual([
+      {
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        chatModel: "deepseek-chat",
+      },
+    ]);
   });
 
   it("keeps tts, asr and answer when saving model settings", async () => {

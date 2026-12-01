@@ -13,8 +13,10 @@ import {
   CLIENT_CONFIG_VERSION,
   type ClientAnswerConfig,
   type ClientConfig,
+  type ClientModelConfig,
   type LocalModelConfig,
 } from "./contracts";
+import { isEmptyLocalModel, localModelIdentity } from "./modelPresets";
 import { readProviderOptions } from "./providerOptions";
 import { parseClientTtsConfig } from "./tts";
 
@@ -63,19 +65,50 @@ export function parseClientConfig(input: unknown): ClientConfig {
     throw new Error(`不支持的共享配置版本：${String(input.version)}。`);
   }
   if (!isRecord(input.model)) throw new Error("共享配置缺少 model。");
-  const source = input.model.source === "local" ? "local" : "cloud";
-  if (!isRecord(input.model.local)) throw new Error("共享配置缺少 model.local。");
-  const local = parseLocalModel(input.model.local);
+  const model = parseClientModel(input.model);
   const answer = parseAnswerConfig(input.answer);
   const tts = parseClientTtsConfig(input.tts);
   const asr = parseClientAsrConfig(input.asr);
   return {
     version: CLIENT_CONFIG_VERSION,
-    model: { source, local },
+    model,
     ...(answer === undefined ? {} : { answer }),
     ...(tts === undefined ? {} : { tts }),
     ...(asr === undefined ? {} : { asr }),
   };
+}
+
+function parseClientModel(input: Record<string, unknown>): ClientModelConfig {
+  const source = input.source === "local" ? "local" : "cloud";
+  if (!isRecord(input.local)) throw new Error("共享配置缺少 model.local。");
+  const local = parseLocalModel(input.local);
+  const saved = parseSavedLocalModels(input.saved, local);
+  return { source, local, ...(saved.length === 0 ? {} : { saved }) };
+}
+
+/**
+ * `model.saved` 是可选列表：丢掉空条目、与当前生效项同身份的条目与重复项，
+ * 不因为一条坏数据拒绝整份配置。非数组属于结构性错误，直接报错。
+ */
+function parseSavedLocalModels(
+  value: unknown,
+  local: LocalModelConfig,
+): readonly LocalModelConfig[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("model.saved 必须是数组。");
+  const activeIdentity = localModelIdentity(local);
+  const seen = new Set<string>();
+  const result: LocalModelConfig[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) throw new Error("model.saved 的条目必须是对象。");
+    const parsed = parseLocalModel(entry);
+    if (isEmptyLocalModel(parsed)) continue;
+    const identity = localModelIdentity(parsed);
+    if (identity === activeIdentity || seen.has(identity)) continue;
+    seen.add(identity);
+    result.push(parsed);
+  }
+  return result;
 }
 
 function parseAnswerConfig(value: unknown): ClientAnswerConfig | undefined {
@@ -88,18 +121,19 @@ function parseLocalModel(input: Record<string, unknown>): LocalModelConfig {
   const rawBaseUrl = readText(input.baseUrl, "model.local.baseUrl");
   const chatModel = readText(input.chatModel, "model.local.chatModel");
   const answerModel = readText(input.answerModel, "model.local.answerModel");
-  // 旧配置与 CLI 写入都不带 providerId：按端点认厂商，否则桌面会把它们
-  // 一律显示成「自定义」，Key 也会落到 custom account。
-  const providerId =
-    input.providerId === undefined
-      ? inferChatProviderId(rawBaseUrl)
-      : normalizeChatProviderId(readText(input.providerId, "model.local.providerId"));
+  // 旧配置与 CLI 写入都不带 providerId：按端点认厂商。显式给值（含 custom）
+  // 则以文件为准——否则用户选的自定义端点会被反查成同名厂商，Key 落到错 account。
+  const explicitProviderId = input.providerId !== undefined;
+  const providerId = explicitProviderId
+    ? normalizeChatProviderId(readText(input.providerId, "model.local.providerId"))
+    : inferChatProviderId(rawBaseUrl);
+  const keepProviderId = explicitProviderId || providerId !== CUSTOM_CHAT_PROVIDER_ID;
   if ((rawBaseUrl === "") !== (chatModel === "")) {
     throw new Error("model.local.baseUrl 与 model.local.chatModel 必须同时设置或同时留空。");
   }
   const baseUrl = rawBaseUrl === "" ? "" : normalizeBaseUrl(rawBaseUrl);
   return {
-    ...(providerId === CUSTOM_CHAT_PROVIDER_ID ? {} : { providerId }),
+    ...(keepProviderId ? { providerId } : {}),
     baseUrl,
     chatModel,
     ...(answerModel === "" ? {} : { answerModel }),

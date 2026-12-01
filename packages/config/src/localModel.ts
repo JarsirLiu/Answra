@@ -14,13 +14,20 @@ export interface LocalModelPatch {
 }
 
 /**
- * 缺省 providerId 表示调用方没有指定厂商（CLI 或旧配置）：按端点反查目录 id，
- * 目录外即自定义。显式给值（含 `custom`）时以调用方为准，不再推断。
+ * 显式给出的 providerId（含 `custom`）原样保留：用户选了「自定义」但端点恰好
+ * 是某家官方地址时，丢掉这个字段会让重新读盘时按端点反查成那家，Key 就找错
+ * account。缺省时才按端点反查，推断结果为自定义则视为「没有厂商信息」。
  */
 function providerField(providerId: string | undefined, baseUrl: string): { providerId?: string } {
-  const normalized =
-    providerId === undefined ? inferChatProviderId(baseUrl) : normalizeChatProviderId(providerId);
-  return normalized === CUSTOM_CHAT_PROVIDER_ID ? {} : { providerId: normalized };
+  if (providerId !== undefined) return { providerId: normalizeChatProviderId(providerId) };
+  const inferred = inferredProviderId(baseUrl);
+  return inferred === undefined ? {} : { providerId: inferred };
+}
+
+/** 端点反查厂商；目录外返回 undefined，表示「不写厂商字段」。 */
+function inferredProviderId(baseUrl: string): string | undefined {
+  const inferred = inferChatProviderId(baseUrl);
+  return inferred === CUSTOM_CHAT_PROVIDER_ID ? undefined : inferred;
 }
 
 /** 去空白与尾部斜杠；空 answerModel 视为未设置。 */
@@ -55,8 +62,13 @@ export function mergeLocalModel(
       ? { baseUrl, chatModel }
       : { baseUrl: current.baseUrl, chatModel: current.chatModel };
   const endpointChanged = next.baseUrl !== current.baseUrl;
+  // 端点变化且调用方没指定厂商时按新端点反查；反查为自定义则保持不写字段。
   const providerId =
-    patch.providerId ?? (endpointChanged ? inferChatProviderId(next.baseUrl) : current.providerId);
+    patch.providerId !== undefined
+      ? patch.providerId
+      : endpointChanged
+        ? inferredProviderId(next.baseUrl)
+        : current.providerId;
   return normalizeLocalModel({
     ...(providerId === undefined ? {} : { providerId }),
     ...next,

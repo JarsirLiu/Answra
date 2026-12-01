@@ -1,6 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import {
+  activateLocalModel,
   CLIENT_CONFIG_VERSION,
   type ClientConfig,
   defaultClientConfig,
@@ -157,10 +158,11 @@ export class ModelSettingsStore {
     const local = this.resolveLocal(settings);
     // 展开磁盘上的配置，只替换 model 段：tts / asr / answer 必须原样保留，
     // 三个设置域共用同一个文件，任何一个域都不能重建整份配置。
-    const config = await updateClientConfig(this.paths.configPath, (current) => ({
-      ...(current ?? defaultClientConfig()),
-      model: { source: settings.source, local },
-    }));
+    // 切换厂商时旧配置由 activateLocalModel 留在 saved，列表里还能切回来。
+    const config = await updateClientConfig(this.paths.configPath, (current) => {
+      const base = current ?? defaultClientConfig();
+      return { ...base, model: activateLocalModel(base.model, settings.source, local) };
+    });
     this.current = storedSettings(config ?? defaultClientConfig());
   }
 

@@ -34,7 +34,7 @@ describe("local model helpers", () => {
     });
   });
 
-  it("keeps a catalog provider id and drops an unknown one", () => {
+  it("keeps a catalog provider id and keeps an explicit custom id", () => {
     expect(
       normalizeLocalModel({
         providerId: "deepseek",
@@ -46,13 +46,14 @@ describe("local model helpers", () => {
       baseUrl: "https://api.deepseek.com/v1",
       chatModel: "deepseek-chat",
     });
+    // 显式 custom 必须落盘：端点恰好是某家官方地址时，丢掉它会在读盘时反查成那家。
     expect(
       normalizeLocalModel({
         providerId: "custom",
-        baseUrl: "http://127.0.0.1:1234/v1",
+        baseUrl: "https://api.deepseek.com/v1",
         chatModel: "m",
       }),
-    ).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", chatModel: "m" });
+    ).toEqual({ providerId: "custom", baseUrl: "https://api.deepseek.com/v1", chatModel: "m" });
   });
 
   it("preserves the current provider when only the model changes", () => {

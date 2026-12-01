@@ -1,5 +1,6 @@
 /** CLI 模型设置应用服务：实现 ModelSettings 端口，只组合共享纯函数与文件端口。 */
 import {
+  activateLocalModel,
   type ClientConfig,
   defaultClientConfig,
   type LocalModelConfig,
@@ -56,21 +57,26 @@ export class ModelSettingsService implements ModelSettings {
   }
 
   async clearLocal(): Promise<void> {
-    await this.writeModel("cloud", { baseUrl: "", chatModel: "" });
+    // 「清除」连同已保存列表一起清掉；只切回云端保留配置是另一件事。
+    await this.store.update((current) => ({
+      ...(current ?? defaultClientConfig()),
+      model: defaultClientConfig().model,
+    }));
   }
 
   /**
    * 只替换 `model` 段：桌面与 CLI 共用同一个 config.json，整份覆盖会把
-   * 桌面的 tts / asr / answer 一起抹掉。
+   * 桌面的 tts / asr / answer 一起抹掉。换端点时旧配置由 `activateLocalModel`
+   * 保留到 `saved`，桌面列表里仍能切回来。
    */
   private async writeModel(
     source: ClientConfig["model"]["source"],
     local: LocalModelConfig,
   ): Promise<void> {
-    await this.store.update((current) => ({
-      ...(current ?? defaultClientConfig()),
-      model: { source, local },
-    }));
+    await this.store.update((current) => {
+      const base = current ?? defaultClientConfig();
+      return { ...base, model: activateLocalModel(base.model, source, local) };
+    });
   }
 
   private async load(): Promise<ClientConfig> {

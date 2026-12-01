@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import type { ClientModelConfig, LocalModelConfig } from "../src/contracts";
+import { activateLocalModel, localModelIdentity } from "../src/modelPresets";
+import { parseClientConfig } from "../src/store";
+
+const deepseek: LocalModelConfig = {
+  providerId: "deepseek",
+  baseUrl: "https://api.deepseek.com/v1",
+  chatModel: "deepseek-chat",
+};
+
+const qwen: LocalModelConfig = {
+  providerId: "qwen",
+  baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  chatModel: "qwen-max",
+};
+
+const moonshot: LocalModelConfig = {
+  providerId: "moonshot",
+  baseUrl: "https://api.moonshot.cn/v1",
+  chatModel: "kimi-k2",
+};
+
+function modelOf(local: LocalModelConfig, saved?: readonly LocalModelConfig[]): ClientModelConfig {
+  return { source: "local", local, ...(saved === undefined ? {} : { saved }) };
+}
+
+describe("activateLocalModel", () => {
+  it("moves the previous config into saved when the endpoint changes", () => {
+    const next = activateLocalModel(modelOf(deepseek), "local", qwen);
+
+    expect(next.local).toEqual(qwen);
+    expect(next.saved).toEqual([deepseek]);
+  });
+
+  it("updates in place without duplicating when only the model id changes", () => {
+    const next = activateLocalModel(modelOf(deepseek, [qwen]), "local", {
+      ...deepseek,
+      chatModel: "deepseek-reasoner",
+    });
+
+    expect(next.local).toEqual({ ...deepseek, chatModel: "deepseek-reasoner" });
+    expect(next.saved).toEqual([qwen]);
+  });
+
+  it("removes the entry that becomes active and keeps the previous one", () => {
+    const next = activateLocalModel(modelOf(deepseek, [qwen, moonshot]), "local", qwen);
+
+    expect(next.local).toEqual(qwen);
+    expect(next.saved).toEqual([deepseek, moonshot]);
+  });
+
+  it("does not save an empty config or duplicate identities", () => {
+    const empty = activateLocalModel(
+      { source: "cloud", local: { baseUrl: "", chatModel: "" } },
+      "local",
+      deepseek,
+    );
+    expect(empty.saved).toBeUndefined();
+
+    const duplicated = activateLocalModel(modelOf(deepseek, [qwen, qwen]), "local", moonshot);
+    expect(duplicated.saved).toEqual([deepseek, qwen]);
+  });
+
+  it("treats custom endpoints as different entries by endpoint", () => {
+    const lmStudio: LocalModelConfig = {
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:1234/v1",
+      chatModel: "local-model",
+    };
+    const ollama: LocalModelConfig = {
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      chatModel: "llama3",
+    };
+
+    expect(localModelIdentity(lmStudio)).not.toBe(localModelIdentity(ollama));
+    const next = activateLocalModel(modelOf(lmStudio), "local", ollama);
+    expect(next.saved).toEqual([lmStudio]);
+  });
+});
+
+describe("parseClientConfig model.saved", () => {
+  function parse(saved: unknown) {
+    return parseClientConfig({
+      version: 1,
+      model: { source: "local", local: deepseek, saved },
+    });
+  }
+
+  it("keeps saved entries and infers their provider id", () => {
+    const config = parse([{ baseUrl: "https://api.moonshot.cn/v1", chatModel: "kimi-k2" }]);
+
+    expect(config.model.saved).toEqual([moonshot]);
+  });
+
+  it("drops entries that duplicate the active config, repeat, or stay empty", () => {
+    const config = parse([
+      deepseek,
+      { ...deepseek },
+      { baseUrl: "", chatModel: "" },
+      moonshot,
+      moonshot,
+    ]);
+
+    expect(config.model.saved).toEqual([moonshot]);
+  });
+
+  it("omits saved when nothing survives parsing", () => {
+    const config = parse([]);
+
+    expect(config.model).not.toHaveProperty("saved");
+  });
+
+  it("rejects a non-array saved list", () => {
+    expect(() => parse("deepseek")).toThrow("model.saved 必须是数组");
+  });
+
+  it("rejects a non-object entry", () => {
+    expect(() => parse(["deepseek"])).toThrow("model.saved 的条目必须是对象");
+  });
+});

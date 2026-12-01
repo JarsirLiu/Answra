@@ -1,0 +1,114 @@
+# Note：多厂商模型配置的保存与切换
+
+状态：提案
+
+## 问题
+
+现在 `model.local` 只有一份配置。用户在 NVIDIA、DeepSeek、通义千问之间切换时，只能改端点、重填模型 ID；切回去还得再填一次。当前 UI 的厂商下拉会清空模型输入（`applyPreset`），所以「切厂商」实际上等于「重新配置一家」。
+
+Key 已经按 `model-api-key:<providerId>` 分 account 保存，切走不删、切回可用；缺的只是「每家记住自己的端点与模型」。用户明确要求：厂商条目不做删除动作，切走保留，想改就切回去改；清空配置本身即视为不再使用。
+
+## 涉及范围
+
+- 代码/模块：
+  - `packages/config/src/{contracts,localModel,store,index}.ts`
+  - `packages/shared/src/model/contracts.ts`
+  - `apps/desktop/src/main/{conversation/modelSettings,conversation/modelIpc}.ts`
+  - `packages/ui/src/{model/providerDraft,components/panels/ModelSettingsGroup}.tsx`
+  - `apps/cli/src/model/settingsService.ts`
+  - `packages/credentials/src/index.ts`（自定义端点的 account 命名）
+- 持久化表面：`config.json` 的 `model.saved`；不升 `CLIENT_CONFIG_VERSION`。
+- 相关 Note：[桌面与 CLI 共用按厂商隔离的模型凭据](2026-12-01-unify-model-credentials-across-hosts.md)、[对话模型的厂商目录与按 provider 隔离 Key](../../implemented/architecture/2026-12-01-chat-model-provider-catalog.md)。
+
+## 提案
+
+### 数据模型
+
+```ts
+interface ClientModelConfig {
+  readonly source: ModelSource;
+  /** 当前生效的配置，形状不变。 */
+  readonly local: LocalModelConfig;
+  /** 其它已保存的配置，不含当前生效这份。 */
+  readonly saved?: readonly LocalModelConfig[];
+}
+```
+
+- 条目身份 = `providerId + baseUrl`。`custom` 靠 `baseUrl` 区分，不能只按 `providerId` 去重。
+- `saved` 不含当前生效条目，避免同一份配置出现两个副本后互相漂移。
+- 空配置（`baseUrl` 与 `chatModel` 都为空）不进列表。
+- **显式 `custom` 必须落盘。** 用户从某家厂商切到「自定义」时，表单会保留原端点；若此时不写 `providerId`，重新读盘会按端点反查回那家厂商，Key 就找错 account。规则：调用方给了 `providerId`（含 `custom`）就原样保留；只有完全没给时才按端点推断，推断结果为自定义则省略字段。
+
+### 切换语义
+
+`@answra/config` 新增纯函数，桌面与 CLI 共用：
+
+```ts
+activateLocalModel(model, source, nextLocal): ClientModelConfig
+```
+
+1. `next` 归一化后成为 `local`；
+2. 旧 `local` 若非空且身份与新配置不同，按身份 upsert 进 `saved`（新条目在前）；
+3. 新配置身份相同的条目从 `saved` 移除；
+4. `saved` 为空时省略该字段。
+
+桌面表单保存、列表点选切换、CLI `config set` 全部走这一个函数，两端的「切走保留」语义不会分叉。
+
+### `custom` 的 Key
+
+现在所有自定义端点共用 `model-api-key:custom`。列表里可以同时存在两个自定义端点（LM Studio + Ollama），共用一把 Key 会互相覆盖。
+
+改为 `custom-<baseUrl 短哈希>`（取 sha256 前 8 位十六进制）；读取顺序为「新 account → 旧 `custom` account」，旧 account 不写回、不删除，与 CLI 的旧 account 回退同一套做法。
+
+### 桌面 IPC / UI
+
+- `ModelSettingsView` 增加 `saved` 摘要（`providerId` / 厂商 label / `baseUrl` / `model`），不含 Key 与 `answerModel`。
+- 切换复用现有 `model:save`：提交目标条目的 `providerId` / `baseUrl` / `model`，不带 `apiKey`（Key 已在对应 account）。
+- 设置页在厂商表单下方增加「已保存」列表，列为厂商名 + 模型 ID，点击即切换；**不提供删除按钮**。
+- 修改某家配置：先切到该条，再改表单并保存；保存会把改动写回同一身份。
+
+### CLI
+
+- `writeModel` 改用 `activateLocalModel`，CLI 换端点时旧配置也留在 `saved`。
+- `/config` 显示当前厂商名；不提供列表选择，CLI 保持「一个活动配置」。
+
+### 兼容
+
+不升版本：`saved` 是可选字段。旧版本读到新文件会忽略并丢弃它（Key 不受影响）；新版本读到旧文件，列表为空。
+
+## 模块边界
+
+- `shared` 只放视图契约与目录数据，不读写配置。
+- `config` 拥有 `saved` 的解析、去重与 `activateLocalModel` 纯函数；不读凭据。
+- `credentials` 只按 provider 标识拼 account，不认识「有几个配置」。
+- desktop main 组合「配置 + keychain」，CLI 复用同一纯函数，二者互不 import。
+- `ui` 只渲染列表与提交选中条目，不推断身份、不读盘。
+
+## 曾考虑的替代方案
+
+- **`providers[] + activeId`：** 舍弃。`local` 会退化为引用，要处理悬空 id，`ModelRouter`、CLI `resolve`、视图契约全部要改；`local + saved` 让这些消费方零改动。
+- **`saved` 包含当前条目：** 舍弃。同一份配置存两处，任一写入方只更新其一就会漂移。
+- **提供删除条目按钮：** 舍弃。用户明确不要；条目只在切换时使用，清空配置即等于不需要，删除反而要额外定义「删条目是否删 Key」。
+- **每家企业一个配置文件：** 舍弃。`config.json` 是桌面与 CLI 的单一约定，拆文件会让 CLI、TTS、ASR 都要跟着改。
+- **CLI 也维护 `saved` 列表并选择：** 舍弃。CLI 是单活动配置的终端场景，列表只对桌面设置页有意义。
+
+## 验收标准
+
+- 可观察结果：
+  - 桌面依次配置 DeepSeek、通义千问，厂商列表出现两条；点 DeepSeek 直接切回，模型 ID 已填好；
+  - 切换后发消息，使用对应厂商的 Key，不出现 401；
+  - CLI `config set` 换到另一家后，桌面列表里仍能看到上一家；
+  - `saved` 不含当前生效条目，重复保存同一家不产生重复条目。
+- 自动化验证：
+  - `config`：`activateLocalModel` 的 upsert / 去重 / 空配置不保存 / 身份变化；`parseClientConfig` 丢弃与 `local` 同身份的条目与非法条目；
+  - `cli`：`config set` 换端点后旧配置进入 `saved`；
+  - `desktop`：保存、切换后 `tts` / `asr` / `answer` 不变；
+  - `ui`：列表渲染与点选切换的提交载荷。
+- 实机验证：两家各配 Key，来回切换各发一条消息；`custom` 两个本地端点各存一把 Key，切换后可用。
+
+## 风险
+
+- 旧版本读到新配置会丢掉 `saved`（Key 仍在 account 里，切回时只需重新填模型 ID）。这是不升版本换来的兼容代价。
+- 没有删除入口，录错的条目会一直留在列表里；用户已确认接受，靠切换后修改配置来纠正。
+- `custom` 的 account 从 `custom` 变成 `custom-<hash>`：旧 Key 靠读取回退可用，但一旦用户在新 account 写入新 Key，旧 account 就再也不会被读取。
+- `saved` 的写入依赖 `activateLocalModel` 单一入口；任何绕过它、直接构造 `model` 的代码都会丢列表，测试需要覆盖桌面与 CLI 两条路径。

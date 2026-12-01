@@ -194,6 +194,48 @@ describe("ModelSettingsService persistence", () => {
     });
   });
 
+  it("keeps the previous endpoint in saved when CLI switches providers", async () => {
+    // 桌面需要看到 CLI 换走的旧配置，切换厂商时列表里仍能切回来。
+    const { settings, read } = createSettings();
+
+    await settings.addLocal({
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+    await settings.addLocal({
+      baseUrl: "https://api.moonshot.cn/v1",
+      chatModel: "kimi-k2",
+    });
+
+    expect(read()?.model).toMatchObject({
+      local: { providerId: "moonshot", chatModel: "kimi-k2" },
+      saved: [
+        {
+          providerId: "deepseek",
+          baseUrl: "https://api.deepseek.com/v1",
+          chatModel: "deepseek-chat",
+        },
+      ],
+    });
+  });
+
+  it("clears saved entries along with the local model", async () => {
+    const { settings, read } = createSettings();
+
+    await settings.addLocal({
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+    await settings.addLocal({
+      baseUrl: "https://api.moonshot.cn/v1",
+      chatModel: "kimi-k2",
+    });
+    await settings.clearLocal();
+
+    expect(read()?.model).not.toHaveProperty("saved");
+    expect(read()?.model.local).toEqual({ baseUrl: "", chatModel: "" });
+  });
+
   it("only replaces the model section and keeps tts, asr and answer", async () => {
     // 桌面与 CLI 共用一个 config.json；整份覆盖会把桌面配好的语音设置抹掉。
     const { settings, read } = createSettings({

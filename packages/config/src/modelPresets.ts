@@ -1,0 +1,63 @@
+/**
+ * 多厂商模型配置的身份与切换：纯函数，不读写文件、不读凭据。
+ *
+ * `local` 是当前生效的配置，`saved` 是其它已保存的配置。条目身份由
+ * `providerId + baseUrl` 决定——`custom` 只能靠端点区分不同厂商。
+ */
+import { inferChatProviderId, type ModelSource } from "@answra/shared";
+import type { ClientModelConfig, LocalModelConfig } from "./contracts";
+import { normalizeLocalModel } from "./localModel";
+
+/** 条目身份：厂商 id 与端点；缺省 providerId 时按端点反查。 */
+export function localModelIdentity(local: LocalModelConfig): string {
+  const providerId = local.providerId ?? inferChatProviderId(local.baseUrl);
+  return `${providerId}\u0000${local.baseUrl}`;
+}
+
+/** 空配置（从未填过或已清空）不进已保存列表。 */
+export function isEmptyLocalModel(local: LocalModelConfig): boolean {
+  return local.baseUrl === "" && local.chatModel === "";
+}
+
+/**
+ * 应用一份本地模型配置：`next` 成为当前生效项，旧的当前项按身份并入 `saved`。
+ *
+ * - 身份不变（只改模型 ID）时原地更新，不产生重复条目；
+ * - 切到已保存的条目时该条目从 `saved` 移除，避免同一配置存两处；
+ * - 空配置不写入 `saved`。
+ */
+export function activateLocalModel(
+  model: ClientModelConfig,
+  source: ModelSource,
+  next: LocalModelConfig,
+): ClientModelConfig {
+  const target = normalizeLocalModel(next);
+  const targetIdentity = localModelIdentity(target);
+  const current = normalizeLocalModel(model.local);
+
+  const saved = dedupeByIdentity(
+    (model.saved ?? []).map(normalizeLocalModel).filter((item) => !isEmptyLocalModel(item)),
+  ).filter((item) => localModelIdentity(item) !== targetIdentity);
+
+  const keepCurrent = !isEmptyLocalModel(current) && localModelIdentity(current) !== targetIdentity;
+  const nextSaved = keepCurrent ? dedupeByIdentity([current, ...saved]) : saved;
+
+  return {
+    source,
+    local: target,
+    ...(nextSaved.length === 0 ? {} : { saved: nextSaved }),
+  };
+}
+
+/** 按身份去重，保留先出现的一项（新条目在前）。 */
+export function dedupeByIdentity(items: readonly LocalModelConfig[]): LocalModelConfig[] {
+  const seen = new Set<string>();
+  const result: LocalModelConfig[] = [];
+  for (const item of items) {
+    const identity = localModelIdentity(item);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    result.push(item);
+  }
+  return result;
+}

@@ -15,7 +15,10 @@ export interface LocalModelConfig {
 export interface ClientModelConfig {
   /** 桌面端当前选择的来源；CLI 目前只消费 local，未来云端登录再读取该字段。 */
   readonly source: ModelSource;
+  /** 当前生效的配置。 */
   readonly local: LocalModelConfig;
+  /** 其它已保存的配置，不含当前生效这份；身份由 providerId + baseUrl 决定。 */
+  readonly saved?: readonly LocalModelConfig[];
 }
 
 /** 截图答题的本地扩展参数；不区分来源，云端与本地端点共用。 */

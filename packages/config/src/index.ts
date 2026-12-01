@@ -19,6 +19,12 @@ export {
   normalizeLocalModel,
 } from "./localModel";
 export {
+  activateLocalModel,
+  dedupeByIdentity,
+  isEmptyLocalModel,
+  localModelIdentity,
+} from "./modelPresets";
+export {
   type DefaultConfigDirOptions,
   resolveDefaultConfigDir,
   resolveDefaultConfigPath,
