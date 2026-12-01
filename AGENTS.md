@@ -35,6 +35,7 @@
 - `@answra/remote-node` 是 Node-only 远程适配库：只封装信令 HTTP/WebSocket、计时器、`node-datachannel` WebRTC 与 `startRemoteHost` 组合；只能依赖 `@answra/remote`、`@answra/shared` 与 Node 内置模块，不得 import Electron/React/Ink/Agent/CLI/desktop。CLI 与桌面 main 共用，controller 侧不得依赖该包。
 - `apps/mobile` 是 Android-first Expo/RN 移动端 controller：只依赖 `@answra/shared` 与 `@answra/remote`；不得 import `@answra/agent`、`@answra/remote-node`、`@answra/config`、`@answra/credentials`、`@answra/ui`、desktop 或 CLI。WebRTC/WebSocket/SecureStore 只在 `src/transport`、`src/auth`、`src/credentials` 适配。
 - `@answra/skills` 是纯内容包：只放内置 skill 的 Markdown 与资源，不含运行时代码；宿主解析目录后注入 agent，agent 不 import 该包。
+- `@answra/task-center` 是平台无关的任务产品模块：持有用户任务生命周期、任务摘要/检查记录以及存储和执行端口；不依赖 Agent、CLI、desktop、UI、Node 内置、共享业务包或具体数据库。Agent runtime 只是上层可选执行 adapter，不能拥有任务事实。
 - Agent 事件 payload 的唯一目录与 envelope 定义在 `packages/shared/src/schema/events.ts`；状态词汇/快照单独定义在 `status.ts`。`AgentDurableEvent` 仅规定未来适配器的事件资格，不代表已有持久化实现。
 - `apps/` 只放可启动单元（`desktop` 是 Electron 壳，`agent` 由 utility process 拉起并保留独立为常驻 sidecar 的可能，`cli` 是独立终端宿主）；纯库放 `packages/`。
 

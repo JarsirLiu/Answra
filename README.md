@@ -115,6 +115,7 @@ packages/config        Node-only 共享客户端配置：非 secret 本地模型
 packages/credentials   Node-only 共享 OS 凭据：本地模型 API Key 的 keychain 读写，fail-closed
 packages/tts           Node-only 宿主无关的 TTS 合成核心：协议适配器、Markdown 净化、切句策略与错误归一；不持凭证、不播放
 packages/remote        平台无关远程连接核心：帧/信令 schema、host/controller 会话、访问密钥、稳定错误码与 fake ports
+packages/task-center  平台无关任务产品模块：任务生命周期、摘要/检查记录与存储/执行端口；不依赖 Agent 或宿主
 packages/skills        内置 Agent Skill 内容包：只有 Markdown 与资源，无运行时代码
 packages/ui            悬浮条与面板的全部业务 UI（React），含组件测试
 apps/desktop           Electron 桌面壳
