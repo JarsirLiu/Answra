@@ -435,6 +435,55 @@ describe("ModelSettingsStore", () => {
     ]);
   });
 
+  it("activates a saved provider and takes over its answer model and key", async () => {
+    const paths = await createPaths();
+    const credentials = createCredentials();
+    const store = createStore(paths, credentials);
+
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      answerModel: "deepseek-vl",
+      apiKey: "deepseek-key",
+    });
+    await store.save({
+      source: "local",
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-max",
+    });
+
+    await store.activateSaved({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+    });
+
+    expect(store.read()).toMatchObject({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      answerModel: "deepseek-vl",
+    });
+    expect(store.readSaved()).toEqual([
+      expect.objectContaining({ providerId: "qwen", chatModel: "qwen-max" }),
+    ]);
+    await expect(store.revealApiKey()).resolves.toBe("deepseek-key");
+    const saved = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(saved.model.local.providerId).toBe("deepseek");
+    expect(saved.model.saved).toHaveLength(1);
+  });
+
+  it("rejects activating a provider that is not in the saved list", async () => {
+    const paths = await createPaths();
+    const store = createStore(paths, createCredentials());
+
+    await expect(
+      store.activateSaved({ providerId: "moonshot", baseUrl: "https://api.moonshot.cn/v1" }),
+    ).rejects.toThrow("未找到该模型配置");
+  });
+
   it("keeps tts, asr and answer when saving model settings", async () => {
     // 三个设置域共用一个 config.json：改模型不能抹掉语音与答题配置。
     const paths = await createPaths();

@@ -1,3 +1,4 @@
+import type { LocalModelConfig } from "@answra/config";
 import {
   authRequiredError,
   type ConversationModelConfig,
@@ -5,6 +6,8 @@ import {
   MODEL_REQUIRED_NOTICE,
   type ModelSettings,
   type ModelSettingsView,
+  normalizeChatProviderId,
+  type SavedModelTarget,
 } from "@answra/shared";
 import { type StoredModelSettings, toView, validateModelSettings } from "./modelSettings";
 
@@ -30,7 +33,9 @@ export function isLocalModelAvailable(
 export interface ModelSettingsStorePort {
   init(): Promise<void>;
   read(): StoredModelSettings;
+  readSaved(): readonly LocalModelConfig[];
   save(settings: ModelSettings): Promise<void>;
+  activateSaved(target: SavedModelTarget): Promise<void>;
   clear(): Promise<void>;
   revealApiKey(): Promise<string | null>;
 }
@@ -55,7 +60,7 @@ export class ModelRouter {
   constructor(private readonly deps: ModelRouterDeps) {}
 
   getView(): ModelSettingsView {
-    return toView(this.deps.store.read(), this.deps.localAvailable);
+    return toView(this.deps.store.read(), this.deps.store.readSaved(), this.deps.localAvailable);
   }
 
   /** 保存来源与本地端点；打包版拒绝本地来源。 */
@@ -65,6 +70,13 @@ export class ModelRouter {
       throw new Error("当前版本仅支持云端订阅");
     }
     await this.deps.store.save(settings);
+    return this.getView();
+  }
+
+  /** 切换到已保存的厂商配置；目标当前不可用时拒绝。 */
+  async activateSaved(input: unknown): Promise<ModelSettingsView> {
+    if (!this.deps.localAvailable) throw new Error("当前版本仅支持云端订阅");
+    await this.deps.store.activateSaved(validateSavedTarget(input));
     return this.getView();
   }
 
@@ -119,6 +131,16 @@ export class ModelRouter {
       accessToken: await this.deps.cloud.accessToken(options),
     };
   }
+}
+
+/** 切换目标只接受厂商 id 与端点：Key 由 account 决定，不从渲染层提交。 */
+function validateSavedTarget(input: unknown): SavedModelTarget {
+  if (typeof input !== "object" || input === null) throw new Error("模型配置无效");
+  const record = input as Record<string, unknown>;
+  const baseUrl = typeof record.baseUrl === "string" ? record.baseUrl.trim() : "";
+  if (!baseUrl) throw new Error("模型配置缺少端点");
+  const providerId = typeof record.providerId === "string" ? record.providerId : "";
+  return { providerId: normalizeChatProviderId(providerId), baseUrl };
 }
 
 /**

@@ -3,10 +3,17 @@
  *
  * 读取、保存与已存 Key 回填都走 DesktopBridge；本组件只做视图状态。
  */
-import type { DesktopBridge, ModelSettingsView, ModelSource } from "@answra/shared";
+import type {
+  DesktopBridge,
+  ModelSettingsView,
+  ModelSource,
+  SavedModelSummary,
+} from "@answra/shared";
+import { findChatProviderPreset } from "@answra/shared";
 import { useEffect, useState } from "react";
 import {
   blankForm,
+  CUSTOM_PROVIDER_LABEL,
   draftOfForm,
   formOfView,
   type ModelProviderFormState,
@@ -119,6 +126,31 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
     }
   }
 
+  /** 切换已保存的厂商：只提交身份，主进程按 account 取各自的 Key。 */
+  async function activateSaved(target: SavedModelSummary): Promise<void> {
+    const activate = bridge?.activateModelSaved;
+    if (!activate) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const next = await activate({
+        providerId: target.providerId,
+        baseUrl: target.baseUrl,
+      });
+      setView(next);
+      setSource(next.source);
+      // 切换后 Key 输入框留空：点开明文会读新厂商自己的 account。
+      setForm({ ...formOfView(next), apiKey: "" });
+      setRevealed(false);
+      setNotice("已切换");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "切换模型配置失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function revealKey(): Promise<void> {
     if (revealed) {
       setRevealed(false);
@@ -190,6 +222,27 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
           revealed={revealed}
         />
       )}
+      {source === "local" && current.saved.length > 0 && (
+        <div className="setting-row setting-saved-models">
+          <span>
+            <strong>已保存</strong>
+          </span>
+          <span className="setting-saved-list">
+            {current.saved.map((item) => (
+              <SurfaceButton
+                className="setting-saved-option"
+                disabled={busy}
+                key={`${item.providerId}:${item.baseUrl}`}
+                onClick={() => void activateSaved(item)}
+                size="sm"
+                title={item.baseUrl}
+              >
+                {providerLabel(item.providerId)} · {item.model}
+              </SurfaceButton>
+            ))}
+          </span>
+        </div>
+      )}
       {error && (
         <p className="setting-error" role="alert">
           {error}
@@ -197,4 +250,9 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
       )}
     </section>
   );
+}
+
+/** 列表里只显示厂商名与模型：端点放在 title，避免长地址撑破布局。 */
+function providerLabel(providerId: string): string {
+  return findChatProviderPreset(providerId)?.label ?? CUSTOM_PROVIDER_LABEL;
 }

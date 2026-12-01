@@ -6,6 +6,7 @@ import { getWindow, isWindowFromSender } from "../window";
 export interface ModelSettingsPort {
   getView(): ModelSettingsView;
   save(input: unknown): Promise<ModelSettingsView>;
+  activateSaved(input: unknown): Promise<ModelSettingsView>;
   clear(): Promise<ModelSettingsView>;
   revealApiKey(): Promise<string | null>;
 }
@@ -19,6 +20,10 @@ export function registerModelIpc(modelSettings: ModelSettingsPort): void {
   ipcMain.handle(ModelChannels.Configure, (event, settings: unknown) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用方");
     return modelSettings.save(settings);
+  });
+  ipcMain.handle(ModelChannels.ActivateSaved, (event, target: unknown) => {
+    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用方");
+    return modelSettings.activateSaved(target);
   });
   ipcMain.handle(ModelChannels.GetApiKey, async (event) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用方");

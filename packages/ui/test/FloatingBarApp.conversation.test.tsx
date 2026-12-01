@@ -332,6 +332,7 @@ describe("floating bar conversation", () => {
         model: "",
         answerModel: "",
         configured: false,
+        saved: [],
       }),
       sendConversationMessage: vi
         .fn()

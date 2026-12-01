@@ -50,4 +50,20 @@ export interface ModelSettingsView {
   answerModel: string;
   /** 本地端点是否已配置可用。 */
   configured: boolean;
+  /** 当前生效之外的其他已保存配置；不含 Key，按最近使用排序。 */
+  saved: readonly SavedModelSummary[];
+}
+
+/** 已保存配置的摘要：只用于设置页展示与切换。 */
+export interface SavedModelSummary {
+  /** 厂商目录 id；`custom` 表示自定义端点。 */
+  providerId: string;
+  baseUrl: string;
+  model: string;
+}
+
+/** 切换已保存配置的目标；身份由厂商与端点确定，不提交 Key。 */
+export interface SavedModelTarget {
+  providerId: string;
+  baseUrl: string;
 }

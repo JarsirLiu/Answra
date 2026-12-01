@@ -169,6 +169,7 @@ describe("interview rehearsal and assist modes", () => {
         model: "",
         answerModel: "",
         configured: false,
+        saved: [],
       })),
     };
     vi.mocked(bridge.sendInterviewAssistMessage).mockRejectedValueOnce(

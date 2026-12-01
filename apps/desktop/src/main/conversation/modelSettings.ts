@@ -6,6 +6,7 @@ import {
   type ClientConfig,
   defaultClientConfig,
   type LocalModelConfig,
+  localModelIdentity,
   mergeLocalModel,
   parseClientConfig,
   readClientConfig,
@@ -24,6 +25,7 @@ import {
   type ModelSettingsView,
   type ModelSource,
   normalizeChatProviderId,
+  type SavedModelTarget,
 } from "@answra/shared";
 import { decryptLegacyApiKey, ModelSecretStore } from "./modelSecret";
 
@@ -104,7 +106,11 @@ export function validateModelSettings(input: unknown): ModelSettings {
 }
 
 /** 渲染层摘要：full 打包版强制云端；开发态与 answer 打包版保留本地来源。 */
-export function toView(settings: StoredModelSettings, localAvailable: boolean): ModelSettingsView {
+export function toView(
+  settings: StoredModelSettings,
+  saved: readonly LocalModelConfig[],
+  localAvailable: boolean,
+): ModelSettingsView {
   const source: ModelSource = localAvailable && settings.source === "local" ? "local" : "cloud";
   return {
     source,
@@ -114,11 +120,17 @@ export function toView(settings: StoredModelSettings, localAvailable: boolean): 
     model: settings.model,
     answerModel: settings.answerModel ?? "",
     configured: Boolean(settings.baseUrl && settings.model),
+    saved: saved.map((item) => ({
+      providerId: chatProviderAccountId(item.providerId ?? ""),
+      baseUrl: item.baseUrl,
+      model: item.chatModel,
+    })),
   };
 }
 
 export class ModelSettingsStore {
   private current: StoredModelSettings = defaultModelSettings();
+  private savedModels: readonly LocalModelConfig[] = [];
   private ready?: Promise<void>;
   private readonly legacySecret: ModelSecretStore;
   private readonly credentials = new Map<string, ModelCredentialStore>();
@@ -147,6 +159,11 @@ export class ModelSettingsStore {
     return this.current;
   }
 
+  /** 当前生效之外的其他已保存配置；供设置页列表展示与切换。 */
+  readSaved(): readonly LocalModelConfig[] {
+    return this.savedModels;
+  }
+
   async save(settings: ModelSettings): Promise<void> {
     await this.init();
     const providerId = chatProviderAccountId(settings.providerId ?? "");
@@ -163,7 +180,33 @@ export class ModelSettingsStore {
       const base = current ?? defaultClientConfig();
       return { ...base, model: activateLocalModel(base.model, settings.source, local) };
     });
-    this.current = storedSettings(config ?? defaultClientConfig());
+    this.applyConfig(config ?? defaultClientConfig());
+  }
+
+  /**
+   * 切换到列表里的已保存配置：按身份从磁盘上的 `saved` 查找并激活。
+   *
+   * 不走 `save`：表单只提交端点与模型，会让上一家的 `answerModel` 串到这一家。
+   */
+  async activateSaved(target: SavedModelTarget): Promise<void> {
+    await this.init();
+    const identity = localModelIdentity({
+      providerId: normalizeChatProviderId(target.providerId),
+      baseUrl: target.baseUrl.trim().replace(/\/+$/, ""),
+      chatModel: "",
+    });
+    let found = false;
+    const config = await updateClientConfig(this.paths.configPath, (current) => {
+      if (current === null) return null;
+      const entry = (current.model.saved ?? []).find(
+        (item) => localModelIdentity(item) === identity,
+      );
+      if (entry === undefined) return current;
+      found = true;
+      return { ...current, model: activateLocalModel(current.model, "local", entry) };
+    });
+    if (!found) throw new Error("未找到该模型配置，请重新填写并保存");
+    this.applyConfig(config ?? defaultClientConfig());
   }
 
   async clear(): Promise<void> {
@@ -179,6 +222,12 @@ export class ModelSettingsStore {
       return { ...current, model: defaultClientConfig().model };
     });
     this.current = defaultModelSettings();
+    this.savedModels = [];
+  }
+
+  private applyConfig(config: ClientConfig): void {
+    this.current = storedSettings(config);
+    this.savedModels = config.model.saved ?? [];
   }
 
   /** 仅在渲染层点开明文时调用；读当前 provider 的 Key，没有时返回 null。 */
@@ -211,7 +260,7 @@ export class ModelSettingsStore {
     });
     const legacy = await this.readLegacy();
     const config = await this.migrateLegacyConfig(shared, legacy);
-    this.current = storedSettings(config);
+    this.applyConfig(config);
     await this.migrateLegacySecrets(legacy);
   }
 

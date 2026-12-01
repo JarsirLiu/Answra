@@ -41,7 +41,7 @@ import type {
   WorkspaceFileContent,
   WorkspaceNode,
 } from "./channels";
-import type { ModelSettings, ModelSettingsView } from "./model/contracts";
+import type { ModelSettings, ModelSettingsView, SavedModelTarget } from "./model/contracts";
 import type {
   BotSummary,
   BrowserTabId,
@@ -222,6 +222,8 @@ export interface DesktopBridge {
   getModelSettings?: () => Promise<ModelSettingsView>;
   /** 切换模型来源并保存本地端点；`apiKey` 留空表示沿用已保存的值。 */
   saveModelSettings?: (settings: ModelSettings) => Promise<ModelSettingsView>;
+  /** 切换到已保存的厂商配置；只按身份激活，不提交端点或 Key。 */
+  activateModelSaved?: (target: SavedModelTarget) => Promise<ModelSettingsView>;
   /** 仅在渲染层需要明文时读取本机保存的 API Key。 */
   revealModelApiKey?: () => Promise<{ apiKey: string | null }>;
   /** 清除本地端点与 Key，恢复云端订阅。 */

@@ -83,6 +83,7 @@ const modelSettings = {
     model: "local-model",
     answerModel: "",
     configured: true,
+    saved: [],
   }),
   save: vi.fn().mockResolvedValue({
     source: "local" as const,
@@ -92,6 +93,17 @@ const modelSettings = {
     model: "local-model",
     answerModel: "",
     configured: true,
+    saved: [],
+  }),
+  activateSaved: vi.fn().mockResolvedValue({
+    source: "local" as const,
+    localAvailable: true,
+    providerId: "custom",
+    baseUrl: "http://127.0.0.1:1234/v1",
+    model: "local-model",
+    answerModel: "",
+    configured: true,
+    saved: [],
   }),
   clear: vi.fn().mockResolvedValue({
     source: "cloud" as const,
@@ -101,6 +113,7 @@ const modelSettings = {
     model: "",
     answerModel: "",
     configured: false,
+    saved: [],
   }),
   revealApiKey: vi.fn().mockResolvedValue("secret-key"),
 };

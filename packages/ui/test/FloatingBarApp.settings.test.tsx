@@ -44,6 +44,7 @@ describe("floating bar settings", () => {
         model: "local-model",
         answerModel: "",
         configured: true,
+        saved: [],
       }),
       revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: "secret-key" }),
       saveModelSettings: vi.fn().mockImplementation(async (settings) => ({
@@ -54,6 +55,7 @@ describe("floating bar settings", () => {
         model: settings.model,
         answerModel: settings.answerModel ?? "",
         configured: Boolean(settings.baseUrl && settings.model),
+        saved: [],
       })),
     };
     render(<FloatingBarApp bridge={bridge} />);
@@ -110,6 +112,7 @@ describe("floating bar settings", () => {
         model: "local-model",
         answerModel: "",
         configured: true,
+        saved: [],
       }),
       revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
       saveModelSettings: vi.fn().mockImplementation(async (settings) => ({
@@ -120,6 +123,7 @@ describe("floating bar settings", () => {
         model: settings.model,
         answerModel: settings.answerModel ?? "",
         configured: Boolean(settings.baseUrl && settings.model),
+        saved: [],
       })),
       openExternal: vi.fn(),
     };
@@ -165,6 +169,7 @@ describe("floating bar settings", () => {
         model: "",
         answerModel: "",
         configured: false,
+        saved: [],
       }),
     };
     render(<FloatingBarApp bridge={bridge} />);
@@ -188,6 +193,7 @@ describe("floating bar settings", () => {
         model: "local-model",
         answerModel: "",
         configured: true,
+        saved: [],
       }),
       revealModelApiKey: vi
         .fn()
@@ -203,6 +209,60 @@ describe("floating bar settings", () => {
     );
     expect(screen.getByText(/无法读取已保存的 API Key/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("switches to a saved provider from the list", async () => {
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue({
+        source: "local",
+        localAvailable: true,
+        providerId: "qwen",
+        baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        model: "qwen-max",
+        answerModel: "",
+        configured: true,
+        saved: [
+          {
+            providerId: "deepseek",
+            baseUrl: "https://api.deepseek.com/v1",
+            model: "deepseek-chat",
+          },
+        ],
+      }),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+      activateModelSaved: vi.fn().mockImplementation(async (target) => ({
+        source: "local",
+        localAvailable: true,
+        providerId: target.providerId,
+        baseUrl: target.baseUrl,
+        model: "deepseek-chat",
+        answerModel: "",
+        configured: true,
+        saved: [
+          {
+            providerId: "qwen",
+            baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            model: "qwen-max",
+          },
+        ],
+      })),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+
+    // 列表只显示厂商名与模型；点一下按身份切换，不提交端点或 Key。
+    fireEvent.click(screen.getByRole("button", { name: "DeepSeek · deepseek-chat" }));
+
+    await waitFor(() =>
+      expect(bridge.activateModelSaved).toHaveBeenCalledWith({
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+      }),
+    );
+    await waitFor(() => expect(screen.getByPlaceholderText("必填")).toHaveValue("deepseek-chat"));
+    expect(screen.getByRole("button", { name: "通义千问 · qwen-max" })).toBeInTheDocument();
   });
 
   it("keeps ambient and stealth settings independent", async () => {
