@@ -16,7 +16,9 @@ export type TuiCommandKind =
   | "login"
   | "logout"
   | "status"
-  | "remote";
+  | "remote"
+  | "connect"
+  | "disconnect";
 
 export interface TuiCommandHelpDetail {
   readonly usage: string;
@@ -114,6 +116,25 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     name: "remote",
     summary: "生成持久远程连接码并开启 host",
     access: idleOnly("开启远程连接"),
+  },
+  {
+    kind: "connect",
+    name: "connect",
+    summary: "连接另一台 CLI host 并切换执行目标",
+    argumentHint: "[连接码|--code]",
+    helpUsage: "/connect [连接码]",
+    helpDetails: [
+      { usage: "/connect", summary: "使用已保存连接码；没有时提示输入" },
+      { usage: "/connect <连接码>", summary: "用给定连接码配对并保存" },
+      { usage: "/connect --code", summary: "忽略已保存凭据，重新输入连接码" },
+    ],
+    access: idleOnly("连接远程"),
+  },
+  {
+    kind: "disconnect",
+    name: "disconnect",
+    summary: "断开远程并回到本机会话",
+    access: idleOnly("断开远程"),
   },
   {
     kind: "exit",

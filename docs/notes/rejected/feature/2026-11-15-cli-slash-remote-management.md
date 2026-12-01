@@ -1,6 +1,8 @@
 # Note：独立远程客户端会话入口
 
-状态：提案
+状态：已拒绝：用户要求普通 TUI 内 `/connect` 动态切换执行目标，改由 `2026-12-01-cli-tui-remote-controller-connect` 实施。
+
+> 本 Note 记录 2026-11-15 曾提出的“独立 `answra connect` 会话”方案。该方案在 2026-12-01 被用户明确否决：远程连接必须是普通 `answra` TUI 内的一个命令，而不是启动参数或第二个 CLI 进程。
 
 ## 问题
 
@@ -14,7 +16,7 @@
 
 - 代码/模块：现有 `apps/cli/src/cli/remoteSessionCommands.ts`、`apps/cli/src/remote/controller/`、`packages/remote/`；后续桌面接入涉及 `apps/desktop/src/main/`、preload/renderer 及必要的共享 IPC 契约。
 - UI/进程/协议/持久化表面：远程 controller 客户端会话生命周期、凭据输入与存储、远程 host 上的 coding 执行、桌面端 controller 能力边界。
-- 相关 Note：[CLI 持久远程连接码](../../implemented/feature/2026-11-14-persistent-cli-remote-connection-code.md)、[远程控制 P2P 信令](../architecture/2026-11-13-remote-control-p2p-signaling.md)。
+- 相关 Note：[CLI 持久远程连接码](../../implemented/feature/2026-11-14-persistent-cli-remote-connection-code.md)、[远程控制 P2P 信令](../../proposed/architecture/2026-11-13-remote-control-p2p-signaling.md)。
 
 ## 提案
 
@@ -50,6 +52,20 @@
 - 本机连接列表（`answra connections`）与远程 coding 会话列表（`/sessions`）分离；连接目标选择不改变任一 host 内部的会话归属。
 - 桌面端仍可成为 controller，并可启动自己的远程桌面会话；采用 CLI 独立会话模型不会限制桌面端连接，也不意味着桌面端自动获得此能力。
 - `/remote` 继续作为 host 侧入口，host 与 controller 的入口职责清楚。
+
+## 否决理由
+
+- 用户要求的是“在 CLI 里输入一个命令就能连接远程”，而不是退出后改用 `answra connect` 启动另一个 TUI；独立会话入口不满足该交互。
+- 远端机器也要求无需执行特定命令：它照常在 TUI 内用 `/remote` 生成连接码即可，因此 controller 与 host 都应该是普通 TUI 内的命令。
+- 本方案假设动态切换会破坏 transcript、会话历史与取消语义；实际可在 TUI 内用“活动执行目标”隔离这些状态，见新 Note。
+- `answra remote attach` 已在 `e36c3f9` 中移除，恢复旧协议适配器并改名并不能满足新交互，反而保留两套入口。
+
+## 后果与防回退
+
+- 普通 `answra` TUI 现在是唯一入口：`/remote` 开 host，`/connect` 连远端，`/disconnect` 回到本机。
+- 不得重新引入 `answra connect` / `answra remote attach` 作为主入口；如未来需要“启动即远程”，必须另行立项，并说明它与 TUI 内 `/connect` 的关系。
+- 远程连接断线时不得静默回退本机 Agent；必须保持远程目标并拒绝发送，或由用户显式 `/disconnect`。
+- 连接码仍只走隐藏输入，不进入 argv、transcript、日志或共享模型配置。
 
 ## 曾考虑的替代方案
 

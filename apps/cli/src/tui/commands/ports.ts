@@ -23,6 +23,19 @@ export interface RemoteHostInfo {
   readonly keyId: string;
 }
 
+/** 已连接的远程 coding 目标；只描述展示与切换，不暴露连接对象。 */
+export interface TuiRemoteConnection {
+  readonly label: string;
+  readonly workspaceRoot: string;
+}
+
+export interface TuiRemoteConnectInput {
+  /** 直接粘贴的连接码；缺省读已保存凭据或内联提示输入。 */
+  readonly code?: string;
+  /** 忽略已保存凭据，强制重新输入连接码。 */
+  readonly forceCode: boolean;
+}
+
 export interface TuiCommandDeps {
   readonly store: TuiViewStore;
   readonly modelSettings: ModelSettings;
@@ -43,6 +56,11 @@ export interface TuiCommandDeps {
   readonly startRemoteHost?: () => Promise<RemoteHostHandle>;
   /** 已开启的远程 host，用于 `/remote` 重新显示连接码。 */
   readonly activeRemote?: () => RemoteHostInfo | undefined;
+  /** 连接到另一台 CLI host；成功后活动目标切到远程。 */
+  readonly connectRemote?: (input: TuiRemoteConnectInput) => Promise<TuiRemoteConnection>;
+  /** 断开远程并回到本机会话；不静默回退。 */
+  readonly disconnectRemote?: () => Promise<void>;
+  readonly activeRemoteTarget?: () => TuiRemoteConnection | undefined;
 }
 
 export type TuiCommandHandler = (

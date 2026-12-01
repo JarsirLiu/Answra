@@ -24,6 +24,7 @@ import { resolveCliDeviceDescriptor } from "./remote/auth/deviceInfo";
 import { createKeychainServiceAuthStore } from "./remote/auth/keychainServiceAuthStore";
 import { createLocalAuthorizationCallback } from "./remote/auth/localAuthCallback";
 import { RemoteAuthService } from "./remote/auth/remoteAuthService";
+import { createFileRemoteCredentialStore } from "./remote/credentials/fileRemoteCredentialStore";
 import { createFileRemoteHostKeyStore } from "./remote/credentials/fileRemoteHostKeyStore";
 import { createRemoteCodingHost } from "./remote/host/commandPort";
 import { createProcessInput } from "./transport/input";
@@ -68,6 +69,7 @@ async function main(): Promise<void> {
           hostKeys: createFileRemoteHostKeyStore(),
         },
         remoteAuth,
+        remoteCredentials: createFileRemoteCredentialStore(),
         remoteRuntime: {
           signaling: createRemoteSignalingService({
             baseUrl: endpoints.apiBaseUrl,
@@ -77,7 +79,8 @@ async function main(): Promise<void> {
           createLink: (options) => new NodeWebRtcLink(options),
           createId: randomUUID,
         },
-        createRemoteHost: createRemoteCodingHost,
+        createRemoteHost: (options) =>
+          createRemoteCodingHost({ ...options, catalog: sessionStore }),
         openBrowser: openSystemBrowser,
         createSessionHost: ({ onSessionFrame, onLiveFrame, onSnapshot, workspaceRoot }) =>
           createAgentCodingSessionHost(

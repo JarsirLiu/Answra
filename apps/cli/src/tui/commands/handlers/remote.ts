@@ -1,10 +1,16 @@
-/** 远程类命令：/remote；只执行，不判断运行状态。 */
+/** 远程类命令：/remote（host）、/connect（controller）与 /disconnect；只执行，不判断运行状态。 */
 import { RemoteAuthRequiredError } from "../../../remote/auth/remoteAuthService";
 import type { TuiNotification } from "../../notices/notification";
-import type { RemoteHostHandle, RemoteHostInfo, TuiCommandDeps } from "../ports";
+import type {
+  RemoteHostHandle,
+  RemoteHostInfo,
+  TuiCommandDeps,
+  TuiRemoteConnectInput,
+} from "../ports";
 
 const REMOTE_NOTICE_KEY = "remote";
 const REMOTE_NOTICE_TIMEOUT_MS = 30_000;
+const TARGET_NOTICE_KEY = "remote-target";
 
 export async function handleRemote(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
   if (args.length > 0) {
@@ -41,6 +47,57 @@ export async function handleRemote(args: readonly string[], deps: TuiCommandDeps
     throw error;
   }
   deps.store.notify(remoteNotice(remote));
+}
+
+export async function handleConnect(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+  if (deps.connectRemote === undefined) {
+    notify(deps, "当前环境未配置远程连接。", "warning");
+    return;
+  }
+  const input = parseConnectArgs(args);
+  const info = await deps.connectRemote(input);
+  deps.store.notify({
+    key: TARGET_NOTICE_KEY,
+    text: [
+      `已连接远程：${info.label}`,
+      `工作区：${info.workspaceRoot}`,
+      "之后的 /config、/model、会话与消息都在远端执行；/disconnect 回到本机。",
+    ].join("\n"),
+    tone: "success",
+  });
+}
+
+export async function handleDisconnect(
+  args: readonly string[],
+  deps: TuiCommandDeps,
+): Promise<void> {
+  if (args.length > 0) {
+    notify(deps, "/disconnect 不接受参数。", "warning");
+    return;
+  }
+  if (deps.disconnectRemote === undefined) {
+    notify(deps, "当前环境未配置远程连接。", "warning");
+    return;
+  }
+  if (deps.activeRemoteTarget?.() === undefined) {
+    notify(deps, "当前没有连接远程 host。", "info");
+    return;
+  }
+  await deps.disconnectRemote();
+  deps.store.notify({
+    key: TARGET_NOTICE_KEY,
+    text: "已断开远程，回到本机会话。",
+    tone: "info",
+  });
+}
+
+function parseConnectArgs(args: readonly string[]): TuiRemoteConnectInput {
+  if (args.length === 0) return { forceCode: false };
+  if (args.length > 1) throw new Error("用法：/connect [连接码|--code]");
+  const arg = args[0] ?? "";
+  if (arg === "--code") return { forceCode: true };
+  if (arg.startsWith("--")) throw new Error("用法：/connect [连接码|--code]");
+  return { code: arg, forceCode: false };
 }
 
 function remoteNotice(remote: RemoteHostInfo): TuiNotification {

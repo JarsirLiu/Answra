@@ -4,7 +4,7 @@ import type { TuiCommandKind } from "./catalog";
 import { handleLogin, handleLogout, handleStatus } from "./handlers/account";
 import { handleExit, handleHelp } from "./handlers/meta";
 import { handleConfig, handleModel } from "./handlers/model";
-import { handleRemote } from "./handlers/remote";
+import { handleConnect, handleDisconnect, handleRemote } from "./handlers/remote";
 import {
   handleClear,
   handleCompact,
@@ -33,6 +33,8 @@ const handlers = {
   logout: handleLogout,
   status: handleStatus,
   remote: handleRemote,
+  connect: handleConnect,
+  disconnect: handleDisconnect,
 } satisfies Record<TuiCommandKind, TuiCommandHandler>;
 
 export async function dispatchTuiCommand(

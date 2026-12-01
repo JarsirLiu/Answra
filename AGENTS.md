@@ -97,7 +97,7 @@
 | `src/model` | CLI 模型设置域：选择、优先级、应用服务、持久化端口与模型目录端口 | 不 import `tui`/`cli`/`adapters`，不碰 `node:fs`、Ink 或终端输出 |
 | `src/session` | `CodingSession` 单活动 run 用例、新建/恢复/列表/删除、skill 目录读取与窄宿主端口 | 不实现模型调用、TUI 或进程 I/O |
 | `src/adapters` | `@answra/config` 共享文件实现、OpenAI 兼容 `/models` 模型目录、`@answra/agent/composition` 的 `CodingHost` 到 CLI 端口映射 | 不复制 Agent 运行时语义，不承载模型合并规则 |
-| `src/remote` | CLI 远程 host 适配与 host key 存储 | 信令/WebRTC 只调用 `@answra/remote-node`；不保留 controller 入口；key 不进共享 config；TUI 不 import |
+| `src/remote` | CLI 远程 host/controller 适配与 host key、controller 连接码存储 | 信令/WebRTC 只调用 `@answra/remote-node`；host 与 controller 共用同一协议，不复制重连语义；key 与连接码不进共享 config |
 | `src/presentation` | Agent 事件到非 TTY 文本、工具行与模型摘要格式化 | 纯投影，不读写会话或进程 |
 | `src/tui` | TUI 组合根：`runTui.tsx` 只做启动、登录/设置、命令与面板接线及渲染；备用屏幕用 Ink 原生 `alternateScreen` | 不 import Electron/desktop 或 `@answra/config`；`runTui.tsx` 不承载 Agent 命令分派、命令可用性规则或每会话 queue，也不保存运行状态 |
 | `src/tui/runController.ts` | 每会话运行控制器：`CodingSession` 注册、切换/新建/删除与活动会话投影 | 不 import Ink/React/Node 进程；不创建第二套事件或 run 状态；后台完成只更新快照，不覆盖活动 phase |
@@ -117,7 +117,7 @@
 
 - CLI 只从 `@answra/agent/composition` 组装 coding host，不使用 worker 线协议、不启动 VAD/ASR、不 import `conversation`/`interview` 领域。
 - CLI 模型配置只从 `@answra/config` 读取文件实现与纯合并函数；`src/model` 不碰文件路径，真实读写由 `main.ts` 注入 `src/adapters/sharedModelStore.ts`。模型列表只经 `ModelCatalog` 端口与 `src/adapters/openAiModelCatalog.ts` 访问当前端点。API Key 只走环境变量/参数或 `@answra/credentials` 的 OS keychain（TUI 的 `/config` 从 keychain 回填、默认掩码、`Ctrl+R` 显示/隐藏；未修改时不重写），不进入共享文件；keychain 不可用时 fail-closed。
-- CLI 远程只保留 host：`answra remote host` 等待 PC/手机 controller；host 记录只存 secret 哈希，不进入共享模型配置。CLI 不保留 controller attach 与 controller 密钥文件。
+- CLI 远程同时保留 host 与 controller：TUI 内 `/remote` 开启本机 host 并生成持久连接码，`/connect` 用连接码连接另一台 CLI 并把活动执行目标切到远端，`/disconnect` 回到本机会话；`answra remote host` 保留为无 TUI 的 host 入口。host 记录只存 secret 哈希，controller 连接码存 `remote/controller.json`，两者都不进入共享模型配置。断线时保持远程目标并拒绝发送，不静默回退本机 Agent。
 - CLI 会话历史由 `main.ts` 注入 `SqliteConversationStore(resolveDefaultConfigDir()/cli/sessions)`；数据库为根目录下 `sessions.sqlite`，旧 JSON 首次启动导入 `legacy/`；列表按 `(updated_at, conversation_id)` keyset 游标分页（默认 50、上限 200），`/sessions` 按页追加；`src/session` 只切会话，`/new`、`/sessions`、`/resume`、`/delete` 走 `CodingSession` 与 catalog，host 由 `runInteractive` 统一 dispose。
 - CLI 运行时目标为 Node >=22.13，构建 target 为 `node22.14`，与仓库开发、CI 与 pnpm 下限一致。
 - 安装包分发复用 Electron 35.0.0 的 Node 22.14（`ELECTRON_RUN_AS_NODE=1`）运行 CLI bundle，不新增 Node sidecar、不启动 GUI。

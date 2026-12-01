@@ -8,7 +8,7 @@ import type { RemoteAuthPort } from "../../src/remote/auth/remoteAuthService";
 import type { CodingSession } from "../../src/session/codingSession";
 import type { TuiViewStore } from "../../src/tui/app/viewStore";
 import type { TuiPanelHandlers } from "../../src/tui/panels/panel";
-import { runInkTui } from "../../src/tui/runTui";
+import { runInkTui, type TuiRemoteTargetFactory } from "../../src/tui/runTui";
 
 const hoisted = vi.hoisted(() => ({ renderMock: vi.fn() }));
 export const renderMock = hoisted.renderMock;
@@ -224,6 +224,7 @@ export async function start(
     accessToken?: string,
     conversationId?: string,
   ) => CodingSession,
+  connectRemote?: TuiRemoteTargetFactory,
 ): Promise<RenderResult> {
   let props: AppProps | undefined;
   let options: Record<string, unknown> | undefined;
@@ -253,6 +254,7 @@ export async function start(
     altScreen,
     startRemoteHost,
     remoteAuth,
+    ...(connectRemote === undefined ? {} : { connectRemote }),
   });
   await tick();
   if (!props || !options || !finish) throw new Error("TUI did not render");

@@ -15,12 +15,14 @@ const PHASE_LABELS: Readonly<Record<TuiRunPhase, string>> = {
 export function StatusLine({
   botName,
   model,
+  targetLabel,
   workspaceRoot,
   phase,
   contextUsage,
 }: {
   botName: string;
   model: string;
+  targetLabel?: string;
   workspaceRoot: string;
   phase: TuiRunPhase;
   contextUsage?: ContextUsage;
@@ -45,7 +47,7 @@ export function StatusLine({
       ) : null}
       <Box flexGrow={1} flexShrink={1} minWidth={0} justifyContent="flex-end" marginLeft={1}>
         <Text dimColor wrap="truncate-middle">
-          {workspaceRoot}
+          {targetLabel === undefined ? workspaceRoot : `${targetLabel} · ${workspaceRoot}`}
         </Text>
       </Box>
       <Box flexShrink={0} justifyContent="flex-end" width={PHASE_WIDTH}>

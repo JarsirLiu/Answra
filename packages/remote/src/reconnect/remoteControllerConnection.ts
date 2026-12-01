@@ -187,6 +187,12 @@ export class RemoteControllerConnection {
     return this.requireSession().readFrames(conversationId, afterSeq);
   }
 
+  async listSessions(
+    query?: Parameters<RemoteControllerSession["listSessions"]>[0],
+  ): Promise<Awaited<ReturnType<RemoteControllerSession["listSessions"]>>> {
+    return this.requireSession().listSessions(query);
+  }
+
   async send(command: RemoteSendCommand): Promise<ConversationSendResult> {
     return this.requireSession().send(command);
   }

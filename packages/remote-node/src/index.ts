@@ -24,6 +24,12 @@ export {
 } from "./remoteSignalingService";
 export type { RemoteRuntimeDependencies } from "./runtimeDependencies";
 export {
+  REMOTE_CONTROLLER_INITIAL_CONNECT_TIMEOUT_MS,
+  type RemoteControllerHandle,
+  type StartRemoteControllerOptions,
+  startRemoteController,
+} from "./startRemoteController";
+export {
   type RemoteHostHandle,
   type StartRemoteHostOptions,
   startRemoteHost,

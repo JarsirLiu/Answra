@@ -16,7 +16,7 @@
 - UI 表面：只改 TUI 的 `/remote` 错误提示；顶层 `answra auth login`、`answra remote host/attach` 的 shell 流程不变。
 - 相关 Note：
   - [CLI 欢迎页与账号登录交互](../feature/2026-11-14-cli-welcome-and-auth-flow.md)
-  - [CLI 斜杠命令统一管理远程连接](../../proposed/feature/2026-11-15-cli-slash-remote-management.md)
+  - [CLI 斜杠命令统一管理远程连接](../../rejected/feature/2026-11-15-cli-slash-remote-management.md)
 
 ## 决定
 

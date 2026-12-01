@@ -12,7 +12,8 @@ const SESSION_PAGE_SIZE = 20;
 
 export interface TuiPanelHandlerOptions {
   readonly store: TuiViewStore;
-  readonly runController: TuiRunController;
+  /** 活动目标的运行控制器；每次面板动作读取一次，不缓存目标。 */
+  readonly controller: () => TuiRunController;
   readonly modelSettings: ModelSettings;
   readonly modelCredentials: ModelCredentialStore;
   readonly modelCatalog: ModelCatalog;
@@ -21,7 +22,7 @@ export interface TuiPanelHandlerOptions {
 
 export function createTuiPanelHandlers({
   store,
-  runController,
+  controller,
   modelSettings,
   modelCredentials,
   modelCatalog,
@@ -41,6 +42,7 @@ export function createTuiPanelHandlers({
       };
     },
     saveConfig: async (input) => {
+      const runController = controller();
       assertAccessAllowed(PANEL_ACTION_ACCESS.saveConfig, runController.runtime());
       const before = await modelSettings.snapshot();
       const model = await modelSettings.addLocal({
@@ -109,6 +111,7 @@ export function createTuiPanelHandlers({
       }
     },
     selectModel: async (modelId) => {
+      const runController = controller();
       assertAccessAllowed(PANEL_ACTION_ACCESS.selectModel, runController.runtime());
       const model = await modelSettings.switchChatModel(modelId);
       const activeSession = runController.activeSession;
@@ -128,7 +131,7 @@ export function createTuiPanelHandlers({
       });
     },
     loadSessions: async (cursor) => {
-      const activeSession = runController.activeSession;
+      const activeSession = controller().activeSession;
       if (activeSession === undefined) {
         return { current: "", sessions: [], error: "尚未配置模型，无法读取会话历史。" };
       }
@@ -151,6 +154,7 @@ export function createTuiPanelHandlers({
       }
     },
     resumeSession: async (conversationId) => {
+      const runController = controller();
       assertAccessAllowed(PANEL_ACTION_ACCESS.resumeSession, runController.runtime());
       const activeSession = runController.activeSession;
       if (activeSession === undefined) throw new Error("尚未配置模型。");
@@ -163,6 +167,7 @@ export function createTuiPanelHandlers({
       });
     },
     deleteSession: async (conversationId) => {
+      const runController = controller();
       assertAccessAllowed(PANEL_ACTION_ACCESS.deleteSession, runController.runtime());
       const next = await runController.delete(conversationId);
       if (next !== undefined) store.reset(next);
@@ -173,7 +178,7 @@ export function createTuiPanelHandlers({
       });
     },
     loadSkills: async () => {
-      const activeSession = runController.activeSession;
+      const activeSession = controller().activeSession;
       if (activeSession === undefined) {
         return { skills: [], error: "尚未配置模型，无法读取 skill 目录。" };
       }

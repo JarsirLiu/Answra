@@ -14,6 +14,8 @@ import type { ModelOverrides } from "../model/ports";
 import { createStreamPresenter } from "../presentation/streamPresenter";
 import { CodingSession, type CodingSessionHost } from "../session/codingSession";
 import { TuiViewStore } from "../tui/app/viewStore";
+import type { TuiRemoteConnectInput } from "../tui/commands/ports";
+import { connectRemoteTarget } from "../tui/targets/remoteTarget";
 import type { CliDependencies } from "./dependencies";
 import { CliUsageError } from "./errors";
 import { startRemoteHostWithConnectionCode } from "./remoteSessionCommands";
@@ -150,6 +152,31 @@ async function runInteractive(
       ? undefined
       : { session: createSession(initialModel), model: initialModel.chat.model };
 
+  const remoteRuntime = deps.remoteRuntime;
+  const remoteCredentials = deps.remoteCredentials;
+  const connectRemote =
+    remoteRuntime === undefined || remoteCredentials === undefined
+      ? undefined
+      : async (input: TuiRemoteConnectInput, requestCode: (label: string) => Promise<string>) => {
+          const { target } = await connectRemoteTarget({
+            store,
+            runtime: remoteRuntime,
+            credentials: remoteCredentials,
+            createConversationId: deps.createConversationId,
+            ...(input.code === undefined ? {} : { code: input.code }),
+            forceCode: input.forceCode,
+            requestCode,
+            onStatus: (line) =>
+              store.notify({
+                key: "remote-status",
+                text: line,
+                tone: "info",
+                timeoutMs: 30_000,
+              }),
+          });
+          return target;
+        };
+
   try {
     return await deps.runTui({
       ...(initial ?? {}),
@@ -164,6 +191,9 @@ async function runInteractive(
       altScreen,
       remoteAuth: deps.remoteAuth,
       openBrowser: deps.openBrowser,
+      readFrames: (conversationId, afterSeq) =>
+        host === undefined ? Promise.resolve([]) : host.readFrames(conversationId, afterSeq),
+      ...(connectRemote === undefined ? {} : { connectRemote }),
       startRemoteHost:
         deps.remoteKeys === undefined || deps.remoteRuntime === undefined
           ? undefined

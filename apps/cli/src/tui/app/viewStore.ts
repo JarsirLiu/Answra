@@ -55,6 +55,11 @@ export interface TuiState {
   authSignedIn: boolean;
   authAccount?: string;
   setupStep?: TuiSetupStep;
+  /** 非空时输入框按 secret 处理，用于 /connect 连接码等一次性隐藏输入。 */
+  secretPrompt?: string;
+  /** 活动执行目标；缺省表示本机，状态行只显示 workspace。 */
+  targetLabel?: string;
+  targetWorkspaceRoot?: string;
   localError?: string;
   notifications: TuiNotificationState;
   panel?: TuiPanel;
@@ -78,7 +83,7 @@ export class TuiViewStore {
     notifications: EMPTY_NOTIFICATION_STATE,
   };
   private readonly listeners = new Set<Listener>();
-  private readonly reader?: TuiFrameReader;
+  private reader?: TuiFrameReader;
   private pendingLive: LiveFrame[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private notificationTimer?: ReturnType<typeof setTimeout>;
@@ -97,6 +102,11 @@ export class TuiViewStore {
   };
 
   readonly getSnapshot = (): TuiState => this.state;
+
+  /** 执行目标切换时换用对应 host 的帧重读口；不另存目标状态。 */
+  setFrameReader(reader: TuiFrameReader | undefined): void {
+    this.reader = reader;
+  }
 
   initialize(snapshot: ConversationSnapshot): void {
     this.flushLive();
@@ -137,6 +147,29 @@ export class TuiViewStore {
     });
     this.resync = true;
     void this.syncFrames();
+  }
+
+  /** 切到尚未打开会话的目标：清掉旧 transcript 游标，等待新的 initialize。 */
+  clearConversation(): void {
+    if (this.disposed) return;
+    this.flushLive();
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    this.pendingLive = [];
+    this.resync = false;
+    this.activeConversationId = undefined;
+    this.setState({
+      ...this.state,
+      view: EMPTY_CONVERSATION_VIEW,
+      compactionBoundaries: [],
+      compactionActive: false,
+      phase: "idle",
+      queued: 0,
+      queuedPrompts: [],
+      localError: undefined,
+    });
   }
 
   applySnapshot(snapshot: ConversationSnapshot): void {
@@ -230,6 +263,21 @@ export class TuiViewStore {
   setSetupStep(setupStep: TuiSetupStep | undefined): void {
     if (this.state.setupStep === setupStep) return;
     this.setState({ ...this.state, setupStep });
+  }
+
+  /** 一次性隐藏输入提示；命令层负责在收到输入后清除。 */
+  setSecretPrompt(secretPrompt: string | undefined): void {
+    if (this.state.secretPrompt === secretPrompt) return;
+    this.setState({ ...this.state, secretPrompt });
+  }
+
+  /** 活动目标展示；传 undefined 回到本机（状态行只显示本地 workspace）。 */
+  setTarget(target: { readonly label: string; readonly workspaceRoot: string } | undefined): void {
+    const label = target?.label;
+    const workspaceRoot = target?.workspaceRoot;
+    if (this.state.targetLabel === label && this.state.targetWorkspaceRoot === workspaceRoot)
+      return;
+    this.setState({ ...this.state, targetLabel: label, targetWorkspaceRoot: workspaceRoot });
   }
 
   /** 通知唯一入口：同 key 替换，immediate 插队，其余进入队列。 */

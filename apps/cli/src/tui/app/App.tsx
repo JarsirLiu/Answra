@@ -162,7 +162,7 @@ export function App({
             pointerSource={pointerSource}
             setupStep={state.setupStep}
             view={state.view}
-            workspaceRoot={workspaceRoot}
+            workspaceRoot={state.targetWorkspaceRoot ?? workspaceRoot}
           />
           <QueuedPrompts prompts={state.queuedPrompts} />
           {activity}
@@ -204,7 +204,7 @@ export function App({
               contextUsage={state.view.contextUsage}
               model={state.modelLabel}
               signedIn={state.authSignedIn}
-              workspaceRoot={workspaceRoot}
+              workspaceRoot={state.targetWorkspaceRoot ?? workspaceRoot}
             />
           ) : state.panel === "help" ? (
             <HelpPanel close={() => panelHandlers.close()} />
@@ -212,13 +212,20 @@ export function App({
             <PromptInput
               allowEmptySubmit={state.setupStep === "api-key"}
               busy={busy}
-              idleHint={state.setupStep === undefined ? undefined : SETUP_HINTS[state.setupStep]}
-              imageReader={state.setupStep === undefined ? imageReader : undefined}
+              idleHint={
+                state.secretPrompt ??
+                (state.setupStep === undefined ? undefined : SETUP_HINTS[state.setupStep])
+              }
+              imageReader={
+                state.setupStep === undefined && state.secretPrompt === undefined
+                  ? imageReader
+                  : undefined
+              }
               onCommandPaletteChange={setCommandPaletteOpen}
               onCopyText={onCopyText}
               onPasteError={onPasteError}
               onSubmit={onSubmit}
-              secret={state.setupStep === "api-key"}
+              secret={state.setupStep === "api-key" || state.secretPrompt !== undefined}
               selectionActive={hasSelection}
             />
           )}
@@ -227,7 +234,8 @@ export function App({
             contextUsage={state.view.contextUsage}
             model={state.modelLabel}
             phase={state.phase}
-            workspaceRoot={workspaceRoot}
+            targetLabel={state.targetLabel}
+            workspaceRoot={state.targetWorkspaceRoot ?? workspaceRoot}
           />
         </Box>
       </MarkdownColumnsContext.Provider>

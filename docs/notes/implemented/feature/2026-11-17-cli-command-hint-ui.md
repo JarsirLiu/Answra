@@ -27,7 +27,7 @@ CLI TUI 的 slash 命令提示已经能列出候选、用 Tab 补全、用 Enter
 - 相关 Note：
   - [CLI slash 命令候选面板](./2026-11-13-cli-slash-command-palette.md)
   - [CLI TUI UI 目录架构](../architecture/2026-11-14-cli-tui-ui-directory-architecture.md)
-  - [CLI 斜杠命令统一管理远程连接](../../proposed/feature/2026-11-15-cli-slash-remote-management.md)
+  - [CLI 斜杠命令统一管理远程连接](../../rejected/feature/2026-11-15-cli-slash-remote-management.md)
   - [CLI TUI 输入光标与下边框重叠](../bug-fix/2026-11-17-cli-tui-native-cursor-overlap.md)
 
 ## 决定

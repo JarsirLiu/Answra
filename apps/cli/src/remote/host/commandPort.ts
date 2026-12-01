@@ -1,4 +1,6 @@
 /** 把 CLI coding host 的 CodingApplication 映射为远程 HostCommandPort。 */
+
+import type { ConversationSessionCatalog } from "@answra/agent/composition";
 import { startCodingHost } from "@answra/agent/composition";
 import {
   type HostCommandPort,
@@ -13,6 +15,7 @@ import type {
   RemoteCapability,
   RemoteModelConfig,
   RemoteModelSettingsView,
+  RemoteSessionListQuery,
   SessionFrame,
 } from "@answra/shared/schema";
 import { resolveCliInstructionFile } from "../../config/instructionFile";
@@ -25,6 +28,8 @@ export interface RemoteCodingHostOptions {
   workspaceRoot: string;
   modelSettings: ModelSettings;
   accessToken: string;
+  /** 会话历史目录；缺省表示该 host 不提供 `/sessions`。 */
+  catalog?: ConversationSessionCatalog;
 }
 
 export interface RemoteCodingHost {
@@ -36,6 +41,7 @@ export function createRemoteCodingHost({
   workspaceRoot,
   modelSettings,
   accessToken,
+  catalog,
 }: RemoteCodingHostOptions): RemoteCodingHost {
   const snapshotListeners = new Set<(snapshot: ConversationSnapshot) => void>();
   const frameListeners = new Set<(frame: SessionFrame) => void>();
@@ -72,6 +78,17 @@ export function createRemoteCodingHost({
       }
       return coding.runtime.enqueue(command.conversationId, command.request, accessToken);
     },
+    ...(catalog === undefined
+      ? {}
+      : {
+          listSessions: (query?: RemoteSessionListQuery) =>
+            catalog.list({
+              scope: "coding",
+              workspaceRoot,
+              ...(query?.cursor === undefined ? {} : { cursor: query.cursor }),
+              ...(query?.limit === undefined ? {} : { limit: query.limit }),
+            }),
+        }),
     waitQueue: (conversationId, queueId) => coding.runtime.waitForQueue(conversationId, queueId),
     waitQueueStart: (conversationId, queueId) =>
       coding.runtime.waitForQueueStart(conversationId, queueId),

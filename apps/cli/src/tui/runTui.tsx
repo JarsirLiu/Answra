@@ -1,6 +1,6 @@
-/** Ink TUI 运行器：挂载 App，驱动 CodingSession 的排队发送、等待与取消。 */
+/** Ink TUI 运行器：挂载 App，驱动活动执行目标的排队发送、等待与取消。 */
 import type { ModelCredentialStore } from "@answra/credentials";
-import type { ConversationModelConfig, ManualCompactionResult } from "@answra/shared";
+import type { ConversationModelConfig, ManualCompactionResult, SessionFrame } from "@answra/shared";
 import { render } from "ink";
 import { createImageAttachmentReader } from "../adapters/imageAttachmentReader";
 import type { ImageAttachment } from "../image/attachment";
@@ -14,7 +14,13 @@ import { App } from "./app/App";
 import type { TuiViewStore } from "./app/viewStore";
 import { dispatchTuiCommand } from "./commands/dispatch";
 import { parseTuiCommand } from "./commands/parse";
-import type { RemoteHostHandle, RemoteHostInfo, TuiCommandDeps } from "./commands/ports";
+import type {
+  RemoteHostHandle,
+  RemoteHostInfo,
+  TuiCommandDeps,
+  TuiRemoteConnectInput,
+  TuiRemoteConnection,
+} from "./commands/ports";
 import { createClipboardWriter } from "./interaction/clipboard";
 import { createPointerInput } from "./interaction/pointerInput";
 import { createSelectionActions } from "./interaction/selectionActions";
@@ -22,7 +28,16 @@ import { TuiSelectionStore } from "./interaction/selectionStore";
 import type { TuiSetupStep } from "./modelSetup";
 import { createTuiPanelHandlers } from "./panelHandlers";
 import type { TuiPanel } from "./panels/panel";
-import { TuiRunController, type TuiSessionFactory } from "./runController";
+import type { TuiSessionFactory } from "./runController";
+import { createLocalTarget } from "./targets/localTarget";
+import type { TuiTarget } from "./targets/target";
+import { TuiTargetController } from "./targets/targetController";
+
+/** `/connect` 需要注入的远程目标工厂；由组合根提供，TUI 不感知协议。 */
+export type TuiRemoteTargetFactory = (
+  input: TuiRemoteConnectInput,
+  requestCode: (label: string) => Promise<string>,
+) => Promise<TuiTarget>;
 
 export interface TuiRunOptions {
   session?: CodingSession;
@@ -40,6 +55,10 @@ export interface TuiRunOptions {
   remoteAuth?: RemoteAuthPort;
   openBrowser?: OpenBrowser;
   startRemoteHost?: () => Promise<RemoteHostHandle>;
+  /** 本机会话的 durable 帧重读口；缺省表示该宿主不重读。 */
+  readFrames?: (conversationId: string, afterSeq: number) => Promise<SessionFrame[]>;
+  /** 已连线远程目标；缺省表示当前环境不支持 `/connect`。 */
+  connectRemote?: TuiRemoteTargetFactory;
 }
 
 export type TuiRunner = (options: TuiRunOptions) => Promise<number>;
@@ -64,6 +83,8 @@ export async function runInkTui({
   remoteAuth,
   openBrowser,
   startRemoteHost,
+  readFrames,
+  connectRemote: connectRemoteTarget,
 }: TuiRunOptions): Promise<number> {
   const imageReader = injectedImageReader ?? createImageAttachmentReader();
   let setupStep: TuiSetupStep | undefined = initialSession === undefined ? "base-url" : undefined;
@@ -83,17 +104,50 @@ export async function runInkTui({
   store.setAuthAvailable(remoteAuth !== undefined);
   if (remoteAuth !== undefined) store.setAuthStatus(await remoteAuth.status());
 
-  const resolveAccessToken = async (override?: string): Promise<string | undefined> => {
-    if (override !== undefined && override !== "") return override;
-    return (await modelCredentials.read()) ?? undefined;
+  const sessionFactory: TuiSessionFactory =
+    createSession ??
+    (() => {
+      throw new Error("当前 TUI 未提供会话工厂。");
+    });
+
+  const localTarget = createLocalTarget({
+    store,
+    createSession: sessionFactory,
+    readFrames: readFrames ?? (async () => []),
+    workspaceRoot,
+    modelSettings,
+    modelCredentials,
+    modelCatalog,
+    ...(initialSession === undefined ? {} : { initialSession }),
+  });
+  const targetController = new TuiTargetController(localTarget);
+  store.setFrameReader({ readFrames: (id, seq) => targetController.target.readFrames(id, seq) });
+
+  /** 面板与命令读取活动目标的模型端口；目标可随时切换。 */
+  const activeModelSettings: ModelSettings = {
+    resolve: (overrides) => targetController.target.modelSettings.resolve(overrides),
+    snapshot: () => targetController.target.modelSettings.snapshot(),
+    addLocal: (input) => targetController.target.modelSettings.addLocal(input),
+    switchChatModel: (chatModel) =>
+      targetController.target.modelSettings.switchChatModel(chatModel),
+    clearLocal: () => targetController.target.modelSettings.clearLocal(),
   };
-  const runController = new TuiRunController({ store, createSession, resolveAccessToken });
-  if (initialSession !== undefined) runController.register(initialSession);
+  const activeModelCredentials: ModelCredentialStore = {
+    read: () => targetController.target.modelCredentials.read(),
+    write: (apiKey) => targetController.target.modelCredentials.write(apiKey),
+    clear: () => targetController.target.modelCredentials.clear(),
+  };
+  const activeModelCatalog: ModelCatalog = {
+    list: (input) => targetController.target.modelCatalog.list(input),
+  };
 
   let compactAbort: AbortController | undefined;
   let exitTui: (() => void) | undefined;
   let authCodeResolver: ((value: string) => void) | undefined;
+  let secretResolver: ((value: string) => void) | undefined;
   let activeRemoteHost: RemoteHostHandle | undefined;
+  let remoteTarget: TuiTarget | undefined;
+  let connecting = false;
 
   const submit = (text: string, images: readonly ImageAttachment[] = []): void => {
     if (authCodeResolver !== undefined) {
@@ -101,6 +155,13 @@ export async function runInkTui({
       authCodeResolver = undefined;
       resolve(text);
       store.dismissNotification("login-code");
+      return;
+    }
+    if (secretResolver !== undefined) {
+      const resolve = secretResolver;
+      secretResolver = undefined;
+      store.setSecretPrompt(undefined);
+      resolve(text);
       return;
     }
     const invocation = parseTuiCommand(text);
@@ -112,8 +173,14 @@ export async function runInkTui({
       void handleSetup(text);
       return;
     }
-    runController.submit(text, images);
+    targetController.controller.submit(text, images);
   };
+
+  const requestSecret = (label: string): Promise<string> =>
+    new Promise<string>((resolve) => {
+      secretResolver = resolve;
+      store.setSecretPrompt(label);
+    });
 
   const login = async (): Promise<void> => {
     if (remoteAuth === undefined) return;
@@ -187,12 +254,12 @@ export async function runInkTui({
     model: ConversationModelConfig,
     accessToken?: string,
   ): Promise<void> => {
-    if (runController.activeSession !== undefined) return;
-    if (createSession === undefined) throw new Error("当前 TUI 未提供会话工厂。");
-    const token = accessToken === undefined ? await resolveAccessToken() : accessToken;
-    const next = createSession(model, token);
+    const target = targetController.target;
+    if (target.controller.activeSession !== undefined) return;
+    const token = accessToken === undefined ? await target.resolveAccessToken() : accessToken;
+    const next = target.createSession(model, token);
     const snapshot = await next.open();
-    runController.register(next);
+    target.controller.register(next);
     store.initialize(snapshot);
     setupStep = undefined;
     store.setSetupStep(undefined);
@@ -204,13 +271,13 @@ export async function runInkTui({
     store.setPanel(panel);
   };
 
-  const runtime = () => runController.runtime();
+  const runtime = () => targetController.runtime();
 
   const compactConversation = async (instructions?: string): Promise<ManualCompactionResult> => {
     if (runtime().activeRunActive || store.getSnapshot().compactionActive) {
       throw new Error("上一轮尚未结束。");
     }
-    const activeSession = runController.activeSession;
+    const activeSession = targetController.controller.activeSession;
     if (activeSession === undefined) throw new Error("尚未配置模型。");
     const controller = new AbortController();
     compactAbort = controller;
@@ -227,14 +294,43 @@ export async function runInkTui({
     }
   };
 
+  const connectRemote = async (input: TuiRemoteConnectInput): Promise<TuiRemoteConnection> => {
+    if (connectRemoteTarget === undefined) throw new Error("当前环境未配置远程连接。");
+    if (remoteTarget !== undefined) {
+      throw new Error("已经连接远程；先运行 /disconnect 断开。");
+    }
+    const current = targetController.runtime();
+    if (current.runActive || current.compactionActive) {
+      throw new Error("当前有运行或排队中的消息，结束后再连接远程。");
+    }
+    if (connecting) throw new Error("正在连接远程，请等待当前连接完成。");
+    connecting = true;
+    try {
+      const next = await connectRemoteTarget(input, requestSecret);
+      await targetController.switchTo(next);
+      remoteTarget = next;
+      return next.info;
+    } finally {
+      connecting = false;
+    }
+  };
+
+  const disconnectRemote = async (): Promise<void> => {
+    const target = remoteTarget;
+    if (target === undefined) return;
+    remoteTarget = undefined;
+    await targetController.switchTo(localTarget);
+    await target.dispose();
+  };
+
   const commandDeps: TuiCommandDeps = {
     store,
-    modelSettings,
+    modelSettings: activeModelSettings,
     runtime,
-    getSession: () => runController.activeSession,
-    activateSession: (conversationId) => runController.activate(conversationId),
-    createNewSession: () => runController.createNew(),
-    deleteSession: (conversationId) => runController.delete(conversationId),
+    getSession: () => targetController.controller.activeSession,
+    activateSession: (conversationId) => targetController.controller.activate(conversationId),
+    createNewSession: () => targetController.controller.createNew(),
+    deleteSession: (conversationId) => targetController.controller.delete(conversationId),
     compactConversation,
     configureSession: ensureSession,
     requestExit: () => exitTui?.(),
@@ -258,14 +354,17 @@ export async function runInkTui({
       );
       return activeRemoteHost;
     },
+    connectRemote,
+    disconnectRemote,
+    activeRemoteTarget: () => remoteTarget?.info,
   };
 
   const panelHandlers = createTuiPanelHandlers({
     store,
-    runController,
-    modelSettings,
-    modelCredentials,
-    modelCatalog,
+    controller: () => targetController.controller,
+    modelSettings: activeModelSettings,
+    modelCredentials: activeModelCredentials,
+    modelCatalog: activeModelCatalog,
     ensureSession,
   });
 
@@ -296,7 +395,10 @@ export async function runInkTui({
         }
       }
       const model = await modelSettings.addLocal({ baseUrl: setupBaseUrl, chatModel: value });
-      const accessToken = setupApiKey !== "" ? setupApiKey : ((await resolveAccessToken()) ?? "");
+      const accessToken =
+        setupApiKey !== ""
+          ? setupApiKey
+          : ((await targetController.target.resolveAccessToken()) ?? "");
       await ensureSession(model, accessToken);
       store.setModelLabel(model.chat.model);
       store.notify({
@@ -324,7 +426,7 @@ export async function runInkTui({
       compactAbort.abort();
       return;
     }
-    runController.cancel();
+    targetController.controller.cancel();
   };
 
   const removeInterrupt = onInterrupt?.(cancel);
@@ -375,6 +477,7 @@ export async function runInkTui({
   } finally {
     removeInterrupt?.();
     await activeRemoteHost?.stop();
+    await remoteTarget?.dispose();
     unsubscribePointer?.();
     pointer?.dispose();
   }

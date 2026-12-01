@@ -1,6 +1,6 @@
 /** CLI 应用层依赖端口；main.ts 注入真实实现，测试注入 fake。 */
 import type { ModelCredentialStore } from "@answra/credentials";
-import type { RemoteHostKeyStore } from "@answra/remote";
+import type { RemoteCredentialStore, RemoteHostKeyStore } from "@answra/remote";
 import type { RemoteRuntimeDependencies } from "@answra/remote-node";
 import type { ConversationSnapshot, LiveFrame, SessionFrame } from "@answra/shared";
 import type { ModelCatalog } from "../model/catalog";
@@ -40,6 +40,8 @@ export interface CliDependencies {
   remoteKeys?: RemoteKeyDependencies;
   remoteAuth?: RemoteAuthPort;
   remoteRuntime?: RemoteRuntimeDependencies;
+  /** 已保存的远程 controller 连接码；缺省表示 CLI 不支持 /connect。 */
+  remoteCredentials?: RemoteCredentialStore;
   createRemoteHost?(options: RemoteCodingHostOptions): RemoteCodingHost;
   openBrowser?: OpenBrowser;
 }

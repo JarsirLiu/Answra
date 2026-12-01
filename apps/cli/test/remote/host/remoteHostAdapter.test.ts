@@ -1,3 +1,4 @@
+import type { ConversationSessionCatalog } from "@answra/agent/composition";
 import type { ConversationModelConfig } from "@answra/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelSettings, ModelSettingsSnapshot } from "../../../src/model/ports";
@@ -69,6 +70,42 @@ describe("remote CLI host adapter", () => {
 
     host.port.applyModel(MODEL);
     expect(host.port.capabilities()).toEqual(["coding", "model-settings"]);
+  });
+
+  it("lists coding sessions from the injected catalog", async () => {
+    const list = vi.fn(async () => ({ items: [], nextCursor: undefined }));
+    const catalog = {
+      list,
+      getSession: vi.fn(),
+      delete: vi.fn(),
+    } as unknown as ConversationSessionCatalog;
+    const host = createRemoteCodingHost({
+      workspaceRoot: process.cwd(),
+      modelSettings: createSettings(),
+      accessToken: "",
+      catalog,
+    });
+    hosts.push(host);
+
+    await host.port.listSessions?.({ cursor: "cursor-1", limit: 5 });
+
+    expect(list).toHaveBeenCalledWith({
+      scope: "coding",
+      workspaceRoot: process.cwd(),
+      cursor: "cursor-1",
+      limit: 5,
+    });
+  });
+
+  it("omits session history when the host has no catalog", () => {
+    const host = createRemoteCodingHost({
+      workspaceRoot: process.cwd(),
+      modelSettings: createSettings(),
+      accessToken: "",
+    });
+    hosts.push(host);
+
+    expect(host.port.listSessions).toBeUndefined();
   });
 
   it("rejects unsupported team send before touching the coding runtime", async () => {
