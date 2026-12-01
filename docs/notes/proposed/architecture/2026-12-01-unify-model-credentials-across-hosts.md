@@ -65,7 +65,7 @@
 - 自动化验证：
   - `shared`：`inferChatProviderId` 精确匹配、尾斜杠、目录外与空值；
   - `config`：无 `providerId` 的文件按端点推断；端点变化时 `mergeLocalModel` 重新推断；
-  - `cli`：Key 端口读当前 account、旧 account 回退、只清当前 account；`settingsService` 保留其它段；
+  - `cli`：Key 端口读当前 account、旧 account 回退、只清当前 account；`settingsService` 只替换 `model` 段；`test/adapters/sharedModelStore.test.ts` 用真实临时文件验证已配置的 tts / asr provider 原样保留，并钉住「未知字段会被丢弃」；
   - `desktop`：切厂商保留旧 Key、当前 provider 无 Key 时 `revealApiKey` 返回 null。
 - 需要的实机验证：
   - NVIDIA 与另一家各配一把 Key，来回切换后各发一条消息（流式与非流式）；
@@ -74,6 +74,7 @@
 ## 风险
 
 - 旧 account 回退会让「当前 provider 没配 Key」的首次读取拿到旧 Key。旧 Key 属于升级前唯一的那家，首次迁移可接受；用户在桌面重新保存任一 provider 后即以新 account 为准。
+- CLI 写模型虽然不动 tts / asr 的值，但写回前会按当前 schema 全量归一：旧版 CLI 保存一次，会抹掉更新版本写进这些段的新字段（顶层未知字段同样丢弃）。非法值不会静默丢弃，而是读取阶段直接报错。将来给 `tts` / `asr` 加字段时，要么保持「新字段只由新版本写」的假设，要么先让 `parseClientConfig` 保留未知字段；`sharedModelStore.test.ts` 已用测试钉住当前行为。
 - 端点反查只认精确匹配：用代理地址访问官方端点会被判为 `custom`，Key 落到 `custom` account。这是有意的保守策略，不做模糊匹配。
 - `updateClientConfig` 的串行队列是进程内的，桌面与 CLI 同时写同一文件仍可能交错。现有实现也没有跨进程锁，本轮不扩大范围。
 - 删除 `clientConfigFile.ts` 后，桌面 TTS/ASR/模型三个 store 统一从 `@answra/config` 取 `updateClientConfig`，行为不变。
