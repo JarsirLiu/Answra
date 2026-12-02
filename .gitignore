@@ -5,7 +5,10 @@ out/
 release/
 coverage/
 *.log
+*.txt
 .DS_Store
+# 宿主自动注入的外部 skill（飞书系列），不是本仓库源码。
+.agents/skills/lark-*/
 .env
 .env.local
 .env.*
