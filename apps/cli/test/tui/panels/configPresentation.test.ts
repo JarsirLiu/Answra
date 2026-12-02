@@ -25,6 +25,15 @@ describe("configPresentation", () => {
     expect(filterConfigRows("")).toHaveLength(4);
   });
 
+  it("hides the API key row when the key is managed by a remote host", () => {
+    expect(filterConfigRows("", { hideApiKey: true }).map((row) => row.field)).toEqual([
+      "baseUrl",
+      "chatModel",
+      "answerModel",
+    ]);
+    expect(filterConfigRows("api", { hideApiKey: true })).toEqual([]);
+  });
+
   it("masks the API key unless the editor reveals it", () => {
     expect(displayConfigValue("apiKey", values, data, false)).toBe("已保存 · ••••1234");
     expect(displayConfigValue("apiKey", values, data, true)).toBe("已保存 · sk-existing-1234");

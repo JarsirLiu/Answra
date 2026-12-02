@@ -26,7 +26,12 @@ import {
 const NOW = new Date("2026-11-13T00:00:00.000Z");
 
 async function createSessions(
-  options: { credentialKey?: string; hostNow?: Date; revokedAt?: string } = {},
+  options: {
+    credentialKey?: string;
+    hostNow?: Date;
+    revokedAt?: string;
+    models?: readonly string[];
+  } = {},
 ) {
   const generated = generateRemoteAccessKey({ now: NOW });
   const record = {
@@ -36,7 +41,9 @@ async function createSessions(
   const credential = createRemoteCredentialRecord(options.credentialKey ?? generated.key, {
     savedAt: NOW,
   });
-  const hostPort = createFakeHostCommandPort();
+  const hostPort = createFakeHostCommandPort(
+    options.models === undefined ? {} : { models: options.models },
+  );
   const link = createFakeRemoteLinkPair();
   const host = new RemoteHostSession({
     host: hostPort,
@@ -75,12 +82,18 @@ describe("remote host/controller sessions", () => {
       sessionId: "session-1",
       hostId: "host-1",
       workspaceRoot: "D:/workspace",
-      capabilities: ["coding", "model-settings"],
+      capabilities: ["conversation", "coding", "multi-bot", "model-settings", "sessions"],
     });
     expect(welcome.leaseId).toMatch(/^lease-/);
     expect(welcome.modelSettings?.chatModel).toBe("local-model");
     expect(controller.state()).toBe("ready");
-    expect(controller.capabilities()).toEqual(["coding", "model-settings"]);
+    expect(controller.capabilities()).toEqual([
+      "conversation",
+      "coding",
+      "multi-bot",
+      "model-settings",
+      "sessions",
+    ]);
 
     controller.close();
     host.close();
@@ -149,6 +162,31 @@ describe("remote host/controller sessions", () => {
 
     await controller.applyModel(createFakeModelConfig());
     expect(hostPort.appliedModels).toHaveLength(1);
+
+    controller.close();
+    host.close();
+    link.disconnect();
+  });
+
+  it("lists models through the host port", async () => {
+    const { controller, host, link } = await createSessions({
+      models: ["remote-model-a", "remote-model-b"],
+    });
+    await controller.connect();
+
+    await expect(controller.listModels()).resolves.toEqual(["remote-model-a", "remote-model-b"]);
+
+    controller.close();
+    host.close();
+    link.disconnect();
+  });
+
+  it("rejects the model catalog when the host does not expose it", async () => {
+    const { controller, host, hostPort, link } = await createSessions();
+    delete hostPort.listModels;
+    await controller.connect();
+
+    await expect(controller.listModels()).rejects.toMatchObject({ code: "invalid-command" });
 
     controller.close();
     host.close();

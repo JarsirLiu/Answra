@@ -1,5 +1,6 @@
 ﻿import type { RemoteHello } from "@answra/shared/schema";
 import { describe, expect, it } from "vitest";
+import { hostCapabilities } from "../src";
 import {
   createFakeHostCommandPort,
   createFakeRemoteLinkPair,
@@ -72,11 +73,19 @@ describe("fake signaling channel", () => {
 });
 
 describe("fake host command port", () => {
-  it("exposes capabilities, model settings, commands and events", async () => {
-    const host = createFakeHostCommandPort({ capabilities: ["coding", "model-settings"] });
-    expect(host.capabilities()).toEqual(["coding", "model-settings"]);
+  it("exposes derived capabilities, model settings, commands and events", async () => {
+    const host = createFakeHostCommandPort();
+    expect(hostCapabilities(host)).toEqual([
+      "conversation",
+      "coding",
+      "multi-bot",
+      "model-settings",
+      "sessions",
+    ]);
 
-    const view = await host.settings().addLocal({
+    const settings = host.settings;
+    if (settings === undefined) throw new Error("fake host must expose model settings");
+    const view = await settings.addLocal({
       baseUrl: "http://127.0.0.1:1234/v1",
       chatModel: "local-model",
     });

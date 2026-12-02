@@ -34,9 +34,11 @@ export const remoteQueueStartSchema = z.strictObject({
 
 export const remoteFrameListSchema = z.array(sessionFrameSchema);
 export const remoteBotListSchema = z.array(botSummarySchema);
+export const remoteModelListSchema = z.array(z.string());
 
 export type RemoteSendResult = z.infer<typeof remoteSendResultSchema>;
 export type RemoteQueueCompletion = z.infer<typeof remoteQueueCompletionSchema>;
 export type RemoteQueueStart = z.infer<typeof remoteQueueStartSchema>;
 export type RemoteFrameList = z.infer<typeof remoteFrameListSchema>;
 export type RemoteBotList = z.infer<typeof remoteBotListSchema>;
+export type RemoteModelList = z.infer<typeof remoteModelListSchema>;

@@ -3,7 +3,6 @@
   ConversationSessionPage,
   ConversationSnapshot,
   LiveFrame,
-  RemoteCapability,
   RemoteLocalModelInput,
   RemoteModelConfig,
   RemoteModelSettingsView,
@@ -21,9 +20,9 @@ import {
 } from "./fixtures";
 
 export interface FakeHostCommandPortOptions {
-  capabilities?: readonly RemoteCapability[];
   snapshot?: ConversationSnapshot;
   modelSettings?: RemoteModelSettingsView;
+  models?: readonly string[];
   bots?: readonly BotSummary[];
   sessionPage?: ConversationSessionPage;
 }
@@ -41,9 +40,9 @@ export interface FakeHostCommandPort extends HostCommandPort {
 export function createFakeHostCommandPort(
   options: FakeHostCommandPortOptions = {},
 ): FakeHostCommandPort {
-  const capabilities = options.capabilities ?? ["coding", "model-settings"];
   const bots = options.bots ?? [createFakeBotSummary()];
   const sessionPage = options.sessionPage ?? createFakeSessionPage();
+  const models = options.models ?? ["fake-model"];
   const sentCommands: RemoteSendCommand[] = [];
   const cancelledTurnIds: string[] = [];
   const cancelledConversationIds: string[] = [];
@@ -95,7 +94,7 @@ export function createFakeHostCommandPort(
     cancelledTurnIds,
     cancelledConversationIds,
     appliedModels,
-    capabilities: () => capabilities,
+    codingHost: true,
     async createConversation(conversationId) {
       currentSnapshot = {
         conversationId,
@@ -149,7 +148,10 @@ export function createFakeHostCommandPort(
     applyModel(config) {
       appliedModels.push(config);
     },
-    settings: () => settings,
+    async listModels() {
+      return [...models];
+    },
+    settings,
     onSnapshot(listener) {
       snapshotListeners.add(listener);
       return () => snapshotListeners.delete(listener);

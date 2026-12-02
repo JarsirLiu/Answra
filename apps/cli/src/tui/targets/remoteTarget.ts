@@ -14,8 +14,6 @@ import type { TuiViewStore } from "../app/viewStore";
 import { TuiRunController } from "../runController";
 import type { TuiTarget, TuiTargetInfo } from "./target";
 
-const EMPTY_MODEL_CATALOG: ModelCatalog = { list: async () => [] };
-
 /** 远程会话不读写本机模型 Key；API Key 只留在 host 本机。 */
 const REMOTE_MODEL_CREDENTIALS: ModelCredentialStore = {
   read: async () => null,
@@ -89,6 +87,10 @@ export async function connectRemoteTarget({
       workspaceRoot: welcome.workspaceRoot,
     };
     const connection = handle.connection();
+    const modelCatalog: ModelCatalog = {
+      // 远端模型目录由 host 用自己的 Key 拉取；controller 不接收 baseUrl 或 apiKey。
+      list: () => connection.listModels(),
+    };
     const host = createRemoteCodingSessionHost({
       connection,
       onSnapshot: (snapshot) => store.applySnapshot(snapshot),
@@ -126,7 +128,7 @@ export async function connectRemoteTarget({
       info,
       modelSettings,
       modelCredentials: REMOTE_MODEL_CREDENTIALS,
-      modelCatalog: EMPTY_MODEL_CATALOG,
+      modelCatalog,
       controller,
       createSession,
       resolveAccessToken,

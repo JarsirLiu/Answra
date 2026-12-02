@@ -1,9 +1,8 @@
-import { RemoteOperationError } from "@answra/remote";
+import { hostCapabilities, RemoteOperationError } from "@answra/remote";
 import type {
   ConversationSessionPage,
   ConversationSnapshot,
   LiveFrame,
-  RemoteModelConfig,
   SessionFrame,
 } from "@answra/shared/schema";
 import { describe, expect, it } from "vitest";
@@ -129,19 +128,12 @@ function createAgent(conversationIds: readonly string[] = ["conversation-1"]) {
 }
 
 describe("desktop remote command port", () => {
-  it("declares only conversation capabilities and rejects remote model settings", async () => {
+  it("declares only conversation capabilities and omits model settings", () => {
     const port = createDesktopRemoteCommandPort(createAgent().agent);
 
-    expect(port.capabilities()).toEqual(["conversation", "sessions"]);
-    await expect(port.settings().snapshot()).rejects.toMatchObject({
-      code: "invalid-command",
-    });
-    expect(() =>
-      port.applyModel({
-        chat: { baseUrl: "http://127.0.0.1/v1", model: "chat" },
-        answer: { baseUrl: "http://127.0.0.1/v1", model: "answer" },
-      } satisfies RemoteModelConfig),
-    ).toThrow(RemoteOperationError);
+    expect(port.settings).toBeUndefined();
+    expect(port.applyModel).toBeUndefined();
+    expect(hostCapabilities(port)).toEqual(["conversation", "sessions"]);
   });
 
   it("forces the conversation scope when listing history", async () => {

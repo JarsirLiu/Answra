@@ -27,6 +27,7 @@ export {
   type RemoteControllerSessionOptions,
   type RemoteControllerState,
 } from "./controller/remoteControllerSession";
+export { hostCapabilities } from "./host/capabilities";
 export type {
   HostCommandPort,
   HostModelSettingsPort,

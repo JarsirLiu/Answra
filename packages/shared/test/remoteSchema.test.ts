@@ -45,6 +45,26 @@ describe("remote frame schema", () => {
     expect(remoteCapabilitiesSchema.parse(capabilities)).toEqual(capabilities);
   });
 
+  it("drops capabilities this client does not know", () => {
+    expect(remoteCapabilitiesSchema.parse(["coding", "future-capability"])).toEqual(["coding"]);
+  });
+
+  it("parses a welcome frame from a newer host without failing the handshake", () => {
+    const welcome = {
+      type: "welcome",
+      protocolVersion: 1,
+      sessionId: "session-1",
+      hostId: "host-1",
+      leaseId: "lease-1",
+      capabilities: ["conversation", "future-capability"],
+      workspaceRoot: "D:/workspace",
+    } as const;
+
+    const parsed = remoteFrameSchema.parse(welcome);
+    if (parsed.type !== "welcome") throw new Error("expected welcome frame");
+    expect(parsed.capabilities).toEqual(["conversation"]);
+  });
+
   it("round-trips handshake, command result, snapshot, durable and live frames", () => {
     const hello = {
       type: "hello",

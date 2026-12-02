@@ -60,6 +60,8 @@ CLI 已经在普通 TUI 内支持 `/remote`、`/connect`、`/disconnect`，但�
 
 ### 共享能力
 
+> 能力解析与派生的最终设计见 [CLI 命令作用域与远程能力契约](./2026-12-02-cli-command-scope-and-capability-contract.md)：能力数组改为开放解析，能力由 host 端口形状派生，不再手写常量。
+
 `RemoteCapability` 是远程能力的唯一事实来源。现有值包括 `conversation`、`coding`、`multi-bot`、`team`、`handoff`、`model-settings`、`sessions`。
 
 后续按实际实现增加，且只有 host 真正实现后才声明：
@@ -77,6 +79,8 @@ CLI 已经在普通 TUI 内支持 `/remote`、`/connect`、`/disconnect`，但�
 新增能力值会改变 `remoteCapabilitiesSchema` 的枚举。如果旧 controller 仍在运行，新增值会导致 welcome 解析失败；实施时必须同步决定协议版本升级或前向兼容的能力解析，不得默认旧客户端能读新 host。
 
 ### CLI 命令作用域
+
+> 本节为初版草案，已被 [CLI 命令作用域与远程能力契约](./2026-12-02-cli-command-scope-and-capability-contract.md) 细化：只保留 `availability` 一个判定字段，`scope`/`mode` 双字段被否决。以下保留以便对照。
 
 给 `TuiCommandSpec` 增加两个客户端元数据：
 

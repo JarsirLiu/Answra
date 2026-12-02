@@ -36,6 +36,7 @@ function basePanel(
       chatModel: string;
       answerModel?: string;
       apiKey: string;
+      apiKeyManagedRemotely?: boolean;
     }>;
     save: (input: unknown) => Promise<void>;
     close: (reason?: "saved" | "dismissed") => void;
@@ -161,6 +162,25 @@ describe("ConfigPanel", () => {
     expect(instance.lastFrame()).not.toContain("sk-existing-1234");
 
     await press(instance, "\u0012", "sk-existing-1234");
+    instance.unmount();
+  });
+
+  it("hides the API key row when a remote host manages the key", async () => {
+    const props = basePanel({
+      load: async () => ({
+        baseUrl: "http://127.0.0.1:1234/v1",
+        chatModel: "remote-model",
+        apiKey: "",
+        apiKeyManagedRemotely: true,
+      }),
+    });
+    const instance = render(<ConfigPanel {...props} />);
+    await waitForFrame(instance, (frame) => expect(frame).toContain("Base URL"));
+
+    const frame = instance.lastFrame() ?? "";
+    expect(frame).toContain("remote-model");
+    expect(frame).not.toContain("已保存");
+    expect(frame).toContain("API Key 由 host 管理，请在 host 机器上运行 /config 配置。");
     instance.unmount();
   });
 

@@ -2,6 +2,7 @@
 
 import type { ConversationSessionCatalog } from "@answra/agent/composition";
 import { startCodingHost } from "@answra/agent/composition";
+import type { ModelCredentialStore } from "@answra/credentials";
 import {
   type HostCommandPort,
   type HostModelSettingsPort,
@@ -12,7 +13,6 @@ import type { ConversationModelConfig } from "@answra/shared";
 import type {
   ConversationSnapshot,
   LiveFrame,
-  RemoteCapability,
   RemoteModelConfig,
   RemoteModelSettingsView,
   RemoteSessionListQuery,
@@ -20,13 +20,15 @@ import type {
 } from "@answra/shared/schema";
 import { resolveCliInstructionFile } from "../../config/instructionFile";
 import { resolveCliSkillRoots } from "../../config/skillRoots";
+import type { ModelCatalog } from "../../model/catalog";
 import type { ModelSettings } from "../../model/ports";
-
-const CAPABILITIES: readonly RemoteCapability[] = ["coding", "model-settings"];
 
 export interface RemoteCodingHostOptions {
   workspaceRoot: string;
   modelSettings: ModelSettings;
+  /** 远端模型的 API Key 只在本进程内使用，用于枚举模型目录。 */
+  modelCredentials: ModelCredentialStore;
+  modelCatalog: ModelCatalog;
   accessToken: string;
   /** 会话历史目录；缺省表示该 host 不提供 `/sessions`。 */
   catalog?: ConversationSessionCatalog;
@@ -40,6 +42,8 @@ export interface RemoteCodingHost {
 export function createRemoteCodingHost({
   workspaceRoot,
   modelSettings,
+  modelCredentials,
+  modelCatalog,
   accessToken,
   catalog,
 }: RemoteCodingHostOptions): RemoteCodingHost {
@@ -64,7 +68,8 @@ export function createRemoteCodingHost({
 
   const settings = createHostModelSettings(modelSettings);
   const port: HostCommandPort = {
-    capabilities: () => CAPABILITIES,
+    /** 这是 CLI coding host：会话带工具与 coding workspace。 */
+    codingHost: true,
     createConversation: (conversationId) =>
       coding.runtime.createConversation(conversationId, accessToken),
     clearConversation: (conversationId) =>
@@ -94,7 +99,16 @@ export function createRemoteCodingHost({
       coding.runtime.waitForQueueStart(conversationId, queueId),
     cancel: (conversationId, turnId) => coding.runtime.cancel(conversationId, turnId),
     applyModel: (config) => coding.runtime.configure(toConversationModelConfig(config)),
-    settings: () => settings,
+    /** 用 host 自己的 Key 枚举模型；controller 永远不持有远端 API Key。 */
+    listModels: async () => {
+      const snapshot = await modelSettings.snapshot();
+      const apiKey = (await modelCredentials.read()) ?? undefined;
+      return modelCatalog.list({
+        baseUrl: snapshot.local.baseUrl,
+        ...(apiKey === undefined ? {} : { apiKey }),
+      });
+    },
+    settings,
     onSnapshot(listener) {
       snapshotListeners.add(listener);
       return () => snapshotListeners.delete(listener);

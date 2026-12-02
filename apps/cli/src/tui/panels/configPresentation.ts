@@ -25,10 +25,15 @@ export const CONFIG_ROWS: readonly ConfigRowSpec[] = CONFIG_FIELDS.map((field) =
   label: FIELD_LABELS[field],
 }));
 
-export function filterConfigRows(query: string): readonly ConfigRowSpec[] {
+export function filterConfigRows(
+  query: string,
+  options: { readonly hideApiKey?: boolean } = {},
+): readonly ConfigRowSpec[] {
+  const visible =
+    options.hideApiKey === true ? CONFIG_ROWS.filter((row) => row.field !== "apiKey") : CONFIG_ROWS;
   const normalized = query.trim().toLowerCase();
-  if (normalized === "") return CONFIG_ROWS;
-  return CONFIG_ROWS.filter((row) => row.label.toLowerCase().includes(normalized));
+  if (normalized === "") return visible;
+  return visible.filter((row) => row.label.toLowerCase().includes(normalized));
 }
 
 export function displayConfigValue(

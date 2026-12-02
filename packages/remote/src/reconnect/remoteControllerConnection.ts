@@ -224,6 +224,10 @@ export class RemoteControllerConnection {
     return this.requireSession().applyModel(config);
   }
 
+  async listModels(): Promise<readonly string[]> {
+    return this.requireSession().listModels();
+  }
+
   settings(): HostModelSettingsPort {
     return {
       snapshot: async () => this.requireSession().settings().snapshot(),

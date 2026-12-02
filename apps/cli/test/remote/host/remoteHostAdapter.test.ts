@@ -1,4 +1,6 @@
 import type { ConversationSessionCatalog } from "@answra/agent/composition";
+import type { HostCommandPort, HostModelSettingsPort } from "@answra/remote";
+import { hostCapabilities } from "@answra/remote";
 import type { ConversationModelConfig } from "@answra/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ModelSettings, ModelSettingsSnapshot } from "../../../src/model/ports";
@@ -38,6 +40,32 @@ function createSettings(): ModelSettings {
 
 const hosts: Array<{ dispose(): void }> = [];
 
+/** 测试断言 CLI host 必须暴露模型设置，缺省即回归。 */
+function requireSettings(port: HostCommandPort): HostModelSettingsPort {
+  if (port.settings === undefined) throw new Error("CLI host must expose model settings");
+  return port.settings;
+}
+
+function requireApplyModel(port: HostCommandPort): NonNullable<HostCommandPort["applyModel"]> {
+  if (port.applyModel === undefined) throw new Error("CLI host must apply models");
+  return port.applyModel;
+}
+
+function createModelDeps(models: readonly string[] = ["local-model"]) {
+  const read = vi.fn(async () => "sk-host");
+  const list = vi.fn(async () => models);
+  return {
+    modelCredentials: {
+      read,
+      write: vi.fn(async () => {}),
+      clear: vi.fn(async () => {}),
+    },
+    modelCatalog: { list },
+    read,
+    list,
+  };
+}
+
 afterEach(() => {
   for (const host of hosts) host.dispose();
   hosts.length = 0;
@@ -49,6 +77,7 @@ describe("remote CLI host adapter", () => {
     const host = createRemoteCodingHost({
       workspaceRoot: process.cwd(),
       modelSettings: settings,
+      ...createModelDeps(),
       accessToken: "",
     });
     hosts.push(host);
@@ -57,19 +86,36 @@ describe("remote CLI host adapter", () => {
     expect(created.conversationId).toBe("conversation-1");
     expect((await host.port.snapshot("conversation-1")).conversationId).toBe("conversation-1");
 
-    expect(await host.port.settings().snapshot()).toMatchObject({
+    expect(await requireSettings(host.port).snapshot()).toMatchObject({
       chatModel: "local-model",
       configured: true,
     });
     expect(
-      await host.port.settings().addLocal({
+      await requireSettings(host.port).addLocal({
         baseUrl: "http://127.0.0.1:4321/v1",
         chatModel: "next-model",
       }),
     ).toMatchObject({ chatModel: "next-model", configured: true });
 
-    host.port.applyModel(MODEL);
-    expect(host.port.capabilities()).toEqual(["coding", "model-settings"]);
+    requireApplyModel(host.port)(MODEL);
+    expect(hostCapabilities(host.port)).toEqual(["conversation", "coding", "model-settings"]);
+  });
+
+  it("lists models with the host's own key without exposing it", async () => {
+    const deps = createModelDeps(["remote-a", "remote-b"]);
+    const host = createRemoteCodingHost({
+      workspaceRoot: process.cwd(),
+      modelSettings: createSettings(),
+      ...deps,
+      accessToken: "",
+    });
+    hosts.push(host);
+
+    await expect(host.port.listModels?.()).resolves.toEqual(["remote-a", "remote-b"]);
+    expect(deps.list).toHaveBeenCalledWith({
+      baseUrl: MODEL.chat.baseUrl,
+      apiKey: "sk-host",
+    });
   });
 
   it("lists coding sessions from the injected catalog", async () => {
@@ -82,6 +128,7 @@ describe("remote CLI host adapter", () => {
     const host = createRemoteCodingHost({
       workspaceRoot: process.cwd(),
       modelSettings: createSettings(),
+      ...createModelDeps(),
       accessToken: "",
       catalog,
     });
@@ -101,6 +148,7 @@ describe("remote CLI host adapter", () => {
     const host = createRemoteCodingHost({
       workspaceRoot: process.cwd(),
       modelSettings: createSettings(),
+      ...createModelDeps(),
       accessToken: "",
     });
     hosts.push(host);
@@ -112,6 +160,7 @@ describe("remote CLI host adapter", () => {
     const host = createRemoteCodingHost({
       workspaceRoot: process.cwd(),
       modelSettings: createSettings(),
+      ...createModelDeps(),
       accessToken: "",
     });
     hosts.push(host);

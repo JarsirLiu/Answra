@@ -362,6 +362,7 @@ export async function runInkTui({
   const panelHandlers = createTuiPanelHandlers({
     store,
     controller: () => targetController.controller,
+    isRemoteTarget: () => remoteTarget !== undefined,
     modelSettings: activeModelSettings,
     modelCredentials: activeModelCredentials,
     modelCatalog: activeModelCatalog,

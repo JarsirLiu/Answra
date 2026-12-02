@@ -20,6 +20,7 @@ import {
   type RemoteWelcome,
   remoteBotListSchema,
   remoteFrameListSchema,
+  remoteModelListSchema,
   remoteModelSettingsViewSchema,
   remoteQueueCompletionSchema,
   remoteQueueStartSchema,
@@ -219,6 +220,10 @@ export class RemoteControllerSession {
 
   applyModel(config: RemoteModelConfig): Promise<void> {
     return this.sendCommand({ type: "apply-model", config }, () => undefined);
+  }
+
+  async listModels(): Promise<readonly string[]> {
+    return this.sendCommand({ type: "list-models" }, (value) => remoteModelListSchema.parse(value));
   }
 
   settings(): HostModelSettingsPort {

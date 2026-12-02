@@ -53,7 +53,9 @@ export function ConfigPanel({
     };
   }, [load]);
 
-  const rows = filterConfigRows(query);
+  const rows = filterConfigRows(query, {
+    hideApiKey: state.kind === "ready" && state.data.apiKeyManagedRemotely === true,
+  });
   const selectedRow = rows[Math.min(index, Math.max(0, rows.length - 1))];
 
   useEffect(() => {

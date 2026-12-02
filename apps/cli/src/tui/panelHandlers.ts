@@ -14,6 +14,8 @@ export interface TuiPanelHandlerOptions {
   readonly store: TuiViewStore;
   /** 活动目标的运行控制器；每次面板动作读取一次，不缓存目标。 */
   readonly controller: () => TuiRunController;
+  /** 当前目标是否远程；远程模型的 Key 归 host 管理。 */
+  readonly isRemoteTarget: () => boolean;
   readonly modelSettings: ModelSettings;
   readonly modelCredentials: ModelCredentialStore;
   readonly modelCatalog: ModelCatalog;
@@ -23,6 +25,7 @@ export interface TuiPanelHandlerOptions {
 export function createTuiPanelHandlers({
   store,
   controller,
+  isRemoteTarget,
   modelSettings,
   modelCredentials,
   modelCatalog,
@@ -39,6 +42,7 @@ export function createTuiPanelHandlers({
           ? {}
           : { answerModel: snapshot.local.answerModel }),
         apiKey: apiKey ?? "",
+        ...(isRemoteTarget() ? { apiKeyManagedRemotely: true } : {}),
       };
     },
     saveConfig: async (input) => {
@@ -96,7 +100,7 @@ export function createTuiPanelHandlers({
         return {
           current,
           models: [],
-          error: "尚未配置本地模型，请先打开 /config。",
+          error: "尚未配置模型，请先打开 /config。",
         };
       }
       try {

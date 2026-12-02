@@ -14,6 +14,8 @@ export interface ConfigPanelData {
   readonly answerModel?: string;
   /** 已保存的 API Key；只用于回填表单，不进入共享配置或 transcript。 */
   readonly apiKey: string;
+  /** 远程目标：Key 归 host 管理，面板不显示 Key 行。 */
+  readonly apiKeyManagedRemotely?: boolean;
 }
 
 export interface ConfigFormValues {

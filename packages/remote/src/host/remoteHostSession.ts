@@ -16,6 +16,7 @@ import type { RemoteHostKeyStore } from "../ports/hostKeyStore";
 import type { RemoteLink } from "../ports/remoteLink";
 import type { Unsubscribe } from "../ports/subscription";
 import { RemoteOperationError, remoteError, toRemoteError } from "../protocol/errors";
+import { hostCapabilities } from "./capabilities";
 import type { HostCommandPort } from "./hostPort";
 
 export interface RemoteHostSessionOptions {
@@ -188,7 +189,7 @@ export class RemoteHostSession {
       sessionId: auth.sessionId,
       hostId: this.hostId,
       leaseId: this.leaseId,
-      capabilities: [...this.host.capabilities()],
+      capabilities: [...hostCapabilities(this.host)],
       workspaceRoot: this.workspaceRoot,
       ...(modelSettings === undefined ? {} : { modelSettings }),
     });
@@ -250,17 +251,44 @@ export class RemoteHostSession {
       case "select-bot":
         return this.requireSelectBot()(command.conversationId, command.botId);
       case "apply-model":
-        this.host.applyModel(command.config);
+        this.requireApplyModel()(command.config);
         return undefined;
       case "settings-snapshot":
-        return this.host.settings().snapshot();
+        return this.requireSettings().snapshot();
       case "settings-add-local":
-        return this.host.settings().addLocal(command.input);
+        return this.requireSettings().addLocal(command.input);
       case "settings-switch-chat-model":
-        return this.host.settings().switchChatModel(command.chatModel);
+        return this.requireSettings().switchChatModel(command.chatModel);
       case "settings-clear-local":
-        return this.host.settings().clearLocal();
+        return this.requireSettings().clearLocal();
+      case "list-models":
+        return this.requireListModels()();
     }
+  }
+
+  private requireSettings(): NonNullable<HostCommandPort["settings"]> {
+    if (this.host.settings === undefined) {
+      throw new RemoteOperationError(
+        remoteError("invalid-command", "model settings are unsupported"),
+      );
+    }
+    return this.host.settings;
+  }
+
+  private requireApplyModel(): NonNullable<HostCommandPort["applyModel"]> {
+    if (this.host.applyModel === undefined) {
+      throw new RemoteOperationError(
+        remoteError("invalid-command", "model settings are unsupported"),
+      );
+    }
+    return this.host.applyModel.bind(this.host);
+  }
+
+  private requireListModels(): NonNullable<HostCommandPort["listModels"]> {
+    if (this.host.listModels === undefined) {
+      throw new RemoteOperationError(remoteError("invalid-command", "list-models is unsupported"));
+    }
+    return this.host.listModels.bind(this.host);
   }
 
   private requireListSessions(): NonNullable<HostCommandPort["listSessions"]> {
@@ -287,8 +315,10 @@ export class RemoteHostSession {
   }
 
   private async readModelSettings(): Promise<RemoteModelSettingsView | undefined> {
+    const settings = this.host.settings;
+    if (settings === undefined) return undefined;
     try {
-      return await this.host.settings().snapshot();
+      return await settings.snapshot();
     } catch {
       return undefined;
     }

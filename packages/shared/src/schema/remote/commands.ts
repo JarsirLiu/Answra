@@ -107,6 +107,9 @@ export const remoteCommandSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("settings-clear-local"),
   }),
+  z.strictObject({
+    type: z.literal("list-models"),
+  }),
 ]);
 
 export type RemoteImage = z.infer<typeof remoteImageSchema>;

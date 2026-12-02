@@ -30,6 +30,8 @@ export async function runRemoteHostCommand(
   const remoteHost = createHost({
     workspaceRoot,
     modelSettings: deps.modelSettings,
+    modelCredentials: deps.modelCredentials,
+    modelCatalog: deps.modelCatalog,
     accessToken,
   });
 
@@ -118,7 +120,13 @@ export async function startRemoteHostWithConnectionCode(
   const record = created?.record ?? existing;
   if (record === undefined) throw new Error("无法创建远程连接码。");
   const createHost = deps.createRemoteHost ?? createRemoteCodingHost;
-  const host = createHost({ workspaceRoot, modelSettings: deps.modelSettings, accessToken });
+  const host = createHost({
+    workspaceRoot,
+    modelSettings: deps.modelSettings,
+    modelCredentials: deps.modelCredentials,
+    modelCatalog: deps.modelCatalog,
+    accessToken,
+  });
 
   try {
     const handle = await startRemoteHost({

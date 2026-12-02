@@ -102,6 +102,11 @@ export function ConfigList({
           <Text color={TUI_THEME.error}>{error}</Text>
         </Box>
       )}
+      {data.apiKeyManagedRemotely === true ? (
+        <Box marginTop={1}>
+          <Text dimColor>API Key 由 host 管理，请在 host 机器上运行 /config 配置。</Text>
+        </Box>
+      ) : null}
     </Box>
   );
 }

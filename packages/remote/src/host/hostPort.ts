@@ -4,7 +4,6 @@ import type {
   ConversationSessionPage,
   ConversationSnapshot,
   LiveFrame,
-  RemoteCapability,
   RemoteConversationSelection,
   RemoteLocalModelInput,
   RemoteModelConfig,
@@ -26,9 +25,11 @@ export interface HostModelSettingsPort {
 /**
  * 远程 host 的命令门面：各宿主用本地 Agent 应用适配（CLI CodingApplication、桌面 AgentService）。
  * 端口不持有传输、不接收 accessToken，也不复制 Agent 领域逻辑。
+ * 能力不在这里手写：由 `hostCapabilities(port)` 按实际实现推导。
  */
 export interface HostCommandPort {
-  capabilities(): readonly RemoteCapability[];
+  /** 产品角色：能承接 CLI coding 会话。角色无法从方法签名推导，必须显式声明。 */
+  readonly codingHost?: boolean;
   createConversation(
     conversationId: string,
     selection?: RemoteConversationSelection,
@@ -44,11 +45,14 @@ export interface HostCommandPort {
   ): Promise<{ queueId: string; turnId: string; snapshot: ConversationSnapshot }>;
   waitQueue(conversationId: string, queueId: string): Promise<ConversationQueueCompletion>;
   cancel(conversationId: string, turnId: string): void;
+  /** 用 host 自己的模型 Key 枚举远端可用模型；缺省表示该 host 不提供模型目录。 */
+  listModels?(): Promise<readonly string[]>;
   listBots?(): Promise<BotSummary[]>;
   selectBot?(conversationId: string, botId: string): Promise<void>;
-  /** 把已选模型应用到 host 运行时；模型设置本身走 settings()。 */
-  applyModel(config: RemoteModelConfig): void;
-  settings(): HostModelSettingsPort;
+  /** 把已选模型应用到 host 运行时；缺省表示该 host 不支持模型设置。 */
+  applyModel?(config: RemoteModelConfig): void;
+  /** 模型设置端口；缺省表示该 host 不提供模型设置，不得用抛错 stub 冒充。 */
+  settings?: HostModelSettingsPort;
   onSnapshot(listener: (snapshot: ConversationSnapshot) => void): Unsubscribe;
   /** 可重放的 durable 事实帧；controller 按 `seq` 折叠。 */
   onFrame(listener: (frame: SessionFrame) => void): Unsubscribe;

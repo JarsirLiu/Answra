@@ -1,4 +1,6 @@
 export {
+  isRemoteCapability,
+  REMOTE_CAPABILITIES,
   REMOTE_PROTOCOL_VERSION,
   type RemoteCapability,
   type RemoteRole,
@@ -66,11 +68,13 @@ export {
 export {
   type RemoteBotList,
   type RemoteFrameList,
+  type RemoteModelList,
   type RemoteQueueCompletion,
   type RemoteQueueStart,
   type RemoteSendResult,
   remoteBotListSchema,
   remoteFrameListSchema,
+  remoteModelListSchema,
   remoteQueueCompletionSchema,
   remoteQueueStartSchema,
   remoteSendResultSchema,

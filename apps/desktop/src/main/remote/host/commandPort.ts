@@ -1,14 +1,7 @@
 /** 桌面 AgentService 到远程 HostCommandPort 的适配；只暴露 conversation scope，不承载传输。 */
-import {
-  type HostCommandPort,
-  type HostModelSettingsPort,
-  RemoteOperationError,
-  remoteError,
-} from "@answra/remote";
-import type { RemoteCapability, RemoteSessionListQuery } from "@answra/shared/schema";
+import { type HostCommandPort, RemoteOperationError, remoteError } from "@answra/remote";
+import type { RemoteSessionListQuery } from "@answra/shared/schema";
 import type { DesktopRemoteAgentPort } from "./agentPort";
-
-const CAPABILITIES: readonly RemoteCapability[] = ["conversation", "sessions"];
 
 export function createDesktopRemoteCommandPort(agent: DesktopRemoteAgentPort): HostCommandPort {
   const visibleConversationIds = new Set<string>();
@@ -19,21 +12,7 @@ export function createDesktopRemoteCommandPort(agent: DesktopRemoteAgentPort): H
     }
   };
 
-  const unsupportedModelSettings = (): never => {
-    throw new RemoteOperationError(
-      remoteError("invalid-command", "model settings are unsupported"),
-    );
-  };
-
-  const settings: HostModelSettingsPort = {
-    snapshot: async () => unsupportedModelSettings(),
-    addLocal: async () => unsupportedModelSettings(),
-    switchChatModel: async () => unsupportedModelSettings(),
-    clearLocal: async () => unsupportedModelSettings(),
-  };
-
   return {
-    capabilities: () => CAPABILITIES,
     async createConversation(conversationId, selection) {
       if (selection?.kind === "team") {
         throw new RemoteOperationError(
@@ -92,8 +71,6 @@ export function createDesktopRemoteCommandPort(agent: DesktopRemoteAgentPort): H
       requireVisible(conversationId);
       agent.cancelTurn(conversationId, turnId);
     },
-    applyModel: () => unsupportedModelSettings(),
-    settings: () => settings,
     onSnapshot(listener) {
       return agent.onSnapshot((snapshot) => {
         if (!visibleConversationIds.has(snapshot.conversationId)) return;
