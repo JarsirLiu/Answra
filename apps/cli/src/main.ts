@@ -12,6 +12,7 @@ import {
 } from "@answra/remote-node";
 import { createAgentCodingSessionHost } from "./adapters/agentCodingHost";
 import { withLocalProviderProfiles } from "./adapters/localProviderProfiles";
+import { createCliMcpTools } from "./adapters/mcpTools";
 import { createOpenAiModelCatalog } from "./adapters/openAiModelCatalog";
 import { createProviderModelCredentials } from "./adapters/providerModelCredentials";
 import { createSharedModelStore } from "./adapters/sharedModelStore";
@@ -45,6 +46,10 @@ async function main(): Promise<void> {
     const sessionStore = new SqliteConversationStore(
       join(resolveDefaultConfigDir(), "cli", "sessions"),
     );
+    const mcpTools = createCliMcpTools({
+      environment: process.env,
+      onStatus: (message) => process.stderr.write(`[mcp] ${message}\n`),
+    });
     const promptSecret = createProcessSecretPrompt(process.stdin, process.stdout);
     const endpoints = resolveCliCloudEndpoints(process.env, {
       isPackaged: isPackagedCliRuntime(),
@@ -82,9 +87,18 @@ async function main(): Promise<void> {
           createId: randomUUID,
         },
         createRemoteHost: (options) =>
-          createRemoteCodingHost({ ...options, catalog: sessionStore }),
+          createRemoteCodingHost({
+            ...options,
+            catalog: sessionStore,
+          }),
         openBrowser: openSystemBrowser,
-        createSessionHost: ({ onSessionFrame, onLiveFrame, onSnapshot, workspaceRoot }) =>
+        createSessionHost: ({
+          onSessionFrame,
+          onLiveFrame,
+          onSnapshot,
+          workspaceRoot,
+          mcpTools: mcpEntries,
+        }) =>
           createAgentCodingSessionHost(
             startCodingHost({
               onSessionFrame,
@@ -96,13 +110,16 @@ async function main(): Promise<void> {
               sessionItems: sessionStore.items,
               globalInstructionFile: resolveCliInstructionFile(),
               skillRoots: resolveCliSkillRoots(workspaceRoot),
+              ...(mcpEntries === undefined ? {} : { mcpTools: mcpEntries }),
             }),
           ),
+        loadMcpTools: (workspaceRoot) => mcpTools.load(workspaceRoot),
         createConversationId: randomUUID,
         runTui: createInkTuiRunner(),
         onInterrupt: (handler) => onProcessInterrupt(handler),
       });
     } finally {
+      await mcpTools.dispose();
       await sessionStore.close();
     }
   } catch (error) {

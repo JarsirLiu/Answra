@@ -241,12 +241,15 @@ describe("web tools", () => {
     const ids = registry.list().map(({ id }) => id);
     expect(ids).toContain("web.search");
     expect(ids).toContain("web.fetch");
-    const authorized = registry.authorize([], {
-      signal: new AbortController().signal,
-      workspaceRoot: null,
-      runId: "run-1",
-      sessionId: "session-1",
-    });
+    const authorized = registry.authorize(
+      { tools: [] },
+      {
+        signal: new AbortController().signal,
+        workspaceRoot: null,
+        runId: "run-1",
+        sessionId: "session-1",
+      },
+    );
     expect(Object.keys(authorized)).toEqual([]);
     expect(WEB_FETCH_TOOL_NAME).toBe("WebFetch");
     expect(WEB_SEARCH_TOOL_NAME).toBe("WebSearch");

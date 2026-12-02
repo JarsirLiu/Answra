@@ -7,8 +7,8 @@
  * 2. forbidCycles —— workspace 依赖图必须无环。
  * 3. rendererIsolation —— electron / node: 模块仅允许在
  *    apps/desktop 的 src/main、src/preload、构建脚本 scripts、
- *    apps/agent（平台无关的 Agent 运行时，在 utility process 里跑）
- *    与 Node-only 的 packages/config、packages/credentials 中使用；
+ *    apps/agent（平台无关的 Agent 运行时，在 utility process 里跑）、
+ *    apps/cli 与 Node-only 的 packages/config、packages/credentials、packages/mcp 中使用；
  *    渲染层（packages/ui、desktop renderer）必须通过 DesktopBridge。
  * 4. forbidLocalListeners —— src 里不得 createServer/listen（测试除外）：
  *    进程间通信只用 IPC / 管道 / utilityProcess。
@@ -250,6 +250,8 @@ function checkImports(pkg) {
           normalized.startsWith("apps/cli/scripts/") ||
           // Node 宿主的远程适配只允许在 remote-node 内使用 Node 模块与原生依赖。
           normalized.startsWith("packages/remote-node/src/") ||
+          // MCP 协议库是 Node-only：stdio 传输必须使用 child_process，HTTP 传输使用全局 fetch。
+          normalized.startsWith("packages/mcp/src/") ||
           // 共享客户端配置是 Node-only 库，只允许 desktop main 与 CLI 消费；
           // renderer/preload 仍禁止 node 内置。
           normalized.startsWith("packages/config/src/") ||

@@ -1,5 +1,6 @@
 /** `answra code` 应用用例：配置、输入、宿主、会话与呈现的接线，不含协议实现。 */
 
+import type { AnyToolEntry } from "@answra/agent/composition";
 import {
   AI_SERVICE_BASE_URL,
   CLI_API_KEY,
@@ -27,6 +28,7 @@ type CodeOptions = Extract<CliOptions, { kind: "code" }>;
 
 export async function runCodeCommand(options: CodeOptions, deps: CliDependencies): Promise<number> {
   const workspaceRoot = await resolveWorkspaceRoot(options.cwd ?? deps.cwd);
+  const mcpTools = await deps.loadMcpTools?.(workspaceRoot);
   const explicitAccessToken = (options.apiKey ?? deps.env[CLI_API_KEY] ?? "").trim();
   const interactive = options.prompt === undefined && deps.input.isTTY;
   const text = (await resolvePrompt(options.prompt, deps)).trim();
@@ -34,12 +36,19 @@ export async function runCodeCommand(options: CodeOptions, deps: CliDependencies
     if (text.length === 0) throw new CliUsageError("没有可发送的输入。");
     const model = await deps.modelSettings.resolve(modelOverrides(options, deps));
     const accessToken = await resolveAccessToken(explicitAccessToken, deps);
-    return runOnce(text, workspaceRoot, model, accessToken, deps);
+    return runOnce(text, workspaceRoot, model, accessToken, mcpTools, deps);
   }
   const model = await resolveInteractiveModel(options, deps);
   const accessToken =
     model === undefined ? explicitAccessToken : await resolveAccessToken(explicitAccessToken, deps);
-  return runInteractive(workspaceRoot, model, accessToken, options.altScreen !== false, deps);
+  return runInteractive(
+    workspaceRoot,
+    model,
+    accessToken,
+    options.altScreen !== false,
+    mcpTools,
+    deps,
+  );
 }
 
 async function resolveInteractiveModel(
@@ -73,6 +82,7 @@ async function runOnce(
   workspaceRoot: string,
   model: ConversationModelConfig,
   accessToken: string,
+  mcpTools: readonly AnyToolEntry[] | undefined,
   deps: CliDependencies,
 ): Promise<number> {
   const presenter = createStreamPresenter(deps.output);
@@ -80,6 +90,7 @@ async function runOnce(
     onSessionFrame: (frame) => presenter.presentFrame(frame),
     onLiveFrame: (frame) => presenter.presentLive(frame),
     workspaceRoot,
+    ...(mcpTools === undefined ? {} : { mcpTools }),
   });
   const session = new CodingSession({
     host,
@@ -112,6 +123,7 @@ async function runInteractive(
   initialModel: ConversationModelConfig | undefined,
   accessToken: string,
   altScreen: boolean,
+  mcpTools: readonly AnyToolEntry[] | undefined,
   deps: CliDependencies,
 ): Promise<number> {
   let session: CodingSession | undefined;
@@ -129,6 +141,7 @@ async function runInteractive(
       onLiveFrame: (frame) => store.applyLiveFrame(frame),
       onSnapshot: (snapshot) => store.applySnapshot(snapshot),
       workspaceRoot,
+      ...(mcpTools === undefined ? {} : { mcpTools }),
     });
     return host;
   };

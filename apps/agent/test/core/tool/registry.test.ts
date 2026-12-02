@@ -51,10 +51,10 @@ describe("tool registry", () => {
     registry.register(testTool("test.one", "One"));
     registry.register(testTool("test.two", "Two"));
 
-    expect(Object.keys(registry.authorize([toolId("test.two")], sessionContext()))).toEqual([
-      "Two",
-    ]);
-    expect(() => registry.authorize([toolId("test.missing")], sessionContext())).toThrow(
+    expect(
+      Object.keys(registry.authorize({ tools: [toolId("test.two")] }, sessionContext())),
+    ).toEqual(["Two"]);
+    expect(() => registry.authorize({ tools: [toolId("test.missing")] }, sessionContext())).toThrow(
       "工具未注册：test.missing",
     );
   });
@@ -74,7 +74,8 @@ describe("tool registry", () => {
       }),
     );
 
-    const execute = registry.authorize([toolId("test.fail")], sessionContext()).Fail?.execute;
+    const execute = registry.authorize({ tools: [toolId("test.fail")] }, sessionContext()).Fail
+      ?.execute;
     if (!execute) throw new Error("test tool must be executable");
 
     await expect(execute({}, { toolCallId: "call-1", messages: [] })).resolves.toBe(
@@ -96,8 +97,8 @@ describe("tool registry", () => {
     );
     registry.register(testTool("test.plain", "Plain"));
 
-    const exposed = registry.authorize([toolId("test.expose")], sessionContext()).Expose;
-    const plain = registry.authorize([toolId("test.plain")], sessionContext()).Plain;
+    const exposed = registry.authorize({ tools: [toolId("test.expose")] }, sessionContext()).Expose;
+    const plain = registry.authorize({ tools: [toolId("test.plain")] }, sessionContext()).Plain;
     if (!exposed?.execute || !exposed.toModelOutput || !plain?.execute || !plain.toModelOutput) {
       throw new Error("test tools must be executable");
     }
@@ -123,8 +124,22 @@ describe("tool registry", () => {
     registry.register(testTool("test.two", "Same"));
 
     expect(() =>
-      registry.authorize([toolId("test.one"), toolId("test.two")], sessionContext()),
+      registry.authorize({ tools: [toolId("test.one"), toolId("test.two")] }, sessionContext()),
     ).toThrow("工具名重复：Same");
+  });
+
+  it("allows an empty group only when the caller declares it optional", () => {
+    const registry = new ToolRegistry();
+
+    expect(() => registry.authorize({ tools: [toolId("test:*")] }, sessionContext())).toThrow(
+      "工具组为空：test:*",
+    );
+    expect(
+      registry.authorize(
+        { tools: [toolId("test:*")], optionalGroups: [toolId("test:*")] },
+        sessionContext(),
+      ),
+    ).toEqual({});
   });
 
   it("passes the session worker path and combines it with the SDK abort signal", async () => {
@@ -137,12 +152,16 @@ describe("tool registry", () => {
         handler: async (_input, context) => context.workerPaths?.grep ?? "none",
       }),
     );
-    const execute = registry.authorize([toolId("test.worker")], sessionContext()).Worker?.execute;
+    const execute = registry.authorize({ tools: [toolId("test.worker")] }, sessionContext()).Worker
+      ?.execute;
     if (!execute) throw new Error("test tool must be executable");
-    const overridden = registry.authorize([toolId("test.worker")], {
-      ...sessionContext(),
-      workerPaths: { grep: "session-worker" },
-    }).Worker?.execute;
+    const overridden = registry.authorize(
+      { tools: [toolId("test.worker")] },
+      {
+        ...sessionContext(),
+        workerPaths: { grep: "session-worker" },
+      },
+    ).Worker?.execute;
     if (!overridden) throw new Error("test tool must be executable");
 
     await expect(execute({}, { toolCallId: "call-1", messages: [] })).resolves.toBe(

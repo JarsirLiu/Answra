@@ -1,11 +1,14 @@
 /** Coding Bot 的提示词与工具授权；不复用桌面对话 profile。 */
 
 import { type ToolId, toolId } from "../../core/tool";
+import { MCP_TOOL_GROUP_ID } from "../../core/tool/ids";
 
 export interface CodingPolicy {
   systemPrompt: string;
   includeHistory: boolean;
   tools: readonly ToolId[];
+  /** 运行期才发现的组；为空不算授权配置错误。 */
+  optionalGroups?: readonly ToolId[];
 }
 
 const CODING_SYSTEM_PROMPT = [
@@ -26,5 +29,7 @@ export const CODING_POLICY = {
     toolId("workspace.run-command"),
     toolId("web.search"),
     toolId("web.fetch"),
+    MCP_TOOL_GROUP_ID,
   ],
+  optionalGroups: [MCP_TOOL_GROUP_ID],
 } as const satisfies CodingPolicy;

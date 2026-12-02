@@ -50,7 +50,7 @@ describe("builtin workspace tools", () => {
 
   it("exposes only authorized builtin tools with their registered model names", () => {
     const registry = createBuiltinToolRegistry();
-    const tools = registry.authorize([toolId("workspace.read")], sessionContext(null));
+    const tools = registry.authorize({ tools: [toolId("workspace.read")] }, sessionContext(null));
 
     expect(registry.list().map(({ id, metadata }) => [id, metadata.name])).toEqual([
       ["workspace.read", READ_TOOL_NAME],
@@ -284,12 +284,14 @@ describe("builtin workspace tools", () => {
   it("exposes structured builtin outputs while keeping the model text unchanged", () => {
     const registry = createBuiltinToolRegistry();
     const tools = registry.authorize(
-      [
-        toolId("workspace.read"),
-        toolId("workspace.grep"),
-        toolId("workspace.edit"),
-        toolId("workspace.run-command"),
-      ],
+      {
+        tools: [
+          toolId("workspace.read"),
+          toolId("workspace.grep"),
+          toolId("workspace.edit"),
+          toolId("workspace.run-command"),
+        ],
+      },
       sessionContext(null),
     );
 

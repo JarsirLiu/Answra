@@ -47,6 +47,8 @@ OpenCode 仓库内**没有 Bing provider**，也没有 HTML 抓取兜底；它�
 
 因此本仓库**不引入 MCP SDK、不做工具发现、不发 `initialize` 握手、不维护 session、不把外部 server 注册进 Agent 工具注册表**。工具名和参数写死在 provider 里；HTTP、超时、字节上限沿用 WebFetch 已有的注入。若某端点将来要求 `initialize`/session（TinyFish 的 keyed 模式就是这样，keyless 目前不需要），该 provider 会失败并自动被下一家接管。
 
+> 2026-12-02 补充：仓库后来新增了独立的 MCP 客户端切片（[Note](./2026-12-02-mcp-client.md)）。本条只约束 WebSearch provider 自身不依赖 MCP 客户端；WebSearch 仍然直接 POST `tools/call`，不经过 `ToolRegistry` 的 MCP 目录。
+
 ### 3. 不再抓 Bing，全失败就显式失败
 
 `executeWebSearch` 依次尝试 provider：HTTP 非 2xx、JSON-RPC `error`、响应无法解析或无可用结果块时静默换下一家；用户取消时立即收口；全部失败则返回 `handler-failed`「所有搜索服务均不可用，请稍后重试」。

@@ -56,13 +56,16 @@ export function createInterviewAgent(
             : config.openingPrompt;
         if (openingPrompt) messages.push({ role: "user", content: openingPrompt });
       }
-      const toolSet = tools.authorize(config.tools, {
-        signal,
-        workspaceRoot: input.workspaceRoot,
-        runId: input.runId,
-        sessionId: input.conversationId,
-        ...(emitter ? { onToolOutput: emitter.toolOutput } : {}),
-      });
+      const toolSet = tools.authorize(
+        { tools: config.tools },
+        {
+          signal,
+          workspaceRoot: input.workspaceRoot,
+          runId: input.runId,
+          sessionId: input.conversationId,
+          ...(emitter ? { onToolOutput: emitter.toolOutput } : {}),
+        },
+      );
       return {
         system: [
           config.systemPrompt,

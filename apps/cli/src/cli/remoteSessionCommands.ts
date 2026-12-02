@@ -24,6 +24,7 @@ export async function runRemoteHostCommand(
 ): Promise<void> {
   const runtime = requireRemoteRuntime(deps);
   const workspaceRoot = await resolveWorkspaceRoot(options.cwd ?? deps.cwd);
+  const mcpTools = await deps.loadMcpTools?.(workspaceRoot);
   const record = await selectHostKey(remote, options.keyId, now);
   const accessToken = await resolveModelAccessToken(deps.env[CLI_API_KEY], deps.modelCredentials);
   const createHost = deps.createRemoteHost ?? createRemoteCodingHost;
@@ -33,6 +34,7 @@ export async function runRemoteHostCommand(
     modelCredentials: deps.modelCredentials,
     modelCatalog: deps.modelCatalog,
     accessToken,
+    ...(mcpTools === undefined ? {} : { mcpTools }),
   });
 
   let handle: RemoteHostHandle;
@@ -119,6 +121,7 @@ export async function startRemoteHostWithConnectionCode(
       : undefined;
   const record = created?.record ?? existing;
   if (record === undefined) throw new Error("无法创建远程连接码。");
+  const mcpTools = await deps.loadMcpTools?.(workspaceRoot);
   const createHost = deps.createRemoteHost ?? createRemoteCodingHost;
   const host = createHost({
     workspaceRoot,
@@ -126,6 +129,7 @@ export async function startRemoteHostWithConnectionCode(
     modelCredentials: deps.modelCredentials,
     modelCatalog: deps.modelCatalog,
     accessToken,
+    ...(mcpTools === undefined ? {} : { mcpTools }),
   });
 
   try {

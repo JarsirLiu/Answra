@@ -72,13 +72,21 @@ export function createAgentDefinition({
       const toolSet =
         authorizedToolIds.length === 0
           ? undefined
-          : tools.authorize(authorizedToolIds, {
-              signal,
-              workspaceRoot: input.workspaceRoot,
-              runId: input.runId,
-              sessionId: input.conversationId,
-              ...(emitter ? { onToolOutput: emitter.toolOutput } : {}),
-            });
+          : tools.authorize(
+              {
+                tools: authorizedToolIds,
+                ...(input.policy.optionalGroups === undefined
+                  ? {}
+                  : { optionalGroups: input.policy.optionalGroups }),
+              },
+              {
+                signal,
+                workspaceRoot: input.workspaceRoot,
+                runId: input.runId,
+                sessionId: input.conversationId,
+                ...(emitter ? { onToolOutput: emitter.toolOutput } : {}),
+              },
+            );
       const skillIndex = skills ? renderSkillIndex(skills.list()) : "";
       const system = toolSet
         ? [

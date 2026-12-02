@@ -7,7 +7,7 @@ import { createInstructionLoader } from "../core/instruction";
 import { SessionFrameBus } from "../core/session/sessionFrameBus";
 import { createLazySkillCatalog } from "../core/skill/catalog";
 import type { SkillInfo, SkillRoots } from "../core/skill/contracts";
-import { createBuiltinToolRegistry } from "../core/tool";
+import { type AnyToolEntry, createBuiltinToolRegistry } from "../core/tool";
 import type { ConversationSessionCatalog } from "../core/transcript/catalog";
 import type { SessionItemStore } from "../core/transcript/itemStore";
 import { MemoryConversationStore } from "../core/transcript/memoryStore";
@@ -37,6 +37,11 @@ export interface CodingHostOptions {
    * 不提供任何默认目录——不回退到猜测路径。
    */
   skillRoots?: SkillRoots;
+  /**
+   * 宿主已发现并连接的 MCP 工具条目；生命周期由宿主目录持有，
+   * `startCodingHost` 只注册，不关闭连接。
+   */
+  mcpTools?: readonly AnyToolEntry[];
 }
 
 export interface CodingHost {
@@ -72,6 +77,7 @@ export function startCodingHost({
   globalInstructionFile = null,
   grepWorkerPath,
   skillRoots,
+  mcpTools = [],
 }: CodingHostOptions): CodingHost {
   const agentRuntime = new AgentRuntime({ tokenProvider });
   const instructions = createInstructionLoader({
@@ -84,6 +90,7 @@ export function startCodingHost({
     ...(grepWorkerPath ? { workerPaths: { grep: grepWorkerPath } } : {}),
     ...(skills ? { skills } : {}),
   });
+  for (const entry of mcpTools) tools.register(entry);
   const bot = createCodingBot({
     agentRuntime,
     store,

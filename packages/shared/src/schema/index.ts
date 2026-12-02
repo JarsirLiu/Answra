@@ -32,6 +32,7 @@ export {
   agentLiveOnlyEventSchema,
   agentStreamEventSchema,
 } from "./events";
+export * from "./mcp";
 export * from "./remote";
 export * from "./session";
 export {

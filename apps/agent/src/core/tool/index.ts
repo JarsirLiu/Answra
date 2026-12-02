@@ -32,4 +32,11 @@ export {
 } from "./contracts";
 export { executeToolCall } from "./executor/executeToolCall";
 export { ToolExecutionError } from "./executor/result";
-export { ToolRegistry, type ToolSessionContext } from "./registry";
+export {
+  createMcpToolCatalog,
+  type McpCatalogClient,
+  type McpServerSummary,
+  type McpToolCatalog,
+  type McpToolCatalogOptions,
+} from "./mcp";
+export { type ToolAuthorization, ToolRegistry, type ToolSessionContext } from "./registry";

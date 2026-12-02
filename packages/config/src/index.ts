@@ -13,11 +13,8 @@ export {
   defaultClientConfig,
   type LocalModelConfig,
 } from "./contracts";
-export {
-  type LocalModelPatch,
-  mergeLocalModel,
-  normalizeLocalModel,
-} from "./localModel";
+export { type LocalModelPatch, mergeLocalModel, normalizeLocalModel } from "./localModel";
+export { projectMcpConfigPath, readMcpConfig } from "./mcpStore";
 export {
   activateLocalModel,
   dedupeByIdentity,
@@ -26,8 +23,11 @@ export {
 } from "./modelPresets";
 export {
   type DefaultConfigDirOptions,
+  MCP_CONFIG_FILE,
+  MCP_PROJECT_DIR,
   resolveDefaultConfigDir,
   resolveDefaultConfigPath,
+  resolveDefaultMcpConfigPath,
   sharedConfigPath,
 } from "./paths";
 export { readProviderOptions } from "./providerOptions";

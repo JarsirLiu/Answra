@@ -1,10 +1,13 @@
 /** 通用聊天 profile 的类型与静态注册表；不接受 renderer 动态注入策略。 */
 import { type ToolId, toolId } from "../../core/tool";
+import { MCP_TOOL_GROUP_ID } from "../../core/tool/ids";
 
 export interface ChatProfile {
   systemPrompt: string;
   includeHistory: boolean;
   tools: readonly ToolId[];
+  /** 运行期才发现的组；为空不算授权配置错误。 */
+  optionalGroups?: readonly ToolId[];
 }
 
 export const CHAT_PROFILES = {
@@ -20,7 +23,9 @@ export const CHAT_PROFILES = {
       toolId("workspace.grep"),
       toolId("workspace.edit"),
       toolId("workspace.run-command"),
+      MCP_TOOL_GROUP_ID,
     ],
+    optionalGroups: [MCP_TOOL_GROUP_ID],
   },
 } as const satisfies Record<string, ChatProfile>;
 
@@ -32,6 +37,7 @@ export const BROWSER_CHAT_PROFILE: ChatProfile = {
   systemPrompt: CHAT_PROFILES["general-chat"].systemPrompt,
   includeHistory: true,
   tools: [...CHAT_PROFILES["general-chat"].tools, toolId("browser.js")],
+  optionalGroups: CHAT_PROFILES["general-chat"].optionalGroups,
 };
 
 export type ChatProfileId = keyof typeof CHAT_PROFILES;

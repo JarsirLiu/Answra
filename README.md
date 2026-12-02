@@ -111,8 +111,9 @@ packages/shared        跨进程契约：IPC 频道常量 + ChannelMap 类型、
   src/schema/status.ts Agent run/step 状态词汇与快照
   src/schema/connection.ts Agent 连接状态词汇与稳定失败码（桌面/CLI 共用）
   src/schema/session.ts 会话历史 scope、摘要、分页页对象与查询类型（桌面/CLI 共用）
-packages/config        Node-only 共享客户端配置：非 secret 本地模型地址/模型 ID、原子读写与迁移
+packages/config        Node-only 共享客户端配置：非 secret 本地模型地址/模型 ID、原子读写与迁移；MCP 独立文件（全局 + 项目级）
 packages/credentials   Node-only 共享 OS 凭据：本地模型 API Key 的 keychain 读写，fail-closed
+packages/mcp           Node-only 宿主无关的 MCP 协议库：JSON-RPC、stdio / Streamable HTTP 传输与 client 生命周期
 packages/tts           Node-only 宿主无关的 TTS 合成核心：协议适配器、Markdown 净化、切句策略与错误归一；不持凭证、不播放
 packages/remote        平台无关远程连接核心：帧/信令 schema、host/controller 会话、访问密钥、稳定错误码与 fake ports
 packages/task-center  平台无关任务产品模块：任务生命周期、摘要/检查记录与存储/执行端口；不依赖 Agent 或宿主

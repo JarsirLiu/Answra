@@ -13,6 +13,13 @@ export interface ToolSessionContext {
   readonly onToolOutput?: (toolCallId: string, delta: string) => void;
 }
 
+/** 工具授权选择：显式区分“必须存在”的工具与“允许为空”的组。 */
+export interface ToolAuthorization {
+  readonly tools: readonly ToolId[];
+  /** 允许展开为空的组（如运行期才发现的 MCP server）；未声明的组为空仍视为配置错误。 */
+  readonly optionalGroups?: readonly ToolId[];
+}
+
 export interface ToolRegistryOptions {
   readonly workerPaths?: ToolWorkerPaths;
 }
@@ -47,13 +54,32 @@ export class ToolRegistry {
     await Promise.all(entries.map((entry) => entry.dispose?.()));
   }
 
-  authorize(ids: readonly ToolId[], context: ToolSessionContext): ToolSet {
+  authorize(
+    { tools: ids, optionalGroups }: ToolAuthorization,
+    context: ToolSessionContext,
+  ): ToolSet {
     const tools: ToolSet = {};
     const workerPaths = context.workerPaths ?? this.workerPaths;
-    for (const id of ids) {
-      const entry = this.require(id);
+    const optional = new Set<ToolId>(optionalGroups ?? []);
+    const added = new Set<ToolId>();
+    const add = (entry: AnyToolEntry) => {
+      if (added.has(entry.id)) return;
       if (tools[entry.metadata.name]) throw new Error(`工具名重复：${entry.metadata.name}`);
+      added.add(entry.id);
       tools[entry.metadata.name] = createModelTool(entry, context, workerPaths);
+    };
+
+    for (const id of ids) {
+      if (id.endsWith(":*")) {
+        const prefix = id.slice(0, -1);
+        const matches = this.list().filter((entry) => entry.id.startsWith(prefix));
+        if (matches.length === 0 && !optional.has(id)) {
+          throw new Error(`工具组为空：${id}`);
+        }
+        for (const entry of matches) add(entry);
+        continue;
+      }
+      add(this.require(id));
     }
     return tools;
   }

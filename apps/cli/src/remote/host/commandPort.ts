@@ -1,7 +1,7 @@
 /** 把 CLI coding host 的 CodingApplication 映射为远程 HostCommandPort。 */
 
 import type { ConversationSessionCatalog } from "@answra/agent/composition";
-import { startCodingHost } from "@answra/agent/composition";
+import { type AnyToolEntry, startCodingHost } from "@answra/agent/composition";
 import type { ModelCredentialStore } from "@answra/credentials";
 import {
   type HostCommandPort,
@@ -32,6 +32,8 @@ export interface RemoteCodingHostOptions {
   accessToken: string;
   /** 会话历史目录；缺省表示该 host 不提供 `/sessions`。 */
   catalog?: ConversationSessionCatalog;
+  /** 宿主已连接的 MCP 工具条目；生命周期由调用方持有。 */
+  mcpTools?: readonly AnyToolEntry[];
 }
 
 export interface RemoteCodingHost {
@@ -46,6 +48,7 @@ export function createRemoteCodingHost({
   modelCatalog,
   accessToken,
   catalog,
+  mcpTools,
 }: RemoteCodingHostOptions): RemoteCodingHost {
   const snapshotListeners = new Set<(snapshot: ConversationSnapshot) => void>();
   const frameListeners = new Set<(frame: SessionFrame) => void>();
@@ -64,6 +67,7 @@ export function createRemoteCodingHost({
     workspaceRoot,
     globalInstructionFile: resolveCliInstructionFile(),
     skillRoots: resolveCliSkillRoots(workspaceRoot),
+    ...(mcpTools === undefined ? {} : { mcpTools }),
   });
 
   const settings = createHostModelSettings(modelSettings);

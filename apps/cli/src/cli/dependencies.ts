@@ -1,4 +1,5 @@
 /** CLI 应用层依赖端口；main.ts 注入真实实现，测试注入 fake。 */
+import type { AnyToolEntry } from "@answra/agent/composition";
 import type { ModelCredentialStore } from "@answra/credentials";
 import type { RemoteCredentialStore, RemoteHostKeyStore } from "@answra/remote";
 import type { RemoteRuntimeDependencies } from "@answra/remote-node";
@@ -19,6 +20,8 @@ export interface SessionHostOptions {
   onLiveFrame: (frame: LiveFrame) => void;
   onSnapshot?: (snapshot: ConversationSnapshot) => void;
   workspaceRoot: string;
+  /** 宿主按工作区解析好的 MCP 工具条目；缺省表示该宿主没有 MCP。 */
+  mcpTools?: readonly AnyToolEntry[];
 }
 
 export interface RemoteKeyDependencies {
@@ -35,6 +38,8 @@ export interface CliDependencies {
   modelCredentials: ModelCredentialStore;
   modelCatalog: ModelCatalog;
   createSessionHost(options: SessionHostOptions): CodingSessionHost;
+  /** 按工作区加载 MCP 工具（同一进程内复用连接）；缺省表示该宿主不支持 MCP。 */
+  loadMcpTools?(workspaceRoot: string): Promise<readonly AnyToolEntry[]>;
   createConversationId(): string;
   onInterrupt(handler: () => void): () => void;
   runTui: TuiRunner;

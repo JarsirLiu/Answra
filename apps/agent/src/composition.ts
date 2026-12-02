@@ -97,3 +97,4 @@ export type {
   ConversationSessionSeed,
   ConversationStore,
 } from "./core/transcript/store";
+export { discoverProjectDirectories, findProjectRoot } from "./core/workspace/projectRoot";
