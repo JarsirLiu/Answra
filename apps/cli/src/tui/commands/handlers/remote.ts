@@ -4,15 +4,17 @@ import type { TuiNotification } from "../../notices/notification";
 import type {
   RemoteHostHandle,
   RemoteHostInfo,
-  TuiCommandDeps,
+  TuiCommandBase,
+  TuiHostDeps,
   TuiRemoteConnectInput,
+  TuiRemoteDeps,
 } from "../ports";
 
 const REMOTE_NOTICE_KEY = "remote";
 const REMOTE_NOTICE_TIMEOUT_MS = 30_000;
 const TARGET_NOTICE_KEY = "remote-target";
 
-export async function handleRemote(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleRemote(args: readonly string[], deps: TuiHostDeps): Promise<void> {
   if (args.length > 0) {
     notify(deps, "/remote 不接受参数。", "warning");
     return;
@@ -49,7 +51,7 @@ export async function handleRemote(args: readonly string[], deps: TuiCommandDeps
   deps.store.notify(remoteNotice(remote));
 }
 
-export async function handleConnect(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleConnect(args: readonly string[], deps: TuiRemoteDeps): Promise<void> {
   if (deps.connectRemote === undefined) {
     notify(deps, "当前环境未配置远程连接。", "warning");
     return;
@@ -69,7 +71,7 @@ export async function handleConnect(args: readonly string[], deps: TuiCommandDep
 
 export async function handleDisconnect(
   args: readonly string[],
-  deps: TuiCommandDeps,
+  deps: TuiRemoteDeps,
 ): Promise<void> {
   if (args.length > 0) {
     notify(deps, "/disconnect 不接受参数。", "warning");
@@ -118,6 +120,6 @@ function remoteNotice(remote: RemoteHostInfo): TuiNotification {
   };
 }
 
-function notify(deps: TuiCommandDeps, text: string, tone: "info" | "success" | "warning"): void {
+function notify(deps: TuiCommandBase, text: string, tone: "info" | "success" | "warning"): void {
   deps.store.notify({ key: REMOTE_NOTICE_KEY, text, tone });
 }

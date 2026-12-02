@@ -1,6 +1,7 @@
 /** 本机执行目标：复用宿主已注入的会话工厂，保持既有行为不变。 */
 import type { ModelCredentialStore } from "@answra/credentials";
 import type { SessionFrame } from "@answra/shared";
+import { REMOTE_CAPABILITIES } from "@answra/shared/schema";
 import type { ModelCatalog } from "../../model/catalog";
 import type { ModelSettings } from "../../model/ports";
 import type { CodingSession } from "../../session/codingSession";
@@ -49,6 +50,8 @@ export function createLocalTarget({
   return {
     kind: "local",
     info: { label: "本机", workspaceRoot },
+    // 本机 coding host 实现全部本地能力；能力集与远程目标同形，分派层不需要分支。
+    capabilities: new Set(REMOTE_CAPABILITIES),
     modelSettings,
     modelCredentials,
     modelCatalog,

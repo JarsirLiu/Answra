@@ -1,9 +1,9 @@
 /** 账号类命令：login/logout/status；只执行，不判断运行状态。 */
-import type { TuiCommandDeps } from "../ports";
+import type { TuiAccountDeps } from "../ports";
 
 const ACCOUNT_NOTICE_KEY = "account";
 
-export async function handleLogin(_args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleLogin(_args: readonly string[], deps: TuiAccountDeps): Promise<void> {
   if (deps.remoteAuth === undefined) {
     notify(deps, "当前环境未配置账号登录。", "warning");
     return;
@@ -11,7 +11,7 @@ export async function handleLogin(_args: readonly string[], deps: TuiCommandDeps
   await deps.login();
 }
 
-export async function handleLogout(_args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleLogout(_args: readonly string[], deps: TuiAccountDeps): Promise<void> {
   if (deps.remoteAuth === undefined) {
     notify(deps, "当前环境未配置账号登录。", "warning");
     return;
@@ -21,7 +21,7 @@ export async function handleLogout(_args: readonly string[], deps: TuiCommandDep
   notify(deps, "已退出登录。", "success");
 }
 
-export async function handleStatus(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleStatus(args: readonly string[], deps: TuiAccountDeps): Promise<void> {
   if (args.length > 0) {
     notify(deps, "/status 不接受参数。", "warning");
     return;
@@ -35,6 +35,6 @@ export async function handleStatus(args: readonly string[], deps: TuiCommandDeps
   deps.openPanel("status");
 }
 
-function notify(deps: TuiCommandDeps, text: string, tone: "info" | "success" | "warning"): void {
+function notify(deps: TuiAccountDeps, text: string, tone: "info" | "success" | "warning"): void {
   deps.store.notify({ key: ACCOUNT_NOTICE_KEY, text, tone });
 }

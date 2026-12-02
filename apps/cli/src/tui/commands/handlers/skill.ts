@@ -1,9 +1,9 @@
 /** skill 类命令：只打开只读目录面板，不加载或执行 skill。 */
-import type { TuiCommandDeps } from "../ports";
+import type { TuiSkillDeps } from "../ports";
 
 const SKILL_NOTICE_KEY = "skills";
 
-export function handleSkills(args: readonly string[], deps: TuiCommandDeps): void {
+export function handleSkills(args: readonly string[], deps: TuiSkillDeps): void {
   if (args.length > 0) {
     deps.store.notify({
       key: SKILL_NOTICE_KEY,

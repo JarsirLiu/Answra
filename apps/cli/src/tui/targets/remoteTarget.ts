@@ -126,6 +126,8 @@ export async function connectRemoteTarget({
     const target: TuiTarget = {
       kind: "remote",
       info,
+      // 只认 host 显式声明过的能力；未知或缺失一律保持关闭。
+      capabilities: new Set(welcome.capabilities),
       modelSettings,
       modelCredentials: REMOTE_MODEL_CREDENTIALS,
       modelCatalog,

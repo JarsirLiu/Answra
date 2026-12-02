@@ -48,6 +48,20 @@ describe("host capabilities", () => {
     expect(
       hostCapabilities({ ...port, listBots: fake.listBots, selectBot: fake.selectBot }),
     ).toEqual(["conversation", "multi-bot"]);
+    expect(hostCapabilities({ ...port, deleteSession: async () => {} })).toEqual([
+      "conversation",
+      "session-delete",
+    ]);
+    expect(
+      hostCapabilities({
+        ...port,
+        compactConversation: () => Promise.reject(new Error("unused")),
+      }),
+    ).toEqual(["conversation", "compaction"]);
+    expect(hostCapabilities({ ...port, listSkills: async () => [] })).toEqual([
+      "conversation",
+      "skills",
+    ]);
   });
 
   it("requires both bot methods before declaring multi-bot", () => {

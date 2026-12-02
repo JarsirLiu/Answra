@@ -110,7 +110,8 @@ export type TuiCommandAvailability = "any" | "local" | "remote";
 | --- | --- | --- |
 | `/connect` | `local` | — |
 | `/disconnect` | `remote` | — |
-| `/remote`、`/help`、`/exit`、`/login`、`/status` | `any` | — |
+| `/remote`、`/login`、`/logout`、`/status` | `local` | — |
+| `/help`、`/exit` | `any` | — |
 | `/sessions`、`/resume` | `any` | `sessions` |
 | `/delete` | `any` | `session-delete` |
 | `/compact` | `any` | `compaction` |
@@ -118,7 +119,7 @@ export type TuiCommandAvailability = "any" | "local" | "remote";
 | `/model`、`/config` | `any` | `model-settings` |
 | 消息、图片、Esc、`/new`、`/clear` | target 内执行 | — |
 
-`/logout` 是否允许在远程模式下执行，属产品决策，实施前单独确认，不在本文默认。
+账号三件套与 host 生命周期固定 `local`：登录态和 host key 都属于 controller 本机，远程 host 的账号不由 controller 管理；`/remote` 只能操作本机 host。`/exit` 是 `any`，但语义始终只退出本机 TUI，远端 host 与会话保留。
 
 `TuiTarget` 增加 `capabilities: ReadonlySet<RemoteCapability>`；本机目标返回全集常量，分派层没有 local/remote 分支。
 
@@ -160,15 +161,20 @@ interface HostDeps   extends CommandDepsBase { startRemoteHost; activeRemote; }
 ### 6. 实施进度
 
 - 批次 1（能力契约）已实施：能力数组开放解析、`hostCapabilities(port)` 派生、删除两个 host 的手写常量与 desktop 的抛错 stub、CLI host 开始声明 `sessions`。
-- 批次 2（CLI 入口作用域）待实施。
-- 批次 3（远端 `/delete`、`/compact`、`/skills`）待实施。
+- 批次 2（CLI 入口作用域）已实施：
+  - 能力词汇补齐 `session-delete`、`compaction`、`skills`，`HostCommandPort` 增加三个可选方法声明，派生规则同步加上；两个 host 都尚未实现，因此远程默认关闭这三条命令。
+  - `TuiTarget.capabilities` 落地：本机取协议全集，远程取 welcome 能力集。
+  - `catalog.ts` 增加 `availability` 与 `requires`；`dispatch.ts` 固定为 availability → access → capability → handler，并使用 `switch + assertNever`。
+  - `ports.ts` 按命令族拆成 session/model/account/host/remote/meta/skill 窄端口，handler 在编译期拿不到本族以外的依赖。
+  - 新增 `availability × target` 真值表、作用域拒绝与缺能力不调用 handler 的测试。
+- 批次 3（远端 `/delete`、`/compact`、`/skills`）待实施：协议命令与结果、`remoteHostSession` 的 `require*`、controller 方法、两个 host 的实现，以及 `listSkills` fail-closed。
 
 ## 模块边界
 
 - `packages/shared`：只放能力词汇、开放解析、远程命令与结果 schema；不 import UI、终端或 CLI 命令概念。
 - `packages/remote`：放能力派生、host 端口形状、命令路由；不 import 客户端命令目录，不判断“某条 slash 命令是否可用”。
 - `packages/remote-node`：不感知能力语义，只承载连接。
-- `apps/cli`：拥有 `availability`、`requires`、`helpGroup` 与命令族端口；不复制“host 支持什么”的清单。
+- `apps/cli`：拥有 `availability`、`requires` 与命令族端口；不复制“host 支持什么”的清单。
 - `apps/desktop`：拥有面板入口与能力消费；不得保留手写 `CAPABILITIES` 常量，也不得用抛错 stub 表示不支持。
 - 任何客户端都只做 `capabilities.has(x)`，不按命令名猜能力。
 

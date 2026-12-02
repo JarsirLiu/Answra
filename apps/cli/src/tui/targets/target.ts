@@ -1,7 +1,7 @@
 /** TUI 执行目标：本机 coding host 或已连接的远程 host；同一时刻只有一个活动目标。 */
 import type { ModelCredentialStore } from "@answra/credentials";
 import type { ConversationModelConfig } from "@answra/shared";
-import type { SessionFrame } from "@answra/shared/schema";
+import type { RemoteCapability, SessionFrame } from "@answra/shared/schema";
 import type { ModelCatalog } from "../../model/catalog";
 import type { ModelSettings } from "../../model/ports";
 import type { CodingSession } from "../../session/codingSession";
@@ -18,6 +18,8 @@ export interface TuiTargetInfo {
 export interface TuiTarget {
   readonly kind: TuiTargetKind;
   readonly info: TuiTargetInfo;
+  /** 目标实际能执行的能力；本机返回协议全集，远程来自 host welcome。 */
+  readonly capabilities: ReadonlySet<RemoteCapability>;
   readonly modelSettings: ModelSettings;
   readonly modelCredentials: ModelCredentialStore;
   readonly modelCatalog: ModelCatalog;

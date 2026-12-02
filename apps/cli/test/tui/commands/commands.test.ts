@@ -186,3 +186,31 @@ describe("catalog access", () => {
     }
   });
 });
+
+describe("catalog availability", () => {
+  it("keeps account, host lifecycle and connection commands local", () => {
+    for (const name of ["login", "logout", "status", "remote", "connect"]) {
+      expect(requireCommand(name).availability).toBe("local");
+    }
+  });
+
+  it("only allows /disconnect while connected to a remote target", () => {
+    expect(requireCommand("disconnect").availability).toBe("remote");
+  });
+
+  it("declares the capability each target-scoped command needs", () => {
+    expect(requireCommand("sessions").requires).toBe("sessions");
+    expect(requireCommand("resume").requires).toBe("sessions");
+    expect(requireCommand("delete").requires).toBe("session-delete");
+    expect(requireCommand("compact").requires).toBe("compaction");
+    expect(requireCommand("skills").requires).toBe("skills");
+    expect(requireCommand("config").requires).toBe("model-settings");
+    expect(requireCommand("model").requires).toBe("model-settings");
+  });
+
+  it("leaves target-internal commands without a capability requirement", () => {
+    for (const name of ["help", "clear", "new", "exit"]) {
+      expect(requireCommand(name).requires).toBeUndefined();
+    }
+  });
+});

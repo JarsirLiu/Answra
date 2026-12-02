@@ -327,6 +327,8 @@ export async function runInkTui({
     store,
     modelSettings: activeModelSettings,
     runtime,
+    targetKind: () => targetController.target.kind,
+    capabilities: () => targetController.target.capabilities,
     getSession: () => targetController.controller.activeSession,
     activateSession: (conversationId) => targetController.controller.activate(conversationId),
     createNewSession: () => targetController.controller.createNew(),

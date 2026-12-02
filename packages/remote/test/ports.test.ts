@@ -78,9 +78,9 @@ describe("fake host command port", () => {
     expect(hostCapabilities(host)).toEqual([
       "conversation",
       "coding",
+      "sessions",
       "multi-bot",
       "model-settings",
-      "sessions",
     ]);
 
     const settings = host.settings;

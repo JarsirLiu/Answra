@@ -1,4 +1,8 @@
-import type { ConversationQueueCompletion, ConversationSendResult } from "@answra/shared";
+import type {
+  ConversationQueueCompletion,
+  ConversationSendResult,
+  ManualCompactionResult,
+} from "@answra/shared";
 import type {
   BotSummary,
   ConversationSessionPage,
@@ -10,6 +14,7 @@ import type {
   RemoteModelSettingsView,
   RemoteSendCommand,
   RemoteSessionListQuery,
+  RemoteSkillSummary,
   SessionFrame,
 } from "@answra/shared/schema";
 import type { Unsubscribe } from "../ports/subscription";
@@ -38,6 +43,15 @@ export interface HostCommandPort {
   snapshot(conversationId: string): Promise<ConversationSnapshot>;
   readFrames(conversationId: string, afterSeq: number): Promise<SessionFrame[]>;
   listSessions?(query?: RemoteSessionListQuery): Promise<ConversationSessionPage>;
+  /** 删除 host 上的历史会话；缺省表示该 host 不支持删除。 */
+  deleteSession?(conversationId: string): Promise<void>;
+  /** 用 host 的模型与上下文压缩会话；缺省表示该 host 不支持手动压缩。 */
+  compactConversation?(
+    conversationId: string,
+    instructions?: string,
+  ): Promise<{ result: ManualCompactionResult; snapshot: ConversationSnapshot }>;
+  /** host 合并后的 skill 目录；缺省表示该 host 不提供目录。 */
+  listSkills?(): Promise<readonly RemoteSkillSummary[]>;
   send(command: RemoteSendCommand): Promise<ConversationSendResult>;
   waitQueueStart(
     conversationId: string,

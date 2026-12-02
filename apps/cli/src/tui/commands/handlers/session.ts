@@ -1,11 +1,11 @@
 /** 会话类命令：new/clear/sessions/resume/delete/compact；只执行，不判断运行状态。 */
 import type { ConversationSessionSummary } from "@answra/shared";
-import type { TuiCommandDeps } from "../ports";
+import type { TuiSessionDeps } from "../ports";
 
 const SESSION_NOTICE_KEY = "session";
 const COMPACTION_NOTICE_KEY = "compaction";
 const SESSION_LOOKUP_LIMIT = 200;
-export async function handleNew(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleNew(args: readonly string[], deps: TuiSessionDeps): Promise<void> {
   if (args.length > 0) {
     notify(deps, SESSION_NOTICE_KEY, "/new 不接受参数。", "warning");
     return;
@@ -15,7 +15,7 @@ export async function handleNew(args: readonly string[], deps: TuiCommandDeps): 
   notify(deps, SESSION_NOTICE_KEY, "已新建会话。", "success");
 }
 
-export function handleSessions(args: readonly string[], deps: TuiCommandDeps): void {
+export function handleSessions(args: readonly string[], deps: TuiSessionDeps): void {
   if (args.length > 0) {
     notify(deps, SESSION_NOTICE_KEY, "/sessions 不接受参数。", "warning");
     return;
@@ -25,7 +25,7 @@ export function handleSessions(args: readonly string[], deps: TuiCommandDeps): v
   deps.openPanel("sessions");
 }
 
-export async function handleResume(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleResume(args: readonly string[], deps: TuiSessionDeps): Promise<void> {
   if (args.length !== 1) {
     notify(deps, SESSION_NOTICE_KEY, "用法：/resume <ID 或唯一前缀>", "warning");
     return;
@@ -66,7 +66,7 @@ export async function handleResume(args: readonly string[], deps: TuiCommandDeps
   notify(deps, SESSION_NOTICE_KEY, `已恢复会话：${target.conversationId}`, "success");
 }
 
-export async function handleDelete(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleDelete(args: readonly string[], deps: TuiSessionDeps): Promise<void> {
   if (args.length !== 1) {
     notify(deps, SESSION_NOTICE_KEY, "用法：/delete <完整会话 ID>", "warning");
     return;
@@ -92,14 +92,14 @@ export async function handleDelete(args: readonly string[], deps: TuiCommandDeps
   );
 }
 
-export async function handleClear(_args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleClear(_args: readonly string[], deps: TuiSessionDeps): Promise<void> {
   const session = deps.getSession();
   if (session === undefined) throw new Error("尚未配置模型。");
   deps.store.reset(await session.clear());
   notify(deps, SESSION_NOTICE_KEY, "会话已清除。", "success");
 }
 
-export async function handleCompact(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleCompact(args: readonly string[], deps: TuiSessionDeps): Promise<void> {
   const instructions = args.join(" ").trim();
   const result = await deps.compactConversation(instructions || undefined);
   if (result.status === "skipped") {
@@ -123,7 +123,7 @@ export async function handleCompact(args: readonly string[], deps: TuiCommandDep
 }
 
 function notify(
-  deps: TuiCommandDeps,
+  deps: TuiSessionDeps,
   key: string,
   text: string,
   tone: "info" | "success" | "warning",

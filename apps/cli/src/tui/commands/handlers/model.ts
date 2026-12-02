@@ -1,9 +1,9 @@
 /** 模型类命令：/config 与 /model；只执行，不判断运行状态。 */
-import type { TuiCommandDeps } from "../ports";
+import type { TuiModelDeps } from "../ports";
 
 const MODEL_NOTICE_KEY = "model";
 
-export function handleConfig(args: readonly string[], deps: TuiCommandDeps): void {
+export function handleConfig(args: readonly string[], deps: TuiModelDeps): void {
   if (args.length > 0) {
     deps.store.notify({
       key: MODEL_NOTICE_KEY,
@@ -15,7 +15,7 @@ export function handleConfig(args: readonly string[], deps: TuiCommandDeps): voi
   deps.openPanel("config");
 }
 
-export async function handleModel(args: readonly string[], deps: TuiCommandDeps): Promise<void> {
+export async function handleModel(args: readonly string[], deps: TuiModelDeps): Promise<void> {
   const [action, ...rest] = args;
   if (action === undefined) {
     deps.openPanel("model");

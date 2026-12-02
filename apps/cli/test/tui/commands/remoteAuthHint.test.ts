@@ -1,3 +1,4 @@
+import { REMOTE_CAPABILITIES } from "@answra/shared/schema";
 import { describe, expect, it, vi } from "vitest";
 import {
   type RemoteAuthPort,
@@ -30,6 +31,8 @@ function createDeps(overrides: Partial<TuiCommandDeps> = {}): TuiCommandDeps {
     store: new TuiViewStore(),
     modelSettings: {} as TuiCommandDeps["modelSettings"],
     runtime: () => ({ runActive: false, activeRunActive: false, compactionActive: false }),
+    targetKind: () => "local",
+    capabilities: () => new Set(REMOTE_CAPABILITIES),
     getSession: () => undefined,
     activateSession: async () => {},
     createNewSession: async () => {},

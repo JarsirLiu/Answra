@@ -1,5 +1,8 @@
 /** TUI 本地命令目录：帮助、slash 解析与输入补全的唯一元数据来源；不触达 Agent 运行时。 */
+import type { RemoteCapability } from "@answra/shared/schema";
 import { ALWAYS_AVAILABLE, idleOnly, type TuiAccess } from "./access";
+
+export type TuiCommandAvailability = "any" | "local" | "remote";
 
 export type TuiCommandKind =
   | "help"
@@ -37,6 +40,10 @@ export interface TuiCommandSpec {
   readonly helpDetails?: readonly TuiCommandHelpDetail[];
   /** 运行/压缩中是否允许执行；拒绝时使用 action 生成唯一提示。 */
   readonly access: TuiAccess;
+  /** 入口作用域：只在本机、只在远程，或两者都可。 */
+  readonly availability: TuiCommandAvailability;
+  /** 执行所需的目标能力；缺省表示不依赖远程能力。 */
+  readonly requires?: RemoteCapability;
 }
 
 export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
@@ -45,30 +52,37 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     name: "help",
     summary: "显示本帮助",
     access: ALWAYS_AVAILABLE,
+    availability: "any",
   },
   {
     kind: "clear",
     name: "clear",
     summary: "清空当前会话 transcript",
     access: idleOnly("清除会话", "active"),
+    availability: "any",
   },
   {
     kind: "new",
     name: "new",
     summary: "新建会话并回到欢迎页",
     access: idleOnly("新建会话", "active"),
+    availability: "any",
   },
   {
     kind: "sessions",
     name: "sessions",
     summary: "浏览并恢复当前 workspace 的历史会话",
     access: ALWAYS_AVAILABLE,
+    availability: "any",
+    requires: "sessions",
   },
   {
     kind: "skills",
     name: "skills",
     summary: "浏览当前会话可用的 skill",
     access: ALWAYS_AVAILABLE,
+    availability: "any",
+    requires: "skills",
   },
   {
     kind: "resume",
@@ -76,6 +90,8 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     summary: "恢复历史会话",
     argumentHint: "<ID|前缀>",
     access: ALWAYS_AVAILABLE,
+    availability: "any",
+    requires: "sessions",
   },
   {
     kind: "delete",
@@ -83,6 +99,8 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     summary: "删除历史会话",
     argumentHint: "<ID>",
     access: idleOnly("删除会话", "active"),
+    availability: "any",
+    requires: "session-delete",
   },
   {
     kind: "compact",
@@ -91,13 +109,17 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     argumentHint: "[instructions]",
     helpUsage: "/compact [instructions]",
     access: idleOnly("压缩会话"),
+    availability: "any",
+    requires: "compaction",
   },
   {
     kind: "config",
     name: "config",
-    summary: "编辑本地模型配置",
+    summary: "编辑当前目标模型配置",
     helpUsage: "/config",
     access: idleOnly("修改模型配置"),
+    availability: "any",
+    requires: "model-settings",
   },
   {
     kind: "model",
@@ -107,15 +129,36 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     helpUsage: "/model",
     helpDetails: [{ usage: "/model <ID>", summary: "切换并保存 chat 模型" }],
     access: idleOnly("切换模型"),
+    availability: "any",
+    requires: "model-settings",
   },
-  { kind: "login", name: "login", summary: "打开浏览器登录 Answra 账号", access: idleOnly("登录") },
-  { kind: "logout", name: "logout", summary: "退出 Answra 账号", access: idleOnly("退出登录") },
-  { kind: "status", name: "status", summary: "查看账号登录状态", access: ALWAYS_AVAILABLE },
+  {
+    kind: "login",
+    name: "login",
+    summary: "打开浏览器登录 Answra 账号",
+    access: idleOnly("登录"),
+    availability: "local",
+  },
+  {
+    kind: "logout",
+    name: "logout",
+    summary: "退出 Answra 账号",
+    access: idleOnly("退出登录"),
+    availability: "local",
+  },
+  {
+    kind: "status",
+    name: "status",
+    summary: "查看账号登录状态",
+    access: ALWAYS_AVAILABLE,
+    availability: "local",
+  },
   {
     kind: "remote",
     name: "remote",
     summary: "生成持久远程连接码并开启 host",
     access: idleOnly("开启远程连接"),
+    availability: "local",
   },
   {
     kind: "connect",
@@ -129,12 +172,14 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
       { usage: "/connect --code", summary: "忽略已保存凭据，重新输入连接码" },
     ],
     access: idleOnly("连接远程"),
+    availability: "local",
   },
   {
     kind: "disconnect",
     name: "disconnect",
     summary: "断开远程并回到本机会话",
     access: idleOnly("断开远程"),
+    availability: "remote",
   },
   {
     kind: "exit",
@@ -142,6 +187,7 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     aliases: ["quit"],
     summary: "退出 TUI（/quit 同义）",
     access: idleOnly("退出"),
+    availability: "any",
   },
 ];
 

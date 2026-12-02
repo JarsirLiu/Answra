@@ -13,11 +13,14 @@ export const remoteRoleSchema = z.enum(["host", "controller"]);
 export const remoteCapabilitySchema = z.enum([
   "conversation",
   "coding",
+  "sessions",
+  "session-delete",
+  "compaction",
+  "skills",
   "multi-bot",
   "team",
   "handoff",
   "model-settings",
-  "sessions",
 ]);
 
 /** 协议当前已知的全部能力；用于派生规则完备性与本机目标的全集。 */

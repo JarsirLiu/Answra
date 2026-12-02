@@ -11,12 +11,15 @@ type CapabilityRule = (port: HostCommandPort) => boolean;
 export const HOST_CAPABILITY_RULES: ReadonlyArray<readonly [RemoteCapability, CapabilityRule]> = [
   ["conversation", (port) => port.send !== undefined],
   ["coding", (port) => port.codingHost === true],
+  ["sessions", (port) => port.listSessions !== undefined],
+  ["session-delete", (port) => port.deleteSession !== undefined],
+  ["compaction", (port) => port.compactConversation !== undefined],
+  ["skills", (port) => port.listSkills !== undefined],
   ["multi-bot", (port) => port.listBots !== undefined && port.selectBot !== undefined],
   // 协议保留值：当前没有 host 实现 team.send 或 handoff。接入时改为显式角色标记，不要放宽这里。
   ["team", () => false],
   ["handoff", () => false],
   ["model-settings", (port) => port.settings !== undefined],
-  ["sessions", (port) => port.listSessions !== undefined],
 ];
 
 /** 能力是端口形状的函数；控制器只消费返回值，不猜命令。 */

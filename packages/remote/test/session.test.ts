@@ -82,7 +82,7 @@ describe("remote host/controller sessions", () => {
       sessionId: "session-1",
       hostId: "host-1",
       workspaceRoot: "D:/workspace",
-      capabilities: ["conversation", "coding", "multi-bot", "model-settings", "sessions"],
+      capabilities: ["conversation", "coding", "sessions", "multi-bot", "model-settings"],
     });
     expect(welcome.leaseId).toMatch(/^lease-/);
     expect(welcome.modelSettings?.chatModel).toBe("local-model");
@@ -90,9 +90,9 @@ describe("remote host/controller sessions", () => {
     expect(controller.capabilities()).toEqual([
       "conversation",
       "coding",
+      "sessions",
       "multi-bot",
       "model-settings",
-      "sessions",
     ]);
 
     controller.close();

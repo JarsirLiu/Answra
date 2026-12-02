@@ -107,3 +107,10 @@ export {
   signalingJoinRejectedFrameSchema,
   signalingPeerSchema,
 } from "./signaling";
+export {
+  type RemoteSkillSource,
+  type RemoteSkillSummary,
+  remoteSkillListSchema,
+  remoteSkillSourceSchema,
+  remoteSkillSummarySchema,
+} from "./skills";
