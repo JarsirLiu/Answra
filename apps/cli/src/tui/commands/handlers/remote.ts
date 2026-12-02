@@ -16,7 +16,7 @@ const TARGET_NOTICE_KEY = "remote-target";
 
 export async function handleRemote(args: readonly string[], deps: TuiHostDeps): Promise<void> {
   if (args.length > 0) {
-    notify(deps, "/remote 不接受参数。", "warning");
+    await handleRemoteAction(args, deps);
     return;
   }
   if (deps.startRemoteHost === undefined) {
@@ -49,6 +49,23 @@ export async function handleRemote(args: readonly string[], deps: TuiHostDeps): 
     throw error;
   }
   deps.store.notify(remoteNotice(remote));
+}
+
+async function handleRemoteAction(args: readonly string[], deps: TuiHostDeps): Promise<void> {
+  if (args.length !== 1 || args[0] !== "revoke") {
+    notify(deps, "用法：/remote 或 /remote revoke。", "warning");
+    return;
+  }
+  if (deps.revokeRemoteHost === undefined) {
+    notify(deps, "当前环境不支持撤销远程连接码。", "warning");
+    return;
+  }
+  if (deps.activeRemote?.() === undefined) {
+    notify(deps, "当前没有开启远程 host。", "info");
+    return;
+  }
+  await deps.revokeRemoteHost();
+  notify(deps, "已撤销远程连接码并停止 host。", "success");
 }
 
 export async function handleConnect(args: readonly string[], deps: TuiRemoteDeps): Promise<void> {

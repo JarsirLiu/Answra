@@ -6,6 +6,7 @@ import type { ConversationSnapshot, LiveFrame, SessionFrame } from "@answra/shar
 import type { ModelCatalog } from "../model/catalog";
 import type { ModelSettings } from "../model/ports";
 import type { RemoteAuthPort } from "../remote/auth/remoteAuthService";
+import type { RemoteControllerStateStore } from "../remote/controller/stateStore";
 import type { RemoteCodingHost, RemoteCodingHostOptions } from "../remote/host/commandPort";
 import type { CodingSessionHost } from "../session/codingSession";
 import type { InputPort } from "../transport/input";
@@ -42,6 +43,8 @@ export interface CliDependencies {
   remoteRuntime?: RemoteRuntimeDependencies;
   /** 已保存的远程 controller 连接码；缺省表示 CLI 不支持 /connect。 */
   remoteCredentials?: RemoteCredentialStore;
+  /** 远程 controller 的非 secret 本地状态；缺省表示不恢复上次会话。 */
+  remoteControllerState?: RemoteControllerStateStore;
   createRemoteHost?(options: RemoteCodingHostOptions): RemoteCodingHost;
   openBrowser?: OpenBrowser;
 }

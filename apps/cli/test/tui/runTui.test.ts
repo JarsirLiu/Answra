@@ -854,4 +854,44 @@ describe("runInkTui", () => {
     finish();
     store.dispose();
   });
+
+  it("revokes the connection code and stops the active host", async () => {
+    const { session } = createSession();
+    const store = new TuiViewStore();
+    const stop = vi.fn(async () => {});
+    const startRemoteHost = vi.fn(async () => ({
+      code: "answra1-code",
+      keyId: "key-1",
+      done: new Promise<void>(() => {}),
+      stop,
+    }));
+    const revokeRemoteHostKey = vi.fn(async () => {});
+    const { props, finish } = await start(
+      session,
+      store,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      startRemoteHost,
+      createRemoteAuth(),
+      undefined,
+      undefined,
+      revokeRemoteHostKey,
+    );
+
+    props.onSubmit("/remote");
+    await tick();
+    expect(startRemoteHost).toHaveBeenCalledTimes(1);
+
+    props.onSubmit("/remote revoke");
+    await tick();
+
+    expect(revokeRemoteHostKey).toHaveBeenCalledWith("key-1");
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().notifications.current?.text).toBe("已撤销远程连接码并停止 host。");
+
+    finish();
+    store.dispose();
+  });
 });

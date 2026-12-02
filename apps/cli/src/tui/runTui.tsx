@@ -55,6 +55,8 @@ export interface TuiRunOptions {
   remoteAuth?: RemoteAuthPort;
   openBrowser?: OpenBrowser;
   startRemoteHost?: () => Promise<RemoteHostHandle>;
+  /** 撤销本机 host 连接码；缺省表示该环境不支持 `/remote revoke`。 */
+  revokeRemoteHostKey?: (keyId: string) => Promise<void>;
   /** 本机会话的 durable 帧重读口；缺省表示该宿主不重读。 */
   readFrames?: (conversationId: string, afterSeq: number) => Promise<SessionFrame[]>;
   /** 已连线远程目标；缺省表示当前环境不支持 `/connect`。 */
@@ -83,6 +85,7 @@ export async function runInkTui({
   remoteAuth,
   openBrowser,
   startRemoteHost,
+  revokeRemoteHostKey,
   readFrames,
   connectRemote: connectRemoteTarget,
 }: TuiRunOptions): Promise<number> {
@@ -355,6 +358,21 @@ export async function runInkTui({
         (error: unknown) => store.fail(messageOf(error)),
       );
       return activeRemoteHost;
+    },
+    revokeRemoteHost: async () => {
+      const host = activeRemoteHost;
+      if (host === undefined) throw new Error("当前没有开启远程 host。");
+      if (revokeRemoteHostKey === undefined) {
+        throw new Error("当前环境不支持撤销远程连接码。");
+      }
+      await revokeRemoteHostKey(host.keyId);
+      activeRemoteHost = undefined;
+      try {
+        await host.stop();
+      } catch (error) {
+        activeRemoteHost = host;
+        throw error;
+      }
     },
     connectRemote,
     disconnectRemote,

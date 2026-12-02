@@ -18,7 +18,10 @@ import type { TuiRemoteConnectInput } from "../tui/commands/ports";
 import { connectRemoteTarget } from "../tui/targets/remoteTarget";
 import type { CliDependencies } from "./dependencies";
 import { CliUsageError } from "./errors";
-import { startRemoteHostWithConnectionCode } from "./remoteSessionCommands";
+import {
+  revokeRemoteHostKey as revokeHostKey,
+  startRemoteHostWithConnectionCode,
+} from "./remoteSessionCommands";
 
 type CodeOptions = Extract<CliOptions, { kind: "code" }>;
 
@@ -162,6 +165,9 @@ async function runInteractive(
             store,
             runtime: remoteRuntime,
             credentials: remoteCredentials,
+            ...(deps.remoteControllerState === undefined
+              ? {}
+              : { state: deps.remoteControllerState }),
             createConversationId: deps.createConversationId,
             ...(input.code === undefined ? {} : { code: input.code }),
             forceCode: input.forceCode,
@@ -206,6 +212,9 @@ async function runInteractive(
                   timeoutMs: 30_000,
                 }),
               ),
+      ...(deps.remoteKeys === undefined
+        ? {}
+        : { revokeRemoteHostKey: (keyId: string) => revokeHostKey(deps, keyId) }),
     });
   } finally {
     store.dispose();

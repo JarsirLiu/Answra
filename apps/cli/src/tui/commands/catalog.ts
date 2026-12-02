@@ -156,8 +156,13 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
   {
     kind: "remote",
     name: "remote",
-    summary: "生成持久远程连接码并开启 host",
-    access: idleOnly("开启远程连接"),
+    summary: "开启或撤销本机远程 host",
+    helpUsage: "/remote [revoke]",
+    helpDetails: [
+      { usage: "/remote", summary: "开启 host；已开启时显示连接码" },
+      { usage: "/remote revoke", summary: "撤销连接码并停止 host" },
+    ],
+    access: idleOnly("管理远程连接"),
     availability: "local",
   },
   {

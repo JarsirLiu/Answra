@@ -22,19 +22,28 @@ export interface TuiRunControllerOptions {
   readonly store: TuiViewStore;
   readonly createSession?: TuiSessionFactory;
   readonly resolveAccessToken: () => Promise<string | undefined>;
+  /** 活动会话变化时的唯一通知口；远程目标用它记住下次要恢复的会话。 */
+  readonly onConversationChange?: (conversationId: string) => void;
 }
 
 export class TuiRunController {
   private readonly store: TuiViewStore;
   private readonly createSession?: TuiSessionFactory;
   private readonly resolveAccessToken: () => Promise<string | undefined>;
+  private readonly onConversationChange?: (conversationId: string) => void;
   private readonly runtimes = new Map<string, SessionRuntime>();
   private activeId?: string;
 
-  constructor({ store, createSession, resolveAccessToken }: TuiRunControllerOptions) {
+  constructor({
+    store,
+    createSession,
+    resolveAccessToken,
+    onConversationChange,
+  }: TuiRunControllerOptions) {
     this.store = store;
     this.createSession = createSession;
     this.resolveAccessToken = resolveAccessToken;
+    this.onConversationChange = onConversationChange;
   }
 
   get activeSession(): CodingSession | undefined {
@@ -45,6 +54,7 @@ export class TuiRunController {
     const existing = this.runtimes.get(next.currentConversationId);
     if (existing !== undefined) {
       this.activeId = existing.conversationId;
+      this.onConversationChange?.(existing.conversationId);
       return existing;
     }
     let runtime: SessionRuntime;
@@ -60,6 +70,7 @@ export class TuiRunController {
     };
     this.runtimes.set(runtime.conversationId, runtime);
     this.activeId = runtime.conversationId;
+    this.onConversationChange?.(runtime.conversationId);
     return runtime;
   }
 
@@ -89,6 +100,7 @@ export class TuiRunController {
     if (existing !== undefined) {
       const snapshot = await existing.session.refresh();
       this.activeId = existing.conversationId;
+      this.onConversationChange?.(existing.conversationId);
       this.store.switchConversation(snapshot);
       this.sync(existing);
       return;
@@ -117,6 +129,7 @@ export class TuiRunController {
     runtime.conversationId = snapshot.conversationId;
     this.runtimes.set(runtime.conversationId, runtime);
     this.activeId = runtime.conversationId;
+    this.onConversationChange?.(runtime.conversationId);
     this.store.reset(snapshot);
     this.sync(runtime);
   }
@@ -142,6 +155,7 @@ export class TuiRunController {
       active.conversationId = active.session.currentConversationId;
       this.runtimes.set(active.conversationId, active);
       this.activeId = active.conversationId;
+      this.onConversationChange?.(active.conversationId);
     }
     return next;
   }

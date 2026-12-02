@@ -24,6 +24,7 @@ import { resolveCliDeviceDescriptor } from "./remote/auth/deviceInfo";
 import { createKeychainServiceAuthStore } from "./remote/auth/keychainServiceAuthStore";
 import { createLocalAuthorizationCallback } from "./remote/auth/localAuthCallback";
 import { RemoteAuthService } from "./remote/auth/remoteAuthService";
+import { createFileRemoteControllerStateStore } from "./remote/controller/stateStore";
 import { createFileRemoteCredentialStore } from "./remote/credentials/fileRemoteCredentialStore";
 import { createFileRemoteHostKeyStore } from "./remote/credentials/fileRemoteHostKeyStore";
 import { createRemoteCodingHost } from "./remote/host/commandPort";
@@ -70,6 +71,7 @@ async function main(): Promise<void> {
         },
         remoteAuth,
         remoteCredentials: createFileRemoteCredentialStore(),
+        remoteControllerState: createFileRemoteControllerStateStore(),
         remoteRuntime: {
           signaling: createRemoteSignalingService({
             baseUrl: endpoints.apiBaseUrl,

@@ -278,6 +278,31 @@ describe("TuiRunController", () => {
     expect(store.getSnapshot().phase).toBe("idle");
   });
 
+  it("reports the active conversation on register, switch, new and delete", async () => {
+    const store = new TuiViewStore();
+    const changes: string[] = [];
+    const active = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = new TuiRunController({
+      store,
+      createSession: (_model, _token, id) => createSession(id ?? "generated").session,
+      resolveAccessToken: async () => "token",
+      onConversationChange: (conversationId) => changes.push(conversationId),
+    });
+    controller.register(active.session);
+
+    await controller.activate("conversation-2");
+    await controller.createNew();
+    await controller.activate("conversation-1");
+
+    expect(changes).toEqual([
+      "conversation-1",
+      "conversation-2",
+      "conversation-2-next",
+      "conversation-1",
+    ]);
+  });
+
   it("refuses to delete a busy target and leaves idle runtimes closable", async () => {
     const store = new TuiViewStore();
     const active = createSession("conversation-1");

@@ -161,6 +161,13 @@ export async function startRemoteHostWithConnectionCode(
   }
 }
 
+/** 撤销本机 host 的连接码；已撤销的 key 也按成功处理，便于停止失败后重试。 */
+export async function revokeRemoteHostKey(deps: CliDependencies, keyId: string): Promise<void> {
+  const remote = requireRemoteKeys(deps);
+  const revoked = await remote.hostKeys.revoke(keyId, (remote.now?.() ?? new Date()).toISOString());
+  if (!revoked) throw new CliUsageError(`未找到访问密钥：${keyId}`);
+}
+
 async function selectHostKey(
   remote: RemoteKeyDependencies,
   keyId: string | undefined,

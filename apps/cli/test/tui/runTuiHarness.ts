@@ -226,6 +226,7 @@ export async function start(
     conversationId?: string,
   ) => CodingSession,
   connectRemote?: TuiRemoteTargetFactory,
+  revokeRemoteHostKey?: (keyId: string) => Promise<void>,
 ): Promise<RenderResult> {
   let props: AppProps | undefined;
   let options: Record<string, unknown> | undefined;
@@ -256,6 +257,7 @@ export async function start(
     startRemoteHost,
     remoteAuth,
     ...(connectRemote === undefined ? {} : { connectRemote }),
+    ...(revokeRemoteHostKey === undefined ? {} : { revokeRemoteHostKey }),
   });
   await tick();
   if (!props || !options || !finish) throw new Error("TUI did not render");

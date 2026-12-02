@@ -74,6 +74,8 @@ export interface TuiAccountDeps extends TuiCommandBase {
 export interface TuiHostDeps extends TuiCommandBase {
   readonly remoteAuth?: RemoteAuthPort;
   readonly startRemoteHost?: () => Promise<RemoteHostHandle>;
+  /** 撤销连接码并停止本机 host；缺省表示该环境不支持撤销。 */
+  readonly revokeRemoteHost?: () => Promise<void>;
   /** 已开启的远程 host，用于 `/remote` 重新显示连接码。 */
   readonly activeRemote?: () => RemoteHostInfo | undefined;
 }

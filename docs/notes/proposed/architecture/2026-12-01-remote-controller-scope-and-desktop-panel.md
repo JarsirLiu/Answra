@@ -121,6 +121,13 @@ type TuiCommandMode = "any" | "local" | "remote";
 - 下次 `/connect` 恢复上次远端会话，而不是新建空会话；
 - 本机 `/remote` 开启的 host 随本机进程退出。
 
+### CLI controller 生命周期（已实施，2026-12-02）
+
+- `/remote revoke`：本机 host 生命周期命令，`availability: "local"`，运行中不可执行。先撤销 connection-code key，再停止 host；停止失败时恢复活动 host 引用，允许重试（key 已撤销仍按成功处理）。
+- `/connect` 恢复上次远端会话：按 `hostId → conversationId` 写入 `remote/controller-state.json`（非 secret，0o600）。握手后先按记录的 id 打开会话；`/new`、`/resume`、删除当前会话时更新记录。没有记录时新建；读写失败只提示，不阻断会话。
+- 状态归属：`TuiRunController.onConversationChange` 是唯一通知点，`connectRemoteTarget` 负责串行持久化；会话事实仍以 host snapshot 为准，不用本地缓存猜状态。
+- `/exit` 语义不变：只退出本机，远端 host、会话与 transcript 保留。
+
 ### 桌面远程会话面板
 
 桌面端新增**独立**远程会话面板，不把本机 chat 面板切换目标。
@@ -198,7 +205,7 @@ interface RemoteControllerChannelMap {
 
 ### 实施顺序
 
-1. CLI 作用域与分派拦截；`/remote revoke`；连接码生命周期；失效清码与重新输入。
+1. CLI 作用域与分派拦截；`/remote revoke`；连接码生命周期；失效清码与重新输入；`/connect` 按 host 恢复上次会话。（CLI 部分已实施，见“CLI controller 生命周期”）
 2. 共享层补 `RemoteControllerChannels`；仅在实现远程能力时增加对应 `RemoteCapability`，并处理协议兼容。
 3. desktop main 增加 controller service，覆盖连接、凭据、重连、发送、取消、snapshot/frame 事件。
 4. `packages/ui` 增加独立远程会话面板，先做文本、图片、取消、状态。
@@ -242,6 +249,13 @@ interface RemoteControllerChannelMap {
   - desktop UI：连接表单、状态、transcript、图片发送、取消、能力隐藏。
   - shared/remote：能力声明、协议兼容、错误码。
 - 实机：两台设备分别运行 CLI/桌面 controller，远端执行工具、粘贴图片、断线重连、退出后重新连接并恢复会话。
+
+### 验证证据（CLI 部分，2026-12-02）
+
+- `pnpm --filter @answra/cli typecheck` 通过。
+- `pnpm --filter @answra/cli test` 通过：74 个测试文件、498 个用例；新增 state store、按 host 恢复会话、`onConversationChange` 通知和 `/remote revoke` 用例。
+- `pnpm exec biome check` 通过（本次改动 17 个文件）。
+- 未验证：两台真实 CLI 互连后的断线重连、host 重启恢复，仍待实机执行。
 
 ## 风险
 

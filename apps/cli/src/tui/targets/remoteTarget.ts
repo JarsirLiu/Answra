@@ -9,6 +9,7 @@ import { type RemoteRuntimeDependencies, startRemoteController } from "@answra/r
 import type { ModelCatalog } from "../../model/catalog";
 import { createRemoteModelSettings } from "../../remote/controller/modelSettings";
 import { createRemoteCodingSessionHost } from "../../remote/controller/remoteCodingSessionHost";
+import type { RemoteControllerStateStore } from "../../remote/controller/stateStore";
 import { CodingSession } from "../../session/codingSession";
 import type { TuiViewStore } from "../app/viewStore";
 import { TuiRunController } from "../runController";
@@ -29,6 +30,8 @@ export interface RemoteTargetOptions {
   store: TuiViewStore;
   runtime: RemoteRuntimeDependencies;
   credentials: RemoteCredentialStore;
+  /** 按 host 记住最后打开的会话；缺省表示不恢复，每次连上都新建。 */
+  state?: RemoteControllerStateStore;
   createConversationId(): string;
   /** 命令行直接给出的连接码；缺省读取已保存凭据。 */
   code?: string;
@@ -49,6 +52,7 @@ export async function connectRemoteTarget({
   store,
   runtime,
   credentials,
+  state,
   createConversationId,
   code,
   forceCode = false,
@@ -87,6 +91,12 @@ export async function connectRemoteTarget({
       workspaceRoot: welcome.workspaceRoot,
     };
     const connection = handle.connection();
+    const rememberedConversationId = await readRememberedConversation(state, welcome.hostId, store);
+    const rememberConversation = createConversationRememberer({
+      store,
+      hostId: welcome.hostId,
+      ...(state === undefined ? {} : { state }),
+    });
     const modelCatalog: ModelCatalog = {
       // 远端模型目录由 host 用自己的 Key 拉取；controller 不接收 baseUrl 或 apiKey。
       list: () => connection.listModels(),
@@ -105,14 +115,19 @@ export async function connectRemoteTarget({
     const createSession: TuiTarget["createSession"] = (model, accessToken, conversationId) =>
       new CodingSession({
         host,
-        conversationId: conversationId ?? createConversationId(),
+        conversationId: conversationId ?? rememberedConversationId ?? createConversationId(),
         createConversationId,
         model,
         accessToken: accessToken ?? "",
         workspaceRoot: info.workspaceRoot,
       });
     const resolveAccessToken = async (): Promise<string | undefined> => "";
-    const controller = new TuiRunController({ store, createSession, resolveAccessToken });
+    const controller = new TuiRunController({
+      store,
+      createSession,
+      resolveAccessToken,
+      onConversationChange: (conversationId) => rememberConversation(conversationId),
+    });
 
     const settingsSnapshot = await modelSettings.snapshot();
     const model = await modelSettings.resolve([]);
@@ -152,6 +167,7 @@ export async function connectRemoteTarget({
         unsubscribeLive();
         session.close();
         host.dispose();
+        await rememberConversation.flush();
       },
     };
 
@@ -202,6 +218,65 @@ async function persistCredential(
       tone: "warning",
     });
   }
+}
+
+/** 状态文件损坏或版本不认识时只提示，不用本地缓存问题挡住 /connect。 */
+async function readRememberedConversation(
+  state: RemoteControllerStateStore | undefined,
+  hostId: string,
+  store: TuiViewStore,
+): Promise<string | undefined> {
+  if (state === undefined) return undefined;
+  try {
+    return await state.readLastConversation(hostId);
+  } catch (error) {
+    store.notify({
+      key: "remote-conversation-state",
+      text: `无法读取远程会话位置：${messageOf(error)}`,
+      tone: "warning",
+    });
+    return undefined;
+  }
+}
+
+interface ConversationRememberer {
+  (conversationId: string): void;
+  flush(): Promise<void>;
+}
+
+/** 串行写入最后会话，避免并发读改写丢记录；写失败只提示一次，不影响会话本身。 */
+function createConversationRememberer({
+  store,
+  hostId,
+  state,
+}: {
+  store: TuiViewStore;
+  hostId: string;
+  state?: RemoteControllerStateStore;
+}): ConversationRememberer {
+  let persisted: string | undefined;
+  let chain = Promise.resolve();
+  let warned = false;
+  const remember = ((conversationId: string) => {
+    if (conversationId === persisted) return;
+    persisted = conversationId;
+    if (state === undefined) return;
+    chain = chain.then(async () => {
+      try {
+        await state.writeLastConversation(hostId, conversationId);
+      } catch (error) {
+        if (warned) return;
+        warned = true;
+        store.notify({
+          key: "remote-conversation-state",
+          text: `无法保存远程会话位置：${messageOf(error)}`,
+          tone: "warning",
+        });
+      }
+    });
+  }) as ConversationRememberer;
+  remember.flush = () => chain;
+  return remember;
 }
 
 function reportState(store: TuiViewStore, state: RemoteControllerConnectionState): void {
