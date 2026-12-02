@@ -9,6 +9,7 @@ import {
   REMOTE_PROTOCOL_VERSION,
   type RemoteCapability,
   type RemoteCommand,
+  type RemoteCompactionResult,
   type RemoteConversationSelection,
   type RemoteError,
   type RemoteFrame,
@@ -17,14 +18,17 @@ import {
   type RemoteModelSettingsView,
   type RemoteSendCommand,
   type RemoteSessionListQuery,
+  type RemoteSkillSummary,
   type RemoteWelcome,
   remoteBotListSchema,
+  remoteCompactionResultSchema,
   remoteFrameListSchema,
   remoteModelListSchema,
   remoteModelSettingsViewSchema,
   remoteQueueCompletionSchema,
   remoteQueueStartSchema,
   remoteSendResultSchema,
+  remoteSkillListSchema,
   type SessionFrame,
 } from "@answra/shared/schema";
 import { parseRemoteAccessKey, type RemoteCredentialRecord } from "../access/accessKey";
@@ -183,6 +187,28 @@ export class RemoteControllerSession {
       },
       (value) => conversationSessionPageSchema.parse(value),
     );
+  }
+
+  async deleteSession(conversationId: string): Promise<void> {
+    await this.sendCommand({ type: "delete-session", conversationId }, () => undefined);
+  }
+
+  async compactConversation(
+    conversationId: string,
+    instructions?: string,
+  ): Promise<RemoteCompactionResult> {
+    return this.sendCommand(
+      {
+        type: "compact-conversation",
+        conversationId,
+        ...(instructions === undefined ? {} : { instructions }),
+      },
+      (value) => remoteCompactionResultSchema.parse(value),
+    );
+  }
+
+  async listSkills(): Promise<readonly RemoteSkillSummary[]> {
+    return this.sendCommand({ type: "list-skills" }, (value) => remoteSkillListSchema.parse(value));
   }
 
   async send(command: RemoteSendCommand): Promise<ConversationSendResult> {

@@ -7,6 +7,7 @@
   RemoteModelConfig,
   RemoteModelSettingsView,
   RemoteSendCommand,
+  RemoteSkillSummary,
   SessionFrame,
 } from "@answra/shared/schema";
 import type { HostCommandPort, HostModelSettingsPort } from "../host/hostPort";
@@ -25,6 +26,7 @@ export interface FakeHostCommandPortOptions {
   models?: readonly string[];
   bots?: readonly BotSummary[];
   sessionPage?: ConversationSessionPage;
+  skills?: readonly RemoteSkillSummary[];
 }
 
 export interface FakeHostCommandPort extends HostCommandPort {
@@ -32,6 +34,11 @@ export interface FakeHostCommandPort extends HostCommandPort {
   readonly cancelledTurnIds: string[];
   readonly cancelledConversationIds: string[];
   readonly appliedModels: RemoteModelConfig[];
+  readonly deletedConversationIds: string[];
+  readonly compactedConversations: ReadonlyArray<{
+    conversationId: string;
+    instructions?: string;
+  }>;
   emitFrame(frame: SessionFrame): void;
   emitLiveFrame(frame: LiveFrame): void;
   emitSnapshot(snapshot: ConversationSnapshot): void;
@@ -43,10 +50,13 @@ export function createFakeHostCommandPort(
   const bots = options.bots ?? [createFakeBotSummary()];
   const sessionPage = options.sessionPage ?? createFakeSessionPage();
   const models = options.models ?? ["fake-model"];
+  const skills = options.skills ?? [];
   const sentCommands: RemoteSendCommand[] = [];
   const cancelledTurnIds: string[] = [];
   const cancelledConversationIds: string[] = [];
   const appliedModels: RemoteModelConfig[] = [];
+  const deletedConversationIds: string[] = [];
+  const compactedConversations: Array<{ conversationId: string; instructions?: string }> = [];
   const frames: SessionFrame[] = [];
   const frameListeners = new Set<(frame: SessionFrame) => void>();
   const liveFrameListeners = new Set<(frame: LiveFrame) => void>();
@@ -94,6 +104,8 @@ export function createFakeHostCommandPort(
     cancelledTurnIds,
     cancelledConversationIds,
     appliedModels,
+    deletedConversationIds,
+    compactedConversations,
     codingHost: true,
     async createConversation(conversationId) {
       currentSnapshot = {
@@ -119,6 +131,22 @@ export function createFakeHostCommandPort(
     },
     async listSessions() {
       return sessionPage;
+    },
+    async deleteSession(conversationId) {
+      deletedConversationIds.push(conversationId);
+    },
+    async compactConversation(conversationId, instructions) {
+      compactedConversations.push({
+        conversationId,
+        ...(instructions === undefined ? {} : { instructions }),
+      });
+      return {
+        result: { status: "compacted" },
+        snapshot: { ...currentSnapshot, conversationId },
+      };
+    },
+    async listSkills() {
+      return [...skills];
     },
     async send(command) {
       sentCommands.push(command);

@@ -102,17 +102,6 @@ export const contextCompactionSchema = z.strictObject({
 /** 手动压缩指令的一次性输入上限；超出时在 IPC/Agent 入口 fail-closed。 */
 export const MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS = 4_000;
 
-/** 手动压缩的显式结果；CLI 与桌面共用，不靠 snapshot 状态猜失败原因。 */
-export interface ManualCompactionResult {
-  status: "compacted" | "skipped" | "failed" | "aborted";
-  /** 跳过原因；只有 status 为 skipped 时出现。 */
-  reason?: "insufficient-messages" | "below-threshold" | "breaker-open" | "checkpoint-invalid";
-  /** 成功压缩后重新计算的上下文占用。 */
-  usage?: ContextUsage;
-  /** 失败原因；status 为 failed 时出现。 */
-  errorText?: string;
-}
-
 /** 已成功摘要的边界；可回放给 transcript 展示摘要正文。 */
 export const contextCompactionBoundarySchema = z.strictObject({
   id: z.string(),
@@ -142,6 +131,20 @@ export const contextUsageSchema = z.strictObject({
   pruneTarget: z.number().int().nonnegative(),
   updatedAt: z.string().datetime(),
 });
+
+/** 手动压缩的显式结果；CLI、桌面与远程协议共用，不靠 snapshot 状态猜失败原因。 */
+export const manualCompactionResultSchema = z.strictObject({
+  status: z.enum(["compacted", "skipped", "failed", "aborted"]),
+  /** 跳过原因；只有 status 为 skipped 时出现。 */
+  reason: z
+    .enum(["insufficient-messages", "below-threshold", "breaker-open", "checkpoint-invalid"])
+    .optional(),
+  /** 成功压缩后重新计算的上下文占用。 */
+  usage: contextUsageSchema.optional(),
+  /** 失败原因；status 为 failed 时出现。 */
+  errorText: z.string().optional(),
+});
+export type ManualCompactionResult = z.infer<typeof manualCompactionResultSchema>;
 /** 最近一次实际应用的旧工具结果清理；跳过时不产生状态。 */
 export const contextPruningSchema = z.strictObject({
   trigger: contextCompactionTriggerSchema,

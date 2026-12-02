@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS } from "../status";
 import { remoteLocalModelInputSchema, remoteModelConfigSchema } from "./modelSettings";
 
 export const REMOTE_SESSION_LIST_MAX_LIMIT = 200;
@@ -80,6 +81,18 @@ export const remoteCommandSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("list-sessions"),
     query: remoteSessionListQuerySchema.optional(),
+  }),
+  z.strictObject({
+    type: z.literal("delete-session"),
+    conversationId: z.string(),
+  }),
+  z.strictObject({
+    type: z.literal("compact-conversation"),
+    conversationId: z.string(),
+    instructions: z.string().max(MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("list-skills"),
   }),
   z.strictObject({
     type: z.literal("list-bots"),

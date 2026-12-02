@@ -98,7 +98,13 @@ describe("remote CLI host adapter", () => {
     ).toMatchObject({ chatModel: "next-model", configured: true });
 
     requireApplyModel(host.port)(MODEL);
-    expect(hostCapabilities(host.port)).toEqual(["conversation", "coding", "model-settings"]);
+    expect(hostCapabilities(host.port)).toEqual([
+      "conversation",
+      "coding",
+      "compaction",
+      "skills",
+      "model-settings",
+    ]);
   });
 
   it("lists models with the host's own key without exposing it", async () => {
@@ -142,6 +148,15 @@ describe("remote CLI host adapter", () => {
       cursor: "cursor-1",
       limit: 5,
     });
+    expect(hostCapabilities(host.port)).toEqual([
+      "conversation",
+      "coding",
+      "sessions",
+      "session-delete",
+      "compaction",
+      "skills",
+      "model-settings",
+    ]);
   });
 
   it("omits session history when the host has no catalog", () => {
@@ -154,6 +169,14 @@ describe("remote CLI host adapter", () => {
     hosts.push(host);
 
     expect(host.port.listSessions).toBeUndefined();
+    expect(host.port.deleteSession).toBeUndefined();
+    expect(hostCapabilities(host.port)).toEqual([
+      "conversation",
+      "coding",
+      "compaction",
+      "skills",
+      "model-settings",
+    ]);
   });
 
   it("rejects unsupported team send before touching the coding runtime", async () => {

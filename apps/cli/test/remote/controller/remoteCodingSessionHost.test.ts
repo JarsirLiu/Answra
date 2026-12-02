@@ -151,6 +151,37 @@ describe("remoteCodingSessionHost", () => {
     expect(listSessions).toHaveBeenCalledWith({ cursor: "c1", limit: 10 });
   });
 
+  it("forwards delete, compaction and skill commands to the connection", async () => {
+    const deleteSession = vi.fn(async () => {});
+    const compactConversation = vi.fn(async () => ({
+      result: { status: "compacted" as const },
+      snapshot: SNAPSHOT,
+    }));
+    const skills = [
+      {
+        name: "answra-code",
+        description: "工程规范",
+        source: "workspace" as const,
+        directory: "D:/repo/.agents/skills/answra-code",
+      },
+    ];
+    const listSkills = vi.fn(async () => skills);
+    const host = createRemoteCodingSessionHost({
+      connection: createConnection({ deleteSession, compactConversation, listSkills }),
+    });
+
+    await host.deleteSession?.("conversation-1");
+    expect(deleteSession).toHaveBeenCalledWith("conversation-1");
+
+    await expect(
+      host.compactConversation?.("conversation-1", "ignored", { instructions: "保留决定" }),
+    ).resolves.toMatchObject({ result: { status: "compacted" } });
+    expect(compactConversation).toHaveBeenCalledWith("conversation-1", "保留决定");
+
+    await expect(host.listSkills?.()).resolves.toEqual(skills);
+    expect(listSkills).toHaveBeenCalledTimes(1);
+  });
+
   it("resyncs tracked conversations when a new session is established", async () => {
     const snapshot = vi.fn(async () => SNAPSHOT);
     const connection = createConnection({ snapshot });

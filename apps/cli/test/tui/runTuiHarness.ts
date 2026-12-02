@@ -198,6 +198,7 @@ export function createSession(initialSnapshot: ConversationSnapshot = snapshot) 
       result: { status: "compacted" as const },
       snapshot: initialSnapshot,
     })),
+    listSkills: vi.fn(async () => []),
     setModel: vi.fn(),
     setAccessToken: vi.fn(),
     close: vi.fn(),

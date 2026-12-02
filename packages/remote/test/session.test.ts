@@ -20,6 +20,7 @@ import {
   createFakeRemoteLinkPair,
   createFakeSessionFrame,
   createMemoryHostKeyStore,
+  type FakeHostCommandPort,
   flushFakeRemoteLink,
 } from "../src/testing";
 
@@ -31,6 +32,7 @@ async function createSessions(
     hostNow?: Date;
     revokedAt?: string;
     models?: readonly string[];
+    hostPort?: FakeHostCommandPort;
   } = {},
 ) {
   const generated = generateRemoteAccessKey({ now: NOW });
@@ -41,9 +43,9 @@ async function createSessions(
   const credential = createRemoteCredentialRecord(options.credentialKey ?? generated.key, {
     savedAt: NOW,
   });
-  const hostPort = createFakeHostCommandPort(
-    options.models === undefined ? {} : { models: options.models },
-  );
+  const hostPort =
+    options.hostPort ??
+    createFakeHostCommandPort(options.models === undefined ? {} : { models: options.models });
   const link = createFakeRemoteLinkPair();
   const host = new RemoteHostSession({
     host: hostPort,
@@ -82,7 +84,16 @@ describe("remote host/controller sessions", () => {
       sessionId: "session-1",
       hostId: "host-1",
       workspaceRoot: "D:/workspace",
-      capabilities: ["conversation", "coding", "sessions", "multi-bot", "model-settings"],
+      capabilities: [
+        "conversation",
+        "coding",
+        "sessions",
+        "session-delete",
+        "compaction",
+        "skills",
+        "multi-bot",
+        "model-settings",
+      ],
     });
     expect(welcome.leaseId).toMatch(/^lease-/);
     expect(welcome.modelSettings?.chatModel).toBe("local-model");
@@ -91,6 +102,9 @@ describe("remote host/controller sessions", () => {
       "conversation",
       "coding",
       "sessions",
+      "session-delete",
+      "compaction",
+      "skills",
       "multi-bot",
       "model-settings",
     ]);
@@ -132,6 +146,51 @@ describe("remote host/controller sessions", () => {
     expect(bots[0]?.id).toBe("coding.engineer");
 
     await controller.selectBot("conversation-2", "coding.engineer");
+
+    controller.close();
+    host.close();
+    link.disconnect();
+  });
+
+  it("routes delete, compaction and skill commands to the host port", async () => {
+    const { controller, host, hostPort, link } = await createSessions();
+    await controller.connect();
+
+    await controller.deleteSession("conversation-2");
+    expect(hostPort.deletedConversationIds).toEqual(["conversation-2"]);
+
+    const compacted = await controller.compactConversation("conversation-2", "保留迁移决定");
+    expect(compacted.result.status).toBe("compacted");
+    expect(compacted.snapshot.conversationId).toBe("conversation-2");
+    expect(hostPort.compactedConversations).toEqual([
+      { conversationId: "conversation-2", instructions: "保留迁移决定" },
+    ]);
+
+    await expect(controller.listSkills()).resolves.toEqual([]);
+
+    controller.close();
+    host.close();
+    link.disconnect();
+  });
+
+  it("returns invalid-command when the host does not implement a command", async () => {
+    const full = createFakeHostCommandPort();
+    const limited: FakeHostCommandPort = {
+      ...full,
+      deleteSession: undefined,
+      compactConversation: undefined,
+      listSkills: undefined,
+    };
+    const { controller, host, link } = await createSessions({ hostPort: limited });
+    await controller.connect();
+
+    await expect(controller.deleteSession("conversation-2")).rejects.toMatchObject({
+      code: "invalid-command",
+    });
+    await expect(controller.compactConversation("conversation-2")).rejects.toMatchObject({
+      code: "invalid-command",
+    });
+    await expect(controller.listSkills()).rejects.toMatchObject({ code: "invalid-command" });
 
     controller.close();
     host.close();

@@ -33,7 +33,7 @@ export interface CodingSessionHost {
   createConversation(conversationId: string, accessToken?: string): Promise<ConversationSnapshot>;
   /** 读取快照并完成启动恢复；没有令牌时恢复中的排队消息无法继续。 */
   getSnapshot?(conversationId: string, accessToken?: string): Promise<ConversationSnapshot>;
-  /** 当前宿主合并后的 skill 目录；缺省表示宿主不提供目录。 */
+  /** 当前宿主合并后的 skill 目录；缺省表示宿主不支持目录，读取时 fail-closed。 */
   listSkills?(): Promise<readonly CodingSkillSummary[]>;
   listSessions?(query: {
     workspaceRoot?: string;
@@ -175,9 +175,12 @@ export class CodingSession {
     return this.host.getSession?.(conversationId, this.workspaceRoot) ?? Promise.resolve(undefined);
   }
 
-  /** 读取面板要展示的 skill 目录；宿主不支持时返回空列表而不是伪造来源。 */
+  /** 读取面板要展示的 skill 目录；宿主不支持时显式报错，不用空列表冒充“没有 skill”。 */
   listSkills(): Promise<readonly CodingSkillSummary[]> {
-    return this.host.listSkills?.() ?? Promise.resolve([]);
+    if (this.host.listSkills === undefined) {
+      throw new Error("当前宿主不支持 skill 目录。");
+    }
+    return this.host.listSkills();
   }
 
   async deleteSession(conversationId: string): Promise<ConversationSnapshot | undefined> {

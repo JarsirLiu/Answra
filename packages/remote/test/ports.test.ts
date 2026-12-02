@@ -79,6 +79,9 @@ describe("fake host command port", () => {
       "conversation",
       "coding",
       "sessions",
+      "session-delete",
+      "compaction",
+      "skills",
       "multi-bot",
       "model-settings",
     ]);

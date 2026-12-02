@@ -67,13 +67,17 @@ export {
 } from "./modelSettings";
 export {
   type RemoteBotList,
+  type RemoteCompactionResult,
   type RemoteFrameList,
+  type RemoteManualCompactionResult,
   type RemoteModelList,
   type RemoteQueueCompletion,
   type RemoteQueueStart,
   type RemoteSendResult,
   remoteBotListSchema,
+  remoteCompactionResultSchema,
   remoteFrameListSchema,
+  remoteManualCompactionResultSchema,
   remoteModelListSchema,
   remoteQueueCompletionSchema,
   remoteQueueStartSchema,

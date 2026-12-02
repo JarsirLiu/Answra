@@ -369,4 +369,24 @@ describe("CodingSession", () => {
     expect(host.deleteSession).toHaveBeenCalledWith("conversation-1");
     expect(host.createConversation).toHaveBeenLastCalledWith("conversation-3", "token");
   });
+
+  it("fails closed when the host does not expose a skill catalog", () => {
+    const session = createSession(createHost());
+
+    expect(() => session.listSkills()).toThrow("当前宿主不支持 skill 目录。");
+  });
+
+  it("returns the host skill catalog when supported", async () => {
+    const skills = [
+      {
+        name: "answra-code",
+        description: "工程规范",
+        source: "workspace" as const,
+        directory: "D:/repo/.agents/skills/answra-code",
+      },
+    ];
+    const session = createSession(createHost({ listSkills: vi.fn(async () => skills) }));
+
+    await expect(session.listSkills()).resolves.toEqual(skills);
+  });
 });

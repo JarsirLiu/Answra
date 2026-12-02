@@ -89,6 +89,15 @@ export function createRemoteCodingSessionHost({
         ...(query.limit === undefined ? {} : { limit: query.limit }),
       });
     },
+    listSkills() {
+      return connection.listSkills();
+    },
+    deleteSession(conversationId) {
+      return connection.deleteSession(conversationId);
+    },
+    compactConversation(conversationId, _accessToken, options) {
+      return connection.compactConversation(conversationId, options?.instructions);
+    },
     async clearConversation(conversationId) {
       await configureChain;
       return connection.clearConversation(conversationId);

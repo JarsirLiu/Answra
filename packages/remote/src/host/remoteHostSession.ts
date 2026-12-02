@@ -246,6 +246,12 @@ export class RemoteHostSession {
         return this.host.readFrames(command.conversationId, command.afterSeq);
       case "list-sessions":
         return this.requireListSessions()(command.query);
+      case "delete-session":
+        return this.requireDeleteSession()(command.conversationId);
+      case "compact-conversation":
+        return this.requireCompactConversation()(command.conversationId, command.instructions);
+      case "list-skills":
+        return this.requireListSkills()();
       case "list-bots":
         return this.requireListBots()();
       case "select-bot":
@@ -298,6 +304,31 @@ export class RemoteHostSession {
       );
     }
     return this.host.listSessions.bind(this.host);
+  }
+
+  private requireDeleteSession(): NonNullable<HostCommandPort["deleteSession"]> {
+    if (this.host.deleteSession === undefined) {
+      throw new RemoteOperationError(
+        remoteError("invalid-command", "delete-session is unsupported"),
+      );
+    }
+    return this.host.deleteSession.bind(this.host);
+  }
+
+  private requireCompactConversation(): NonNullable<HostCommandPort["compactConversation"]> {
+    if (this.host.compactConversation === undefined) {
+      throw new RemoteOperationError(
+        remoteError("invalid-command", "compact-conversation is unsupported"),
+      );
+    }
+    return this.host.compactConversation.bind(this.host);
+  }
+
+  private requireListSkills(): NonNullable<HostCommandPort["listSkills"]> {
+    if (this.host.listSkills === undefined) {
+      throw new RemoteOperationError(remoteError("invalid-command", "list-skills is unsupported"));
+    }
+    return this.host.listSkills.bind(this.host);
   }
 
   private requireListBots(): NonNullable<HostCommandPort["listBots"]> {

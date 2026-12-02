@@ -93,7 +93,20 @@ export function createRemoteCodingHost({
               ...(query?.cursor === undefined ? {} : { cursor: query.cursor }),
               ...(query?.limit === undefined ? {} : { limit: query.limit }),
             }),
+          deleteSession: (conversationId: string) => catalog.delete(conversationId),
         }),
+    /** host 合并后的 skill 目录；只传摘要，不把正文送过 wire。 */
+    listSkills: async () =>
+      (await coding.listSkills()).map(({ name, description, source, directory }) => ({
+        name,
+        description,
+        source,
+        directory,
+      })),
+    compactConversation: (conversationId, instructions) =>
+      coding.runtime.compactConversation(conversationId, accessToken, {
+        ...(instructions === undefined ? {} : { instructions }),
+      }),
     waitQueue: (conversationId, queueId) => coding.runtime.waitForQueue(conversationId, queueId),
     waitQueueStart: (conversationId, queueId) =>
       coding.runtime.waitForQueueStart(conversationId, queueId),

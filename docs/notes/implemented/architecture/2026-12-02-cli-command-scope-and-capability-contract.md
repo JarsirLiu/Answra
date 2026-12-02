@@ -1,6 +1,6 @@
 # Note：CLI 命令作用域与远程能力契约
 
-状态：提案
+状态：已实施
 
 ## 问题
 
@@ -37,12 +37,12 @@ CLI 已经能在 TUI 内 `/connect` 到另一台 CLI，但“命令作用在谁�
   - 进程：不新增进程。
   - 持久化：不涉及。
 - 相关 Note：
-  - [远程 controller 的命令作用域与桌面远程会话面板](./2026-12-01-remote-controller-scope-and-desktop-panel.md)
-  - [CLI TUI 内 `/connect` 远程 controller](../../implemented/feature/2026-12-01-cli-tui-remote-controller-connect.md)
-  - [CLI 远程目标的模型目录与 Key 边界](../../implemented/feature/2026-12-02-cli-remote-model-catalog.md)
-  - [移动端远程 controller 与 P2P](./2026-11-21-mobile-remote-controller-p2p.md)
+  - [远程 controller 的命令作用域与桌面远程会话面板](../../proposed/architecture/2026-12-01-remote-controller-scope-and-desktop-panel.md)
+  - [CLI TUI 内 `/connect` 远程 controller](../feature/2026-12-01-cli-tui-remote-controller-connect.md)
+  - [CLI 远程目标的模型目录与 Key 边界](../feature/2026-12-02-cli-remote-model-catalog.md)
+  - [移动端远程 controller 与 P2P](../../proposed/architecture/2026-11-21-mobile-remote-controller-p2p.md)
 
-## 提案
+## 决定
 
 ### 1. 归属判定：哪些进包，哪些留在端
 
@@ -167,7 +167,12 @@ interface HostDeps   extends CommandDepsBase { startRemoteHost; activeRemote; }
   - `catalog.ts` 增加 `availability` 与 `requires`；`dispatch.ts` 固定为 availability → access → capability → handler，并使用 `switch + assertNever`。
   - `ports.ts` 按命令族拆成 session/model/account/host/remote/meta/skill 窄端口，handler 在编译期拿不到本族以外的依赖。
   - 新增 `availability × target` 真值表、作用域拒绝与缺能力不调用 handler 的测试。
-- 批次 3（远端 `/delete`、`/compact`、`/skills`）待实施：协议命令与结果、`remoteHostSession` 的 `require*`、controller 方法、两个 host 的实现，以及 `listSkills` fail-closed。
+- 批次 3（远端 `/delete`、`/compact`、`/skills`）已实施：
+  - 协议新增 `delete-session`、`compact-conversation`、`list-skills` 与压缩结果 schema。
+  - `remoteHostSession` 用 `require*` 路由，缺方法返回 `invalid-command`，不伪造成功。
+  - controller session 与 connection 转发三条命令；CLI host 实现删除、压缩和 skill 目录。
+  - `CodingSession.listSkills()` 在宿主缺能力时抛错，面板显示“不支持”而不是空列表。
+  - 新增三条命令的往返测试与缺能力拒绝测试。
 
 ## 模块边界
 
@@ -177,6 +182,14 @@ interface HostDeps   extends CommandDepsBase { startRemoteHost; activeRemote; }
 - `apps/cli`：拥有 `availability`、`requires` 与命令族端口；不复制“host 支持什么”的清单。
 - `apps/desktop`：拥有面板入口与能力消费；不得保留手写 `CAPABILITIES` 常量，也不得用抛错 stub 表示不支持。
 - 任何客户端都只做 `capabilities.has(x)`，不按命令名猜能力。
+
+## 后果与防回退
+
+- 能力派生与客户端门禁必须同批上线：先加门禁后派生会让 `/sessions` 立刻中断，先加派生后门禁会让旧 host 被误拒。本次按“能力派生 + CLI 门禁”同批提交。
+- 新增能力值不再升协议版本；旧 controller 丢弃未知值，入口保持关闭。禁止在客户端用命令名猜能力或伪造支持。
+- `CodingSession.listSkills()` 不再返回空数组兜底；任何宿主缺 `listSkills` 都必须显式报“不支持”，防止把缺失伪装成空目录。
+- `apps/cli` 与 `apps/desktop` 不得重新引入手写能力表；能力只能来自 `hostCapabilities(port)`。
+- 三个远端命令的落层顺序固定：`commands.ts` → `hostPort.ts` → `require*` → controller → `remoteCodingSessionHost` → `commandPort`。
 
 ## 曾考虑的替代方案
 
@@ -200,6 +213,15 @@ interface HostDeps   extends CommandDepsBase { startRemoteHost; activeRemote; }
   - `apps/cli`：`availability × target` 真值表；`requires` 缺能力时拒绝且不调用命令；`listSkills` 缺能力时抛错。
   - `apps/desktop`：`CAPABILITIES` 常量消失，能力仍包含 `conversation`、`sessions`。
 - 需要的实机验证：两台 CLI 互连，远端执行删除 / 压缩 / 查看 skill，断线重连后状态一致。
+
+## 验证
+
+- `pnpm verify` 通过：shared 102、remote 64、cli 487、desktop 465、agent 967、ui 468、config 41、tts 60、remote-node 11、mobile 6。
+- 真值表：`apps/cli/test/tui/commands/availability.test.ts` 覆盖 17 条命令 × 本机/远程。
+- 作用域与能力拒绝：`apps/cli/test/tui/commands/dispatchScope.test.ts` 覆盖 `/connect` 远程拒绝、`/disconnect` 本机拒绝、缺能力不调用 handler。
+- 远端往返：`packages/remote/test/session.test.ts` 覆盖删除、压缩、skill 目录与缺方法返回 `invalid-command`。
+- fail-closed：`apps/cli/test/session/codingSession.test.ts` 断言宿主缺 `listSkills` 时抛错。
+- 实机：两台 CLI 互连后远端删除、压缩、查看 skill，断线重连状态一致（待实机执行）。
 
 ## 风险
 

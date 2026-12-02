@@ -66,6 +66,7 @@ export {
   contextUsageSchema,
   MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS,
   type ManualCompactionResult,
+  manualCompactionResultSchema,
   type StepOutcome,
   stepOutcomeSchema,
   type TurnFinishReason,

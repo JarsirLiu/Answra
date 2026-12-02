@@ -4,8 +4,10 @@ import type {
   ConversationSnapshot,
   LiveFrame,
   RemoteCapability,
+  RemoteCompactionResult,
   RemoteModelConfig,
   RemoteSendCommand,
+  RemoteSkillSummary,
   RemoteWelcome,
   SessionFrame,
 } from "@answra/shared/schema";
@@ -191,6 +193,21 @@ export class RemoteControllerConnection {
     query?: Parameters<RemoteControllerSession["listSessions"]>[0],
   ): Promise<Awaited<ReturnType<RemoteControllerSession["listSessions"]>>> {
     return this.requireSession().listSessions(query);
+  }
+
+  async deleteSession(conversationId: string): Promise<void> {
+    return this.requireSession().deleteSession(conversationId);
+  }
+
+  async compactConversation(
+    conversationId: string,
+    instructions?: string,
+  ): Promise<RemoteCompactionResult> {
+    return this.requireSession().compactConversation(conversationId, instructions);
+  }
+
+  async listSkills(): Promise<readonly RemoteSkillSummary[]> {
+    return this.requireSession().listSkills();
   }
 
   async send(command: RemoteSendCommand): Promise<ConversationSendResult> {
