@@ -41,9 +41,9 @@ export function createConversationBots({
       agentRuntime,
       store,
       tools,
+      ...(profile === undefined ? {} : { profile }),
       ...(skills ? { skills } : {}),
       ...(instructions ? { instructions } : {}),
-      ...(profile === undefined ? {} : { profile }),
     }),
   ];
 }

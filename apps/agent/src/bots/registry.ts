@@ -5,6 +5,7 @@ import type { SkillCatalog } from "../core/skill/catalog";
 import type { ToolRegistry } from "../core/tool";
 import type { ConversationStore } from "../core/transcript/store";
 import { type CodingBot, createCodingBot } from "./coding/bot";
+import type { ConversationAgentProfile } from "./general/agent";
 import { type ConversationBot, createGeneralBot } from "./general/bot";
 
 export interface BotFactoryDeps {
@@ -13,6 +14,8 @@ export interface BotFactoryDeps {
   tools: ToolRegistry;
   skills?: SkillCatalog;
   instructions?: InstructionLoader;
+  /** 宿主注入浏览器等能力时使用的 profile；缺省由 Bot 工厂回落到 `general-chat`。 */
+  profile?: ConversationAgentProfile;
 }
 
 export function createGeneralConversationBot(deps: BotFactoryDeps): ConversationBot {

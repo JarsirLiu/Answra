@@ -68,7 +68,7 @@ AI 生成的仓库里积累了两类结构性问题：
 
 - 聊天 profile 的 system prompt 与工具白名单现在只有一处定义；新增或修改 profile 必须改 `bots/general/profile.ts`。
 - 不要恢复 `conversation/profiles/registry.ts`；若未来有消费方需要旧路径，应显式说明为什么不能直接用 `bots/general/profile`。
-- `Bot 注册中心架构重构` Note 仍处提案状态：`conversation/agent.ts` 与 `bots/general/agent.ts`、`conversation/bots/create.ts` 与 `bots/general/bot.ts` 也是同一轮移动的复制残留，本轮未处理，需单独立项，不能把本 Note 当作该提案已完成的证据。
+- `Bot 注册中心架构重构` Note 仍处提案状态，但目录迁移已完成：`conversation/agent.ts` 与 `conversation/bots/{create,general}.ts` 已在[修复 Bot 装配层丢弃宿主注入的 profile](../../implemented/bug-fix/2026-12-02-browser-profile-dropped-in-bot-registry.md) 中删除；本 Note 只负责 profile 与死导出的收敛。
 - `panels/message-actions/` 继续保持隔离；扫描脚本放在临时目录，不进仓库。后续再跑同类扫描时应先排除该目录与 Phase 0 端口，避免重复误报。
 
 ## 验证

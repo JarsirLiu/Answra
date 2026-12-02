@@ -94,7 +94,7 @@
   - 全程不出现 Docker、容器、PATH 配置、daemon 管理等用户不可理解的概念。
   - 扩展未连接时明确停在引导步骤，不重复安装 CLI、不换另一套后端重试。
 - 自动化验证：
-  - skill frontmatter 合法，能被扫描到并进入模型索引（2026-12-01 起不再按 profile 白名单过滤，见[移除 skill 白名单](../../architecture/2026-12-01-skill-availability-without-allowlist.md)）。
+  - skill frontmatter 合法，能被扫描到并进入模型索引（2026-12-01 起不再按 profile 白名单过滤，见[移除 skill 白名单](../architecture/2026-12-01-skill-availability-without-allowlist.md)）。
   - `general-chat`、`BROWSER_CHAT_PROFILE`、桌面 coding `CODING_POLICY`、CLI coding `CODING_POLICY` 四个 profile 都能看到 `browser-skill`（白名单字段已删除）。
   - skill 正文与 references 的本地链接存在；`notes:check` 通过。
   - agent 全量测试与 typecheck 通过。

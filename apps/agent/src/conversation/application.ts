@@ -12,7 +12,11 @@ import type {
   ManualCompactionResult,
 } from "@answra/shared";
 import type { SessionFrame, TurnOutcome } from "@answra/shared/schema";
-import type { ConversationAgentInput } from "../bots/general/agent";
+import {
+  GENERAL_AGENT_ID as CONVERSATION_AGENT_ID,
+  CONVERSATION_TEAM_ID,
+  type ConversationAgentInput,
+} from "../bots/general/agent";
 import { CHAT_PROFILES, type ChatProfileId } from "../bots/general/profile";
 import { type AgentId, agentId } from "../core/agent/definition";
 import { ProviderStepRunner } from "../core/agent/providerStepRunner";
@@ -51,7 +55,6 @@ import type {
   ConversationSessionSeed,
   ConversationStore,
 } from "../core/transcript/store";
-import { CONVERSATION_AGENT_ID, CONVERSATION_TEAM_ID } from "./agent";
 import type { ConversationBot, ConversationBotCatalog } from "./bots/types";
 import { createConversationStepBinding } from "./stepBinding";
 

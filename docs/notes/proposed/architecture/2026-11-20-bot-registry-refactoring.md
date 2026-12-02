@@ -2,7 +2,9 @@
 
 状态：提案
 
-> 补充（2026-12-01）：coding Bot 的迁移已补齐，旧 `apps/agent/src/coding/{agent,bot,policy}.ts` 已删除，见[删除重复的 coding Bot 定义](../../implemented/simplification/2026-12-01-coding-bot-definition-dedup.md)。general 侧的 `conversation/agent.ts` 与 `bots/general/agent.ts`、`conversation/bots/create.ts` 与 `bots/general/bot.ts` 重复仍未处理，本提案仍为部分实施。
+> 补充（2026-12-01）：coding Bot 的迁移已补齐，旧 `apps/agent/src/coding/{agent,bot,policy}.ts` 已删除，见[删除重复的 coding Bot 定义](../../implemented/simplification/2026-12-01-coding-bot-definition-dedup.md)。
+>
+> 补充（2026-12-02）：general 侧的 `conversation/agent.ts`、`conversation/bots/{create,general}.ts` 已删除，Bot 定义只保留 `bots/general/`；同时修掉了装配层丢弃宿主注入 profile 的缺陷，见[修复 Bot 装配层丢弃宿主注入的 profile](../../implemented/bug-fix/2026-12-02-browser-profile-dropped-in-bot-registry.md)。目录迁移部分已全部完成；本提案仍处提案状态只是因为其中的注册中心 API 设计尚未整体定稿。
 
 ## 问题
 

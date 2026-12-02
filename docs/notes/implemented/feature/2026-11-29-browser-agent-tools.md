@@ -4,6 +4,8 @@
 
 > 本 Note 自包含。它**推翻** [内嵌浏览器浮窗面板](../../proposed/feature/2026-11-29-embedded-browser-panel.md) 与 [切片 2](../../proposed/feature/2026-11-29-browser-slice-tabs-and-readonly-snapshot.md) 中「浏览器不是 Agent 工具」「高风险动作要用户确认」「输出文本摘要走单向帧」三条决定。先读本 Note 再动代码。
 
+> 补充（2026-12-02）：本 Note 设计的 profile 授权在实施后并未真正生效——`createConversationBots` 经 `bots/registry` 装配时丢掉了宿主注入的 `BROWSER_CHAT_PROFILE`，desktop 会话实际拿不到 `browser.js`。已在[修复 Bot 装配层丢弃宿主注入的 profile](../bug-fix/2026-12-02-browser-profile-dropped-in-bot-registry.md) 修复；实机验证 desktop 浏览器工具时以修复后的代码为准。
+
 ## 问题
 
 切片 2 已交付多标签、`WebContentsView` 与有界只读快照，但 AI 仍完全碰不到浏览器。原方案规定浏览器不是 Agent 工具、动作走单向 `browser-context`/`browser-action` 帧、对话里只有文本摘要、高风险动作需确认卡。

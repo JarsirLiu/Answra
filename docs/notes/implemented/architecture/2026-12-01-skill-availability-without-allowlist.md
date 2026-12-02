@@ -17,7 +17,7 @@ Claude Code 不做按项目维护的 skill 白名单：扫描到的 skill 全部
 - 代码/模块：
   - `apps/agent/src/core/skill/guidance.ts`：删除 `selectSkills`；`renderSkillIndex` 只负责渲染。
   - `apps/agent/src/core/skill/index.ts`、`apps/agent/src/index.ts`：移除 `selectSkills` 导出。
-  - `apps/agent/src/{conversation/agent,coding/agent,bots/coding/agent,bots/general/agent}.ts`：索引改为 `renderSkillIndex(skills.list())`。
+  - `apps/agent/src/{bots/general/agent,bots/coding/agent}.ts`：索引改为 `renderSkillIndex(skills.list())`（旧 `conversation/agent.ts`、`coding/agent.ts` 副本随后已删除）。
   - `apps/agent/src/{coding/policy,bots/coding/policy}.ts`、`apps/agent/src/bots/general/profile.ts`：删除 `skills` 字段与取值。
   - `apps/agent/src/coding/host.ts`：`listSkills()` 返回扫描全量，不做过滤。
 - 测试：`apps/agent/test/core/skill/{guidance,skillIndexIntegration,browserSkillBuiltin}.test.ts`、`apps/agent/test/coding/hostSkills.test.ts`。
@@ -28,6 +28,12 @@ Claude Code 不做按项目维护的 skill 白名单：扫描到的 skill 全部
 - 删除 `selectSkills` 与 `skills` 字段；扫描结果即模型可见目录，`CodingHost.listSkills()` 与模型索引用同一份数据。
 - 上下文占用仍由既有预算控制：`SKILL_DESCRIPTION_MAX_CHARS`（500）与 `SKILL_INDEX_MAX_ENTRIES`（100），超限截断并显式告知模型。
 - 不引入「按所需工具过滤」这类隐式规则：skill 正文声明的依赖由作者与宿主能力约定，宿主不再静态推断。
+
+## 模块边界
+
+- `core/skill` 只负责扫描、frontmatter 校验、索引渲染与按名查表；可见性由宿主注入的根目录决定，不由 profile/policy 名单决定。
+- profile/policy 只声明各领域需要的工具与提示词，不再承载 skill 可见性字段。
+- 模型索引与 `/skills` 面板消费同一份 `SkillCatalog`；两条投影不得各自过滤或截断到不同集合。
 
 ## 曾考虑的替代方案
 

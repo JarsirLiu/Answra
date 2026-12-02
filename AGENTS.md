@@ -71,8 +71,8 @@
 | `src/execution` | run/attempt/step 状态迁移规则、事件 envelope 工厂、进程内 store 和查询投影 | 跨包事件 payload 与状态词汇唯一来自 `packages/shared/src/schema/`；当前只实现进程内 store，不得声称已有 durable store 或恢复流程 |
 | `src/conversation/application.ts` | Conversation 唯一编排循环：按 Bot/团队选择创建会话、运行当前 Bot、执行交接链 | 只组合 catalog/store/run；不复制消息或 run 语义，不让 renderer 选择 Bot 之外的能力 |
 | `src/conversation/turn` | Conversation transcript 回合认领、模型上下文与应用事件回调 | 模型执行/run 生命周期由 `core/agent` 负责；不定义共享执行状态 schema |
-| `src/conversation/agent.ts`、`src/answer/agent.ts` | 各领域静态 Agent 定义，组装 prompt、上下文和授权工具 | 不接收 renderer 提供的任意 prompt 或工具实现 |
-| `src/conversation/bots` | Conversation Bot 工厂：把身份、执行器与 profile 装配成目录项 | 新增 Bot 不改会话编排；不接收 renderer 注入 prompt、工具或发现关系 |
+| `src/answer/agent.ts` | 答题领域静态 Agent 定义，组装 prompt、上下文和授权工具 | 不接收 renderer 提供的任意 prompt 或工具实现 |
+| `src/conversation/bots` | Conversation Bot 装配入口：把 `bots/general` 的工厂装成目录项，并把宿主注入的 profile 原样透传 | 新增 Bot 不改会话编排；不接收 renderer 注入 prompt、工具或发现关系；不得丢弃或改写宿主传入的 profile |
 | `src/answer/application.ts` | 截图答题用例、一次性 transcript 清理和事件回调 | 不实现模型调用、重试或第二套事件；答题会话只在内存，不持久化 |
 | `src/bots` | Bot 注册中心：各领域 Bot 的身份、Agent 定义、prompt/policy 与工厂（`general/`、`coding/`） | 不持有 store、不创建 run、不做领域编排；领域只从 `bots/<domain>` 取 Bot，不在此目录写会话逻辑 |
 | `src/coding` | CLI coding 领域：transcript 上下文、`StepStart` 绑定、单 Bot 会话用例与宿主装配；Bot 定义来自 `bots/coding`；Turn/Step 状态与恢复由 `core/session` 持有 | 不 import `conversation`/`interview`；不启动 VAD/ASR；不做 team/handoff；排队按 Turn 原子启动，不在 tool step 间插入下一条消息 |

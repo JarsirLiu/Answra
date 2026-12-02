@@ -44,13 +44,13 @@
 
 - **保留 `coding/*` 作为 `bots/coding/*` 的 re-export shim**：舍弃。能消除重复定义，但会留下第二条导入路径，未来仍可能再次各自演进；仓库内引用点只有 6 处，直接改指更干净。
 - **反向合并：把 Bot 定义留在 `coding/`，删除 `bots/coding/`**：舍弃。`bots/` 是 `2026-11-20` 提案确定的统一注册中心，`composition.ts`、`coding/host.ts` 和桌面侧都已指向 `bots/coding`；反向移动会再次扩大改动面，且与 `bots/general` 的结构不一致。
-- **顺手合并 `conversation/agent.ts` 与 `bots/general/agent.ts`、`conversation/bots/create.ts` 与 `bots/general/bot.ts`**：舍弃。它们仍有生产代码引用（`conversation/application.ts`、`conversation/bots/index.ts`），不是纯测试残留，需要单独判断适配层是否还有存在价值；不在本轮机械清理范围内。
+- **顺手合并 `conversation/agent.ts` 与 `bots/general/agent.ts`、`conversation/bots/create.ts` 与 `bots/general/bot.ts`**：舍弃（本轮不合并）。当时判断它们仍有生产代码引用，需要另立一轮确认适配层是否保留；后续在[修复 Bot 装配层丢弃宿主注入的 profile](../../implemented/bug-fix/2026-12-02-browser-profile-dropped-in-bot-registry.md) 中处理：`conversation/agent.ts` 的工厂没有调用者、`conversation/bots/{create,general}.ts` 无引用，三份已随该轮删除。
 
 ## 后果与防回退
 
 - coding Bot 的 prompt、工具授权、身份与工厂现在只有一处定义；新增或修改必须改 `apps/agent/src/bots/coding/`。
 - `apps/agent/src/coding/` 不再定义 Bot；若在此目录看到 `createCodingBot`、`CODING_POLICY` 或 `CODING_AGENT_ID` 的新定义，说明重复又被引入。
-- `2026-11-20-bot-registry-refactoring.md` 的 coding 部分至此完成；`conversation/agent.ts` 与 `bots/general/agent.ts` 的重复仍未处理，不能把本 Note 当作该提案整体完成的证据。
+- `2026-11-20-bot-registry-refactoring.md` 的 coding 部分至此完成。general 侧的同类重复（`conversation/agent.ts` 等）随后在[修复 Bot 装配层丢弃宿主注入的 profile](../../implemented/bug-fix/2026-12-02-browser-profile-dropped-in-bot-registry.md) 中删除，本 Note 只对 coding 部分负责。
 
 ## 验证
 
