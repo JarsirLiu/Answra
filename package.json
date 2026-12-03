@@ -25,6 +25,7 @@
     "notes:hint": "node scripts/docs/check-notes.mjs --warn",
     "docs:check": "pnpm notes:check",
     "db:check": "pnpm --filter @answra/agent db:check",
+    "skills:check": "pnpm --filter @answra/cli exec vitest run test/skills/bundledSkills.test.ts",
     "db:generate": "pnpm --filter @answra/agent db:generate",
     "db:test": "pnpm --filter @answra/agent db:test",
     "db:reset": "node scripts/db/reset.mjs",

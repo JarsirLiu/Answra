@@ -45,6 +45,7 @@ export type {
   SkillRoots,
   SkillSourceKind,
 } from "./core/skill/contracts";
+export { SKILL_CONTENT_MAX_CHARS, SKILL_DESCRIPTION_MAX_CHARS } from "./core/skill/contracts";
 export { renderSkillIndex } from "./core/skill/guidance";
 export type {
   ConversationMessageCatalog,
