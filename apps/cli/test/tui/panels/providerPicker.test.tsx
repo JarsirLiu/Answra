@@ -13,10 +13,6 @@ const qwen = {
   model: "qwen-max",
 };
 
-function tick(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 function basePanel(
   overrides: Partial<{
     load: () => Promise<{ current?: typeof deepseek; saved: readonly (typeof qwen)[] }>;
@@ -34,56 +30,73 @@ function basePanel(
   };
 }
 
+function lineWith(frame: string, text: string): string {
+  return frame.split("\n").find((line) => line.includes(text)) ?? "";
+}
+
 describe("ProviderPicker", () => {
-  it("shows the current provider first and activates a saved row", async () => {
+  it("lists every catalog vendor, not only the configured one", async () => {
+    const props = basePanel();
+    const instance = render(
+      <ProviderPicker {...props} load={async () => ({ current: deepseek, saved: [] })} />,
+    );
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM"));
+
+    const frame = instance.lastFrame() ?? "";
+    for (const label of ["DeepSeek", "NVIDIA NIM", "OpenAI", "Moonshot Kimi", "MiniMax"]) {
+      expect(frame).toContain(label);
+    }
+    expect(frame).toContain("自定义端点");
+    expect(lineWith(frame, "DeepSeek")).toContain("当前");
+    expect(lineWith(frame, "NVIDIA NIM")).toContain("未配置");
+    instance.unmount();
+  });
+
+  it("activates a saved row", async () => {
+    const props = basePanel();
+    const instance = render(<ProviderPicker {...props} />);
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("qwen-max"));
+
+    instance.stdin.write("\u001b[B");
+    await vi.waitFor(() => expect(lineWith(instance.lastFrame() ?? "", "qwen-max")).toContain("❯"));
+    instance.stdin.write("\r");
+
+    await vi.waitFor(() =>
+      expect(props.activate).toHaveBeenCalledWith({
+        providerId: "qwen",
+        baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      }),
+    );
+    instance.unmount();
+  });
+
+  it("opens /config for an unconfigured catalog vendor", async () => {
+    const props = basePanel();
+    const instance = render(
+      <ProviderPicker {...props} load={async () => ({ current: deepseek, saved: [] })} />,
+    );
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM"));
+
+    instance.stdin.write("\u001b[B");
+    await vi.waitFor(() =>
+      expect(lineWith(instance.lastFrame() ?? "", "NVIDIA NIM")).toContain("❯"),
+    );
+    instance.stdin.write("\r");
+
+    await vi.waitFor(() => expect(props.addPreset).toHaveBeenCalledWith("nvidia"));
+    instance.unmount();
+  });
+
+  it("does nothing when Enter is pressed on the current row", async () => {
     const props = basePanel();
     const instance = render(<ProviderPicker {...props} />);
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("DeepSeek"));
 
-    const frame = instance.lastFrame() ?? "";
-    expect(frame).toContain("厂商");
-    expect(frame).toContain("qwen-max");
-    expect(frame).toContain("添加厂商");
-
-    instance.stdin.write("\u001b[B");
-    await tick();
     instance.stdin.write("\r");
-    await tick();
-
-    expect(props.activate).toHaveBeenCalledWith({
-      providerId: "qwen",
-      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    });
-    instance.unmount();
-  });
-
-  it("opens the preset list with a and adds the selected preset", async () => {
-    const props = basePanel();
-    const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("添加厂商"));
-
-    instance.stdin.write("a");
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM"));
-
-    instance.stdin.write("\r");
-    await tick();
-
-    expect(props.addPreset).toHaveBeenCalledWith("nvidia");
-    instance.unmount();
-  });
-
-  it("returns to the saved list when Esc is pressed in the preset stage", async () => {
-    const props = basePanel();
-    const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("添加厂商"));
-
-    instance.stdin.write("a");
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM"));
-
-    instance.stdin.write("\u001b");
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("qwen-max"));
 
-    expect(props.close).not.toHaveBeenCalled();
+    expect(props.activate).not.toHaveBeenCalled();
+    expect(props.addPreset).not.toHaveBeenCalled();
     instance.unmount();
   });
 
@@ -94,10 +107,10 @@ describe("ProviderPicker", () => {
       }),
     });
     const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("DeepSeek"));
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("qwen-max"));
 
     instance.stdin.write("\u001b[B");
-    await tick();
+    await vi.waitFor(() => expect(lineWith(instance.lastFrame() ?? "", "qwen-max")).toContain("❯"));
     instance.stdin.write("\r");
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("未找到该模型配置"));
 
@@ -105,29 +118,13 @@ describe("ProviderPicker", () => {
     instance.unmount();
   });
 
-  it("closes on Esc in the saved stage", async () => {
+  it("closes on Esc", async () => {
     const props = basePanel();
     const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("添加厂商"));
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM"));
 
     instance.stdin.write("\u001b");
     await vi.waitFor(() => expect(props.close).toHaveBeenCalledTimes(1));
-    instance.unmount();
-  });
-
-  it("offers add and a hint when nothing is saved yet", async () => {
-    const instance = render(
-      <ProviderPicker
-        activate={vi.fn(async () => {})}
-        addPreset={vi.fn(async () => {})}
-        close={vi.fn()}
-        load={async () => ({ saved: [] })}
-      />,
-    );
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("还没有已保存厂商"));
-
-    const frame = instance.lastFrame() ?? "";
-    expect(frame).toContain("添加厂商");
     instance.unmount();
   });
 });

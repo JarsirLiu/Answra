@@ -24,7 +24,7 @@ CLI 已经会把换下来的模型配置写进 `config.json` 的 `model.saved`�
   - `apps/cli/src/cli/remoteSessionCommands.ts`
   - `apps/cli/src/tui/{panelHandlers,runTui}.tsx`
   - `apps/cli/src/tui/app/{App,viewStore}.tsx`
-  - `apps/cli/src/tui/panels/{ProviderPicker,ProviderPresetList,providerPresentation,panel,configForm,ConfigPanel}.ts*`
+  - `apps/cli/src/tui/panels/{ProviderPicker,ProviderRowList,providerPresentation,panel,configForm,ConfigPanel}.ts*`
   - `apps/cli/src/tui/commands/{catalog,access,dispatch,handlers/model}.ts`
   - `apps/desktop/src/main/conversation/modelSettings.ts`（仅复用共享身份匹配）
 - UI/进程/协议/持久化表面：
@@ -39,9 +39,9 @@ CLI 已经会把换下来的模型配置写进 `config.json` 的 `model.saved`�
 ### 命令与面板
 
 - 新增 `/provider`（别名 `/providers`），`availability: "any"`，`requires: "model-saved"`。本机能力集包含该能力；远程目标只有 host 显式声明时才开放。
-- 面板第一段是当前项、其余 `saved` 条目和末尾的「＋ 添加厂商…」。`↑/↓` 选择，Enter 切换，`a` 进入预设，Esc 关闭。
+- 面板一次列出全部厂商：当前项优先，其次是已保存项，最后补齐 `CHAT_PROVIDER_CATALOG` 里尚未配置的厂商与自定义入口；同一 provider 只出现一行。`↑/↓` 选择，Enter 切换或进入配置，Esc 关闭。这样只有一家配置时也不会看起来「只有一个厂商」。
 - 当前项不产生切换目标；`saved` 行提交 `{ providerId, baseUrl }`，不带 Key。
-- 添加厂商进入预设列表，预设直接来自 `CHAT_PROVIDER_CATALOG`，末尾补一条虚拟的 `custom`；选中后打开现有 `/config` 表单，预填端点、清空模型并聚焦 Chat 模型（`custom` 聚焦 Base URL）。
+- 未配置行（含 `custom`）直接打开现有 `/config` 表单，预填目录端点、清空模型并聚焦 Chat 模型（`custom` 焦点在 Base URL）。不再有独立的「添加厂商」阶段，也不用先按 `a`。
 - 不提供删除入口；切走即保留，清空配置才等于不再使用。v1 不做 `/provider <id>` 参数形式。
 
 ### 端口与远程协议
@@ -68,6 +68,7 @@ CLI 已经会把换下来的模型配置写进 `config.json` 的 `model.saved`�
 - **把 `saved` 直接加进 `RemoteModelSettingsView`：** 舍弃。`strictObject` 会破坏旧 controller 对 welcome 的解析；新命令能把兼容边界收在能力声明上。
 - **远程切换复用 `settings-add-local`：** 舍弃。`addLocal` 只收 `baseUrl`/`chatModel`，会按端点重新推断 `providerId`；桌面写入的条目若显式带着另一家 `providerId`，会落到错误的 keychain account。`activateSaved` 必须按目标身份提交。
 - **给凭据端口加 `readFor(providerId)`：** 舍弃。现有 `read()` 已按当前配置解析 provider，切换时先写配置再读即可；新增按条目读 Key 会把「哪些条目有 Key」带进 UI，超出本次范围。
+- **只列当前项与已保存项、另设「添加厂商」阶段：** 舍弃。用户只有一家配置时面板看起来只有一家厂商，误以为目录里没有其它选项；把未配置厂商直接放进主列表更直观，也省掉一层按键。
 - **保持 host 启动时的固定 Key：** 舍弃。切厂商后必然拿旧厂商的 Key 发请求，功能表面可用、实际 401。
 - **面板逐条标记「缺 Key」：** 舍弃。没有按条目读凭据的端口；标记会引出新的凭据接口和远端 Key 存在性协议，v1 只在切换后检查当前项。
 
@@ -85,6 +86,6 @@ CLI 已经会把换下来的模型配置写进 `config.json` 的 `model.saved`�
 - `packages/config`：`findSavedLocalModel` 覆盖目录厂商、`custom` 按端点、未命中与未知 provider 收敛。
 - `packages/shared`：两条新命令、`model-saved` 能力与 summary 拒绝 Key 字段。
 - `packages/remote`：host 能力派生、fake host 的 `saved`/`activateSaved` 往返、未实现时拒绝。
-- `apps/cli`：本地 `savedModels`/`activateSaved`；面板行顺序、按键、失败保留；`/config` 预填与焦点；handler 的「先写配置再读 Key」「缺 Key 打开 `/config`」「远程不读本机 Key」；host 每次 send 解析 Key；`/provider` 命令元数据与能力门禁。
+- `apps/cli`：本地 `savedModels`/`activateSaved`；面板一次列出全部厂商、当前/已保存/未配置三种行、未配置行打开 `/config`、失败保留；`/config` 预填与焦点；handler 的「先写配置再读 Key」「缺 Key 打开 `/config`」「远程不读本机 Key」；host 每次 send 解析 Key；`/provider` 命令元数据与能力门禁。
 - 门禁：`pnpm verify`、`pnpm notes:check`。
 - 实机：在本机配置两家 Key 后执行 `/provider` 往返切换并各发一条消息；远程 host 同样验证切换后下一轮使用新厂商 Key。

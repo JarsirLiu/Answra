@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  providerAddTargetOf,
+  providerIsCustom,
   providerLabel,
   providerPickerRows,
-  providerPresetRows,
   providerTargetOf,
 } from "../../../src/tui/panels/providerPresentation";
 
@@ -18,37 +19,46 @@ const qwen = {
 };
 
 describe("providerPickerRows", () => {
-  it("puts the current entry first, keeps saved order, and ends with add", () => {
-    const rows = providerPickerRows({ current: deepseek, saved: [qwen] });
-
-    expect(rows.map((row) => row.kind)).toEqual(["current", "saved", "add"]);
-    expect(rows[0]).toMatchObject({ providerId: "deepseek", model: "deepseek-chat" });
-    expect(rows[1]).toMatchObject({ providerId: "qwen", model: "qwen-max" });
-  });
-
-  it("still offers add when nothing is configured", () => {
-    expect(providerPickerRows({ saved: [] })).toEqual([{ kind: "add" }]);
-  });
-});
-
-describe("providerPresetRows", () => {
-  it("lists the catalog in order and appends the custom endpoint", () => {
-    const rows = providerPresetRows();
+  it("lists every catalog vendor even when only one is configured", () => {
+    const rows = providerPickerRows({ current: deepseek, saved: [] });
 
     expect(rows.map((row) => row.providerId)).toEqual([
+      "deepseek",
       "nvidia",
       "openai",
-      "deepseek",
       "qwen",
       "moonshot",
       "minimax",
       "custom",
     ]);
-    expect(rows.at(-1)).toEqual({
+    expect(rows[0]).toMatchObject({ kind: "current", model: "deepseek-chat" });
+    expect(rows.filter((row) => row.kind === "available")).toHaveLength(6);
+  });
+
+  it("orders current first, saved next, then unconfigured vendors without duplicates", () => {
+    const rows = providerPickerRows({ current: deepseek, saved: [qwen] });
+
+    expect(rows.map((row) => `${row.kind}:${row.providerId}`)).toEqual([
+      "current:deepseek",
+      "saved:qwen",
+      "available:nvidia",
+      "available:openai",
+      "available:moonshot",
+      "available:minimax",
+      "available:custom",
+    ]);
+  });
+
+  it("does not offer the custom entry twice when a custom endpoint is configured", () => {
+    const custom = {
       providerId: "custom",
-      label: "自定义端点…",
-      baseUrl: "",
-    });
+      baseUrl: "http://127.0.0.1:1234/v1",
+      model: "local-model",
+    };
+
+    const rows = providerPickerRows({ current: custom, saved: [] });
+
+    expect(rows.filter((row) => row.providerId === "custom")).toHaveLength(1);
   });
 });
 
@@ -60,13 +70,28 @@ describe("providerLabel", () => {
   });
 });
 
-describe("providerTargetOf", () => {
+describe("provider row targets", () => {
   it("only saved rows produce a switch target", () => {
     expect(providerTargetOf({ kind: "current", ...deepseek })).toBeUndefined();
-    expect(providerTargetOf({ kind: "add" })).toBeUndefined();
+    expect(
+      providerTargetOf({ kind: "available", providerId: "nvidia", baseUrl: "" }),
+    ).toBeUndefined();
     expect(providerTargetOf({ kind: "saved", ...qwen })).toEqual({
       providerId: "qwen",
       baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
     });
+  });
+
+  it("only available rows produce an add target", () => {
+    expect(providerAddTargetOf({ kind: "current", ...deepseek })).toBeUndefined();
+    expect(providerAddTargetOf({ kind: "saved", ...qwen })).toBeUndefined();
+    expect(providerAddTargetOf({ kind: "available", providerId: "nvidia", baseUrl: "" })).toBe(
+      "nvidia",
+    );
+  });
+
+  it("recognizes the custom vendor id", () => {
+    expect(providerIsCustom("custom")).toBe(true);
+    expect(providerIsCustom("deepseek")).toBe(false);
   });
 });
