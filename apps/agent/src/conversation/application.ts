@@ -34,6 +34,7 @@ import type {
   TurnId,
 } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
+import type { SessionInboxStore } from "../core/session/inboxStore";
 import { SessionItemRecorder } from "../core/session/itemRecorder";
 import { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
 import { sessionErrorText } from "../core/session/sessionErrorText";
@@ -48,6 +49,7 @@ import {
   type TeamPresetCatalog,
 } from "../core/team/preset";
 import type { SessionItemStore } from "../core/transcript/itemStore";
+import { MemoryInboxStore } from "../core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { createUserMessage } from "../core/transcript/message";
 import type {
@@ -69,6 +71,8 @@ export interface ConversationApplicationOptions {
   presets?: readonly TeamPreset[];
   /** durable 会话条目；缺省使用内存实现，桌面宿主注入 SQLite 实现。 */
   sessionItems?: SessionItemStore;
+  /** 未投递输入收件箱；缺省使用内存实现，宿主可与条目共用同一数据库。 */
+  sessionInbox?: SessionInboxStore;
   /** durable/live 帧广播口；宿主传入同一实例即可跨领域共享。 */
   sessionFrames?: SessionFrameBus;
   /** 测试注入的 StepRunner；生产由 ProviderStepRunner 提供。 */
@@ -102,6 +106,7 @@ export class ConversationApplication {
     catalog,
     presets = [],
     sessionItems,
+    sessionInbox,
     sessionFrames,
     stepRunner,
     onSnapshot,
@@ -141,6 +146,7 @@ export class ConversationApplication {
       contextWindow: () => this.agentRuntime.chatContextWindow(),
     });
     const items = sessionItems ?? new MemorySessionItemStore();
+    const inbox = sessionInbox ?? new MemoryInboxStore();
     const recorder = new SessionItemRecorder({
       items,
       store,
@@ -189,10 +195,12 @@ export class ConversationApplication {
     const turnExecutor = new SessionTurnExecutor({
       recorder,
       stepExecutor,
+      inbox,
       createMessageId: () => randomUUID(),
     });
     this.sessionRuntime = new SessionRuntime({
       items,
+      inbox,
       store,
       recorder,
       executor: turnExecutor,
@@ -333,7 +341,7 @@ export class ConversationApplication {
   }): Promise<{
     session: SessionId;
     turnId: TurnId;
-    messageId: string;
+    messageId?: string;
     seed: ConversationSessionSeed;
     requested?: ConversationBot;
   }> {
@@ -374,7 +382,7 @@ export class ConversationApplication {
     return {
       session,
       turnId: submission.turnId,
-      messageId: submission.messageId,
+      ...(submission.messageId === undefined ? {} : { messageId: submission.messageId }),
       seed: teamSeed,
       ...(requested ? { requested } : {}),
     };
@@ -414,6 +422,9 @@ export class ConversationApplication {
     const accepted = await this.enqueue(botId, conversationId, request, accessToken);
     if (accepted.status === "started") {
       return { turnId: accepted.turnId, snapshot: accepted.snapshot };
+    }
+    if (accepted.status === "steered") {
+      return { turnId: accepted.turnId, snapshot: await this.loadRecoverySnapshot(conversationId) };
     }
     return {
       turnId: accepted.queueId,
@@ -465,7 +476,8 @@ export class ConversationApplication {
   ): Promise<{ turnId: string; snapshot: ConversationSnapshot }> {
     const accepted = await this.enqueueTeamMessage(teamId, conversationId, request, accessToken);
     const session = await this.ensureRecovered(conversationId);
-    const turn = asTurnId(accepted.queueId);
+    const acceptedTurnId = accepted.status === "steered" ? accepted.turnId : accepted.queueId;
+    const turn = asTurnId(acceptedTurnId);
     const completion = await this.sessionRuntime.waitForTurn(session, turn);
     if (completion.outcome === "failed") {
       const error = new Error(completion.errorText ?? "团队回合执行失败");
@@ -473,7 +485,7 @@ export class ConversationApplication {
       throw error;
     }
     return {
-      turnId: accepted.queueId,
+      turnId: acceptedTurnId,
       snapshot: await this.loadRecoverySnapshot(conversationId),
     };
   }

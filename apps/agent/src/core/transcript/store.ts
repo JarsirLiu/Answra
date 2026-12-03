@@ -99,6 +99,15 @@ export interface ConversationStore {
     messageId: string,
     authorAgentId: string,
   ): Promise<void>;
+  /**
+   * 同 Turn 内 steer 之后为后续 step 追加 assistant 占位。
+   * 调用方必须先收口旧消息并写入 steer 用户消息，保证顺序是「旧回复 → 用户插入 → 新回复」。
+   */
+  beginSteeredAssistant(
+    conversationId: string,
+    messageId: string,
+    authorAgentId: string,
+  ): Promise<void>;
   /** 新 Session 运行时：按 assistant messageId 写回模型流事件，不依赖旧 runId。 */
   applySessionStreamEvent(
     conversationId: string,
@@ -125,6 +134,11 @@ export interface ConversationStore {
     conversationId: string,
     userMessage: ConversationMessage,
   ): Promise<ConversationSnapshot>;
+  /**
+   * 活动 Turn 内插入用户消息（steer）：允许存在活动 assistant 消息，
+   * 追加到消息末尾但不改变活动消息/活动 Turn，下一步模型请求即可看到。
+   */
+  appendSessionUserMessage(conversationId: string, userMessage: ConversationMessage): Promise<void>;
   /** 读取上下文检查点与压缩生命周期；与 transcript 消息分开保存，避免 UI snapshot 携带摘要正文。 */
   loadContextState(conversationId: string): Promise<ContextState | undefined>;
   saveContextState(conversationId: string, state: ContextState): Promise<void>;

@@ -65,7 +65,12 @@ export function startAgentWorker(
     vad,
     recognizer,
     ...(sessionStore
-      ? { store: sessionStore, catalog: sessionStore, sessionItems: sessionStore.items }
+      ? {
+          store: sessionStore,
+          catalog: sessionStore,
+          sessionItems: sessionStore.items,
+          sessionInbox: sessionStore.inbox,
+        }
       : {}),
     ...(grepWorkerPath && existsSync(grepWorkerPath) ? { grepWorkerPath } : {}),
     ...(browserWorkerPath && existsSync(browserWorkerPath) ? { browserWorkerPath } : {}),

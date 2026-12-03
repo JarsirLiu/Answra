@@ -5,6 +5,7 @@ import type {
   AgentUsage,
   ConversationMessage,
   ManualCompactionResult,
+  SessionInputDelivery,
   StepOutcome,
   TurnFinishReason,
   TurnOutcome,
@@ -45,14 +46,21 @@ export interface TurnSubmission {
   agentId: string;
   /** 用户输入；opening/reply 等无新用户消息的 Turn 可以缺省。 */
   input?: ConversationMessage;
+  /**
+   * 活动 Turn 时的投递语义；缺省保留旧的「新建排队 Turn」行为。
+   * `steer` 插入当前 Turn 的下一个 step，`queue` 等当前 Turn 收口后作为新 Turn 启动。
+   */
+  delivery?: SessionInputDelivery;
   /** 本次提交专属的运行时依赖；不会被写入事件或投影。 */
   runtime: TurnRunContext;
 }
 
 export interface TurnSubmissionResult {
+  /** `steered` 表示输入已进入当前 Turn 的收件箱，没有创建新 Turn。 */
+  status: "started" | "queued" | "steered";
   turnId: TurnId;
   /** 当前 Turn 首条 assistant 消息 id；renderer 以此作为 runId 与取消键。 */
-  messageId: string;
+  messageId?: string;
   /** 0 表示已启动；正整数表示仍在队列中的位置。 */
   position: number;
 }
@@ -167,6 +175,18 @@ export interface TurnRecorder {
     sessionId: SessionId,
     message: ConversationMessage,
     turnId: TurnId,
+  ): Promise<void>;
+  /** 活动 Turn 内插入用户输入：同时写内存视图与 user 条目，不改变活动 Turn。 */
+  recordSteer(sessionId: SessionId, message: ConversationMessage, turnId: TurnId): Promise<void>;
+  /**
+   * steer 投递后为后续 step 开新的 assistant 消息：先收口旧消息，再在 steer
+   * 用户消息之后追加新占位，保证多 step 的模型上下文顺序不交叉。
+   */
+  beginSteeredAssistant(
+    sessionId: SessionId,
+    previousMessageId: string,
+    nextMessageId: string,
+    authorAgentId: string,
   ): Promise<void>;
   /** Turn 真正开始：内存占位 + 置 open_turn_id。 */
   beginTurn(sessionId: SessionId, turn: TurnStart): Promise<void>;

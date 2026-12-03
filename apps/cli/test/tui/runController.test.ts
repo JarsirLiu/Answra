@@ -202,6 +202,37 @@ describe("TuiRunController", () => {
     await Promise.resolve();
   });
 
+  it("removes a steered prompt without waiting for a new turn", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = createController(active.session, store);
+
+    controller.submit("first");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.getSnapshot()).toMatchObject({ phase: "running" });
+
+    vi.mocked(active.session.enqueue).mockResolvedValueOnce({
+      status: "steered",
+      turnId: "run-1",
+      position: 0,
+    });
+    controller.submit("inserted");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(store.getSnapshot().queuedPrompts).toEqual([]);
+    expect(store.getSnapshot().phase).toBe("running");
+    expect(active.waits).toHaveLength(1);
+    expect(store.getSnapshot().notifications.current?.text).toContain("已插入当前回合");
+
+    active.waits.shift()?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(store.getSnapshot().phase).toBe("idle");
+  });
+
   it("does not drop a prompt queued after cancellation clears an in-flight send", async () => {
     const store = new TuiViewStore();
     const active = createSession("conversation-1");

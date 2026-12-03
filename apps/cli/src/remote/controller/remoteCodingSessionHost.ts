@@ -105,7 +105,9 @@ export function createRemoteCodingSessionHost({
     async send(conversationId, request, _accessToken) {
       await configureChain;
       const accepted = await connection.send(toSendCommand(conversationId, request));
-      if (accepted.status === "started") return { turnId: accepted.turnId };
+      if (accepted.status === "started" || accepted.status === "steered") {
+        return { turnId: accepted.turnId };
+      }
       const started = await connection.waitQueueStart(conversationId, accepted.queueId);
       return { turnId: started.turnId };
     },

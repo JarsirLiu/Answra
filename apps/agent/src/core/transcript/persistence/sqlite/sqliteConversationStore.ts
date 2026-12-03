@@ -50,6 +50,7 @@ import {
   writeSessionRow,
 } from "./sessionRows";
 import { openSessionDatabase } from "./sqliteDatabase";
+import { SqliteInboxStore } from "./sqliteInboxStore";
 import { SqliteSessionItemStore } from "./sqliteItemStore";
 import { withImmediateTransaction } from "./transaction";
 
@@ -75,6 +76,7 @@ export class SqliteConversationStore
   implements ConversationSessionCatalog, ConversationMessageCatalog
 {
   readonly items: SqliteSessionItemStore;
+  readonly inbox: SqliteInboxStore;
   private readonly db: DatabaseSync;
   private closePromise?: Promise<void>;
 
@@ -82,6 +84,7 @@ export class SqliteConversationStore
     super();
     this.db = openSessionDatabase(root);
     this.items = new SqliteSessionItemStore(this.db);
+    this.inbox = new SqliteInboxStore(this.db);
     importLegacySessionFiles(this.db, resolve(root));
   }
 

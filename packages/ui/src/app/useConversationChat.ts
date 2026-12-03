@@ -101,7 +101,12 @@ function useAiConversation(
         }
         onAccepted?.();
         let turnId: string;
-        if (!("status" in accepted) || accepted.status === "started") {
+        if (
+          !("status" in accepted) ||
+          accepted.status === "started" ||
+          accepted.status === "steered"
+        ) {
+          // steered 已进入当前活动 Turn，直接等待该 Turn 收口。
           turnId = accepted.turnId;
         } else {
           if (!platform.waitForConversationQueue) throw new Error("当前宿主未提供排队消息等待能力");

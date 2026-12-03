@@ -21,6 +21,7 @@ import { SessionRuntime } from "../core/session/sessionRuntime";
 import { SessionStepExecutor } from "../core/session/stepExecutor";
 import { SessionTurnExecutor } from "../core/session/turnExecutor";
 import type { SessionItemStore } from "../core/transcript/itemStore";
+import { MemoryInboxStore } from "../core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { createUserMessage } from "../core/transcript/message";
 import type { ConversationStore } from "../core/transcript/store";
@@ -65,6 +66,7 @@ export class AnswerApplication {
     this.authorAgentId = authorAgentId;
     this.sessionFrames = sessionFrames ?? new SessionFrameBus();
     const items = sessionItems ?? new MemorySessionItemStore();
+    const inbox = new MemoryInboxStore();
     const recorder = new SessionItemRecorder({ items, store, frames: this.sessionFrames });
     const runner =
       stepRunner ??
@@ -78,10 +80,12 @@ export class AnswerApplication {
     const turnExecutor = new SessionTurnExecutor({
       recorder,
       stepExecutor,
+      inbox,
       createMessageId: () => randomUUID(),
     });
     this.sessionRuntime = new SessionRuntime({
       items,
+      inbox,
       store,
       recorder,
       executor: turnExecutor,

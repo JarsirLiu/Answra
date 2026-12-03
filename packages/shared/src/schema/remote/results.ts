@@ -18,6 +18,11 @@ export const remoteSendResultSchema = z.discriminatedUnion("status", [
     status: z.literal("queued"),
     position: z.number().int().nonnegative(),
   }),
+  z.strictObject({
+    status: z.literal("steered"),
+    turnId: z.string(),
+    position: z.literal(0),
+  }),
 ]);
 
 export const remoteQueueCompletionSchema = z.strictObject({

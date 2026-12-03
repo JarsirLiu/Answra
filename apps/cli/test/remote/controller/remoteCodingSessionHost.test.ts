@@ -119,6 +119,24 @@ describe("remoteCodingSessionHost", () => {
     expect(waitQueueStart).toHaveBeenCalledWith("conversation-1", "queue-2");
   });
 
+  it("returns the active turn for a steered send without waiting for a queue", async () => {
+    const waitQueueStart = vi.fn();
+    const connection = createConnection({
+      send: vi.fn(async () => ({
+        status: "steered" as const,
+        turnId: "turn-1",
+        position: 0 as const,
+      })),
+      waitQueueStart,
+    });
+    const host = createRemoteCodingSessionHost({ connection });
+
+    await expect(
+      host.send("conversation-1", { text: "inserted", images: [] }, ""),
+    ).resolves.toEqual({ turnId: "turn-1" });
+    expect(waitQueueStart).not.toHaveBeenCalled();
+  });
+
   it("retries waitForTurn after a transient disconnect becomes ready again", async () => {
     let attempt = 0;
     const connection = createConnection();

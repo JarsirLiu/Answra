@@ -109,6 +109,7 @@ async function main(): Promise<void> {
               store: sessionStore,
               catalog: sessionStore,
               sessionItems: sessionStore.items,
+              sessionInbox: sessionStore.inbox,
               globalInstructionFile: resolveCliInstructionFile(),
               skillRoots: resolveCliSkillRoots(workspaceRoot),
               ...(mcpEntries === undefined ? {} : { mcpTools: mcpEntries }),

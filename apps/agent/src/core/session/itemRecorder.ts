@@ -106,6 +106,31 @@ export class SessionItemRecorder implements StepEventRecorder, TurnRecorder {
     await this.appendDrafts(sessionId, [userItemDraft(message, undefined, this.timestamp())]);
   }
 
+  /** steer：先写 durable user 条目，再把消息插入内存视图；不触碰活动 Turn 认领。 */
+  async recordSteer(
+    sessionId: SessionId,
+    message: ConversationMessage,
+    turnId: string,
+  ): Promise<void> {
+    await this.appendDrafts(sessionId, [userItemDraft(message, turnId, this.timestamp())]);
+    await this.store.appendSessionUserMessage(sessionId, message);
+  }
+
+  /**
+   * steer 投递后收口旧 assistant，并在用户插入之后开新的 assistant 占位。
+   * 旧消息的文本/工具条目已按 seq 落库；这里只改内存视图，保证下一步上下文顺序正确。
+   */
+  async beginSteeredAssistant(
+    sessionId: SessionId,
+    previousMessageId: string,
+    nextMessageId: string,
+    authorAgentId: string,
+  ): Promise<void> {
+    await this.store.finishSessionAssistant(sessionId, previousMessageId, "completed");
+    await this.store.beginSteeredAssistant(sessionId, nextMessageId, authorAgentId);
+    await this.publishSnapshot(sessionId);
+  }
+
   async beginTurn(sessionId: SessionId, turn: TurnStart): Promise<void> {
     const snapshot = await this.store.load(sessionId);
     const persistedInput =

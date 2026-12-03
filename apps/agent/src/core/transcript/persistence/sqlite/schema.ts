@@ -43,4 +43,23 @@ CREATE TABLE session_items (
   CHECK (kind <> 'turn-end' OR turn_id IS NOT NULL),
   FOREIGN KEY (conversation_id) REFERENCES sessions(conversation_id) ON DELETE CASCADE
 );
+
+CREATE TABLE session_inbox (
+  conversation_id TEXT NOT NULL,
+  seq INTEGER NOT NULL CHECK (seq > 0),
+  input_id TEXT NOT NULL,
+  delivery TEXT NOT NULL
+    CHECK (delivery IN ('steer','queue')),
+  turn_id TEXT,
+  text TEXT NOT NULL,
+  images_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (conversation_id, seq),
+  UNIQUE (conversation_id, input_id),
+  CHECK (
+    (delivery = 'steer' AND turn_id IS NOT NULL)
+    OR (delivery = 'queue' AND turn_id IS NULL)
+  ),
+  FOREIGN KEY (conversation_id) REFERENCES sessions(conversation_id) ON DELETE CASCADE
+);
 `;

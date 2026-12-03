@@ -148,7 +148,12 @@ export interface ConversationSendRequest {
   images: ConversationImage[];
 }
 
-/** Host 接受用户消息后的排队结果；queued 表示尚未创建 Agent Turn。 */
+/**
+ * Host 接受用户消息后的投递结果：
+ * - `started` 已启动新 Turn；
+ * - `queued` 尚未启动，等待当前 Turn 收口后创建新 Turn；
+ * - `steered` 没有创建新 Turn，输入已插入当前活动 Turn 的下一个 step。
+ */
 export type ConversationSendResult =
   | {
       queueId: string;
@@ -157,7 +162,8 @@ export type ConversationSendResult =
       turnId: string;
       snapshot: ConversationSnapshot;
     }
-  | { queueId: string; status: "queued"; position: number };
+  | { queueId: string; status: "queued"; position: number }
+  | { status: "steered"; turnId: string; position: 0 };
 
 /** 同步等待型发送（CLI / 团队消息）的完成结果。 */
 export interface ConversationTurnResult {

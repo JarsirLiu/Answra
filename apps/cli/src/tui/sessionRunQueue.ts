@@ -16,12 +16,15 @@ export interface SessionRunQueueOptions {
   readonly session: CodingSession;
   readonly onChange: () => void;
   readonly onFailure: (error: unknown) => void;
+  /** steer 已插入当前 Turn 时通知 UI；不新建本地 run，也不等待该 Turn。 */
+  readonly onSteered?: () => void;
 }
 
 export class SessionRunQueue {
   private readonly session: CodingSession;
   private readonly onChange: () => void;
   private readonly onFailure: (error: unknown) => void;
+  private readonly onSteered?: () => void;
   private readonly turns: QueuedTurn[] = [];
   private readonly sendingIds = new Set<string>();
   private inFlight = 0;
@@ -30,10 +33,11 @@ export class SessionRunQueue {
   private cancelVersion = 0;
   private sequence = 0;
 
-  constructor({ session, onChange, onFailure }: SessionRunQueueOptions) {
+  constructor({ session, onChange, onFailure, onSteered }: SessionRunQueueOptions) {
     this.session = session;
     this.onChange = onChange;
     this.onFailure = onFailure;
+    this.onSteered = onSteered;
   }
 
   get busy(): boolean {
@@ -103,6 +107,12 @@ export class SessionRunQueue {
         await this.discardAccepted(accepted);
         return;
       }
+      if (accepted.status === "steered") {
+        // 已插入当前 Turn：不新建本地 run，原 Turn 的等待者继续负责收口。
+        this.removeTurn(turn);
+        this.onSteered?.();
+        return;
+      }
       turnId = accepted.status === "started" ? accepted.turnId : await this.waitForStart(accepted);
       if (turn.generation !== this.cancelVersion) {
         if (turnId !== undefined) this.session.cancelTurn(turnId);
@@ -133,6 +143,8 @@ export class SessionRunQueue {
   }
 
   private async discardAccepted(accepted: ConversationSendResult): Promise<void> {
+    // steer 在取消活动 Turn 时随收件箱一起丢弃；没有可单独取消的本地 Turn。
+    if (accepted.status === "steered") return;
     if (accepted.status === "started") {
       this.session.cancelTurn(accepted.turnId);
       return;

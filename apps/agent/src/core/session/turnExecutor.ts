@@ -15,6 +15,8 @@ import type {
   TurnStart,
 } from "./contracts";
 import { stepId } from "./contracts";
+import { pendingInputMessage } from "./inbox";
+import type { SessionInboxStore } from "./inboxStore";
 import { sessionErrorText } from "./sessionErrorText";
 
 const DEFAULT_MAX_TURN_STEPS = 32;
@@ -22,6 +24,8 @@ const DEFAULT_MAX_TURN_STEPS = 32;
 export interface SessionTurnExecutorOptions {
   recorder: TurnRecorder;
   stepExecutor: StepExecutor;
+  /** 输入收件箱；配置后每个 step 前投递当前 Turn 的 steer。 */
+  inbox?: SessionInboxStore;
   /** assistant 消息 id 由 transcript 宿主提供；TurnExecutor 不拥有消息身份。 */
   createMessageId: () => string;
   createStepId?: () => StepId;
@@ -38,6 +42,7 @@ interface TurnStats {
 export class SessionTurnExecutor implements TurnExecutor {
   private readonly recorder: TurnRecorder;
   private readonly stepExecutor: StepExecutor;
+  private readonly inbox?: SessionInboxStore;
   private readonly createStepId: () => StepId;
   private readonly createMessageId: () => string;
   private readonly maxSteps: number;
@@ -46,6 +51,7 @@ export class SessionTurnExecutor implements TurnExecutor {
   constructor({
     recorder,
     stepExecutor,
+    inbox,
     createMessageId,
     createStepId = () => stepId(randomUUID()),
     maxSteps = DEFAULT_MAX_TURN_STEPS,
@@ -55,6 +61,7 @@ export class SessionTurnExecutor implements TurnExecutor {
       throw new Error("Turn 最大 step 数必须为正整数");
     this.recorder = recorder;
     this.stepExecutor = stepExecutor;
+    this.inbox = inbox;
     this.createStepId = createStepId;
     this.createMessageId = createMessageId;
     this.maxSteps = maxSteps;
@@ -92,6 +99,21 @@ export class SessionTurnExecutor implements TurnExecutor {
           "unknown",
           `Turn 超过最大 step 数 ${this.maxSteps}，已停止以避免无限循环`,
         );
+      }
+
+      // 只有活动 Turn 的 steer 会在这里被取走；投递后写入 transcript，下一步请求自动可见。
+      const steered = await this.consumeSteers(turn);
+      if (steered && index > 0) {
+        // 旧 assistant 消息已在 steer 之前产生内容；为后续 step 开新消息，
+        // 避免整条 assistant 消息跨到用户插入之后，破坏模型上下文顺序。
+        const nextMessageId = this.createMessageId();
+        await this.recorder.beginSteeredAssistant(
+          turn.sessionId,
+          messageId,
+          nextMessageId,
+          agentId,
+        );
+        messageId = nextMessageId;
       }
 
       const result = await this.stepExecutor.run(
@@ -155,6 +177,20 @@ export class SessionTurnExecutor implements TurnExecutor {
 
       return done("completed", "completed");
     }
+  }
+
+  private async consumeSteers(turn: TurnStart): Promise<boolean> {
+    if (this.inbox === undefined) return false;
+    const pending = await this.inbox.listSteers(turn.sessionId, turn.turnId);
+    for (const input of pending) {
+      await this.recorder.recordSteer(turn.sessionId, pendingInputMessage(input), turn.turnId);
+    }
+    // 条目已经落库才确认删除；中途失败时 pending 仍在，恢复会重新投递。
+    await this.inbox.complete(
+      turn.sessionId,
+      pending.map((input) => input.inputId),
+    );
+    return pending.length > 0;
   }
 }
 

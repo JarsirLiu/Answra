@@ -14,12 +14,14 @@ import { createConversationBots } from "./conversation/bots";
 import { AgentRuntime } from "./core/agent/runtime";
 import { createBotCatalog } from "./core/bot/catalog";
 import { createInstructionLoader } from "./core/instruction";
+import type { SessionInboxStore } from "./core/session/inboxStore";
 import { SessionFrameBus } from "./core/session/sessionFrameBus";
 import { createLazySkillCatalog } from "./core/skill/catalog";
 import type { SkillRoots } from "./core/skill/contracts";
 import { createBuiltinToolRegistry } from "./core/tool";
 import type { ConversationSessionCatalog } from "./core/transcript/catalog";
 import type { SessionItemStore } from "./core/transcript/itemStore";
+import { MemoryInboxStore } from "./core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "./core/transcript/memoryItemStore";
 import { MemoryConversationStore } from "./core/transcript/memoryStore";
 import type { ConversationStore } from "./core/transcript/store";
@@ -61,6 +63,8 @@ export interface AgentHostOptions {
   catalog?: ConversationSessionCatalog;
   /** durable 会话条目；desktop 宿主注入 SQLite 实现，测试可用内存实现。 */
   sessionItems?: SessionItemStore;
+  /** 未投递输入收件箱；desktop 宿主注入 SQLite 实现，测试可用内存实现。 */
+  sessionInbox?: SessionInboxStore;
   /**
    * 面试 VAD 的资源来源（预编译 TEN VAD wasm 由 desktop 组合根读盘后注入）。
    * 未注入时 interview-start 会显式失败：不静默降级为无 VAD 会话。
@@ -114,6 +118,7 @@ export function startAgentHost({
   store = new MemoryConversationStore(),
   catalog,
   sessionItems = new MemorySessionItemStore(),
+  sessionInbox = new MemoryInboxStore(),
   vad,
   recognizer,
   transcriptionProviderSource,
@@ -223,6 +228,7 @@ export function startAgentHost({
     store,
     catalog: conversationCatalog,
     sessionItems,
+    sessionInbox,
     sessionFrames,
     onSnapshot: async (snapshot) => emitConversationSnapshot(snapshot),
     onTeamError: (error) => {
@@ -247,6 +253,7 @@ export function startAgentHost({
     mode: "rehearsal",
     requestAccessToken: () => requestAccessToken({ forceRefresh: false }),
     sessionItems,
+    sessionInbox,
     sessionFrames,
     onSnapshot: async (snapshot) => emitConversationSnapshot(snapshot),
     onTurnCommitted: (turn) => emitInterviewEvent({ type: "turn-committed", turn }),
@@ -286,6 +293,7 @@ export function startAgentHost({
     mode: "intake",
     requestAccessToken: () => requestAccessToken({ forceRefresh: false }),
     sessionItems,
+    sessionInbox,
     sessionFrames,
     onSnapshot: async (snapshot) => emitConversationSnapshot(snapshot),
     onTurnCommitted: () => undefined,
@@ -305,6 +313,7 @@ export function startAgentHost({
     mode: "assist",
     requestAccessToken: () => requestAccessToken({ forceRefresh: false }),
     sessionItems,
+    sessionInbox,
     sessionFrames,
     onSnapshot: async (snapshot) => emitConversationSnapshot(snapshot),
     onTurnCommitted: () => undefined,

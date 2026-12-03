@@ -21,6 +21,7 @@ import { PreparationStepContextManager } from "../core/context/stepContextManage
 import { validateModelRequest } from "../core/model/requestContent";
 import type { SessionCompactionRequest, SessionId, StepRunner } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
+import type { SessionInboxStore } from "../core/session/inboxStore";
 import { SessionItemRecorder } from "../core/session/itemRecorder";
 import { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
 import { sessionErrorText } from "../core/session/sessionErrorText";
@@ -29,6 +30,7 @@ import { SessionRuntime } from "../core/session/sessionRuntime";
 import { SessionStepExecutor } from "../core/session/stepExecutor";
 import { SessionTurnExecutor } from "../core/session/turnExecutor";
 import type { SessionItemStore } from "../core/transcript/itemStore";
+import { MemoryInboxStore } from "../core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { createUserMessage } from "../core/transcript/message";
 import type {
@@ -46,6 +48,8 @@ export interface CodingApplicationOptions {
   bot: CodingBot;
   /** durable 会话条目；缺省使用内存实现，CLI 宿主注入 SQLite 实现。 */
   sessionItems?: SessionItemStore;
+  /** 未投递输入收件箱；缺省使用内存实现，宿主可与条目共用同一数据库。 */
+  sessionInbox?: SessionInboxStore;
   /** durable/live 帧广播口；宿主传入同一实例即可跨领域共享。 */
   sessionFrames?: SessionFrameBus;
   /** 测试注入的 StepRunner；生产由 ProviderStepRunner 提供。 */
@@ -73,6 +77,7 @@ export class CodingApplication {
     store,
     bot,
     sessionItems,
+    sessionInbox,
     sessionFrames,
     stepRunner,
     onSnapshot,
@@ -99,6 +104,7 @@ export class CodingApplication {
       contextWindow: () => this.agentRuntime.chatContextWindow(),
     });
     const items = sessionItems ?? new MemorySessionItemStore();
+    const inbox = sessionInbox ?? new MemoryInboxStore();
     const recorder = new SessionItemRecorder({
       items,
       store,
@@ -142,10 +148,12 @@ export class CodingApplication {
     const turnExecutor = new SessionTurnExecutor({
       recorder,
       stepExecutor,
+      inbox,
       createMessageId: () => randomUUID(),
     });
     this.sessionRuntime = new SessionRuntime({
       items,
+      inbox,
       store,
       recorder,
       executor: turnExecutor,
@@ -252,9 +260,14 @@ export class CodingApplication {
       source: "user",
       agentId: this.bot.id,
       input: createUserMessage(randomUUID(), request),
+      // CLI 运行中的消息默认插入当前 Turn 的下一个 step；queue 入口暂不启用。
+      delivery: "steer",
       runtime: { getAccessToken: async () => accessToken },
     });
     this.tokens.set(conversationId, async () => accessToken);
+    if (submission.status === "steered") {
+      return { status: "steered", turnId: submission.turnId, position: 0 };
+    }
     const position = this.sessionRuntime.cachedPosition(session, submission.turnId);
     if (position !== 0 && position !== undefined) {
       return { queueId: submission.turnId, status: "queued", position };
@@ -278,7 +291,7 @@ export class CodingApplication {
       return { turnId: accepted.turnId, snapshot: accepted.snapshot };
     }
     return {
-      turnId: accepted.queueId,
+      turnId: accepted.status === "steered" ? accepted.turnId : accepted.queueId,
       snapshot: await this.loadSnapshot(conversationId),
     };
   }
@@ -368,6 +381,7 @@ export class CodingApplication {
   }
 
   private async hasQueuedTurns(sessionId: SessionId): Promise<boolean> {
+    if ((await this.sessionRuntime.pendingInputCount(sessionId)) > 0) return true;
     const projection = await this.sessionRuntime.snapshot(sessionId);
     return projection.turns.some((turn) => turn.status === "queued");
   }

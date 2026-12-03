@@ -1,24 +1,32 @@
 /** 每会话串行 Turn 调度：只写 Turn 边界条目，不执行模型、工具或压缩。 */
 import { randomUUID } from "node:crypto";
-import type { ManualCompactionResult, TurnOutcome, TurnStatus } from "@answra/shared/schema";
+import type {
+  ManualCompactionResult,
+  PendingInput,
+  TurnOutcome,
+  TurnSource,
+  TurnStatus,
+} from "@answra/shared/schema";
 import type { SessionItemStore } from "../transcript/itemStore";
-import {
-  type CancelTurnOptions,
-  type SessionCompactionRequest,
-  type SessionCompactor,
-  type SessionId,
-  type SessionProjection,
-  type TurnExecutor,
-  type TurnFinish,
-  type TurnId,
-  type TurnProjection,
-  type TurnRecorder,
-  type TurnRunContext,
-  type TurnStart,
-  type TurnSubmission,
-  type TurnSubmissionResult,
-  turnId,
+import type {
+  CancelTurnOptions,
+  SessionCompactionRequest,
+  SessionCompactor,
+  SessionId,
+  SessionProjection,
+  TurnExecutor,
+  TurnFinish,
+  TurnId,
+  TurnProjection,
+  TurnRecorder,
+  TurnRunContext,
+  TurnStart,
+  TurnSubmission,
+  TurnSubmissionResult,
 } from "./contracts";
+import { turnId } from "./contracts";
+import { isQueueCandidate, pendingInputMessage } from "./inbox";
+import type { SessionInboxStore } from "./inboxStore";
 import { sessionErrorText } from "./sessionErrorText";
 import { projectSessionTurns, type SessionTurnDefaults } from "./sessionTurns";
 
@@ -30,6 +38,8 @@ export interface TurnSchedulerOptions {
   items: SessionItemStore;
   recorder: TurnRecorder;
   executor: TurnExecutor;
+  /** 未投递输入（steer / queue）；Turn 收口后由 Scheduler 消费 queue。 */
+  inbox: SessionInboxStore;
   compactor?: SessionCompactor;
   /** 条目里没有 Bot 身份与 Turn 来源；恢复 queued Turn 时由此补齐。 */
   defaults: SessionTurnDefaults;
@@ -71,9 +81,12 @@ interface PendingCompaction {
 
 export class TurnScheduler {
   private readonly sessionId: SessionId;
+  private readonly items: SessionItemStore;
   private readonly recorder: TurnRecorder;
   private readonly executor: TurnExecutor;
+  private readonly inbox: SessionInboxStore;
   private readonly compactor?: SessionCompactor;
+  private readonly defaults: SessionTurnDefaults;
   private readonly createTurnId: () => TurnId;
   private readonly createOperationId: () => string;
   private readonly createMessageId: () => string;
@@ -83,16 +96,24 @@ export class TurnScheduler {
   private readonly queue: TurnId[] = [];
   private activeTurnId?: TurnId;
   private readonly queued = new Map<TurnId, QueuedTurn>();
+  /** 收件箱 queue 行启动新 Turn 时需要提交上下文；重启后由 resume 重新注入。 */
+  private readonly pendingRuntimes = new Map<
+    string,
+    { runtime: TurnRunContext; source: TurnSource; agentId: string }
+  >();
   private active?: ActiveTurn;
   private maintenance?: PendingCompaction;
   private readonly maintenanceQueue: PendingCompaction[] = [];
   private mutation = Promise.resolve();
   private readonly idleWaiters: Array<() => void> = [];
-  private readonly turnStartWaiters = new Map<TurnId, Array<(messageId: string) => void>>();
+  private readonly turnStartWaiters = new Map<
+    TurnId,
+    Array<{ resolve: (messageId: string) => void; reject: (error: Error) => void }>
+  >();
   private readonly turnFinishWaiters = new Map<TurnId, Array<(outcome: TurnOutcome) => void>>();
   private readonly finishedTurns = new Map<
     TurnId,
-    { messageId: string; outcome: TurnOutcome; errorText?: string }
+    { messageId?: string; outcome: TurnOutcome; errorText?: string }
   >();
 
   private constructor(
@@ -104,9 +125,12 @@ export class TurnScheduler {
     },
   ) {
     this.sessionId = options.sessionId;
+    this.items = options.items;
     this.recorder = options.recorder;
     this.executor = options.executor;
+    this.inbox = options.inbox;
     this.compactor = options.compactor;
+    this.defaults = options.defaults;
     this.createTurnId = options.createTurnId ?? (() => turnId(randomUUID()));
     this.createOperationId = options.createOperationId ?? randomUUID;
     this.createMessageId = options.createMessageId ?? randomUUID;
@@ -133,31 +157,102 @@ export class TurnScheduler {
     if (submission.sessionId !== this.sessionId) {
       throw new Error(`Turn 提交的 session 不匹配：${submission.sessionId}`);
     }
-    const assignedTurnId = this.resolveTurnId(submission);
     return this.mutate(async () => {
-      this.assertQueuedRuntime();
-      if (this.turns.some((turn) => turn.turnId === assignedTurnId)) {
-        throw new Error(`Turn 已存在：${assignedTurnId}`);
+      // 只有真正活动的 Turn 才能接收 steer/queue；空闲时按普通提交创建 Turn。
+      if (submission.delivery === "steer" && this.active !== undefined) {
+        return this.admitSteer(submission, this.active);
       }
-      const start = this.startFromSubmission(submission, assignedTurnId);
-      // 提交即落库：排队消息因此能在崩溃后存活，也才有「有 turn_id、无 turn-end」这条判据。
-      if (submission.input !== undefined) {
-        await this.recorder.recordUserMessage(this.sessionId, submission.input, assignedTurnId);
+      if (submission.delivery === "queue" && this.active !== undefined) {
+        return this.admitQueue(submission);
       }
-      this.turns.push(turnProjectionOf(start, "queued", this.now().toISOString()));
-      this.queue.push(assignedTurnId);
-      this.queued.set(assignedTurnId, { start, runtime: submission.runtime });
-      await this.scheduleNext();
-      return {
-        turnId: assignedTurnId,
-        messageId: start.messageId,
-        position: this.positionOf(assignedTurnId),
-      };
+      return this.createTurn(submission);
     });
+  }
+
+  private async createTurn(submission: TurnSubmission): Promise<TurnSubmissionResult> {
+    const assignedTurnId = this.resolveTurnId(submission);
+    this.assertQueuedRuntime();
+    if (this.turns.some((turn) => turn.turnId === assignedTurnId)) {
+      throw new Error(`Turn 已存在：${assignedTurnId}`);
+    }
+    const start = this.startFromSubmission(submission, assignedTurnId);
+    // 提交即落库：排队消息因此能在崩溃后存活，也才有「有 turn_id、无 turn-end」这条判据。
+    if (submission.input !== undefined) {
+      await this.recorder.recordUserMessage(this.sessionId, submission.input, assignedTurnId);
+    }
+    this.turns.push(turnProjectionOf(start, "queued", this.now().toISOString()));
+    this.queue.push(assignedTurnId);
+    this.queued.set(assignedTurnId, { start, runtime: submission.runtime });
+    await this.scheduleNext();
+    const position = this.positionOf(assignedTurnId);
+    return {
+      status: position === STARTED_POSITION ? "started" : "queued",
+      turnId: assignedTurnId,
+      messageId: start.messageId,
+      position,
+    };
+  }
+
+  private async admitSteer(
+    submission: TurnSubmission,
+    active: ActiveTurn,
+  ): Promise<TurnSubmissionResult> {
+    if (active.cancelRequested) throw new Error("当前 Turn 正在取消，不再接受插入");
+    const input = submission.input;
+    if (input === undefined) throw new Error("steer 缺少用户输入");
+    await this.inbox.admit({
+      inputId: input.id,
+      sessionId: this.sessionId,
+      delivery: "steer",
+      turnId: active.start.turnId,
+      text: input.text,
+      images: input.images.map((image) => ({ ...image })),
+      createdAt: this.now().toISOString(),
+    });
+    return {
+      status: "steered",
+      turnId: active.start.turnId,
+      messageId: active.start.messageId,
+      position: STARTED_POSITION,
+    };
+  }
+
+  private async admitQueue(submission: TurnSubmission): Promise<TurnSubmissionResult> {
+    const input = submission.input;
+    if (input === undefined) throw new Error("排队输入缺少用户输入");
+    const pending = await this.inbox.admit({
+      inputId: input.id,
+      sessionId: this.sessionId,
+      delivery: "queue",
+      text: input.text,
+      images: input.images.map((image) => ({ ...image })),
+      createdAt: this.now().toISOString(),
+    });
+    this.pendingRuntimes.set(pending.inputId, {
+      runtime: submission.runtime,
+      source: submission.source,
+      agentId: submission.agentId,
+    });
+    const queued = (await this.inbox.list(this.sessionId)).filter(isQueueCandidate);
+    const index = queued.findIndex((item) => item.inputId === pending.inputId);
+    return {
+      status: "queued",
+      turnId: turnId(pending.inputId),
+      position: this.queue.length + index + FIRST_QUEUED_POSITION,
+    };
   }
 
   async cancel(target: TurnId, options: CancelTurnOptions = {}): Promise<void> {
     await this.mutate(async () => {
+      const pending = (await this.inbox.list(this.sessionId)).find(
+        (item) => item.delivery === "queue" && item.inputId === target,
+      );
+      if (pending !== undefined) {
+        await this.inbox.cancel(this.sessionId, pending.inputId);
+        this.pendingRuntimes.delete(pending.inputId);
+        this.recordTurnFinished(target, undefined, "aborted");
+        return;
+      }
       if (this.queued.has(target)) {
         await this.cancelQueuedTurns(options.cancelQueued === true ? undefined : target);
         await this.scheduleNext();
@@ -165,6 +260,12 @@ export class TurnScheduler {
       }
       if (this.active?.start.turnId === target) {
         this.active.cancelRequested = true;
+        // 取消活动 Turn 时，所有未投递输入（steer + queue）一起丢弃，transcript 不留痕。
+        const dropped = (await this.inbox.list(this.sessionId)).filter(isQueueCandidate);
+        await this.inbox.cancelAll(this.sessionId);
+        this.pendingRuntimes.clear();
+        for (const item of dropped)
+          this.recordTurnFinished(turnId(item.inputId), undefined, "aborted");
         if (options.cancelQueued === true) await this.cancelQueuedTurns();
         this.active.controller.abort();
         return;
@@ -195,6 +296,7 @@ export class TurnScheduler {
   async resume(runtime: TurnRunContext): Promise<void> {
     await this.mutate(async () => {
       this.hydrateQueued(runtime);
+      await this.resumeInbox(runtime);
       await this.scheduleNext();
     });
   }
@@ -213,6 +315,12 @@ export class TurnScheduler {
   dispose(): void {
     void this.mutate(async () => {
       if (this.active !== undefined) this.active.controller.abort();
+      // 正常退出不是崩溃：未投递输入不留给下次启动续跑，避免退出后又偷偷开始新一轮。
+      const dropped = (await this.inbox.list(this.sessionId)).filter(isQueueCandidate);
+      await this.inbox.cancelAll(this.sessionId);
+      this.pendingRuntimes.clear();
+      for (const item of dropped)
+        this.recordTurnFinished(turnId(item.inputId), undefined, "aborted");
       this.maintenance?.controller.abort();
       for (const queued of [...this.queued.values()]) {
         await this.cancelQueuedTurns(queued.start.turnId);
@@ -224,7 +332,11 @@ export class TurnScheduler {
   /** 等待 Turn 真正开始；已结束的 Turn 也返回其首条 assistant 消息 id。 */
   waitForTurnStart(turnId: TurnId): Promise<string> {
     const finished = this.finishedTurns.get(turnId);
-    if (finished !== undefined) return Promise.resolve(finished.messageId);
+    if (finished !== undefined) {
+      return finished.messageId === undefined
+        ? Promise.reject(new Error(`Turn 已结束且没有 assistant 消息：${turnId}`))
+        : Promise.resolve(finished.messageId);
+    }
     if (this.active?.start.turnId === turnId) return Promise.resolve(this.active.start.messageId);
     const projected = this.turns.find((turn) => turn.turnId === turnId);
     if (projected !== undefined && isTerminalTurnStatus(projected.status)) {
@@ -233,9 +345,9 @@ export class TurnScheduler {
         ? Promise.reject(new Error(`Turn 已结束且没有 assistant 消息：${turnId}`))
         : Promise.resolve(messageId);
     }
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const waiters = this.turnStartWaiters.get(turnId) ?? [];
-      waiters.push(resolve);
+      waiters.push({ resolve, reject });
       this.turnStartWaiters.set(turnId, waiters);
     });
   }
@@ -284,8 +396,8 @@ export class TurnScheduler {
     return index < 0 ? undefined : index + FIRST_QUEUED_POSITION;
   }
 
-  queuedCount(): number {
-    return this.queued.size;
+  async queuedCount(): Promise<number> {
+    return this.queued.size + (await this.inbox.count(this.sessionId, "queue"));
   }
 
   /** 仅取消排队 Turn；活动 Turn 由宿主退出屏障 abort。 */
@@ -358,12 +470,48 @@ export class TurnScheduler {
     }
   }
 
+  /**
+   * 启动恢复：没有任何 Turn 由本进程执行，未投递的 steer 已失去归属，
+   * 统一降级为 queue；queue 行用宿主注入的运行时补齐，避免丢用户输入。
+   *
+   * 先核对 durable 条目：投递已经落库、只是没来得及确认删除的行属于已完成投递，
+   * 直接删除，不能再降级成新 Turn，否则会把同一条消息投递两次。
+   */
+  private async resumeInbox(runtime: TurnRunContext): Promise<void> {
+    const delivered = new Set(
+      (await this.items.readItems(this.sessionId)).map((item) => item.itemId),
+    );
+    for (const item of await this.inbox.list(this.sessionId)) {
+      if (delivered.has(item.inputId)) {
+        await this.inbox.complete(this.sessionId, [item.inputId]);
+        continue;
+      }
+      if (item.delivery === "steer") {
+        await this.inbox.demoteSteer(this.sessionId, item.inputId);
+      }
+    }
+    const queue = (await this.inbox.list(this.sessionId)).filter(isQueueCandidate);
+    for (const item of queue) {
+      if (this.pendingRuntimes.has(item.inputId)) continue;
+      this.pendingRuntimes.set(item.inputId, {
+        runtime,
+        source: this.defaults.source,
+        agentId: this.defaults.agentId,
+      });
+    }
+  }
+
   private async scheduleNext(): Promise<void> {
     if (this.isBusy()) return;
     const compaction = this.maintenanceQueue.shift();
     if (compaction !== undefined) {
       this.maintenance = compaction;
       void this.executeCompaction(compaction);
+      return;
+    }
+    const inboxTurn = await this.nextInboxTurn();
+    if (inboxTurn !== undefined) {
+      await this.startInboxTurn(inboxTurn);
       return;
     }
     const nextTurnId = this.queue[0];
@@ -379,6 +527,54 @@ export class TurnScheduler {
     await this.startTurn(queued.start, queued.runtime);
   }
 
+  private async nextInboxTurn(): Promise<
+    | {
+        pending: PendingInput;
+        runtime: TurnRunContext;
+        source: TurnSource;
+        agentId: string;
+      }
+    | undefined
+  > {
+    const queued = (await this.inbox.list(this.sessionId)).filter(isQueueCandidate);
+    for (const pending of queued) {
+      if (!this.pendingRuntimes.has(pending.inputId)) {
+        throw new Error(`排队输入缺少运行时上下文，请先 recover：${pending.inputId}`);
+      }
+    }
+    const pending = await this.inbox.peekQueue(this.sessionId);
+    if (pending === undefined) return undefined;
+    const meta = this.pendingRuntimes.get(pending.inputId);
+    if (meta === undefined) throw new Error(`排队输入缺少运行时上下文：${pending.inputId}`);
+    return { pending, ...meta };
+  }
+
+  private async startInboxTurn(turn: {
+    pending: PendingInput;
+    runtime: TurnRunContext;
+    source: TurnSource;
+    agentId: string;
+  }): Promise<void> {
+    const input = pendingInputMessage(turn.pending);
+    const start: TurnStart = {
+      sessionId: this.sessionId,
+      turnId: turnId(turn.pending.inputId),
+      source: turn.source,
+      agentId: turn.agentId,
+      messageId: this.createMessageId(),
+      input,
+    };
+    if (this.turns.some((projected) => projected.turnId === start.turnId)) {
+      throw new Error(`Turn 已存在：${start.turnId}`);
+    }
+    await this.recorder.recordUserMessage(this.sessionId, input, start.turnId);
+    // 用户条目已 durable 落库，才从收件箱删除；写失败时 pending 保留给恢复重投。
+    await this.inbox.complete(this.sessionId, [turn.pending.inputId]);
+    this.pendingRuntimes.delete(turn.pending.inputId);
+    this.turns.push(turnProjectionOf(start, "queued", this.now().toISOString()));
+    await this.startTurn(start, turn.runtime);
+  }
+
   private async startTurn(start: TurnStart, runtime: TurnRunContext): Promise<void> {
     await this.recorder.beginTurn(this.sessionId, start);
     this.removeFromQueue(start.turnId);
@@ -391,7 +587,9 @@ export class TurnScheduler {
       startedAt: this.now().toISOString(),
     });
     this.sequence = await this.recorder.lastSeq(this.sessionId);
-    for (const resolve of this.turnStartWaiters.get(start.turnId) ?? []) resolve(start.messageId);
+    for (const waiter of this.turnStartWaiters.get(start.turnId) ?? []) {
+      waiter.resolve(start.messageId);
+    }
     this.turnStartWaiters.delete(start.turnId);
     void this.executeTurn(this.active);
   }
@@ -418,6 +616,15 @@ export class TurnScheduler {
     await this.mutate(async () => {
       if (this.active !== active) return;
       await this.recorder.finishTurn(this.sessionId, finish.turnId, finish);
+      // 模型已经收尾但没等到下一个 step 的 steer：降级为 queue，下一 Turn 继续处理。
+      const demoted = await this.inbox.demoteTurn(this.sessionId, finish.turnId);
+      for (const pending of demoted) {
+        this.pendingRuntimes.set(pending.inputId, {
+          runtime: active.runtime,
+          source: "user",
+          agentId: active.start.agentId,
+        });
+      }
       this.active = undefined;
       this.activeTurnId = undefined;
       this.updateTurn(finish.turnId, {
@@ -439,16 +646,22 @@ export class TurnScheduler {
 
   private recordTurnFinished(
     turnId: TurnId,
-    messageId: string,
+    messageId: string | undefined,
     outcome: TurnOutcome,
     errorText?: string,
   ): void {
     this.finishedTurns.set(turnId, {
-      messageId,
+      ...(messageId === undefined ? {} : { messageId }),
       outcome,
       ...(errorText === undefined ? {} : { errorText }),
     });
-    for (const resolve of this.turnStartWaiters.get(turnId) ?? []) resolve(messageId);
+    for (const waiter of this.turnStartWaiters.get(turnId) ?? []) {
+      if (messageId === undefined) {
+        waiter.reject(new Error(`Turn 已结束且没有 assistant 消息：${turnId}`));
+      } else {
+        waiter.resolve(messageId);
+      }
+    }
     this.turnStartWaiters.delete(turnId);
     for (const resolve of this.turnFinishWaiters.get(turnId) ?? []) resolve(outcome);
     this.turnFinishWaiters.delete(turnId);

@@ -160,6 +160,26 @@ export class MemoryConversationStore implements ConversationStore {
     });
   }
 
+  async beginSteeredAssistant(
+    conversationId: string,
+    messageId: string,
+    authorAgentId: string,
+  ): Promise<void> {
+    const session = this.requireSession(conversationId);
+    if (session.snapshot.activeMessageId) throw new Error("当前回复尚未完成");
+    const previous = cloneRecord(session);
+    session.snapshot = {
+      ...session.snapshot,
+      messages: [...session.snapshot.messages, createAssistantMessage(messageId, authorAgentId)],
+      activeMessageId: messageId,
+      activeAgentId: authorAgentId,
+    };
+    await this.commitMutation(conversationId, previous, {
+      kind: "run-started",
+      dirtyMessageIds: [messageId],
+    });
+  }
+
   async finishSessionTurn(conversationId: string, turnId: string): Promise<void> {
     const session = this.sessions.get(conversationId);
     if (!session || session.snapshot.activeTurnId !== turnId) return;
@@ -261,6 +281,33 @@ export class MemoryConversationStore implements ConversationStore {
       dirtyMessageIds: [userMessage.id],
     });
     return snapshotOf(session);
+  }
+
+  async appendSessionUserMessage(
+    conversationId: string,
+    userMessage: ConversationMessage,
+  ): Promise<void> {
+    const session = this.requireSession(conversationId);
+    if (userMessage.role !== "user" || userMessage.status !== "complete")
+      throw new Error("仅可插入已完成的用户消息");
+    const activeMessageId = session.snapshot.activeMessageId;
+    const activeIndex =
+      activeMessageId === undefined
+        ? -1
+        : session.snapshot.messages.findIndex((message) => message.id === activeMessageId);
+    const active = activeIndex >= 0 ? session.snapshot.messages[activeIndex] : undefined;
+    const normalized = normalizeUserMessage(userMessage);
+    const insertedBeforeReply =
+      active !== undefined && active.status === "streaming" && !hasMessageContent(active);
+    const messages = [...session.snapshot.messages];
+    // 第一个 step 尚未产生内容时，steer 属于这条回复之前；插到占位消息前保持上下文顺序。
+    if (insertedBeforeReply) messages.splice(activeIndex, 0, normalized);
+    else messages.push(normalized);
+    session.snapshot = { ...session.snapshot, messages };
+    await this.afterMutation(conversationId, {
+      kind: "changed",
+      dirtyMessageIds: [userMessage.id],
+    });
   }
 
   async loadContextState(conversationId: string): Promise<ContextState | undefined> {
@@ -397,6 +444,10 @@ function createAssistantMessage(runId: string, authorAgentId?: string): Conversa
 
 function normalizeUserMessage(message: ConversationMessage): ConversationMessage {
   return { ...cloneMessage(message), audience: { kind: "user" } };
+}
+
+function hasMessageContent(message: ConversationMessage): boolean {
+  return message.text.trim().length > 0 || (message.parts?.length ?? 0) > 0;
 }
 
 function seedSnapshot(

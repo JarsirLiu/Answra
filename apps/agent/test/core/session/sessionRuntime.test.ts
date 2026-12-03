@@ -173,12 +173,13 @@ async function harnessWith(
     createMessageId?: () => string;
   } = {},
 ): Promise<Harness> {
-  const { store, items } = await createSessionFixture();
+  const { store, items, inbox } = await createSessionFixture();
   const recorder = new SessionItemRecorder({ items, store, frames: new SessionFrameBus() });
   const executor =
     options.executor ??
     new SessionTurnExecutor({
       recorder,
+      inbox,
       stepExecutor: new SessionStepExecutor({
         recorder,
         runner: options.stepRunner ?? new StopRunner(),
@@ -187,6 +188,7 @@ async function harnessWith(
     });
   const runtime = new SessionRuntime({
     items,
+    inbox,
     store,
     recorder,
     executor,
@@ -233,6 +235,7 @@ describe("SessionRuntime", () => {
     const { runtime } = await harnessWith();
 
     await expect(submitUser(runtime, "turn-1")).resolves.toEqual({
+      status: "started",
       turnId: TEST_TURN_ID,
       messageId: "assistant-message",
       position: 0,
@@ -274,6 +277,7 @@ describe("SessionRuntime", () => {
     await submitUser(runtime, "turn-1");
     await runner.intakeStarted.promise;
     await expect(submitUser(runtime, "turn-2")).resolves.toEqual({
+      status: "queued",
       turnId: TEST_TURN_ID_2,
       messageId: "assistant-message",
       position: 1,
@@ -356,7 +360,7 @@ describe("SessionRuntime", () => {
   });
 
   it("closes interrupted turns and resumes queued turns on recovery", async () => {
-    const { store, items } = await createSessionFixture();
+    const { store, items, inbox } = await createSessionFixture();
     await appendUserItem(items, "turn-1", "2026-11-23T10:00:00.000Z");
     await items.beginTurn(TEST_SESSION_ID, "turn-1");
     await items.appendItems(TEST_SESSION_ID, [
@@ -374,11 +378,13 @@ describe("SessionRuntime", () => {
     const recorder = new SessionItemRecorder({ items, store, frames: new SessionFrameBus() });
     const executor = new SessionTurnExecutor({
       recorder,
+      inbox,
       stepExecutor: new SessionStepExecutor({ recorder, runner: new StopRunner() }),
       createMessageId: sequentialMessageIds(),
     });
     const runtime = new SessionRuntime({
       items,
+      inbox,
       store,
       recorder,
       executor,

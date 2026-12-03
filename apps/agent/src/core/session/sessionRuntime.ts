@@ -18,6 +18,7 @@ import type {
   TurnSubmissionResult,
 } from "./contracts";
 import { turnId } from "./contracts";
+import type { SessionInboxStore } from "./inboxStore";
 import type { SessionItemRecorder } from "./itemRecorder";
 import type { ManualCompactionRequest, TurnScheduler } from "./scheduler";
 import { TurnScheduler as Scheduler } from "./scheduler";
@@ -29,6 +30,8 @@ export interface SessionRuntimeOptions {
   /** 唯一事实写入面；宿主同时把它交给 Step/TurnExecutor。 */
   recorder: SessionItemRecorder;
   executor: TurnExecutor;
+  /** 未投递输入的会话级收件箱；与 items 同生命周期。 */
+  inbox: SessionInboxStore;
   compactor?: SessionCompactor;
   /** 条目里没有 Bot 身份与 Turn 来源；投影与恢复由此补齐。 */
   defaults: SessionTurnDefaults;
@@ -43,6 +46,7 @@ export class SessionRuntime {
   private readonly store: ConversationStore;
   private readonly recorder: SessionItemRecorder;
   private readonly executor: TurnExecutor;
+  private readonly inbox: SessionInboxStore;
   private readonly compactor?: SessionCompactor;
   private readonly defaults: SessionTurnDefaults;
   private readonly createTurnId: () => TurnId;
@@ -57,6 +61,7 @@ export class SessionRuntime {
     this.store = options.store;
     this.recorder = options.recorder;
     this.executor = options.executor;
+    this.inbox = options.inbox;
     this.compactor = options.compactor;
     this.defaults = options.defaults;
     this.createTurnId = options.createTurnId ?? (() => turnId(randomUUID()));
@@ -68,6 +73,7 @@ export class SessionRuntime {
   /** 宿主新建会话后初始化条目存储；内存与 SQLite 实现都幂等。 */
   async createSession(sessionId: SessionId): Promise<void> {
     await this.items.create(sessionId);
+    await this.inbox.create(sessionId);
   }
 
   async submit(submission: TurnSubmission): Promise<TurnSubmissionResult> {
@@ -180,6 +186,14 @@ export class SessionRuntime {
     return (await pending).queuedCount();
   }
 
+  /**
+   * 未投递输入总数（steer + queue），不依赖 Scheduler 是否已创建。
+   * 恢复前的令牌门禁必须用它：崩溃遗留的 steer 会在恢复时降级为 queue 并立即执行。
+   */
+  pendingInputCount(sessionId: SessionId): Promise<number> {
+    return this.inbox.count(sessionId);
+  }
+
   /** 清空会话前终止活动 Turn 与排队 Turn，但不销毁 scheduler。 */
   async cancelSession(sessionId: SessionId): Promise<void> {
     const pending = this.schedulers.get(sessionId);
@@ -203,6 +217,7 @@ export class SessionRuntime {
 
   /** 清空会话的 durable 条目；调用方负责同时清空 transcript 视图与恢复标记。 */
   async clear(sessionId: SessionId): Promise<void> {
+    await this.inbox.clear(sessionId);
     await this.recorder.clear(sessionId);
     await this.forget(sessionId);
   }
@@ -263,18 +278,21 @@ export class SessionRuntime {
     const existing = this.schedulers.get(sessionId);
     if (existing !== undefined) return existing;
 
-    const created = Scheduler.create({
-      sessionId,
-      items: this.items,
-      recorder: this.recorder,
-      executor: this.executor,
-      ...(this.compactor === undefined ? {} : { compactor: this.compactor }),
-      defaults: this.defaults,
-      createTurnId: this.createTurnId,
-      createOperationId: this.createOperationId,
-      ...(this.createMessageId === undefined ? {} : { createMessageId: this.createMessageId }),
-      now: this.now,
-    });
+    const created = this.inbox.create(sessionId).then(() =>
+      Scheduler.create({
+        sessionId,
+        items: this.items,
+        recorder: this.recorder,
+        executor: this.executor,
+        inbox: this.inbox,
+        ...(this.compactor === undefined ? {} : { compactor: this.compactor }),
+        defaults: this.defaults,
+        createTurnId: this.createTurnId,
+        createOperationId: this.createOperationId,
+        ...(this.createMessageId === undefined ? {} : { createMessageId: this.createMessageId }),
+        now: this.now,
+      }),
+    );
     void created.then((scheduler) => this.readySchedulers.set(sessionId, scheduler));
     this.schedulers.set(sessionId, created);
     created.catch(() => {

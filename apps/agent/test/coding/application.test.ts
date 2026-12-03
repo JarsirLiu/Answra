@@ -227,53 +227,53 @@ describe("CLI coding host", () => {
     expect(JSON.stringify(requests.at(-1)?.messages)).toContain(dataUrl);
   });
 
-  it("starts a queued turn only after the active turn finishes", async () => {
+  it("inserts a steer into the active turn before the next step", async () => {
     respond = (call) =>
       call === 1
         ? toolCallBody("Read", { file_path: "D:/coding-workspace/missing.txt" })
-        : streamBody(call === 2 ? "continued" : "second answer");
-    await host.runtime.createConversation("coding-turn-queue");
+        : streamBody("continued");
+    await host.runtime.createConversation("coding-turn-steer");
 
     const first = await host.runtime.enqueue(
-      "coding-turn-queue",
+      "coding-turn-steer",
       { text: "first", images: [] },
       ACCESS_TOKEN,
     );
     if (first.status !== "started") throw new Error("first message did not start");
     const second = await host.runtime.enqueue(
-      "coding-turn-queue",
+      "coding-turn-steer",
       { text: "second requirement", images: [] },
       ACCESS_TOKEN,
     );
-    expect(second).toMatchObject({ status: "queued", position: 1 });
+    expect(second).toEqual({ status: "steered", turnId: first.turnId, position: 0 });
 
-    const started = await host.runtime.waitForQueueStart("coding-turn-queue", second.queueId);
-    await host.runtime.waitForTurn("coding-turn-queue", started.turnId);
-    await host.runtime.waitForTurn("coding-turn-queue", first.turnId);
+    await host.runtime.waitForTurn("coding-turn-steer", first.turnId);
 
-    const firstFinished = frames.findIndex(
-      (frame) =>
-        frame.turnId === first.turnId &&
-        frame.event.type === "session-item" &&
-        frame.event.item.payload.kind === "turn-end",
-    );
-    const secondStarted = frames.findIndex((frame) => frame.turnId === started.turnId);
-    expect(firstFinished).toBeGreaterThanOrEqual(0);
-    expect(secondStarted).toBeGreaterThan(firstFinished);
-
-    // 第一 turn 的 tool 调用后继续同一 Turn，不把队列消息插进 step 之间。
-    expect(requests).toHaveLength(3);
+    // 同一个 Turn 内继续下一步，并把插入的消息带进模型请求。
+    expect(requests).toHaveLength(2);
     expect(JSON.stringify(requests.at(-1)?.messages)).toContain("second requirement");
-    const final = await host.runtime.getSnapshot("coding-turn-queue");
+    expect(
+      frames.some(
+        (frame) =>
+          frame.event.type === "session-item" &&
+          frame.event.item.payload.kind === "user" &&
+          frame.event.item.payload.text === "second requirement" &&
+          frame.turnId === first.turnId,
+      ),
+    ).toBe(true);
+    const final = await host.runtime.getSnapshot("coding-turn-steer");
     expect(final.messages.map((message) => message.role)).toEqual([
       "user",
       "assistant",
       "user",
       "assistant",
     ]);
+    expect(
+      final.messages.filter((message) => message.role === "user").map((message) => message.text),
+    ).toEqual(["first", "second requirement"]);
   });
 
-  it("cancels an active coding run and the queued turns behind it", async () => {
+  it("drops an undelivered steer when the active coding run is cancelled", async () => {
     holdResponse = true;
     await host.runtime.createConversation("coding-cancel");
     const { turnId, snapshot } = await host.runtime.send(
@@ -283,12 +283,12 @@ describe("CLI coding host", () => {
     );
     const messageId = snapshot.activeMessageId;
     expect(messageId).toBeDefined();
-    const queued = await host.runtime.enqueue(
+    const steered = await host.runtime.enqueue(
       "coding-cancel",
-      { text: "排队任务", images: [] },
+      { text: "待插入任务", images: [] },
       ACCESS_TOKEN,
     );
-    if (queued.status !== "queued") throw new Error("second message should be queued");
+    expect(steered).toMatchObject({ status: "steered", turnId });
 
     host.runtime.cancel("coding-cancel", turnId);
 
@@ -306,18 +306,16 @@ describe("CLI coding host", () => {
       )
       .toBe(true);
     await host.runtime.waitForTurn("coding-cancel", turnId);
-    await expect(host.runtime.waitForQueue("coding-cancel", queued.queueId)).resolves.toMatchObject(
-      { outcome: "aborted" },
-    );
 
     const final = await host.runtime.getSnapshot("coding-cancel");
     expect(final.messages.map((message) => [message.role, message.status])).toEqual([
       ["user", "complete"],
       ["assistant", "interrupted"],
     ]);
+    expect(final.messages.some((message) => message.text.includes("待插入任务"))).toBe(false);
   });
 
-  it("does not start queued turns while shutting down", async () => {
+  it("drops a pending steer when the host shuts down", async () => {
     holdResponse = true;
     await host.runtime.createConversation("coding-shutdown");
     const first = await host.runtime.enqueue(
@@ -332,14 +330,19 @@ describe("CLI coding host", () => {
       { text: "second", images: [] },
       ACCESS_TOKEN,
     );
-    expect(second).toMatchObject({ status: "queued", position: 1 });
+    expect(second).toMatchObject({ status: "steered" });
 
     await host.shutdown();
 
     expect(requests).toHaveLength(1);
-    await expect(
-      host.runtime.waitForQueue("coding-shutdown", second.queueId),
-    ).resolves.toMatchObject({ outcome: "aborted" });
+    expect(
+      frames.some(
+        (frame) =>
+          frame.event.type === "session-item" &&
+          frame.event.item.payload.kind === "user" &&
+          frame.event.item.payload.text === "second",
+      ),
+    ).toBe(false);
   });
 });
 
@@ -409,43 +412,39 @@ function makeApp({
   });
 }
 
-describe("CodingApplication queue and recovery", () => {
-  it("runs queued turns in order after the active turn finishes", async () => {
+describe("CodingApplication steer and recovery", () => {
+  it("inserts a steer into the active turn without starting another turn", async () => {
     const store = new MemoryConversationStore();
     const items = new MemorySessionItemStore();
     const gate = deferred();
-    const stepMessages: string[] = [];
+    const stepIndexes: number[] = [];
     const runner: StepRunner = {
       async run(step) {
-        stepMessages.push(step.messageId);
-        await gate.promise;
-        return { outcome: "completed", finishReason: "stop" };
+        stepIndexes.push(step.index);
+        // 第一步先挂起，让第二条消息在 step 边界前插入。
+        if (step.index === 0) await gate.promise;
+        return step.index === 0
+          ? { outcome: "completed", finishReason: "tool-calls" }
+          : { outcome: "completed", finishReason: "stop" };
       },
     };
     const app = makeApp({ store, items, runner });
-    await app.createConversation("coding-queue");
+    await app.createConversation("coding-steer");
 
-    const first = await app.enqueue("coding-queue", { text: "first", images: [] }, "token");
+    const first = await app.enqueue("coding-steer", { text: "first", images: [] }, "token");
     if (first.status !== "started") throw new Error("first message did not start");
-    const second = await app.enqueue("coding-queue", { text: "second", images: [] }, "token");
-    expect(second).toMatchObject({ status: "queued", position: 1 });
+    const second = await app.enqueue("coding-steer", { text: "second", images: [] }, "token");
+    expect(second).toEqual({ status: "steered", turnId: first.turnId, position: 0 });
 
     gate.resolve();
-    const started = await app.waitForQueueStart("coding-queue", second.queueId);
-    await app.waitForTurn("coding-queue", started.turnId);
-    await app.waitForTurn("coding-queue", first.turnId);
+    await app.waitForTurn("coding-steer", first.turnId);
 
-    expect(stepMessages).toEqual([
-      first.snapshot.activeMessageId,
-      started.snapshot.activeMessageId,
-    ]);
-    const snapshot = await app.getSnapshot("coding-queue");
-    expect(snapshot.messages.map((message) => [message.role, message.status])).toEqual([
-      ["user", "complete"],
-      ["assistant", "complete"],
-      ["user", "complete"],
-      ["assistant", "complete"],
-    ]);
+    // 同一个 Turn 内继续第二步，没有创建第二个 Turn。
+    expect(stepIndexes).toEqual([0, 1]);
+    const snapshot = await app.getSnapshot("coding-steer");
+    expect(
+      snapshot.messages.filter((message) => message.role === "user").map((message) => message.text),
+    ).toEqual(["first", "second"]);
   });
 
   it("records the manual compaction lifecycle in the context state", async () => {
@@ -472,7 +471,7 @@ describe("CodingApplication queue and recovery", () => {
     expect(state?.checkpoints).toHaveLength(1);
   });
 
-  it("cancels queued turns when the active run is cancelled", async () => {
+  it("drops an undelivered steer when the active run is cancelled", async () => {
     const store = new MemoryConversationStore();
     const items = new MemorySessionItemStore();
     const runner: StepRunner = {
@@ -491,19 +490,19 @@ describe("CodingApplication queue and recovery", () => {
     const first = await app.enqueue("coding-stop", { text: "first", images: [] }, "token");
     if (first.status !== "started") throw new Error("first message did not start");
     const second = await app.enqueue("coding-stop", { text: "second", images: [] }, "token");
-    if (second.status !== "queued") throw new Error("second message should be queued");
+    expect(second).toMatchObject({ status: "steered", turnId: first.turnId });
 
     app.cancel("coding-stop", first.turnId);
     await app.waitForTurn("coding-stop", first.turnId);
-    await expect(app.waitForQueue("coding-stop", second.queueId)).resolves.toMatchObject({
-      outcome: "aborted",
-    });
 
     const snapshot = await app.getSnapshot("coding-stop");
     expect(snapshot.messages.map((message) => [message.role, message.status])).toEqual([
       ["user", "complete"],
       ["assistant", "interrupted"],
     ]);
+    expect(
+      snapshot.messages.filter((message) => message.role === "user").map((message) => message.text),
+    ).toEqual(["first"]);
   });
 
   it("closes the interrupted message on startup recovery and accepts the next turn", async () => {

@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 取代说明：本 Note 的“活动 run 在 step 边界让位”已被 [Turn 内 steer 与 Turn 边界 queue 的输入收件箱](./2026-12-03-turn-steer-and-queue-inbox.md) 取代；Turn 级排队、取消与等待约束仍以本 Note 为准。
+
 ## 问题
 
 排队消息此前只在当前 run 完整结束后才可能开始下一轮。Agent 已经能在 run 内执行多个 step，但用户在执行过程中补充的信息仍要等整个 run 收尾，无法在下一步模型调用前生效。CLI 同时在 `TuiRunController` 里维护本地 FIFO，并串行调用 `CodingSession.send`，导致 host 的队列实际上没有承担排队职责。

@@ -124,7 +124,7 @@
 - 本提案落实 [Session、Turn、Step 的职责边界](./2026-11-21-session-turn-step-boundaries.md) 中“handoff 同一 Turn”和“用户消息在 Turn 边界排队”的规则，并补齐两者交互。
 - 本提案在新运行时取代 [Agent 在 step 边界消费用户排队消息](../../implemented/architecture/2026-11-21-agent-step-boundary-queue.md) 的以下行为：排队消息不再在 step 边界抢占交接链；handoff 完整结束后才启动下一条用户 Turn。
 - 旧运行时的 `shouldYield` / `core/queue` 在迁移完成前保持现状，不因本提案直接修改；新旧路径不能同时驱动同一会话。
-- 如果未来产品需要“用户在 Bot 回答中途插入/steer”，必须另立提案，不能把消息塞进当前 Turn 的 step 循环。
+- 如果产品需要“用户在 Bot 回答中途插入/steer”，见 [Turn 内 steer 与 Turn 边界 queue 的输入收件箱](../../implemented/architecture/2026-12-03-turn-steer-and-queue-inbox.md)：steer 只属于当前 Turn 的 step 循环，不改变本提案的 Turn 边界与 handoff 规则。
 
 ### 6. 明确不做
 

@@ -10,6 +10,7 @@ import {
   turnId,
 } from "../../../src/core/session/contracts";
 import type { SessionItemStore } from "../../../src/core/transcript/itemStore";
+import { MemoryInboxStore } from "../../../src/core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "../../../src/core/transcript/memoryItemStore";
 import { MemoryConversationStore } from "../../../src/core/transcript/memoryStore";
 
@@ -40,9 +41,10 @@ export async function createSessionFixture(
   options: {
     metadata?: { scope: "conversation" | "coding" | "interview" | "answer"; title?: string };
   } = {},
-): Promise<{ store: MemoryConversationStore; items: SessionItemStore }> {
+): Promise<{ store: MemoryConversationStore; items: SessionItemStore; inbox: MemoryInboxStore }> {
   const store = new MemoryConversationStore();
   const items = new MemorySessionItemStore();
+  const inbox = new MemoryInboxStore();
   await store.create(
     TEST_SESSION_ID,
     { activeAgentId: "general", participantAgentIds: ["general", "intake"] },
@@ -52,7 +54,8 @@ export async function createSessionFixture(
     },
   );
   await items.create(TEST_SESSION_ID);
-  return { store, items };
+  await inbox.create(TEST_SESSION_ID);
+  return { store, items, inbox };
 }
 
 export function itemOf(

@@ -246,6 +246,9 @@ describe("ConversationApplication team handoff", () => {
     release();
     const accepted = await first;
     expect(accepted.status).toBe("started");
+    if (accepted.status !== "started" || second.status !== "queued") {
+      throw new Error("team messages should start and queue");
+    }
     await harness.app.waitForQueue(harness.conversationId, accepted.queueId);
     await harness.app.waitForQueue(harness.conversationId, second.queueId);
 

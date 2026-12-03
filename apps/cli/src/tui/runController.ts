@@ -62,6 +62,7 @@ export class TuiRunController {
       session: next,
       onChange: () => this.sync(runtime),
       onFailure: (error) => this.reportFailure(runtime, error),
+      onSteered: () => this.reportSteered(runtime),
     });
     runtime = {
       conversationId: next.currentConversationId,
@@ -185,6 +186,19 @@ export class TuiRunController {
         tone: "error",
       });
     }
+  }
+
+  private reportSteered(runtime: SessionRuntime): void {
+    const text = "已插入当前回合，下一步生效。";
+    if (runtime === this.activeRuntime()) {
+      this.store.notify({ key: "steer", text, tone: "info" });
+      return;
+    }
+    this.store.notify({
+      key: `steer:${runtime.conversationId}`,
+      text: `后台会话 ${runtime.conversationId}：${text}`,
+      tone: "info",
+    });
   }
 }
 

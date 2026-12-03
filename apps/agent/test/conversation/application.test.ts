@@ -692,6 +692,10 @@ describe("ephemeral conversation runtime", () => {
         await tick();
         await inner.beginSessionAssistant(conversationId, messageId, authorAgentId);
       },
+      beginSteeredAssistant: async (conversationId, messageId, authorAgentId) => {
+        await tick();
+        await inner.beginSteeredAssistant(conversationId, messageId, authorAgentId);
+      },
       applySessionStreamEvent: async (conversationId, messageId, event) => {
         await tick();
         await inner.applySessionStreamEvent(conversationId, messageId, event);
@@ -715,6 +719,10 @@ describe("ephemeral conversation runtime", () => {
       appendUserMessage: async (conversationId, userMessage) => {
         await tick();
         return inner.appendUserMessage(conversationId, userMessage);
+      },
+      appendSessionUserMessage: async (conversationId, userMessage) => {
+        await tick();
+        await inner.appendSessionUserMessage(conversationId, userMessage);
       },
       loadContextState: async (conversationId) => {
         await tick();

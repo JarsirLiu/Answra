@@ -20,6 +20,7 @@ import { PreparationStepContextManager } from "../core/context/stepContextManage
 import { validateModelRequest } from "../core/model/requestContent";
 import type { SessionId, StepRunner } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
+import type { SessionInboxStore } from "../core/session/inboxStore";
 import { SessionItemRecorder } from "../core/session/itemRecorder";
 import { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
 import { SessionFrameBus } from "../core/session/sessionFrameBus";
@@ -27,6 +28,7 @@ import { SessionRuntime } from "../core/session/sessionRuntime";
 import { SessionStepExecutor } from "../core/session/stepExecutor";
 import { SessionTurnExecutor } from "../core/session/turnExecutor";
 import type { SessionItemStore } from "../core/transcript/itemStore";
+import { MemoryInboxStore } from "../core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { createUserMessage } from "../core/transcript/message";
 import type { ConversationStore } from "../core/transcript/store";
@@ -45,6 +47,8 @@ export interface InterviewApplicationOptions {
   requestAccessToken: () => Promise<string>;
   /** durable 会话条目；缺省使用内存实现，桌面宿主注入 SQLite 实现。 */
   sessionItems?: SessionItemStore;
+  /** 未投递输入收件箱；缺省使用内存实现，宿主可与条目共用同一数据库。 */
+  sessionInbox?: SessionInboxStore;
   /** durable/live 帧广播口；宿主传入同一实例即可跨领域共享。 */
   sessionFrames?: SessionFrameBus;
   /** 测试注入的 StepRunner；生产由 ProviderStepRunner 提供。 */
@@ -108,6 +112,7 @@ export class InterviewApplication {
     });
 
     const items = options.sessionItems ?? new MemorySessionItemStore();
+    const inbox = options.sessionInbox ?? new MemoryInboxStore();
     const onAssistantReply = options.onAssistantReply;
     const recorder = new SessionItemRecorder({
       items,
@@ -163,10 +168,12 @@ export class InterviewApplication {
     const turnExecutor = new SessionTurnExecutor({
       recorder,
       stepExecutor,
+      inbox,
       createMessageId: () => randomUUID(),
     });
     this.sessionRuntime = new SessionRuntime({
       items,
+      inbox,
       store: options.store,
       recorder,
       executor: turnExecutor,

@@ -6,6 +6,7 @@ import { restoreConversationSnapshot } from "../../../src/core/transcript/persis
 import { migration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261123120000_session_items";
 import { migration as dropLegacyMigration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261123130000_drop_legacy_session_tables";
 import { migration as modeMigration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261129120000_interview_session_mode";
+import { migration as inboxMigration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261203120000_session_inbox";
 import { SESSION_SCHEMA_SQL } from "../../../src/core/transcript/persistence/sqlite/schema";
 import {
   insertSessionItemRow,
@@ -30,6 +31,7 @@ describe("session items migration", () => {
     dropLegacyMigration.up(db);
     // 后续追加的迁移也要重放，断言才对齐“当前基线”。
     modeMigration.up(db);
+    inboxMigration.up(db);
 
     const baseline = new DatabaseSync(":memory:");
     databases.push(baseline);
@@ -37,6 +39,7 @@ describe("session items migration", () => {
 
     expect(readColumns(db, "sessions")).toEqual(readColumns(baseline, "sessions"));
     expect(readTableSql(db, "session_items")).toBe(readTableSql(baseline, "session_items"));
+    expect(readTableSql(db, "session_inbox")).toBe(readTableSql(baseline, "session_inbox"));
     expect(readColumns(db, "sessions").map((column) => column.name)).not.toContain("revision");
     expect(readTableSql(db, "session_messages")).toBeUndefined();
     expect(readTableSql(db, "meta")).toBeUndefined();

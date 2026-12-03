@@ -44,7 +44,12 @@ describe("legacy session table drop migration", () => {
 
       const db = new DatabaseSync(filePath);
       try {
-        expect(listObjects(db, "table")).toEqual(["_migrations", "session_items", "sessions"]);
+        expect(listObjects(db, "table")).toEqual([
+          "_migrations",
+          "session_inbox",
+          "session_items",
+          "sessions",
+        ]);
         expect(listObjects(db, "trigger")).toEqual([]);
         expect(columnNames(db, "sessions")).not.toContain("revision");
         expect(

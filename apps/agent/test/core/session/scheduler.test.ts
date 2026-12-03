@@ -9,6 +9,7 @@ import type {
   TurnRunContext,
   TurnStart,
 } from "../../../src/core/session/contracts";
+import { turnId } from "../../../src/core/session/contracts";
 import { SessionItemRecorder } from "../../../src/core/session/itemRecorder";
 import { TurnScheduler } from "../../../src/core/session/scheduler";
 import { SessionFrameBus } from "../../../src/core/session/sessionFrameBus";
@@ -111,7 +112,7 @@ class FakeCompactor implements SessionCompactor {
 }
 
 async function createScheduler(compactor?: SessionCompactor) {
-  const { store, items } = await createSessionFixture();
+  const { store, items, inbox } = await createSessionFixture();
   const recorder = new SessionItemRecorder({
     items,
     store,
@@ -123,13 +124,14 @@ async function createScheduler(compactor?: SessionCompactor) {
     items,
     recorder,
     executor,
+    inbox,
     defaults: { agentId: "general", source: "user" },
     ...(compactor === undefined ? {} : { compactor }),
     createTurnId: () => TEST_TURN_ID_2,
     createOperationId: () => "generated-operation",
     createMessageId: () => "assistant-message",
   });
-  return { store, items, recorder, executor, scheduler };
+  return { store, items, inbox, recorder, executor, scheduler };
 }
 
 function submitUser(scheduler: TurnScheduler, messageId: string) {
@@ -138,6 +140,21 @@ function submitUser(scheduler: TurnScheduler, messageId: string) {
     source: "user",
     agentId: "general",
     input: userMessage(messageId),
+    runtime: TEST_TURN_RUNTIME,
+  });
+}
+
+function submitWithDelivery(
+  scheduler: TurnScheduler,
+  messageId: string,
+  delivery: "steer" | "queue",
+) {
+  return scheduler.submit({
+    sessionId: TEST_SESSION_ID,
+    source: "user",
+    agentId: "general",
+    input: userMessage(messageId),
+    delivery,
     runtime: TEST_TURN_RUNTIME,
   });
 }
@@ -164,11 +181,13 @@ describe("TurnScheduler", () => {
     const { scheduler, executor } = await createScheduler();
 
     await expect(submitUser(scheduler, "turn-1")).resolves.toEqual({
+      status: "started",
       turnId: TEST_TURN_ID,
       messageId: "assistant-message",
       position: 0,
     });
     await expect(submitUser(scheduler, "turn-2")).resolves.toEqual({
+      status: "queued",
       turnId: TEST_TURN_ID_2,
       messageId: "assistant-message",
       position: 1,
@@ -371,7 +390,7 @@ describe("TurnScheduler", () => {
   });
 
   it("resumes queued turns from the item store", async () => {
-    const { store, items } = await createSessionFixture();
+    const { store, items, inbox } = await createSessionFixture();
     await appendQueuedTurn(items, "turn-1", "turn-1");
     await appendQueuedTurn(items, "turn-2", "turn-2");
     const recorder = new SessionItemRecorder({ items, store, frames: new SessionFrameBus() });
@@ -381,6 +400,7 @@ describe("TurnScheduler", () => {
       items,
       recorder,
       executor,
+      inbox,
       defaults: { agentId: "general", source: "user" },
     });
 
@@ -395,7 +415,7 @@ describe("TurnScheduler", () => {
   });
 
   it("resolves waits for a terminal turn rebuilt from items", async () => {
-    const { store, items } = await createSessionFixture();
+    const { store, items, inbox } = await createSessionFixture();
     await items.appendItems(TEST_SESSION_ID, [
       {
         itemId: "message-1",
@@ -433,6 +453,7 @@ describe("TurnScheduler", () => {
       items,
       recorder,
       executor: new FakeTurnExecutor(),
+      inbox,
       defaults: { agentId: "general", source: "user" },
     });
 
@@ -445,7 +466,7 @@ describe("TurnScheduler", () => {
   });
 
   it("resolves a cancelled queued turn without waiting for a scheduler that will never start it", async () => {
-    const { store, items } = await createSessionFixture();
+    const { store, items, inbox } = await createSessionFixture();
     await appendQueuedTurn(items, "turn-2", "turn-2");
     await items.finishTurn(TEST_SESSION_ID, "turn-2", {
       itemId: "turn-2:end",
@@ -466,6 +487,7 @@ describe("TurnScheduler", () => {
       items,
       recorder,
       executor: new FakeTurnExecutor(),
+      inbox,
       defaults: { agentId: "general", source: "user" },
     });
 
@@ -476,7 +498,7 @@ describe("TurnScheduler", () => {
   });
 
   it("refuses to start unrecovered queued turns without a runtime", async () => {
-    const { store, items } = await createSessionFixture();
+    const { store, items, inbox } = await createSessionFixture();
     await appendQueuedTurn(items, "turn-1", "turn-1");
     const recorder = new SessionItemRecorder({ items, store, frames: new SessionFrameBus() });
     const executor = new FakeTurnExecutor();
@@ -485,6 +507,7 @@ describe("TurnScheduler", () => {
       items,
       recorder,
       executor,
+      inbox,
       defaults: { agentId: "general", source: "user" },
     });
 
@@ -493,7 +516,7 @@ describe("TurnScheduler", () => {
   });
 
   it("does not retry a running turn that was already producing content before resume", async () => {
-    const { store, items } = await createSessionFixture();
+    const { store, items, inbox } = await createSessionFixture();
     await appendQueuedTurn(items, "turn-1", "turn-1");
     await items.beginTurn(TEST_SESSION_ID, "turn-1");
     await items.appendItems(TEST_SESSION_ID, [
@@ -515,6 +538,7 @@ describe("TurnScheduler", () => {
       items,
       recorder,
       executor,
+      inbox,
       defaults: { agentId: "general", source: "user" },
     });
 
@@ -523,5 +547,199 @@ describe("TurnScheduler", () => {
     expect(executor.starts).toEqual([]);
     expect(scheduler.snapshot().activeTurnId).toBe(TEST_TURN_ID);
     expect(scheduler.snapshot().queue).toEqual([TEST_TURN_ID_2]);
+  });
+
+  it("admits a steer into the active turn without creating a turn", async () => {
+    const { scheduler, inbox, executor } = await createScheduler();
+    await submitUser(scheduler, "turn-1");
+    await executor.started(TEST_TURN_ID);
+
+    await expect(submitWithDelivery(scheduler, "steer-1", "steer")).resolves.toEqual({
+      status: "steered",
+      turnId: TEST_TURN_ID,
+      messageId: "assistant-message",
+      position: 0,
+    });
+
+    expect(scheduler.snapshot().turns.map((turn) => turn.turnId)).toEqual([TEST_TURN_ID]);
+    expect(scheduler.snapshot().queue).toEqual([]);
+    await expect(inbox.list(TEST_SESSION_ID)).resolves.toMatchObject([
+      { inputId: "steer-1", delivery: "steer", turnId: TEST_TURN_ID },
+    ]);
+  });
+
+  it("starts a normal turn when a steer arrives while idle", async () => {
+    const { scheduler, inbox, executor } = await createScheduler();
+
+    await expect(submitWithDelivery(scheduler, "turn-1", "steer")).resolves.toMatchObject({
+      status: "started",
+      turnId: TEST_TURN_ID,
+    });
+    await executor.started(TEST_TURN_ID);
+    await expect(inbox.list(TEST_SESSION_ID)).resolves.toEqual([]);
+  });
+
+  it("queues through the inbox and starts the queued input after the active turn", async () => {
+    const { scheduler, inbox, executor } = await createScheduler();
+    await submitUser(scheduler, "turn-1");
+    await executor.started(TEST_TURN_ID);
+
+    await expect(submitWithDelivery(scheduler, "turn-2", "queue")).resolves.toEqual({
+      status: "queued",
+      turnId: TEST_TURN_ID_2,
+      position: 1,
+    });
+    expect(scheduler.snapshot().turns.map((turn) => turn.turnId)).toEqual([TEST_TURN_ID]);
+    await expect(inbox.count(TEST_SESSION_ID, "queue")).resolves.toBe(1);
+
+    executor.finish(TEST_TURN_ID, {
+      turnId: TEST_TURN_ID,
+      outcome: "completed",
+      reason: "completed",
+    });
+    const started = await executor.started(TEST_TURN_ID_2);
+
+    expect(started.input?.id).toBe("turn-2");
+    await expect(inbox.list(TEST_SESSION_ID)).resolves.toEqual([]);
+
+    executor.finish(TEST_TURN_ID_2, {
+      turnId: TEST_TURN_ID_2,
+      outcome: "completed",
+      reason: "completed",
+    });
+    await scheduler.waitForIdle();
+  });
+
+  it("demotes an undelivered steer to a queued turn when the active turn ends", async () => {
+    const { scheduler, executor } = await createScheduler();
+    await submitUser(scheduler, "turn-1");
+    await executor.started(TEST_TURN_ID);
+    await submitWithDelivery(scheduler, "turn-2", "steer");
+
+    executor.finish(TEST_TURN_ID, {
+      turnId: TEST_TURN_ID,
+      outcome: "completed",
+      reason: "completed",
+    });
+    const started = await executor.started(TEST_TURN_ID_2);
+
+    expect(started.input?.id).toBe("turn-2");
+
+    executor.finish(TEST_TURN_ID_2, {
+      turnId: TEST_TURN_ID_2,
+      outcome: "completed",
+      reason: "completed",
+    });
+    await scheduler.waitForIdle();
+  });
+
+  it("drops every pending input when the active turn is cancelled", async () => {
+    const { scheduler, inbox, executor } = await createScheduler();
+    await submitUser(scheduler, "turn-1");
+    await executor.started(TEST_TURN_ID);
+    await submitWithDelivery(scheduler, "steer-1", "steer");
+    await submitWithDelivery(scheduler, "turn-2", "queue");
+
+    await scheduler.cancel(TEST_TURN_ID);
+    await scheduler.waitForIdle();
+
+    await expect(inbox.list(TEST_SESSION_ID)).resolves.toEqual([]);
+    expect(scheduler.snapshot().turns).toMatchObject([{ turnId: TEST_TURN_ID, status: "aborted" }]);
+    expect(executor.starts.map((turn) => turn.turnId)).toEqual([TEST_TURN_ID]);
+  });
+
+  it("drops an already delivered steer on recovery instead of starting it twice", async () => {
+    const { store, items, inbox } = await createSessionFixture();
+    await appendQueuedTurn(items, TEST_TURN_ID, "turn-1");
+    await items.beginTurn(TEST_SESSION_ID, TEST_TURN_ID);
+    // 模拟崩溃窗口：steer 已写成 user 条目，但收件箱行还没来得及确认删除。
+    await items.appendItems(TEST_SESSION_ID, [
+      {
+        itemId: "steer-1",
+        status: "complete",
+        createdAt: "2026-11-23T10:00:01.000Z",
+        turnId: TEST_TURN_ID,
+        payload: { kind: "user", text: "已投递", images: [] },
+      },
+    ]);
+    await items.finishTurn(TEST_SESSION_ID, TEST_TURN_ID, {
+      itemId: "turn-1:end",
+      status: "interrupted",
+      createdAt: "2026-11-23T10:00:02.000Z",
+      turnId: TEST_TURN_ID,
+      payload: {
+        kind: "turn-end",
+        reason: "interrupted",
+        stepCount: 1,
+        toolCalls: 0,
+        interruption: { reason: "cancelled", at: "2026-11-23T10:00:02.000Z" },
+      },
+    });
+    await inbox.admit({
+      inputId: "steer-1",
+      sessionId: TEST_SESSION_ID,
+      delivery: "steer",
+      turnId: TEST_TURN_ID,
+      text: "已投递",
+      images: [],
+      createdAt: "2026-11-23T10:00:01.000Z",
+    });
+    await inbox.admit({
+      inputId: "steer-2",
+      sessionId: TEST_SESSION_ID,
+      delivery: "steer",
+      turnId: TEST_TURN_ID,
+      text: "未投递",
+      images: [],
+      createdAt: "2026-11-23T10:00:01.500Z",
+    });
+    const recorder = new SessionItemRecorder({ items, store, frames: new SessionFrameBus() });
+    const executor = new FakeTurnExecutor();
+    const scheduler = await TurnScheduler.create({
+      sessionId: TEST_SESSION_ID,
+      items,
+      recorder,
+      executor,
+      inbox,
+      defaults: { agentId: "general", source: "user" },
+      createTurnId: () => TEST_TURN_ID_2,
+      createMessageId: () => "assistant-message",
+    });
+
+    await scheduler.resume(TEST_TURN_RUNTIME);
+
+    const recovered = await executor.started(turnId("steer-2"));
+    expect(recovered.input?.id).toBe("steer-2");
+    await expect(inbox.list(TEST_SESSION_ID)).resolves.toEqual([]);
+    // 已投递的 steer-1 没有被当成新 Turn 再跑一次。
+    expect(executor.starts.map((turn) => turn.turnId)).toEqual([turnId("steer-2")]);
+
+    executor.finish(turnId("steer-2"), {
+      turnId: turnId("steer-2"),
+      outcome: "completed",
+      reason: "completed",
+    });
+    await scheduler.waitForIdle();
+  });
+
+  it("cancels a queued inbox input by its message id", async () => {
+    const { scheduler, inbox, executor } = await createScheduler();
+    await submitUser(scheduler, "turn-1");
+    await executor.started(TEST_TURN_ID);
+    await submitWithDelivery(scheduler, "turn-2", "queue");
+
+    const waiting = scheduler.waitForTurnStart(TEST_TURN_ID_2);
+    await scheduler.cancel(TEST_TURN_ID_2);
+
+    await expect(waiting).rejects.toThrow("Turn 已结束且没有 assistant 消息");
+    await expect(inbox.list(TEST_SESSION_ID)).resolves.toEqual([]);
+    await expect(scheduler.waitForTurn(TEST_TURN_ID_2)).resolves.toEqual({ outcome: "aborted" });
+
+    executor.finish(TEST_TURN_ID, {
+      turnId: TEST_TURN_ID,
+      outcome: "completed",
+      reason: "completed",
+    });
+    await scheduler.waitForIdle();
   });
 });

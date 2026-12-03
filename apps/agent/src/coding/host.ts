@@ -4,6 +4,7 @@ import type { LiveFrame, SessionFrame } from "@answra/shared/schema";
 import { createCodingBot } from "../bots/coding/bot";
 import { AgentRuntime } from "../core/agent/runtime";
 import { createInstructionLoader } from "../core/instruction";
+import type { SessionInboxStore } from "../core/session/inboxStore";
 import { SessionFrameBus } from "../core/session/sessionFrameBus";
 import { createLazySkillCatalog, type SkillRefreshResult } from "../core/skill/catalog";
 import type { SkillInfo, SkillRoots } from "../core/skill/contracts";
@@ -25,6 +26,8 @@ export interface CodingHostOptions {
   catalog?: ConversationSessionCatalog;
   /** durable 会话条目；CLI 宿主注入 SQLite 实现，缺省为内存实现。 */
   sessionItems?: SessionItemStore;
+  /** 未投递输入收件箱；CLI 宿主注入 SQLite 实现，缺省为内存实现。 */
+  sessionInbox?: SessionInboxStore;
   /** 帧广播口；缺省在宿主内新建。CLI UI 暂不消费，供 P2 第 3 步切换。 */
   sessionFrames?: SessionFrameBus;
   workspaceRoot?: string | null;
@@ -82,6 +85,7 @@ export function startCodingHost({
   store = new MemoryConversationStore(),
   catalog,
   sessionItems,
+  sessionInbox,
   sessionFrames = new SessionFrameBus(),
   workspaceRoot = null,
   globalInstructionFile = null,
@@ -122,6 +126,7 @@ export function startCodingHost({
     store,
     bot,
     ...(sessionItems ? { sessionItems } : {}),
+    ...(sessionInbox ? { sessionInbox } : {}),
     sessionFrames,
     onSnapshot,
   });
