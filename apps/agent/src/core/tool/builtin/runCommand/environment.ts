@@ -36,6 +36,7 @@ export function buildRunCommandDescription(runtime: ShellRuntime): string {
     "- Omit `sessionId` to start a command; `command` is then required.",
     "- A command that runs longer than `yieldTimeMs` returns a `sessionId`.",
     "- To continue that session, call RunCommand with `sessionId` instead of `command`; optional `chars` writes stdin.",
+    "- When continuing a session, do not repeat `command`; blank `command`/`chars` and start-only `workdir`/`timeoutMs` are ignored.",
     "- `workdir` and `timeoutMs` apply only when starting a command.",
     "- Without `yieldTimeMs`, a one-shot command runs to completion or its process timeout.",
   ].join("\n");

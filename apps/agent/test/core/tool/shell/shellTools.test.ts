@@ -389,22 +389,10 @@ describe("RunCommand", { timeout: 30_000 }, () => {
     });
   });
 
-  it("rejects command and sessionId together or session-only start options", async () => {
+  it("rejects a non-empty command or chars that conflicts with the chosen mode", async () => {
     const tools = createTools();
 
     expect(await execute(tools, { command: "echo hi", sessionId: "s-1" }, null)).toMatchObject({
-      success: false,
-      error: { code: "invalid-input" },
-    });
-    expect(await execute(tools, { chars: "y\n", sessionId: "s-1" }, null)).toMatchObject({
-      success: false,
-      error: { code: "invalid-input" },
-    });
-    expect(await execute(tools, { sessionId: "s-1", workdir: "." }, null)).toMatchObject({
-      success: false,
-      error: { code: "invalid-input" },
-    });
-    expect(await execute(tools, { sessionId: "s-1", timeoutMs: 1_000 }, null)).toMatchObject({
       success: false,
       error: { code: "invalid-input" },
     });
@@ -412,6 +400,43 @@ describe("RunCommand", { timeout: 30_000 }, () => {
       success: false,
       error: { code: "invalid-input" },
     });
+  });
+
+  it("ignores blank command/chars and start-only options when continuing a session", async () => {
+    const root = await createRoot();
+    const script = path.join(root, "continue.mjs");
+    await fs.writeFile(script, "setTimeout(() => process.exit(0), 300)");
+    const tools = createTools();
+    const started = await execute(tools, { command: nodeCommand(script), yieldTimeMs: 50 }, root);
+    const startedSnapshot = JSON.parse(modelText(started)) as ShellSessionSnapshot;
+    const sessionId = startedSnapshot.sessionId;
+    if (!sessionId) throw new Error("运行中的会话缺少 sessionId。");
+
+    const continued = await execute(
+      tools,
+      {
+        sessionId,
+        command: "",
+        chars: "",
+        workdir: ".",
+        timeoutMs: 1_000,
+        yieldTimeMs: 2_000,
+      },
+      root,
+    );
+
+    expect(continued.success).toBe(true);
+    expect((JSON.parse(modelText(continued)) as ShellSessionSnapshot).sessionId).toBe(sessionId);
+  });
+
+  it("treats an empty chars field as absent when starting a command", async () => {
+    const root = await createRoot();
+    const tools = createTools();
+
+    const result = await execute(tools, { command: "echo hi", chars: "" }, root);
+
+    expect(result.success).toBe(true);
+    expect(modelText(result)).toContain("hi");
   });
 
   it("truncates long output and keeps both ends", async () => {

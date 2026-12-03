@@ -57,7 +57,7 @@ const RUN_COMMAND_INPUT_SCHEMA: JSONSchema7 = {
       minLength: 1,
       maxLength: MAX_COMMAND_CHARS,
       description:
-        "Complete shell script in one string; required when sessionId is omitted. Statements run in the same shell process.",
+        "Complete shell script in one string; required when sessionId is omitted and ignored when continuing a session. Statements run in the same shell process.",
     },
     sessionId: {
       type: "string",
@@ -69,21 +69,22 @@ const RUN_COMMAND_INPUT_SCHEMA: JSONSchema7 = {
     chars: {
       type: "string",
       maxLength: MAX_STDIN_CHARS,
-      description: "Text to write to the session stdin before waiting. Requires sessionId.",
+      description:
+        "Text to write to the session stdin before waiting. Requires sessionId; an empty string is treated as omitted.",
     },
     workdir: {
       type: "string",
       minLength: 1,
       maxLength: 1024,
       description:
-        "Working directory, relative to the workspace root or absolute. Only valid when starting a command.",
+        "Working directory, relative to the workspace root or absolute. Only used when starting a command; ignored when sessionId is provided.",
     },
     timeoutMs: {
       type: "integer",
       minimum: 1,
       maximum: MAX_COMMAND_TIMEOUT_MS,
       description:
-        "Total process timeout in milliseconds. Only valid when starting a command; sessions have no default timeout.",
+        "Total process timeout in milliseconds. Only used when starting a command; ignored when sessionId is provided. Sessions have no default timeout.",
     },
     maxOutputLength: {
       type: "integer",
@@ -157,7 +158,7 @@ async function executeRunCommand(
     if (input.sessionId !== undefined) {
       const snapshot = await sessions.writeStdin({
         sessionId: input.sessionId,
-        ...(input.chars !== undefined && { chars: input.chars }),
+        ...(input.chars !== undefined && input.chars !== "" && { chars: input.chars }),
         ...(input.yieldTimeMs !== undefined && { yieldTimeMs: input.yieldTimeMs }),
         ...(input.maxOutputLength !== undefined && { maxOutputLength: input.maxOutputLength }),
         signal: context.signal,
@@ -165,14 +166,16 @@ async function executeRunCommand(
       return { kind: "session", snapshot };
     }
 
-    if (input.command === undefined) {
+    const command =
+      typeof input.command === "string" && input.command.trim() !== "" ? input.command : undefined;
+    if (command === undefined) {
       throw new ToolExecutionError("invalid-input", "RunCommand 需要 command 或 sessionId");
     }
     const cwd = await resolveShellWorkdir(context.workspaceRoot, input.workdir);
     if (input.yieldTimeMs === undefined) {
       const result = await shell.run(
         {
-          command: input.command,
+          command,
           cwd,
           ...(input.timeoutMs !== undefined && { timeoutMs: input.timeoutMs }),
           ...(input.maxOutputLength !== undefined && {
@@ -186,7 +189,7 @@ async function executeRunCommand(
     }
 
     const snapshot = await sessions.start({
-      command: input.command,
+      command,
       cwd,
       yieldTimeMs: input.yieldTimeMs,
       ...(input.timeoutMs !== undefined && { timeoutMs: input.timeoutMs }),
@@ -216,15 +219,11 @@ function validateRunCommandInput(input: unknown): ToolHandlerFailure | undefined
   if (!isRecord(input)) {
     return { ok: false, code: "invalid-input", message: "RunCommand 参数必须是对象" };
   }
-  const hasCommand = input.command !== undefined;
+  // 空字符串是模型续接会话时常见的启动参数残留，按未提供处理。
+  const hasCommand =
+    input.command !== undefined &&
+    !(typeof input.command === "string" && input.command.trim() === "");
   const hasSession = input.sessionId !== undefined;
-  if (hasCommand === hasSession) {
-    return {
-      ok: false,
-      code: "invalid-input",
-      message: "RunCommand 必须且只能提供 command 或 sessionId",
-    };
-  }
 
   if (hasSession) {
     if (typeof input.sessionId !== "string" || !input.sessionId.trim()) {
@@ -234,30 +233,31 @@ function validateRunCommandInput(input: unknown): ToolHandlerFailure | undefined
         message: "RunCommand 的 sessionId 必须是非空字符串",
       };
     }
+    if (hasCommand) {
+      return {
+        ok: false,
+        code: "invalid-input",
+        message: "RunCommand 续接会话时只传 sessionId，不能同时提供 command",
+      };
+    }
     if (input.chars !== undefined && typeof input.chars !== "string") {
       return { ok: false, code: "invalid-input", message: "RunCommand 的 chars 必须是字符串" };
     }
-    if (input.workdir !== undefined) {
-      return {
-        ok: false,
-        code: "invalid-input",
-        message: "RunCommand 的 workdir 只用于启动新命令，不能和 sessionId 同时使用",
-      };
-    }
-    if (input.timeoutMs !== undefined) {
-      return {
-        ok: false,
-        code: "invalid-input",
-        message: "RunCommand 的 timeoutMs 只用于启动新命令，不能和 sessionId 同时使用",
-      };
-    }
+    // workdir 与 timeoutMs 只在启动新命令时生效；续接时忽略，不让整次调用失败。
     return undefined;
   }
 
+  if (input.command === undefined) {
+    return {
+      ok: false,
+      code: "invalid-input",
+      message: "RunCommand 必须提供 command 或 sessionId",
+    };
+  }
   if (typeof input.command !== "string" || !input.command.trim()) {
     return { ok: false, code: "invalid-input", message: "RunCommand 的 command 必须是非空字符串" };
   }
-  if (input.chars !== undefined) {
+  if (input.chars !== undefined && input.chars !== "") {
     return {
       ok: false,
       code: "invalid-input",
