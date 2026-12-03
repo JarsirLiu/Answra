@@ -87,6 +87,8 @@ export function createRemoteCodingHost({
       if (command.operation !== "chat.send") {
         throw new RemoteOperationError(remoteError("invalid-command", "team send is unsupported"));
       }
+      // 每条消息前重扫 host 自己的 skill 目录；失败保留上一份，不阻塞发送。
+      await coding.refreshSkills();
       return coding.runtime.enqueue(
         command.conversationId,
         command.request,

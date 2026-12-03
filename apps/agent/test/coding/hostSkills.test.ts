@@ -63,6 +63,36 @@ describe("coding host skill catalog", () => {
     const host = startCodingHost({});
 
     await expect(host.listSkills()).resolves.toEqual([]);
+    await expect(host.refreshSkills()).resolves.toEqual({
+      skills: [],
+      changed: false,
+      added: [],
+      removed: [],
+      updated: [],
+      warnings: [],
+    });
+
+    host.dispose();
+  });
+
+  it("rescans the workspace and reports added skills without recreating the host", async () => {
+    const workspaceRoot = await makeRoot();
+    await writeSkill(workspaceRoot, "first", "第一个 skill");
+    const host = startCodingHost({
+      workspaceRoot,
+      skillRoots: { builtin: null, user: null, workspaceRoot },
+    });
+    await host.listSkills();
+
+    await writeSkill(workspaceRoot, "second", "新增的 skill");
+    const result = await host.refreshSkills();
+
+    expect(result.changed).toBe(true);
+    expect(result.added).toEqual(["second"]);
+    await expect(host.listSkills()).resolves.toEqual([
+      expect.objectContaining({ name: "first", description: "第一个 skill" }),
+      expect.objectContaining({ name: "second", description: "新增的 skill" }),
+    ]);
 
     host.dispose();
   });

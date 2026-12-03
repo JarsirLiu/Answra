@@ -32,14 +32,32 @@ export interface SkillCatalog {
   roots(): SkillRoots;
 }
 
+/** 一次重扫的变化摘要；宿主用它决定是否提示用户，不参与模型上下文。 */
+export interface SkillRefreshResult {
+  readonly skills: readonly SkillInfo[];
+  readonly changed: boolean;
+  readonly added: readonly string[];
+  readonly removed: readonly string[];
+  readonly updated: readonly string[];
+  /** 本次扫描跳过的文件与原因；可能为空。 */
+  readonly warnings: readonly string[];
+  /** 扫描本身失败时的原因；失败时保留上一份目录。 */
+  readonly error?: string;
+}
+
 export interface LazySkillCatalog {
   /**
    * 会话可见的 catalog。扫描在首次 prepare 前异步完成；
    * 未完成时 `list()`/`find()` 返回空，不阻塞 prepare，也不伪造内容。
    */
   readonly catalog: SkillCatalog;
-  /** 等待首次扫描完成；供需要确定结果的调用方（测试、诊断）使用。 */
+  /** 等待当前扫描完成并返回最新结果；供需要确定结果的调用方（测试、诊断）使用。 */
   ready(): Promise<readonly SkillInfo[]>;
+  /**
+   * 重扫当前来源根。发送前调用，让新增 / 修改 / 删除的 skill 在下一轮生效。
+   * 扫描失败时保留上一份目录，不把可用 skill 清空。
+   */
+  refresh(): Promise<SkillRefreshResult>;
   /**
    * 更换工作区根并重扫。工作区根是运行时下发的（workspace-context 命令），
    * 启动时未知，因此必须支持后续替换；传 null 表示当前没有工作区。
@@ -72,26 +90,46 @@ export function createLazySkillCatalog(
     roots: () => currentRoots,
   };
 
-  function scan(target: SkillRoots): Promise<readonly SkillInfo[]> {
+  async function scan(target: SkillRoots, resetOnError: boolean): Promise<SkillRefreshResult> {
     const mine = ++generation;
-    return scanSkillsWithWarning(target, onWarning).then((scanned) => {
+    const warnings: string[] = [];
+    try {
+      const scanned = await scanSkills(target, (message) => {
+        warnings.push(message);
+        onWarning?.(message);
+      });
       // 迟到的扫描结果必须丢弃：工作区可能已经换了一个。
-      if (!disposed && mine === generation) {
-        current = scanned.list();
+      if (disposed || mine !== generation) {
+        return { ...emptyRefresh(current), warnings };
+      }
+      const next = scanned.list();
+      const result = diffSkills(current, next);
+      current = next;
+      currentRoots = target;
+      return { ...result, warnings };
+    } catch (error) {
+      const message = describeError(error);
+      onWarning?.(`skill 扫描失败：${message}`);
+      if (!disposed && mine === generation && resetOnError) {
+        current = [];
         currentRoots = target;
       }
-      return current;
-    });
+      return { ...emptyRefresh(current), warnings, error: message };
+    }
   }
 
-  const ready = scan(pending);
+  const initial = scan(pending, true);
 
   return {
     catalog,
-    ready: () => ready,
+    async ready() {
+      await initial;
+      return current;
+    },
+    refresh: () => scan(pending, false),
     setWorkspaceRoot: (workspaceRoot: string | null) => {
       pending = { ...pending, workspaceRoot };
-      return scan(pending);
+      return scan(pending, true).then((result) => result.skills);
     },
     dispose: () => {
       disposed = true;
@@ -99,24 +137,42 @@ export function createLazySkillCatalog(
   };
 }
 
-async function scanSkillsWithWarning(
-  roots: SkillRoots,
-  onWarning: ((message: string) => void) | undefined,
-): Promise<SkillCatalog> {
-  try {
-    return await scanSkills(roots, onWarning);
-  } catch (error) {
-    onWarning?.(`skill 扫描失败，按无可用 skill 处理：${describeError(error)}`);
-    return createEmptyCatalog(roots);
-  }
+function emptyRefresh(skills: readonly SkillInfo[]): Omit<SkillRefreshResult, "warnings"> {
+  return { skills, changed: false, added: [], removed: [], updated: [] };
 }
 
-function createEmptyCatalog(roots: SkillRoots): SkillCatalog {
+function diffSkills(
+  previous: readonly SkillInfo[],
+  next: readonly SkillInfo[],
+): Omit<SkillRefreshResult, "warnings"> {
+  const before = new Map(previous.map((skill) => [skill.name, skill]));
+  const after = new Map(next.map((skill) => [skill.name, skill]));
+
+  const added = next.filter((skill) => !before.has(skill.name)).map((skill) => skill.name);
+  const removed = previous.filter((skill) => !after.has(skill.name)).map((skill) => skill.name);
+  const updated = next
+    .filter((skill) => {
+      const old = before.get(skill.name);
+      return old !== undefined && !sameSkill(old, skill);
+    })
+    .map((skill) => skill.name);
+
   return {
-    list: () => [],
-    find: () => undefined,
-    roots: () => roots,
+    skills: next,
+    changed: added.length > 0 || removed.length > 0 || updated.length > 0,
+    added,
+    removed,
+    updated,
   };
+}
+
+function sameSkill(left: SkillInfo, right: SkillInfo): boolean {
+  return (
+    left.source === right.source &&
+    left.directory === right.directory &&
+    left.description === right.description &&
+    left.content === right.content
+  );
 }
 
 function describeError(error: unknown): string {
@@ -135,11 +191,17 @@ export async function scanSkills(
       const skills = await scanSource(root, source, onWarning);
       for (const skill of skills) {
         const existing = merged.get(skill.name);
-        if (
-          existing &&
-          SKILL_SOURCE_PRECEDENCE[existing.source] >= SKILL_SOURCE_PRECEDENCE[skill.source]
-        ) {
-          continue;
+        if (existing) {
+          const existingPrecedence = SKILL_SOURCE_PRECEDENCE[existing.source];
+          const incomingPrecedence = SKILL_SOURCE_PRECEDENCE[skill.source];
+          if (existingPrecedence > incomingPrecedence) continue;
+          // 同来源重名没有“谁更近”的规则，保留先扫到的；另一份不能静默消失。
+          if (existingPrecedence === incomingPrecedence) {
+            onWarning?.(
+              `skill 重名「${skill.name}」，已保留 ${existing.directory}，忽略 ${skill.directory}`,
+            );
+            continue;
+          }
         }
         merged.set(skill.name, skill);
       }
@@ -187,7 +249,7 @@ async function scanSource(
   source: SkillSourceKind,
   onWarning: ((message: string) => void) | undefined,
 ): Promise<readonly SkillInfo[]> {
-  const resolvedRoot = await resolveRealPath(root);
+  const resolvedRoot = await resolveRealPath(root, onWarning);
   if (!resolvedRoot) return [];
 
   let entries: string[];
@@ -200,7 +262,7 @@ async function scanSource(
 
   const skills: SkillInfo[] = [];
   for (const entry of entries.sort()) {
-    const candidate = await resolveSkillFile(resolvedRoot, entry);
+    const candidate = await resolveSkillFile(resolvedRoot, entry, onWarning);
     if (!candidate) continue;
     const skill = await readSkill(candidate, resolvedRoot, source, onWarning);
     if (skill) skills.push(skill);
@@ -209,18 +271,22 @@ async function scanSource(
 }
 
 /** 定位条目对应的 skill 文件，并确认它没有通过软链接逃逸出扫描根。 */
-async function resolveSkillFile(root: string, entry: string): Promise<string | undefined> {
+async function resolveSkillFile(
+  root: string,
+  entry: string,
+  onWarning: ((message: string) => void) | undefined,
+): Promise<string | undefined> {
   const entryPath = path.join(root, entry);
-  const stat = await safeStat(entryPath);
+  const stat = await safeStat(entryPath, onWarning);
   if (!stat) return undefined;
 
   if (stat.isDirectory()) {
-    const skillFile = await resolveRealPath(path.join(entryPath, SKILL_FILE_BASENAME));
+    const skillFile = await resolveRealPath(path.join(entryPath, SKILL_FILE_BASENAME), onWarning);
     return skillFile && isInside(root, skillFile) ? skillFile : undefined;
   }
 
   if (stat.isFile() && entry.toLowerCase().endsWith(".md")) {
-    const real = await resolveRealPath(entryPath);
+    const real = await resolveRealPath(entryPath, onWarning);
     return real && isInside(root, real) ? real : undefined;
   }
 
@@ -233,7 +299,7 @@ async function readSkill(
   source: SkillSourceKind,
   onWarning: ((message: string) => void) | undefined,
 ): Promise<SkillInfo | undefined> {
-  const stat = await safeStat(filePath);
+  const stat = await safeStat(filePath, onWarning);
   if (!stat || stat.size > SKILL_FILE_MAX_BYTES) {
     if (stat && stat.size > SKILL_FILE_MAX_BYTES) {
       onWarning?.(`skill 文件超过 ${SKILL_FILE_MAX_BYTES} 字节，已跳过：${filePath}`);
@@ -244,7 +310,8 @@ async function readSkill(
   let text: string;
   try {
     text = await fs.readFile(filePath, "utf8");
-  } catch {
+  } catch (error) {
+    onWarning?.(`skill 文件无法读取，已跳过：${filePath}（${describeError(error)}）`);
     return undefined;
   }
 
@@ -281,20 +348,35 @@ function fallbackName(filePath: string, root: string): string | undefined {
   return path.basename(filePath, path.extname(filePath));
 }
 
-async function safeStat(target: string) {
+async function safeStat(target: string, onWarning: ((message: string) => void) | undefined) {
   try {
     return await fs.stat(target);
-  } catch {
+  } catch (error) {
+    // 不存在是正常状态（可选来源根、扫描期间被删的条目）；存在但读不了必须让用户看到。
+    if (!isMissingPath(error)) {
+      onWarning?.(`无法读取路径，已跳过：${target}（${describeError(error)}）`);
+    }
     return undefined;
   }
 }
 
-async function resolveRealPath(target: string): Promise<string | undefined> {
+async function resolveRealPath(
+  target: string,
+  onWarning: ((message: string) => void) | undefined,
+): Promise<string | undefined> {
   try {
     return await fs.realpath(target);
-  } catch {
+  } catch (error) {
+    if (!isMissingPath(error)) {
+      onWarning?.(`无法解析路径，已跳过：${target}（${describeError(error)}）`);
+    }
     return undefined;
   }
+}
+
+/** 只有“路径不存在”可以静默；权限、软链接环等错误必须进入 warning。 */
+function isMissingPath(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | undefined)?.code === "ENOENT";
 }
 
 /** 路径必须落在根目录之内（含根自身）；用相对路径判断，避免前缀字符串误判。 */

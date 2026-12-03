@@ -1,5 +1,10 @@
 /** Skill 系统的公开入口：契约、目录扫描与索引渲染。 */
-export { type SkillCatalog, scanSkills } from "./catalog";
+export {
+  type LazySkillCatalog,
+  type SkillCatalog,
+  type SkillRefreshResult,
+  scanSkills,
+} from "./catalog";
 export {
   SKILL_CONTENT_MAX_CHARS,
   SKILL_DESCRIPTION_MAX_CHARS,

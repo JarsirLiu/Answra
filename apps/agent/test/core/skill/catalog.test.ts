@@ -153,6 +153,35 @@ describe("scanSkills", () => {
     expect(onlyBuiltinThenWorkspace.find("shared")?.description).toBe("工作区");
   });
 
+  it("warns instead of silently dropping a same-source duplicate name", async () => {
+    const root = await makeRoot();
+    await writeSkill(root, "first", skillDocument("duplicate", "第一份"));
+    await writeSkill(root, "second", skillDocument("duplicate", "第二份"));
+
+    const warnings: string[] = [];
+    const catalog = await scanSkills(rootsWith({ builtin: root }), (message) =>
+      warnings.push(message),
+    );
+
+    expect(catalog.list().map((skill) => skill.name)).toEqual(["duplicate"]);
+    expect(catalog.find("duplicate")?.directory).toBe(await fs.realpath(path.join(root, "first")));
+    expect(warnings.join("\n")).toContain("skill 重名");
+  });
+
+  it("warns instead of silently dropping a skill file it cannot read", async () => {
+    const root = await makeRoot();
+    // 用目录冒充 SKILL.md：路径存在且能 stat，但读文件必然失败。
+    await fs.mkdir(path.join(root, "broken", "SKILL.md"), { recursive: true });
+
+    const warnings: string[] = [];
+    const catalog = await scanSkills(rootsWith({ builtin: root }), (message) =>
+      warnings.push(message),
+    );
+
+    expect(catalog.list()).toEqual([]);
+    expect(warnings.join("\n")).toContain("无法读取");
+  });
+
   it("discovers workspace skills from a nested working directory up to the project root", async () => {
     const projectRoot = await makeRoot();
     await fs.mkdir(path.join(projectRoot, ".git"), { recursive: true });
@@ -279,5 +308,67 @@ describe("createLazySkillCatalog", () => {
 
     expect(settled).toEqual([]);
     expect(lazy.catalog.list()).toEqual([]);
+  });
+});
+
+describe("createLazySkillCatalog refresh", () => {
+  it("picks up added, updated and removed skills on the next refresh", async () => {
+    const root = await makeRoot();
+    await writeSkill(root, "first", skillDocument("first", "初始", "旧正文"));
+    const lazy = createLazySkillCatalog(rootsWith({ builtin: root }));
+    await lazy.ready();
+
+    await writeSkill(root, "second", skillDocument("second", "新增"));
+    await writeSkill(root, "first", skillDocument("first", "初始", "新正文"));
+    const added = await lazy.refresh();
+
+    expect(added.changed).toBe(true);
+    expect(added.added).toEqual(["second"]);
+    expect(added.updated).toEqual(["first"]);
+    expect(added.removed).toEqual([]);
+    // 正文来自最新一次扫描，skill.load 下一轮就能读到。
+    expect(lazy.catalog.find("first")?.content).toContain("新正文");
+
+    await fs.rm(path.join(root, "second"), { recursive: true, force: true });
+    const removed = await lazy.refresh();
+
+    expect(removed.changed).toBe(true);
+    expect(removed.removed).toEqual(["second"]);
+    expect(lazy.catalog.find("second")).toBeUndefined();
+    lazy.dispose();
+  });
+
+  it("reports no change when files are untouched", async () => {
+    const root = await makeRoot();
+    await writeSkill(root, "stable", skillDocument("stable", "稳定"));
+    const lazy = createLazySkillCatalog(rootsWith({ builtin: root }));
+    await lazy.ready();
+
+    const result = await lazy.refresh();
+
+    expect(result.changed).toBe(false);
+    expect(result.warnings).toEqual([]);
+    expect(lazy.catalog.find("stable")).toBeDefined();
+    lazy.dispose();
+  });
+
+  it("keeps the previous catalog and reports warnings when a skill turns invalid", async () => {
+    const root = await makeRoot();
+    await writeSkill(root, "stable", skillDocument("stable", "稳定"));
+    const lazy = createLazySkillCatalog(rootsWith({ builtin: root }));
+    await lazy.ready();
+
+    await writeSkill(
+      root,
+      "broken",
+      ["---", "name: broken", "---", "", "没有 description"].join("\n"),
+    );
+    const result = await lazy.refresh();
+
+    expect(result.changed).toBe(false);
+    expect(result.warnings.join("\n")).toContain("description");
+    expect(lazy.catalog.find("stable")).toBeDefined();
+    expect(lazy.catalog.find("broken")).toBeUndefined();
+    lazy.dispose();
   });
 });

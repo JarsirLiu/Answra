@@ -5,7 +5,7 @@ import { createCodingBot } from "../bots/coding/bot";
 import { AgentRuntime } from "../core/agent/runtime";
 import { createInstructionLoader } from "../core/instruction";
 import { SessionFrameBus } from "../core/session/sessionFrameBus";
-import { createLazySkillCatalog } from "../core/skill/catalog";
+import { createLazySkillCatalog, type SkillRefreshResult } from "../core/skill/catalog";
 import type { SkillInfo, SkillRoots } from "../core/skill/contracts";
 import { type AnyToolEntry, createBuiltinToolRegistry, type ToolId } from "../core/tool";
 import type { ConversationSessionCatalog } from "../core/transcript/catalog";
@@ -54,6 +54,11 @@ export interface CodingHost {
    * 未注入 `skillRoots` 时为空数组；宿主要展示目录先看这里，不要自己重扫。
    */
   listSkills(): Promise<readonly SkillInfo[]>;
+  /**
+   * 重扫 skill 来源，供宿主在发送前调用；返回新增 / 更新 / 移除摘要。
+   * 未注入 `skillRoots` 时返回空结果。
+   */
+  refreshSkills(): Promise<SkillRefreshResult>;
   /**
    * 切换工作区并重扫工作区来源的 skill。
    * 工作区在 CLI 里是运行时确定的，启动时未必已知。
@@ -137,6 +142,11 @@ export function startCodingHost({
     sessionFrames,
     async listSkills() {
       return skillsReady ? await skillsReady.ready() : [];
+    },
+    async refreshSkills() {
+      return skillsReady
+        ? skillsReady.refresh()
+        : { skills: [], changed: false, added: [], removed: [], updated: [], warnings: [] };
     },
     async setWorkspaceRoot(nextWorkspaceRoot: string | null) {
       runtime.setWorkspaceRoot(nextWorkspaceRoot);

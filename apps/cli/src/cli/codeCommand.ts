@@ -1,6 +1,6 @@
 /** `answra code` 应用用例：配置、输入、宿主、会话与呈现的接线，不含协议实现。 */
 
-import type { AnyToolEntry } from "@answra/agent/composition";
+import type { AnyToolEntry, SkillRefreshResult } from "@answra/agent/composition";
 import {
   AI_SERVICE_BASE_URL,
   CLI_API_KEY,
@@ -130,6 +130,7 @@ async function runInteractive(
   let session: CodingSession | undefined;
   let host: CodingSessionHost | undefined;
   let mcpEntries = mcpTools;
+  let lastSkillWarning = "";
   let activeRemoteHost: RemoteHostHandle | undefined;
   const store = new TuiViewStore({
     readFrames: (conversationId, afterSeq) => {
@@ -163,6 +164,47 @@ async function runInteractive(
       text: mcpNotice(result),
       tone: result.diagnostics.length === 0 ? "info" : "warning",
     });
+  };
+
+  /**
+   * 发送前重扫 skill 目录，让 AI 刚写入的 skill 在下一轮可见。
+   * 扫描失败只提示并沿用旧目录；告警按内容去重，避免每条消息重复刷屏。
+   */
+  const refreshSkills = async (target: CodingSessionHost): Promise<void> => {
+    if (target.refreshSkills === undefined) return;
+    let result: SkillRefreshResult;
+    try {
+      result = await target.refreshSkills();
+    } catch (error) {
+      store.notify({
+        key: "skill-warnings",
+        text: `Skill 重载失败：${messageOf(error)}`,
+        tone: "warning",
+      });
+      return;
+    }
+    if (result.error !== undefined) {
+      store.notify({
+        key: "skill-warnings",
+        text: `Skill 重载失败，沿用上一份目录：${result.error}`,
+        tone: "warning",
+      });
+      return;
+    }
+    const warnings = result.warnings.join("\n");
+    if (warnings !== lastSkillWarning) {
+      lastSkillWarning = warnings;
+      if (result.warnings.length > 0) {
+        store.notify({
+          key: "skill-warnings",
+          text: skillWarningNotice(result.warnings),
+          tone: "warning",
+        });
+      }
+    }
+    if (result.changed) {
+      store.notify({ key: "skills", text: skillNotice(result), tone: "info" });
+    }
   };
 
   const ensureHost = (): CodingSessionHost => {
@@ -208,10 +250,12 @@ async function runInteractive(
       ...target,
       send: async (conversationId, request, token) => {
         await refreshMcp();
+        await refreshSkills(target);
         return target.send(conversationId, request, token);
       },
       enqueue: async (conversationId, request, token) => {
         await refreshMcp();
+        await refreshSkills(target);
         return target.enqueue(conversationId, request, token);
       },
     };
@@ -347,6 +391,32 @@ function mcpNotice(result: McpRefreshResult): string {
     return ["MCP 配置有问题，继续使用上一次的连接：", ...problems, ...tail].join("\n");
   }
   return [`MCP 配置已更新：${result.entries.length} 个工具`, ...problems, ...tail].join("\n");
+}
+
+/** skill 变化摘要；名字最多列三个，其余只报数量。 */
+function skillNotice(result: SkillRefreshResult): string {
+  const parts = [
+    skillChange("新增", result.added),
+    skillChange("更新", result.updated),
+    skillChange("移除", result.removed),
+  ].filter((part): part is string => part !== undefined);
+  return `Skill 已更新：${parts.join("；")}`;
+}
+
+function skillChange(label: string, names: readonly string[]): string | undefined {
+  if (names.length === 0) return undefined;
+  const shown = names.slice(0, 3).join("、");
+  return names.length > 3 ? `${label} ${shown} 等 ${names.length} 个` : `${label} ${shown}`;
+}
+
+function skillWarningNotice(warnings: readonly string[]): string {
+  const shown = warnings.slice(0, 3).join("\n");
+  const omitted = warnings.length - 3;
+  return [
+    "Skill 目录有问题，已跳过：",
+    shown,
+    ...(omitted > 0 ? [`…另 ${omitted} 条问题`] : []),
+  ].join("\n");
 }
 
 function messageOf(error: unknown): string {

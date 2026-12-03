@@ -1,6 +1,6 @@
 /** CLI coding 的单 Bot 会话用例：打开、发送、等待与取消；不涉及 TUI 或进程 I/O。 */
 import { randomUUID } from "node:crypto";
-import type { AnyToolEntry } from "@answra/agent/composition";
+import type { AnyToolEntry, SkillRefreshResult } from "@answra/agent/composition";
 import type {
   ConversationModelConfig,
   ConversationSendRequest,
@@ -36,6 +36,8 @@ export interface CodingSessionHost {
   getSnapshot?(conversationId: string, accessToken?: string): Promise<ConversationSnapshot>;
   /** 当前宿主合并后的 skill 目录；缺省表示宿主不支持目录，读取时 fail-closed。 */
   listSkills?(): Promise<readonly CodingSkillSummary[]>;
+  /** 重扫 skill 目录；缺省表示该宿主不支持运行期重载。 */
+  refreshSkills?(): Promise<SkillRefreshResult>;
   listSessions?(query: {
     workspaceRoot?: string;
     cursor?: string;
@@ -184,6 +186,11 @@ export class CodingSession {
       throw new Error("当前宿主不支持 skill 目录。");
     }
     return this.host.listSkills();
+  }
+
+  /** 重扫宿主 skill 目录；宿主不支持热重载时返回 undefined。 */
+  refreshSkills(): Promise<SkillRefreshResult | undefined> {
+    return this.host.refreshSkills?.() ?? Promise.resolve(undefined);
   }
 
   async deleteSession(conversationId: string): Promise<ConversationSnapshot | undefined> {

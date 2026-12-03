@@ -38,7 +38,11 @@ export {
   DEFAULT_AGENT_CONNECTION_POLICY,
 } from "./client/connection";
 export { ConversationApplication } from "./conversation/application";
-export type { LazySkillCatalog, SkillCatalog } from "./core/skill/catalog";
+export type {
+  LazySkillCatalog,
+  SkillCatalog,
+  SkillRefreshResult,
+} from "./core/skill/catalog";
 export { createLazySkillCatalog, scanSkills } from "./core/skill/catalog";
 export type {
   SkillInfo,

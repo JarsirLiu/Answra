@@ -283,6 +283,7 @@ export function createTuiPanelHandlers({
         return { skills: [], error: "尚未配置模型，无法读取 skill 目录。" };
       }
       try {
+        await activeSession.refreshSkills?.();
         return { skills: await activeSession.listSkills() };
       } catch (error) {
         return { skills: [], error: messageOf(error) };
