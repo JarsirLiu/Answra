@@ -30,13 +30,13 @@ CLI transcript 的模型失败提示与 Claude Code 的视觉不一致：
 - 重试原因、HTTP 状态、剩余秒数与 `attempt/maxRetries` 合并在 dim 行内，例如 `请求触发限流（HTTP 429）· 5 秒后重试 · 1/5`；原 `RetryNotice` 的三问信息全部保留，但不再是独立块。
 - 错误正文超过 1000 字符时截断并追加 `…`，下一行显示 `(ctrl+o to expand)`；`expanded`（Ctrl+O 的详细 transcript）显示全文。
 - `view.error` 与 `localError` 去重后按行拼接，同一条失败只显示一次。
-- 倒计时以 `delayMs` 计算截止时间并每 250ms 刷新；组件以 `kind:attempt` 作为 key，新一次重试重新计时；`finished` 显示“重试已结束（attempt/maxRetries）”。
+- 倒计时以 `delayMs` 计算截止时间并每 250ms 刷新；组件以 `kind:attempt` 作为 key，新一次重试重新计时；重试结束后提示直接消失，不再保留「重试已结束」（后续调整见[模型重试提示只保留到本轮恢复或收口](../bug-fix/2026-12-03-model-retry-notice-lifecycle.md)）。
 - 只有重试态而没有错误正文时，不绘制 `⎿` gutter，直接显示 dim 重试行，避免出现空 gutter。
 
 ## 影响表面
 
 - 模型失败时 transcript 尾部呈现为 Claude 风格的红色 `⎿` 错误块；长错误默认折叠，Ctrl+O 展开全文。
-- 重试信息位于错误正文下方，等待结束后若仍是 `finished` 态则明确显示重试已结束，不再假装仍在等待。
+- 重试信息位于错误正文下方；重试恢复或 Turn 收口后整条重试提示消失，失败原因只由错误正文保留。
 - 工具结果行与错误块共用 5 列 gutter，文本内容起始列一致。
 - Ctrl+O 切换会改变尾部高度，虚拟列表按 `tailMeasureKey` 中的 `expanded` 重新测量。
 

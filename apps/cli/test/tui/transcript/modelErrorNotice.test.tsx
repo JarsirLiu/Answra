@@ -52,17 +52,16 @@ describe("ModelErrorNotice", () => {
     instance.unmount();
   });
 
-  it("marks a finished retry without a countdown", () => {
+  it("renders the retry line even before an error arrives", () => {
     const instance = render(
       <ModelErrorNotice
-        retry={{ kind: "network-error", attempt: 2, maxRetries: 2, finished: true }}
+        retry={{ kind: "network-error", attempt: 2, maxRetries: 2, delayMs: 1_000 }}
       />,
     );
 
     const frame = instance.lastFrame() ?? "";
-    expect(frame).toContain("重试已结束");
+    expect(frame).toContain("网络连接中断");
     expect(frame).toContain("2/2");
-    expect(frame).not.toContain("秒后重试");
     instance.unmount();
   });
 });

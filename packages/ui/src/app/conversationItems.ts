@@ -19,7 +19,13 @@ export function foldSessionItemFrame(
   frame: SessionFrame,
   item: SessionItem,
 ): ConversationView {
-  const next: ConversationView = { ...view, lastSeq: frame.seq };
+  const next: ConversationView = {
+    ...view,
+    lastSeq: frame.seq,
+    // durable 条目代表这一轮已经推进；retry 只是 live 瞬时态，不能跨条目残留。
+    retry: undefined,
+    retryMessageId: undefined,
+  };
   switch (item.payload.kind) {
     case "user":
       return appendUser(next, item);
@@ -145,21 +151,14 @@ function settleTurn(view: ConversationView, item: SessionItem): ConversationView
         )
       : message,
   );
-  const retryBelongs = view.retryMessageId === target.id;
   return {
     ...view,
     messages,
     activeTurnId: view.activeTurnId === turnId ? undefined : view.activeTurnId,
     activeMessageId: view.activeMessageId === target.id ? undefined : view.activeMessageId,
     // Turn 归因文本是失败原因的 durable 来源；成功或中断不再保留旧错误。
+    // retry 已在条目帧入口统一清空，成功与失败都不再把「正在重试」留到下一轮。
     error: item.payload.kind === "turn-end" ? item.payload.errorText : undefined,
-    retry:
-      retryBelongs && item.status === "failed" && view.retry !== undefined
-        ? { ...view.retry, finished: true }
-        : retryBelongs
-          ? undefined
-          : view.retry,
-    retryMessageId: retryBelongs && item.status !== "failed" ? undefined : view.retryMessageId,
   };
 }
 

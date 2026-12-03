@@ -16,22 +16,11 @@ export function RetryNotice({ retry }: RetryNoticeProps) {
         ? "网络连接中断，正在重试"
         : "模型服务暂时不可用，正在重试";
   return (
-    <div
-      aria-label={retry.finished ? "重试已结束" : undefined}
-      aria-live="polite"
-      className={styles.notice}
-      role="status"
-    >
-      <Wifi
-        aria-hidden="true"
-        className={retry.finished ? undefined : styles.icon}
-        size={ICON_SM}
-      />
-      {!retry.finished && (
-        <span className={styles.text}>
-          {message} {retry.attempt}/{retry.maxRetries}
-        </span>
-      )}
+    <div aria-live="polite" className={styles.notice} role="status">
+      <Wifi aria-hidden="true" className={styles.icon} size={ICON_SM} />
+      <span className={styles.text}>
+        {message} {retry.attempt}/{retry.maxRetries}
+      </span>
     </div>
   );
 }

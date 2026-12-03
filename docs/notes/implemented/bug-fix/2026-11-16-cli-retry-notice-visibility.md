@@ -37,7 +37,7 @@
 - `AgentRetry`/`ConversationRetry` 增加可选 `statusCode`；`executeRun` 一次性构造 retry facts，同时用于 `scheduleRetry` 与 `retry` 流事件。
 - run 恢复到 `running` 且 `retryRunId` 属于该 run 时清空 `retry` 与 `retryRunId`；`start` 仍按原逻辑兜底清理。
 - `RetryNotice` 以 `delayMs` 计算截止时间，每 250ms 刷新剩余秒数；文案为“原因（HTTP 状态）”与“N 秒后重试 · attempt/maxRetries”。
-- 组件以 `kind:attempt` 作为 key，新的重试次数会重新计算倒计时；`finished` 只显示“重试已结束”，不再假装仍在等待。
+- 组件以 `kind:attempt` 作为 key，新的重试次数会重新计算倒计时；重试结束后提示直接消失，不再保留「重试已结束」（后续调整见[模型重试提示只保留到本轮恢复或收口](2026-12-03-model-retry-notice-lifecycle.md)）。
 
 ## 曾考虑的替代方案
 

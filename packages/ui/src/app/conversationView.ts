@@ -139,7 +139,7 @@ export function foldConversationFrame(
  * 叠加一条 live 帧。
  *
  * 允许丢失、允许乱序：只影响瞬时观感，条目或快照到达后会被覆盖。
- * `retry` / `error` 是可丢的运行提示，正文增量只改变当前消息的 parts。
+ * `retry` / `error` 是可丢的运行提示；正文增量到达即说明本轮已恢复，二者一起清除。
  */
 export function overlayLiveFrame(
   view: ConversationView,
@@ -158,7 +158,12 @@ export function overlayLiveFrame(
       // live 错误同样归位到发起请求的那条消息；会话级 error 只作兼容兜底。
       errorText: event.errorText,
     }));
-    return { ...next, error: event.errorText };
+    return {
+      ...next,
+      error: event.errorText,
+      retry: undefined,
+      retryMessageId: undefined,
+    };
   }
   const message = view.messages.find((item) => item.id === frame.messageId);
   if (!message) return view;
@@ -174,8 +179,10 @@ export function overlayLiveFrame(
       waitingForStream: false,
       ...(reasoning ? { reasoning } : {}),
     })),
-    // 模型重新产出增量即代表上一轮的错误提示已过期。
+    // 模型重新产出增量即代表上一轮的错误与重试提示都已过期。
     error: undefined,
+    retry: undefined,
+    retryMessageId: undefined,
   };
   if (!options.trackActivities) return next;
   const activities = projectReplyActivity([...(message.activities ?? [])], {

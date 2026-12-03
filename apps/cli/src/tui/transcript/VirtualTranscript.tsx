@@ -398,7 +398,7 @@ function tailMeasureKey(
   const retry =
     view.retry === undefined
       ? ""
-      : `${view.retry.kind}:${view.retry.attempt}:${view.retry.maxRetries}:${view.retry.statusCode ?? ""}:${view.retry.finished}`;
+      : `${view.retry.kind}:${view.retry.attempt}:${view.retry.maxRetries}:${view.retry.statusCode ?? ""}`;
   return `tail:${columns}:${expanded}:${view.error?.length ?? 0}:${localError?.length ?? 0}:${retry}`;
 }
 

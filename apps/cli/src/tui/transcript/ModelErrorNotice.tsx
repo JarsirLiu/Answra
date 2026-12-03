@@ -82,14 +82,6 @@ function RetryLine({ retry }: { retry: ConversationRetry }) {
     return () => clearInterval(timer);
   }, [deadline]);
 
-  if (retry.finished) {
-    return (
-      <SelectableText dimColor>
-        重试已结束（{retry.attempt}/{retry.maxRetries}）
-      </SelectableText>
-    );
-  }
-
   const waitText =
     remainingSeconds === undefined || remainingSeconds === 0
       ? "正在重试"

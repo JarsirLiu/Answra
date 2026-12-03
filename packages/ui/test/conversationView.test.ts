@@ -569,15 +569,19 @@ describe("conversation projection", () => {
     expect(next.error).toBeUndefined();
   });
 
-  it("keeps a failed retry as a static Wi-Fi record", () => {
+  it("clears a failed retry when the turn settles", () => {
     const view: ConversationView = {
       ...streamingView(),
       retryMessageId: "run-1",
       retry: { kind: "rate-limit", attempt: 5, maxRetries: 5 },
     };
-    const finished = foldConversationFrame(view, frame(2, turnEndItem("failed")));
-    expect(finished.retry).toMatchObject({ attempt: 5, maxRetries: 5, finished: true });
-    expect(finished.retryMessageId).toBe("run-1");
+    const finished = foldConversationFrame(
+      view,
+      frame(2, turnEndItem("failed", { errorText: "Cannot connect to API" })),
+    );
+    expect(finished.retry).toBeUndefined();
+    expect(finished.retryMessageId).toBeUndefined();
+    expect(finished.error).toBe("Cannot connect to API");
   });
 
   it("clears a retry record when the turn completes successfully", () => {
@@ -592,10 +596,12 @@ describe("conversation projection", () => {
     expect(finished.messages[0]?.status).toBe("complete");
   });
 
-  it("clears a previous model error when live content resumes", () => {
+  it("clears a previous model error and retry when live content resumes", () => {
     const view: ConversationView = {
       lastSeq: 1,
       error: "Cannot connect to API",
+      retryMessageId: "run-2",
+      retry: { kind: "network-error", attempt: 2, maxRetries: 2 },
       messages: [{ id: "run-2", role: "assistant", text: "", status: "streaming" }],
     };
     const next = overlayLiveFrame(
@@ -603,6 +609,8 @@ describe("conversation projection", () => {
       live({ type: "text-delta", partId: "text-1", delta: "重试后" }, "run-2"),
     );
     expect(next.error).toBeUndefined();
+    expect(next.retry).toBeUndefined();
+    expect(next.retryMessageId).toBeUndefined();
   });
 
   it("attributes a live model error to the message that requested it", () => {
