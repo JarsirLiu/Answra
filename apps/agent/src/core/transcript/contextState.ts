@@ -2,12 +2,14 @@
 import type { ContextCompactionStatus, ContextPruningStatus, ContextUsage } from "@answra/shared";
 import type { ContextCheckpoint } from "./contextCheckpoint";
 
-/** 成功 run 首个 step 的实际输入 token 与同一请求的保守估算。 */
+/** 最近一次成功请求的 provider 实报输入量，以及同一请求的估算与消息边界。 */
 export interface ContextUsageAnchor {
-  /** provider 返回的首个 step 输入 token。 */
+  /** provider 上报的输入 token。 */
   inputTokens: number;
-  /** 产生该 step 的最终请求在发送前的保守估算。 */
+  /** 同一请求发送前的保守估算，包含 system、tools 与全部消息。 */
   estimatedTokens: number;
+  /** 该请求覆盖的模型消息数；下一份投影的前缀一致时实报值才可复用。 */
+  coveredMessages: number;
   createdAt: string;
 }
 

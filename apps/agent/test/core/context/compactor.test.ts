@@ -31,6 +31,7 @@ describe("ContextCompactor", () => {
       usageAnchor: {
         inputTokens: 900,
         estimatedTokens: 600,
+        coveredMessages: 1,
         createdAt: "2026-11-14T10:00:00.000Z",
       },
     });
@@ -49,6 +50,7 @@ describe("ContextCompactor", () => {
       getAccessToken: async () => "token",
       triggerTokens: TRIGGER_TOKENS,
       finalRequestTokens: TRIGGER_TOKENS,
+      estimatedTokens: TRIGGER_TOKENS,
       prunedToolCallIds: [],
     });
 
@@ -61,6 +63,12 @@ describe("ContextCompactor", () => {
       "started",
       "succeeded",
     ]);
+    expect(snapshots[0]?.contextCompaction).toMatchObject({
+      state: "started",
+      reason: "threshold",
+      estimatedTokens: TRIGGER_TOKENS,
+      triggerTokens: TRIGGER_TOKENS,
+    });
     expect((await store.load("conversation-1")).contextCompaction).toMatchObject({
       state: "succeeded",
       trigger: "auto",
@@ -88,6 +96,7 @@ describe("ContextCompactor", () => {
       getAccessToken: async () => "token",
       triggerTokens: TRIGGER_TOKENS,
       finalRequestTokens: TRIGGER_TOKENS,
+      estimatedTokens: TRIGGER_TOKENS,
       prunedToolCallIds: [],
     });
 
@@ -118,6 +127,7 @@ describe("ContextCompactor", () => {
       getAccessToken: async () => "token",
       triggerTokens: TRIGGER_TOKENS,
       finalRequestTokens: TRIGGER_TOKENS,
+      estimatedTokens: TRIGGER_TOKENS,
       prunedToolCallIds: [],
       signal: controller.signal,
     });
@@ -148,6 +158,7 @@ describe("ContextCompactor", () => {
       getAccessToken: async () => "token",
       triggerTokens: TRIGGER_TOKENS,
       finalRequestTokens: TRIGGER_TOKENS,
+      estimatedTokens: TRIGGER_TOKENS,
       prunedToolCallIds: [],
     });
 
@@ -178,6 +189,7 @@ describe("ContextCompactor", () => {
         getAccessToken: async () => "token",
         triggerTokens: TRIGGER_TOKENS,
         finalRequestTokens: TRIGGER_TOKENS,
+        estimatedTokens: TRIGGER_TOKENS,
         prunedToolCallIds: [],
       });
 
@@ -198,6 +210,7 @@ describe("ContextCompactor", () => {
         getAccessToken: async () => "token",
         triggerTokens: TRIGGER_TOKENS,
         finalRequestTokens: TRIGGER_TOKENS,
+        estimatedTokens: TRIGGER_TOKENS,
         prunedToolCallIds: [],
         bypassFailureBreaker: true,
       }),
@@ -219,6 +232,7 @@ describe("ContextCompactor", () => {
         getAccessToken: async () => "token",
         triggerTokens: TRIGGER_TOKENS,
         finalRequestTokens: TRIGGER_TOKENS,
+        estimatedTokens: TRIGGER_TOKENS,
         prunedToolCallIds: [],
       });
 
@@ -246,6 +260,7 @@ describe("ContextCompactor", () => {
         getAccessToken,
         triggerTokens: TRIGGER_TOKENS,
         finalRequestTokens: TRIGGER_TOKENS - 1,
+        estimatedTokens: TRIGGER_TOKENS - 1,
         prunedToolCallIds: [],
       }),
     ).resolves.toEqual({ status: "skipped", reason: "below-threshold" });

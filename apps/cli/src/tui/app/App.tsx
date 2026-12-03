@@ -1,4 +1,6 @@
 /** TUI 根布局：滚动 transcript + 活动行 + Claude 式输入框/状态行。 */
+
+import { contextCompactionLabel } from "@answra/ui/conversation-view";
 import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ImageAttachment } from "../../image/attachment";
@@ -102,6 +104,13 @@ export function App({
             phase={state.phase}
             queued={state.queued}
           />
+        ) : null}
+        {busy && compacting && compaction !== undefined ? (
+          <Box paddingX={1}>
+            <Text color={TUI_THEME.compaction} wrap="truncate">
+              {contextCompactionLabel(compaction)}
+            </Text>
+          </Box>
         ) : null}
       </Box>
     ) : null;
@@ -211,6 +220,7 @@ export function App({
               account={state.authAccount}
               authAvailable={state.authAvailable}
               close={() => panelHandlers.close("status")}
+              contextCompaction={state.view.contextCompaction}
               contextUsage={state.view.contextUsage}
               model={state.modelLabel}
               signedIn={state.authSignedIn}

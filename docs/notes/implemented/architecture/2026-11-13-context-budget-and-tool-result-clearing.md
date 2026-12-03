@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 后续修正（2026-12-03）：第三阶段的「实报/估算比例校准」已在 [91k 误触发修复](../../proposed/bug-fix/2026-12-03-context-compaction-false-trigger-at-91k.md) 中替换为「实报锚点 + 增量估算」；本文的预算数值、清理与压缩编排仍然有效。
+
 ## 问题
 
 提案前自动压缩使用固定预算：`triggerTokens: 96_000`、保留最近 12 条消息、至少摘要 4 条（原 `apps/agent/src/core/context/compaction/profile.ts`）。这个数字只计算“最新 checkpoint 摘要 + checkpoint 之后的消息”（`apps/agent/src/core/context/compaction/plan.ts`），不包含 system prompt、工具 schema、当前请求文本和当前请求图片，也不代表模型的总上下文窗口。

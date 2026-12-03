@@ -69,29 +69,77 @@ export function estimateMessageTokens(message: ConversationMessage): number {
   return tokens + estimateTextTokens(message.text);
 }
 
+/** 最终模型请求的估算结果；`measuredTokens` 标识本次是否以 provider 实报为基数。 */
+export interface ContextTokenEstimate {
+  /** 用于阈值判断的 token 数。 */
+  tokens: number;
+  /** provider 实报基数；锚点前缀失效或缺失时缺省。 */
+  measuredTokens?: number;
+}
+
 /** 估算最终模型请求；system 与 tools 只在这里计入一次，不再加固定开销。 */
 export function estimateContextRequestTokens(request: ContextModelRequest): number {
-  return (
-    estimateTextTokens(request.system) +
-    request.messages.reduce((total, message) => total + estimateModelMessageTokens(message), 0) +
-    (request.tools ? estimateToolsTokens(request.tools) : 0)
-  );
+  return estimateRequestPrefixTokens(request, request.messages.length);
 }
 
 /**
- * 用上一轮成功 run 的实际/估算比例校准当前估算。
- * 锚点缺失或数值无效时回退保守估算；锚点只用于发送前的阈值判断。
+ * 用 usage 锚点估算当前请求：锚点覆盖的前缀（system、tools 与前 N 条消息）与当时一致时，
+ * 以 provider 实报为基数只补增量；前缀失效时回退到「原始估算 + 固定偏移」。
+ *
+ * 固定偏移来自锚点实报与同一请求估算的差值，主要承载 system/tools 的协议开销；
+ * 它是加法而不是乘法，不会随 transcript 规模放大。
  */
-export function calibrateContextTokens(
-  estimatedTokens: number,
+export function resolveContextTokenEstimate(
+  request: ContextModelRequest,
+  anchor: ContextUsageAnchor | undefined,
+): ContextTokenEstimate {
+  if (anchor === undefined) return { tokens: estimateContextRequestTokens(request) };
+  const anchoredTokens = anchoredRequestTokens(request, anchor);
+  if (anchoredTokens === undefined) {
+    return { tokens: estimateContextRequestTokens(request) + anchorOffsetTokens(anchor) };
+  }
+  return { tokens: anchoredTokens, measuredTokens: anchor.inputTokens };
+}
+
+/** 锚点可复用时的阈值估算；语义见 `resolveContextTokenEstimate`。 */
+export function estimateContextRequestTokensWithAnchor(
+  request: ContextModelRequest,
   anchor: ContextUsageAnchor | undefined,
 ): number {
-  if (!anchor || estimatedTokens <= 0 || anchor.inputTokens <= 0 || anchor.estimatedTokens <= 0) {
-    return estimatedTokens;
+  return resolveContextTokenEstimate(request, anchor).tokens;
+}
+
+function anchoredRequestTokens(
+  request: ContextModelRequest,
+  anchor: ContextUsageAnchor,
+): number | undefined {
+  if (anchor.inputTokens <= 0 || anchor.estimatedTokens <= 0) return undefined;
+  const coveredMessages = anchor.coveredMessages;
+  if (!Number.isInteger(coveredMessages) || coveredMessages < 0) return undefined;
+  if (request.messages.length < coveredMessages) return undefined;
+  if (estimateRequestPrefixTokens(request, coveredMessages) !== anchor.estimatedTokens) {
+    return undefined;
   }
-  return Math.max(
-    estimatedTokens,
-    Math.round((estimatedTokens * anchor.inputTokens) / anchor.estimatedTokens),
+  const tailTokens = request.messages
+    .slice(coveredMessages)
+    .reduce((total, message) => total + estimateModelMessageTokens(message), 0);
+  return anchor.inputTokens + tailTokens;
+}
+
+/** 锚点实报与估算的固定差值；锚点数值无效时按 0 处理。 */
+function anchorOffsetTokens(anchor: ContextUsageAnchor): number {
+  if (anchor.inputTokens <= 0 || anchor.estimatedTokens <= 0) return 0;
+  return Math.max(0, anchor.inputTokens - anchor.estimatedTokens);
+}
+
+function estimateRequestPrefixTokens(request: ContextModelRequest, messageCount: number): number {
+  const messagesTokens = request.messages
+    .slice(0, messageCount)
+    .reduce((total, message) => total + estimateModelMessageTokens(message), 0);
+  return (
+    estimateTextTokens(request.system) +
+    messagesTokens +
+    (request.tools ? estimateToolsTokens(request.tools) : 0)
   );
 }
 

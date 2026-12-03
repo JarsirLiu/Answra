@@ -80,6 +80,20 @@ const CLEAR_TAIL_BUDGET: ContextBudgetPolicy = {
   summaryMaxTokens: 500,
 };
 
+/** 256k 基准数值，用于复现 91k 误压缩场景。 */
+const REAL_CONTEXT_BUDGET: ContextBudgetPolicy = {
+  contextWindow: 256_000,
+  maxOutputTokens: 8_000,
+  safetyTokens: 4_000,
+  fixedOverheadTokens: 8_000,
+  compactionBuffer: 40_000,
+  pruneAt: 172_000,
+  pruneTarget: 40_000,
+  minPruneSaving: 1,
+  postCompactTarget: 100_000,
+  summaryMaxTokens: 20_000,
+};
+
 function message(id: string, text: string): ConversationMessage {
   return {
     id,
@@ -458,18 +472,20 @@ describe("ContextPreparation", () => {
     );
   });
 
-  it("uses the usage anchor to reach the prune trigger below the raw estimate", async () => {
+  it("uses the usage anchor overlay to reach the prune trigger below the raw estimate", async () => {
     const store = await preparedStore();
     const messages = Array.from({ length: 3 }, (_, index) =>
-      toolResult("r".repeat(400), `call-${index}`),
+      toolResult("r".repeat(640), `call-${index}`),
     );
-    const request = { system: "x".repeat(600), messages };
+    const request = { system: "", messages };
     const estimatedTokens = estimateContextRequestTokens(request);
     await store.saveContextState("conversation-1", {
       checkpoints: [],
       usageAnchor: {
-        inputTokens: estimatedTokens * 2,
+        // 固定偏移把原始估算抬到 pruneAt 之上；实报差额不随内容规模放大。
+        inputTokens: estimatedTokens + 100,
         estimatedTokens,
+        coveredMessages: messages.length,
         createdAt: "2026-11-14T10:00:00.000Z",
       },
     });
@@ -491,7 +507,7 @@ describe("ContextPreparation", () => {
     );
   });
 
-  it("saves the first-step usage as the next anchor after a completed run", async () => {
+  it("saves the latest step usage as the next anchor after a completed run", async () => {
     const store = await preparedStore();
     const preparationInstance = preparation(store, { budget: PRUNE_ONLY_BUDGET });
     const result = await preparationInstance.prepareRequest({
@@ -513,15 +529,17 @@ describe("ContextPreparation", () => {
       usageAnchor: {
         inputTokens: 123,
         estimatedTokens: estimateContextRequestTokens(result),
+        coveredMessages: 1,
       },
     });
   });
 
-  it("uses the first successful request after earlier steps reported no usage", async () => {
+  it("records the measurement of the latest step that reported usage", async () => {
     const store = await preparedStore();
     const previousAnchor = {
       inputTokens: 500,
       estimatedTokens: 400,
+      coveredMessages: 1,
       createdAt: "2026-11-14T10:00:00.000Z",
     };
     await store.saveContextState("conversation-1", {
@@ -571,6 +589,7 @@ describe("ContextPreparation", () => {
       usageAnchor: {
         inputTokens: 321,
         estimatedTokens: estimateContextRequestTokens(result),
+        coveredMessages: 1,
       },
     });
   });
@@ -614,35 +633,48 @@ describe("ContextPreparation", () => {
     expect((await store.load("conversation-1")).contextUsage?.usedTokens).toBe(2_700);
   });
 
-  it("keeps the anchor on the first request and the display on the last one", async () => {
+  it("keeps the latest successful request as the anchor and the display on the last request", async () => {
     const store = await preparedStore();
     const preparationInstance = preparation(store, { budget: PRUNE_ONLY_BUDGET });
+    const request = { system: "", messages: [{ role: "user" as const, content: "hi" }] };
     await preparationInstance.prepareRequest({
       conversationId: "conversation-1",
       getAccessToken: async () => "token",
-      modelRequest: { system: "", messages: [{ role: "user", content: "hi" }] },
+      modelRequest: request,
       rebuild: async () => {
         throw new Error("不应重建");
       },
     });
-
     await preparationInstance.recordRequestUsage("conversation-1", 26_000);
-    await preparationInstance.recordRequestUsage("conversation-1", 651_448);
     await preparationInstance.recordStepFinished("conversation-1", {
       index: 0,
       anchorInputTokens: 26_000,
+    });
+
+    await preparationInstance.prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: request,
+      rebuild: async () => {
+        throw new Error("不应重建");
+      },
+    });
+    await preparationInstance.recordRequestUsage("conversation-1", 651_448);
+    await preparationInstance.recordStepFinished("conversation-1", {
+      index: 1,
+      anchorInputTokens: 651_448,
     });
     await preparationInstance.recordTurnFinished("conversation-1", "completed");
 
     const state = await store.loadContextState("conversation-1");
     expect(state?.usage?.usedTokens).toBe(651_448);
-    expect(state?.usageAnchor?.inputTokens).toBe(26_000);
+    expect(state?.usageAnchor?.inputTokens).toBe(651_448);
   });
 
-  it("keeps the first successful request anchor across later step preparation", async () => {
+  it("replaces the anchor with the latest step's measurement", async () => {
     const store = await preparedStore();
     const preparationInstance = preparation(store, { budget: PRUNE_ONLY_BUDGET });
-    const firstRequest = await preparationInstance.prepareRequest({
+    await preparationInstance.prepareRequest({
       conversationId: "conversation-1",
       getAccessToken: async () => "token",
       modelRequest: { system: "first", messages: [{ role: "user", content: "hi" }] },
@@ -656,10 +688,14 @@ describe("ContextPreparation", () => {
       anchorInputTokens: 321,
     });
 
+    const secondRequest = {
+      system: "second",
+      messages: [{ role: "user" as const, content: "hi" }],
+    };
     await preparationInstance.prepareRequest({
       conversationId: "conversation-1",
       getAccessToken: async () => "token",
-      modelRequest: { system: "second", messages: [{ role: "user", content: "hi" }] },
+      modelRequest: secondRequest,
       rebuild: async () => {
         throw new Error("不应重建");
       },
@@ -673,14 +709,86 @@ describe("ContextPreparation", () => {
 
     expect(await store.loadContextState("conversation-1")).toMatchObject({
       usageAnchor: {
-        inputTokens: 321,
-        estimatedTokens: estimateContextRequestTokens(firstRequest),
+        inputTokens: 999,
+        estimatedTokens: estimateContextRequestTokens(secondRequest),
+        coveredMessages: 1,
       },
       usage: { usedTokens: 999, source: "provider" },
     });
   });
 
-  it("clears a stale anchor when a projection-changing run completes without usage", async () => {
+  it("does not compact when the provider measurement plus tail stays below the trigger", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn(async () => "不应压缩");
+    const rebuild = vi.fn(async () => ({ system: "small", messages: [] }));
+    // 原始估算 1000 已越过 compactAt(750)，但 provider 实报 200 + 尾段 200 只有 400。
+    const covered = { role: "user" as const, content: "x".repeat(3_200) };
+    const tail = { role: "user" as const, content: "y".repeat(800) };
+    await store.saveContextState("conversation-1", {
+      checkpoints: [],
+      usageAnchor: {
+        inputTokens: 200,
+        estimatedTokens: estimateContextRequestTokens({ system: "", messages: [covered] }),
+        coveredMessages: 1,
+        createdAt: "2026-12-03T00:00:00.000Z",
+      },
+    });
+
+    const result = await preparation(store, { budget: SMALL_BUDGET, generate }).prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages: [covered, tail] },
+      rebuild,
+    });
+
+    expect(generate).not.toHaveBeenCalled();
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(result.messages).toEqual([covered, tail]);
+    expect((await store.loadContextState("conversation-1"))?.compaction).toBeUndefined();
+  });
+
+  it("reuses the committed measurement instead of scaling the whole next request", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn(async () => "不应压缩");
+    const preparationInstance = preparation(store, {
+      budget: REAL_CONTEXT_BUDGET,
+      generate,
+    });
+    const system = "x".repeat(4_000);
+    const opening = { role: "user" as const, content: "hi" };
+
+    await preparationInstance.prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system, messages: [opening] },
+      rebuild: async () => {
+        throw new Error("不应重建");
+      },
+    });
+    await preparationInstance.recordStepFinished("conversation-1", {
+      index: 0,
+      anchorInputTokens: 91_050,
+    });
+    await preparationInstance.recordTurnFinished("conversation-1", "completed");
+
+    // 第二轮：锚点实报 91k + 约 75k 的旧工具结果 = 166k，仍低于 216k 触发点。
+    const toolCall = toolResult("r".repeat(300_000), "call-1");
+    const next = { system, messages: [opening, toolCall] };
+    const result = await preparationInstance.prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: next,
+      rebuild: async () => {
+        throw new Error("不应重建");
+      },
+    });
+
+    expect(generate).not.toHaveBeenCalled();
+    expect(result.messages).toEqual([opening, toolCall]);
+    expect((await store.loadContextState("conversation-1"))?.compaction).toBeUndefined();
+  });
+
+  it("keeps the persisted anchor when a run completes without usage", async () => {
     const store = await preparedStore();
     const messages = Array.from({ length: 3 }, (_, index) =>
       toolResult("r".repeat(400), `call-${index}`),
@@ -692,6 +800,7 @@ describe("ContextPreparation", () => {
       usageAnchor: {
         inputTokens: estimatedTokens * 2,
         estimatedTokens,
+        coveredMessages: messages.length,
         createdAt: "2026-11-14T10:00:00.000Z",
       },
     });
@@ -710,7 +819,10 @@ describe("ContextPreparation", () => {
     });
     await preparationInstance.recordTurnFinished("conversation-1", "completed");
 
-    expect((await store.loadContextState("conversation-1"))?.usageAnchor).toBeUndefined();
+    expect((await store.loadContextState("conversation-1"))?.usageAnchor).toMatchObject({
+      inputTokens: estimatedTokens * 2,
+      coveredMessages: messages.length,
+    });
   });
 
   it("uses the endpoint context window when no fixed budget is provided", async () => {

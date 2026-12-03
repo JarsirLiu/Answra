@@ -1,4 +1,4 @@
-/** 模型输入 usage 的会话状态协调：维护校准锚点并持久化 provider 实测值。 */
+/** 模型输入 usage 的会话状态协调：维护实报锚点并持久化 provider 实测值。 */
 import type { ContextPruningStatus, ContextUsage, TurnOutcome } from "@answra/shared";
 import { type ContextStateStore, ContextUsageAnchorTracker } from "./usageAnchor";
 
@@ -13,10 +13,7 @@ export class ContextStateCoordinator {
     this.anchors = new ContextUsageAnchorTracker({ store, now });
   }
 
-  stage(
-    conversationId: string,
-    input: { estimatedTokens: number; projectionChanged: boolean },
-  ): void {
+  stage(conversationId: string, input: { estimatedTokens: number; coveredMessages: number }): void {
     this.anchors.stage(conversationId, input);
   }
 
@@ -74,18 +71,17 @@ export class ContextStateCoordinator {
     }
   }
 
-  /** step 结算：锚点取 Turn 内首个成功请求；展示由每次请求自行写入。 */
+  /** step 结算：记录该 step 首个请求的实报值，Turn 成功收口时提交为最近一次锚点。 */
   async recordStepFinished(
     conversationId: string,
     input: { index: number; anchorInputTokens?: number },
   ): Promise<void> {
     this.anchors.recordStepFinished(conversationId, {
-      index: input.index,
       ...(input.anchorInputTokens === undefined ? {} : { inputTokens: input.anchorInputTokens }),
     });
   }
 
-  /** Turn 终态：成功提交锚点，失败或中断丢弃并清理受影响的投影。 */
+  /** Turn 终态：成功提交最近一次实报锚点，失败或中断只丢弃本轮待定值。 */
   async recordTurnFinished(conversationId: string, outcome: TurnOutcome): Promise<void> {
     await this.anchors.recordTurnFinished(conversationId, outcome);
   }

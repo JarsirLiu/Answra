@@ -1,4 +1,4 @@
-/** 最终模型请求的上下文准备编排：usage 校准、旧工具结果清理、摘要压缩、重建与硬兜底裁剪。 */
+/** 最终模型请求的上下文准备编排：usage 锚点、旧工具结果清理、摘要压缩、重建与硬兜底裁剪。 */
 import {
   type CompactionReason,
   type ContextCompactionTrigger,
@@ -8,7 +8,6 @@ import {
   type ManualCompactionResult,
 } from "@answra/shared";
 import type { TurnOutcome } from "@answra/shared/schema";
-import type { ContextUsageAnchor } from "../transcript/contextState";
 import {
   type ContextBudgetPolicy,
   type ContextModelRequest,
@@ -27,7 +26,11 @@ import {
   mergePrunedToolCallIds,
   pruneOldToolResults,
 } from "./pruning/prune";
-import { calibrateContextTokens, estimateContextRequestTokens } from "./tokenEstimate";
+import {
+  estimateContextRequestTokens,
+  estimateContextRequestTokensWithAnchor,
+  resolveContextTokenEstimate,
+} from "./tokenEstimate";
 import { trimContextRequest } from "./trim";
 import type { ContextStateStore } from "./usageAnchor";
 import { ContextStateCoordinator } from "./usageState";
@@ -145,22 +148,32 @@ export class ContextPreparation {
       request: modelRequest,
       toolCallIds: prunedToolCallIds,
     });
-    const rawBeforeTokens = estimateContextRequestTokens(applied.request);
-    const beforeTokens = calibrateContextTokens(rawBeforeTokens, anchor);
-    const initial = this.pruneIfWorthwhile(applied.request, beforeTokens, anchor, budget);
+    const estimateTokens = (request: ContextModelRequest) =>
+      estimateContextRequestTokensWithAnchor(request, anchor);
+    const initialEstimate = resolveContextTokenEstimate(applied.request, anchor);
+    const initial = this.pruneIfWorthwhile(
+      applied.request,
+      initialEstimate.tokens,
+      estimateTokens,
+      budget,
+    );
     if (initial.prunedCount > 0) {
       prunedToolCallIds = mergePrunedToolCallIds({
         existing: prunedToolCallIds,
         added: initial.prunedToolCallIds,
       });
     }
-    let projectionChanged = initial.changed;
 
+    const decisionEstimate = resolveContextTokenEstimate(initial.request, anchor);
     const compaction = await this.compactor.prepare({
       conversationId,
       getAccessToken,
       triggerTokens: budget.compactAt,
-      finalRequestTokens: initial.tokens,
+      finalRequestTokens: decisionEstimate.tokens,
+      estimatedTokens: decisionEstimate.tokens,
+      ...(decisionEstimate.measuredTokens === undefined
+        ? {}
+        : { measuredTokens: decisionEstimate.measuredTokens }),
       prunedToolCallIds,
       summaryMaxTokens: budget.summaryMaxTokens,
       ...(signal === undefined ? {} : { signal }),
@@ -178,7 +191,6 @@ export class ContextPreparation {
         ? { prunedCount: 0, savedTokens: 0 }
         : { prunedCount: initial.prunedCount, savedTokens: initial.savedTokens };
     if (compaction.status === "compacted") {
-      projectionChanged = true;
       const rebuilt = await rebuild();
       const rebuiltApplied = applyPrunedToolResults({
         request: rebuilt,
@@ -188,7 +200,7 @@ export class ContextPreparation {
       const rebuiltPruned = this.pruneIfWorthwhile(
         rebuiltApplied.request,
         rebuiltTokens,
-        undefined,
+        estimateContextRequestTokens,
         budget,
         {
           force: true,
@@ -202,25 +214,23 @@ export class ContextPreparation {
           added: rebuiltPruned.prunedToolCallIds,
         });
       }
-      projectionChanged = projectionChanged || rebuiltPruned.changed;
       final = trimContextRequest(rebuiltPruned.request, budget, {
         targetTokens: budget.postCompactTarget,
         // 投影顺序是“保留用户消息 + 摘要 + 尾段”，两者都必须留在受保护前缀里。
         preserveLeadingMessages: compaction.retainedUserMessages + 1,
       });
-      projectionChanged = projectionChanged || final !== rebuiltPruned.request;
       finalPruning = {
         prunedCount: rebuiltPruned.prunedCount,
         savedTokens: rebuiltPruned.savedTokens,
       };
     } else {
-      final = trimContextRequest(initial.request, budget);
-      projectionChanged = projectionChanged || final !== initial.request;
+      final = trimContextRequest(initial.request, budget, { usageAnchor: anchor });
     }
 
+    const rawFinalTokens = estimateContextRequestTokens(final);
     const estimatedUsage: ContextUsage = {
       contextWindow: budget.contextWindow,
-      usedTokens: estimateContextRequestTokens(final),
+      usedTokens: rawFinalTokens,
       source: "estimate",
       inputLimit: budget.inputLimit,
       compactAt: budget.compactAt,
@@ -252,8 +262,8 @@ export class ContextPreparation {
     await this.contextState.savePreparedStatus(conversationId, usage, pruning, prunedToolCallIds);
 
     this.contextState.stage(conversationId, {
-      estimatedTokens: estimatedUsage.usedTokens,
-      projectionChanged,
+      estimatedTokens: rawFinalTokens,
+      coveredMessages: final.messages.length,
     });
     if (onStatus) {
       try {
@@ -288,7 +298,7 @@ export class ContextPreparation {
     await this.contextState.recordRequestUsage(conversationId, inputTokens);
   }
 
-  /** step 结算：锚点取首个请求；由 StepExecutor 显式调用。 */
+  /** step 结算：记录该 step 首个请求的实报值；由 StepExecutor 显式调用。 */
   async recordStepFinished(
     conversationId: string,
     step: { index: number; anchorInputTokens?: number; contextInputTokens?: number },
@@ -313,7 +323,7 @@ export class ContextPreparation {
   private pruneIfWorthwhile(
     request: ContextModelRequest,
     tokens: number,
-    anchor: ContextUsageAnchor | undefined,
+    estimateTokens: (request: ContextModelRequest) => number,
     budget: ResolvedContextBudget,
     options: {
       force?: boolean;
@@ -322,8 +332,6 @@ export class ContextPreparation {
     } = {},
   ): {
     request: ContextModelRequest;
-    tokens: number;
-    changed: boolean;
     prunedCount: number;
     prunedToolCallIds: readonly string[];
     savedTokens: number;
@@ -331,17 +339,11 @@ export class ContextPreparation {
     if (!options.force && tokens < budget.pruneAt) {
       return {
         request,
-        tokens,
-        changed: false,
         prunedCount: 0,
         prunedToolCallIds: [],
         savedTokens: 0,
       };
     }
-    const estimateTokens = anchor
-      ? (value: ContextModelRequest) =>
-          calibrateContextTokens(estimateContextRequestTokens(value), anchor)
-      : estimateContextRequestTokens;
     const result = pruneOldToolResults({
       request,
       targetTokens: options.targetTokens ?? budget.pruneTarget,
@@ -351,8 +353,6 @@ export class ContextPreparation {
     if (!options.force && result.savedTokens < budget.minPruneSaving) {
       return {
         request,
-        tokens,
-        changed: false,
         prunedCount: 0,
         prunedToolCallIds: [],
         savedTokens: 0,
@@ -360,8 +360,6 @@ export class ContextPreparation {
     }
     return {
       request: result.request,
-      tokens: estimateContextRequestTokens(result.request),
-      changed: true,
       prunedCount: result.prunedCount,
       prunedToolCallIds: result.prunedToolCallIds,
       savedTokens: result.savedTokens,

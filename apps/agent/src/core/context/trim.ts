@@ -6,7 +6,7 @@ import {
   type ContextModelRequest,
   type ResolvedContextBudget,
 } from "./budget";
-import { calibrateContextTokens, estimateContextRequestTokens } from "./tokenEstimate";
+import { estimateContextRequestTokensWithAnchor } from "./tokenEstimate";
 
 export function trimContextRequest(
   request: ContextModelRequest,
@@ -24,8 +24,8 @@ export function trimContextRequest(
   );
   const prefix = request.messages.slice(0, preserved);
   const estimateTokens = (messages: readonly ModelMessage[]) =>
-    calibrateContextTokens(
-      estimateContextRequestTokens({ ...request, messages: [...messages] }),
+    estimateContextRequestTokensWithAnchor(
+      { ...request, messages: [...messages] },
       options.usageAnchor,
     );
   let messages = request.messages;

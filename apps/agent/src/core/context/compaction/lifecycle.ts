@@ -1,5 +1,6 @@
 /** 上下文压缩的独立生命周期；不复用 Agent run 状态机。 */
 import type {
+  CompactionReason,
   ContextCompactionState,
   ContextCompactionStatus,
   ContextCompactionTrigger,
@@ -23,16 +24,36 @@ export function canTransitionContextCompaction(
 export function startContextCompaction({
   previous,
   trigger,
+  reason,
+  estimatedTokens,
+  measuredTokens,
+  triggerTokens,
   now,
 }: {
   previous: ContextCompactionStatus | undefined;
   trigger: ContextCompactionTrigger;
+  reason: CompactionReason;
+  /** 触发本次压缩的本地估算。 */
+  estimatedTokens: number;
+  /** 该估算采用的 provider 实报基数；锚点失效时缺省。 */
+  measuredTokens?: number;
+  /** 本次判定使用的自动压缩触发点。 */
+  triggerTokens: number;
   now: () => Date;
 }): ContextCompactionStatus {
   const from = previous?.state ?? "idle";
   assertTransition(from, "started");
   const at = now().toISOString();
-  return { state: "started", trigger, startedAt: at, updatedAt: at };
+  return {
+    state: "started",
+    trigger,
+    reason,
+    estimatedTokens,
+    ...(measuredTokens === undefined ? {} : { measuredTokens }),
+    triggerTokens,
+    startedAt: at,
+    updatedAt: at,
+  };
 }
 
 export function markContextCompactionSucceeded(

@@ -10,10 +10,13 @@ import {
 } from "@answra/shared/schema";
 import { z } from "zod";
 import { cloneContextCheckpoint } from "../contextCheckpoint";
-import type { ContextState } from "../contextState";
 import type { ConversationSessionRecord } from "../memoryStore";
 import type { ConversationSessionMetadata } from "../store";
-import { restoreContextState, restoreConversationSnapshot } from "./restore";
+import {
+  type PersistedContextState,
+  restoreContextState,
+  restoreConversationSnapshot,
+} from "./restore";
 
 const retainedUserMessageSchema = conversationMessageSchema.refine(
   (message) => message.role === "user",
@@ -33,6 +36,8 @@ const checkpointSchema = z.strictObject({
 const usageAnchorSchema = z.strictObject({
   inputTokens: z.number().int().nonnegative(),
   estimatedTokens: z.number().int().nonnegative(),
+  /** 该请求覆盖的模型消息数；旧记录缺省，恢复时按失效处理。 */
+  coveredMessages: z.number().int().nonnegative().optional(),
   createdAt: z.string().datetime(),
 });
 
@@ -233,7 +238,7 @@ function firstUserMessageTitle(
 }
 
 function toPersistedContextState(
-  state: ContextState,
+  state: PersistedContextState,
 ): NonNullable<SessionRecordPayload["contextState"]> {
   const { prunedToolCallIds, ...rest } = state;
   return {

@@ -6,7 +6,7 @@ import type {
   ConversationSnapshot,
 } from "@answra/shared";
 import { cloneContextCheckpoint } from "../contextCheckpoint";
-import type { ContextState } from "../contextState";
+import type { ContextState, ContextUsageAnchor } from "../contextState";
 
 /** 旧记录可能带 `activeRunId`；恢复时连同活动 Turn 一起丢弃。 */
 export type PersistedConversationSnapshot = Omit<
@@ -40,16 +40,36 @@ export function restoreConversationSnapshot(
   };
 }
 
-export function restoreContextState(state: ContextState): ContextState {
+/** 旧记录可能没有 `coveredMessages`；缺省时锚点不可复用，恢复即丢弃。 */
+export type PersistedUsageAnchor = Omit<ContextUsageAnchor, "coveredMessages"> & {
+  coveredMessages?: number;
+};
+
+export type PersistedContextState = Omit<ContextState, "usageAnchor"> & {
+  usageAnchor?: PersistedUsageAnchor;
+};
+
+export function restoreContextState(state: PersistedContextState): ContextState {
+  const { usageAnchor, ...rest } = state;
+  const anchor = reusableUsageAnchor(usageAnchor);
   return {
-    ...state,
-    checkpoints: state.checkpoints.map(cloneContextCheckpoint),
-    ...(state.compaction ? { compaction: restoreCompaction(state.compaction) } : {}),
-    ...(state.usageAnchor ? { usageAnchor: { ...state.usageAnchor } } : {}),
-    ...(state.usage ? { usage: { ...state.usage } } : {}),
-    ...(state.pruning ? { pruning: { ...state.pruning } } : {}),
-    ...(state.prunedToolCallIds ? { prunedToolCallIds: [...state.prunedToolCallIds] } : {}),
+    ...rest,
+    checkpoints: rest.checkpoints.map(cloneContextCheckpoint),
+    ...(rest.compaction ? { compaction: restoreCompaction(rest.compaction) } : {}),
+    ...(anchor ? { usageAnchor: anchor } : {}),
+    ...(rest.usage ? { usage: { ...rest.usage } } : {}),
+    ...(rest.pruning ? { pruning: { ...rest.pruning } } : {}),
+    ...(rest.prunedToolCallIds ? { prunedToolCallIds: [...rest.prunedToolCallIds] } : {}),
   };
+}
+
+function reusableUsageAnchor(
+  anchor: PersistedUsageAnchor | undefined,
+): ContextUsageAnchor | undefined {
+  const coveredMessages = anchor?.coveredMessages;
+  if (anchor === undefined || coveredMessages === undefined) return undefined;
+  if (!Number.isInteger(coveredMessages) || coveredMessages < 0) return undefined;
+  return { ...anchor, coveredMessages };
 }
 
 function restoreMessage(message: ConversationMessage): ConversationMessage {

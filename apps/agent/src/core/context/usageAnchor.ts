@@ -1,14 +1,20 @@
-/** usage 锚点生命周期：记录成功 Turn 首个有效请求的实际输入 token，并在投影或 Turn 失效后清理。 */
+/** usage 锚点生命周期：记录最近一次成功请求的实报输入量与消息边界，Turn 成功收口时提交。 */
 import type { TurnOutcome } from "@answra/shared/schema";
-import type { ContextState, ContextUsageAnchor } from "../transcript/contextState";
+import type { ContextUsageAnchor } from "../transcript/contextState";
 import type { ConversationStore } from "../transcript/store";
 
 export type ContextStateStore = Pick<ConversationStore, "loadContextState" | "saveContextState">;
 
-interface PendingUsageAnchor {
+/** 请求发出前登记的估算与消息边界；只存在于内存。 */
+interface StagedRequest {
   estimatedTokens: number;
-  projectionChanged: boolean;
-  inputTokens?: number;
+  coveredMessages: number;
+}
+
+interface PendingUsageAnchor {
+  staged?: StagedRequest;
+  /** 最近一次成功请求的实报值；Turn 成功收口时提交。 */
+  latest?: StagedRequest & { inputTokens: number };
 }
 
 /** 只保存内存中的待定锚点；成功后写入 ContextState，失败或中断时丢弃。 */
@@ -22,59 +28,45 @@ export class ContextUsageAnchorTracker {
     this.now = now;
   }
 
-  /** 在请求发出前登记本轮最终投影的原始估算与是否发生投影变化。 */
-  stage(
-    conversationId: string,
-    {
-      estimatedTokens,
-      projectionChanged,
-    }: {
-      estimatedTokens: number;
-      projectionChanged: boolean;
-    },
-  ): void {
+  /** 在请求发出前登记最终投影的原始估算与消息边界。 */
+  stage(conversationId: string, staged: StagedRequest): void {
     const pending = this.pending.get(conversationId);
-    if (pending?.inputTokens !== undefined) return;
-    this.pending.set(conversationId, { estimatedTokens, projectionChanged });
+    if (pending) {
+      pending.staged = staged;
+      return;
+    }
+    this.pending.set(conversationId, { staged });
   }
 
-  /** 消费 step 结算：记录 Turn 内首个成功报告 usage 的请求；终态决定提交或清理锚点。 */
-  recordStepFinished(conversationId: string, input: { index: number; inputTokens?: number }): void {
+  /** 消费 step 结算：把该 step 首个请求的实报值记成最近一次成功请求。 */
+  recordStepFinished(conversationId: string, input: { inputTokens?: number }): void {
     const pending = this.pending.get(conversationId);
-    if (
-      pending &&
-      pending.inputTokens === undefined &&
-      input.inputTokens !== undefined &&
-      input.inputTokens > 0
-    ) {
-      pending.inputTokens = input.inputTokens;
-    }
+    const staged = pending?.staged;
+    if (!pending || staged === undefined) return;
+    pending.staged = undefined;
+    if (input.inputTokens === undefined || input.inputTokens <= 0) return;
+    pending.latest = { ...staged, inputTokens: input.inputTokens };
   }
 
   async recordTurnFinished(conversationId: string, outcome: TurnOutcome): Promise<void> {
     if (outcome === "completed") await this.commit(conversationId);
-    else await this.discard(conversationId);
+    else this.pending.delete(conversationId);
   }
 
   private async commit(conversationId: string): Promise<void> {
     const pending = this.pending.get(conversationId);
     this.pending.delete(conversationId);
-    if (!pending) return;
-    if (pending.inputTokens === undefined || pending.estimatedTokens <= 0) {
-      if (pending.projectionChanged) await this.clear(conversationId);
+    const latest = pending?.latest;
+    if (latest === undefined) return;
+    if (latest.inputTokens <= 0 || latest.estimatedTokens <= 0 || latest.coveredMessages < 0) {
       return;
     }
     await this.save(conversationId, {
-      inputTokens: pending.inputTokens,
-      estimatedTokens: pending.estimatedTokens,
+      inputTokens: latest.inputTokens,
+      estimatedTokens: latest.estimatedTokens,
+      coveredMessages: latest.coveredMessages,
       createdAt: this.now().toISOString(),
     });
-  }
-
-  private async discard(conversationId: string): Promise<void> {
-    const pending = this.pending.get(conversationId);
-    this.pending.delete(conversationId);
-    if (pending?.projectionChanged) await this.clear(conversationId);
   }
 
   private async save(conversationId: string, anchor: ContextUsageAnchor): Promise<void> {
@@ -83,20 +75,6 @@ export class ContextUsageAnchorTracker {
       await this.store.saveContextState(conversationId, { ...state, usageAnchor: anchor });
     } catch (error) {
       console.warn("[context-usage] anchor save failed", {
-        conversationId,
-        error: errorText(error),
-      });
-    }
-  }
-
-  private async clear(conversationId: string): Promise<void> {
-    try {
-      const state: ContextState | undefined = await this.store.loadContextState(conversationId);
-      if (!state?.usageAnchor) return;
-      const { usageAnchor: _usageAnchor, ...rest } = state;
-      await this.store.saveContextState(conversationId, rest);
-    } catch (error) {
-      console.warn("[context-usage] anchor clear failed", {
         conversationId,
         error: errorText(error),
       });

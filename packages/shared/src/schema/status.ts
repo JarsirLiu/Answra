@@ -95,6 +95,14 @@ export const contextCompactionSchema = z.strictObject({
   startedAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   finishedAt: z.string().datetime().optional(),
+  /** 本次压缩来源；旧记录缺省时按 trigger 解释，不影响阈值判断。 */
+  reason: compactionReasonSchema.optional(),
+  /** 触发压缩的本地估算 token；与 provider 实报分开记录，便于解释误判。 */
+  estimatedTokens: z.number().int().nonnegative().optional(),
+  /** 同一估算采用的 provider 实报基数；锚点失效时缺省。 */
+  measuredTokens: z.number().int().nonnegative().optional(),
+  /** 本次判定使用的自动压缩触发点。 */
+  triggerTokens: z.number().int().nonnegative().optional(),
   /** 本次摘要覆盖的消息数；成功时写入，便于 UI 解释压缩范围。 */
   summarizedMessages: z.number().int().nonnegative().optional(),
   errorText: z.string().optional(),

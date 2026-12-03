@@ -1,6 +1,7 @@
 /** `/status` 面板：展示当前会话、模型、上下文用量与 Answra 账户状态；不显示令牌。 */
-import type { ContextUsage } from "@answra/shared";
+import type { ContextCompactionStatus, ContextUsage } from "@answra/shared";
 import {
+  contextCompactionLabel,
   contextUsagePercent,
   formatContextTokens,
   isReportedContextUsage,
@@ -18,6 +19,7 @@ export function StatusPanel({
   model,
   workspaceRoot,
   contextUsage,
+  contextCompaction,
   close,
 }: {
   account?: string;
@@ -26,6 +28,7 @@ export function StatusPanel({
   model: string;
   workspaceRoot: string;
   contextUsage?: ContextUsage;
+  contextCompaction?: ContextCompactionStatus;
   close(): void;
 }) {
   useInput((_input, key) => {
@@ -49,6 +52,9 @@ export function StatusPanel({
               : undefined,
           )}
         />
+        {contextCompaction === undefined ? null : (
+          <StatusRow label="压缩" value={contextCompactionLabel(contextCompaction)} />
+        )}
         <StatusRow label="工作区" value={workspaceRoot} />
         {!authAvailable ? (
           <Text dimColor>当前构建未启用账户登录。</Text>

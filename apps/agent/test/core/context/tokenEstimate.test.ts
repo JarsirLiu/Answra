@@ -1,10 +1,12 @@
 import type { ConversationMessage } from "@answra/shared";
+import type { ModelMessage } from "ai";
 import { describe, expect, it } from "vitest";
 import {
-  calibrateContextTokens,
   estimateContextRequestTokens,
+  estimateContextRequestTokensWithAnchor,
   estimateMessageTokens,
   estimateTextTokens,
+  resolveContextTokenEstimate,
   truncateTextToTokenBudget,
 } from "../../../src/core/context/tokenEstimate";
 
@@ -108,16 +110,83 @@ describe("context token estimate", () => {
     expect(truncateTextToTokenBudget("中文内容", 0)).toBe("");
   });
 
-  it("calibrates a raw estimate with the last successful run usage", () => {
+  it("uses the provider measurement as the base and only estimates new messages", () => {
+    const covered: ModelMessage[] = [{ role: "user", content: "x".repeat(400) }];
     const anchor = {
-      inputTokens: 300,
-      estimatedTokens: 200,
-      createdAt: "2026-11-14T10:00:00.000Z",
+      inputTokens: 900,
+      estimatedTokens: 100,
+      coveredMessages: 1,
+      createdAt: "2026-12-03T00:00:00.000Z",
     };
 
-    expect(calibrateContextTokens(100, anchor)).toBe(150);
-    expect(calibrateContextTokens(100, { ...anchor, inputTokens: 100 })).toBe(100);
-    expect(calibrateContextTokens(100, undefined)).toBe(100);
-    expect(calibrateContextTokens(100, { ...anchor, estimatedTokens: 0 })).toBe(100);
+    expect(estimateContextRequestTokensWithAnchor({ system: "", messages: covered }, anchor)).toBe(
+      900,
+    );
+    const next = {
+      system: "",
+      messages: [...covered, { role: "user" as const, content: "x".repeat(40) }],
+    };
+    expect(estimateContextRequestTokensWithAnchor(next, anchor)).toBe(910);
+    expect(resolveContextTokenEstimate(next, anchor)).toEqual({
+      tokens: 910,
+      measuredTokens: 900,
+    });
+  });
+
+  it("falls back to the raw estimate plus the fixed offset when the prefix changed", () => {
+    const anchor = {
+      inputTokens: 900,
+      estimatedTokens: 100,
+      coveredMessages: 1,
+      createdAt: "2026-12-03T00:00:00.000Z",
+    };
+    const changed = { system: "", messages: [{ role: "user" as const, content: "y".repeat(800) }] };
+
+    expect(estimateContextRequestTokensWithAnchor(changed, anchor)).toBe(1_000);
+    expect(resolveContextTokenEstimate(changed, anchor)).toEqual({ tokens: 1_000 });
+  });
+
+  it("invalidates the anchor when system or tools change", () => {
+    const anchor = {
+      inputTokens: 900,
+      estimatedTokens: 101,
+      coveredMessages: 1,
+      createdAt: "2026-12-03T00:00:00.000Z",
+    };
+    const changedSystem = {
+      system: "abcdefgh",
+      messages: [{ role: "user" as const, content: "x".repeat(400) }],
+    };
+
+    // 原始估算 2 + 100，回退偏移 900 - 101 = 799。
+    expect(estimateContextRequestTokensWithAnchor(changedSystem, anchor)).toBe(901);
+  });
+
+  it("falls back when the anchored messages are no longer projected", () => {
+    const anchor = {
+      inputTokens: 900,
+      estimatedTokens: 200,
+      coveredMessages: 2,
+      createdAt: "2026-12-03T00:00:00.000Z",
+    };
+    const shortened = {
+      system: "",
+      messages: [{ role: "user" as const, content: "x".repeat(400) }],
+    };
+
+    expect(estimateContextRequestTokensWithAnchor(shortened, anchor)).toBe(800);
+  });
+
+  it("keeps the raw estimate when the anchor has no usable measurement", () => {
+    const request = { system: "", messages: [{ role: "user" as const, content: "x".repeat(400) }] };
+    const invalid = {
+      inputTokens: 900,
+      estimatedTokens: 0,
+      coveredMessages: 1,
+      createdAt: "2026-12-03T00:00:00.000Z",
+    };
+
+    expect(estimateContextRequestTokensWithAnchor(request, undefined)).toBe(100);
+    expect(estimateContextRequestTokensWithAnchor(request, invalid)).toBe(100);
   });
 });

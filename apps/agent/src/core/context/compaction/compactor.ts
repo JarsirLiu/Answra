@@ -51,6 +51,10 @@ export interface ContextCompactionRequest {
   triggerTokens: number;
   /** 清理后的最终模型请求 token；摘要触发与摘要渲染共享同一视图。 */
   finalRequestTokens: number;
+  /** 触发判定的本地估算；与 `finalRequestTokens` 同源，写入状态供 UI 解释。 */
+  estimatedTokens: number;
+  /** 该估算采用的 provider 实报基数；锚点失效时缺省。 */
+  measuredTokens?: number;
   /** 最终模型请求已清理的 toolCallId；摘要渲染必须应用同一水印。 */
   prunedToolCallIds: readonly string[];
   /** 摘要输出上限；缺省使用 256k 窗口的基准值。 */
@@ -82,8 +86,11 @@ export class ContextCompactor {
     getAccessToken,
     signal,
     trigger = "auto",
+    reason,
     triggerTokens,
     finalRequestTokens,
+    estimatedTokens,
+    measuredTokens,
     prunedToolCallIds,
     summaryMaxTokens,
     force,
@@ -124,6 +131,10 @@ export class ContextCompactor {
             compaction: startContextCompaction({
               previous: state.compaction,
               trigger,
+              reason: reason ?? (trigger === "manual" ? "manual" : "threshold"),
+              estimatedTokens,
+              ...(measuredTokens === undefined ? {} : { measuredTokens }),
+              triggerTokens,
               now: this.now,
             }),
           };
