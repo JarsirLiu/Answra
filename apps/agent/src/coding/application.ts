@@ -23,6 +23,7 @@ import type { SessionCompactionRequest, SessionId, StepRunner } from "../core/se
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import type { SessionInboxStore } from "../core/session/inboxStore";
 import { SessionItemRecorder } from "../core/session/itemRecorder";
+import { MemoryInboxStore } from "../core/session/memoryInboxStore";
 import { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
 import { sessionErrorText } from "../core/session/sessionErrorText";
 import { SessionFrameBus } from "../core/session/sessionFrameBus";
@@ -30,7 +31,6 @@ import { SessionRuntime } from "../core/session/sessionRuntime";
 import { SessionStepExecutor } from "../core/session/stepExecutor";
 import { SessionTurnExecutor } from "../core/session/turnExecutor";
 import type { SessionItemStore } from "../core/transcript/itemStore";
-import { MemoryInboxStore } from "../core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { createUserMessage } from "../core/transcript/message";
 import type {
@@ -148,7 +148,6 @@ export class CodingApplication {
     const turnExecutor = new SessionTurnExecutor({
       recorder,
       stepExecutor,
-      inbox,
       createMessageId: () => randomUUID(),
     });
     this.sessionRuntime = new SessionRuntime({

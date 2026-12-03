@@ -50,7 +50,7 @@ import {
   writeSessionRow,
 } from "./sessionRows";
 import { openSessionDatabase } from "./sqliteDatabase";
-import { SqliteInboxStore } from "./sqliteInboxStore";
+import { deleteSessionInboxRows, SqliteInboxStore } from "./sqliteInboxStore";
 import { SqliteSessionItemStore } from "./sqliteItemStore";
 import { withImmediateTransaction } from "./transaction";
 
@@ -309,9 +309,10 @@ export class SqliteConversationStore
     });
   }
 
-  /** 删会话行与条目；条目显式删除，不依赖连接级 `foreign_keys` 开关。 */
+  /** 删会话行、条目与收件箱；都显式删除，不依赖连接级 `foreign_keys` 开关。 */
   private removeSessionRows(conversationId: string): void {
     withImmediateTransaction(this.db, () => {
+      deleteSessionInboxRows(this.db, conversationId);
       deleteSessionItemRows(this.db, conversationId);
       deleteSessionRow(this.db, conversationId);
     });

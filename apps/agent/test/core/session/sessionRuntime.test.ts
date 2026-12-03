@@ -179,7 +179,6 @@ async function harnessWith(
     options.executor ??
     new SessionTurnExecutor({
       recorder,
-      inbox,
       stepExecutor: new SessionStepExecutor({
         recorder,
         runner: options.stepRunner ?? new StopRunner(),
@@ -279,7 +278,6 @@ describe("SessionRuntime", () => {
     await expect(submitUser(runtime, "turn-2")).resolves.toEqual({
       status: "queued",
       turnId: TEST_TURN_ID_2,
-      messageId: "assistant-message",
       position: 1,
     });
 
@@ -378,7 +376,6 @@ describe("SessionRuntime", () => {
     const recorder = new SessionItemRecorder({ items, store, frames: new SessionFrameBus() });
     const executor = new SessionTurnExecutor({
       recorder,
-      inbox,
       stepExecutor: new SessionStepExecutor({ recorder, runner: new StopRunner() }),
       createMessageId: sequentialMessageIds(),
     });

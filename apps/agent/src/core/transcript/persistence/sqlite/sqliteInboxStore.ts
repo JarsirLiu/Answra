@@ -107,35 +107,13 @@ export class SqliteInboxStore implements SessionInboxStore {
     this.db.prepare("DELETE FROM session_inbox WHERE conversation_id = ?").run(sessionId);
   }
 
-  async demoteSteer(sessionId: string, inputId: string): Promise<void> {
+  async promoteAsTurn(sessionId: string, inputId: string): Promise<void> {
     this.db
       .prepare(
         `UPDATE session_inbox SET delivery = 'queue', turn_id = NULL
          WHERE conversation_id = ? AND input_id = ? AND delivery = 'steer'`,
       )
       .run(sessionId, inputId);
-  }
-
-  async demoteTurn(sessionId: string, turnId: string): Promise<readonly PendingInput[]> {
-    return withImmediateTransaction(this.db, () => {
-      const rows = this.rows(
-        `SELECT * FROM session_inbox
-         WHERE conversation_id = ? AND delivery = 'steer' AND turn_id = ?
-         ORDER BY seq`,
-        sessionId,
-        turnId,
-      );
-      if (rows.length === 0) return [];
-      this.db
-        .prepare(
-          `UPDATE session_inbox SET delivery = 'queue', turn_id = NULL
-           WHERE conversation_id = ? AND delivery = 'steer' AND turn_id = ?`,
-        )
-        .run(sessionId, turnId);
-      return rows.map(({ turnId: _turnId, ...rest }) =>
-        pendingInputSchema.parse({ ...rest, delivery: "queue" }),
-      );
-    });
   }
 
   async count(sessionId: string, delivery?: SessionInputDelivery): Promise<number> {
@@ -173,6 +151,11 @@ function toPendingInput(row: InboxRow): PendingInput {
     createdAt: row.created_at,
     seq: Number(row.seq),
   });
+}
+
+/** 删除会话的全部收件箱行；与条目一样显式删除，不依赖连接级 `foreign_keys` 开关。 */
+export function deleteSessionInboxRows(db: DatabaseSync, conversationId: string): void {
+  db.prepare("DELETE FROM session_inbox WHERE conversation_id = ?").run(conversationId);
 }
 
 function requireSession(db: DatabaseSync, sessionId: string): void {

@@ -1,11 +1,8 @@
 /** 输入收件箱的内存实现：answer 域与测试用；语义与 SQLite 实现逐条一致。 */
-import {
-  type PendingInput,
-  pendingInputSchema,
-  type SessionInputDelivery,
-} from "@answra/shared/schema";
-import { isSteerOf } from "../session/inbox";
-import type { SessionInboxStore } from "../session/inboxStore";
+import type { PendingInput, SessionInputDelivery } from "@answra/shared/schema";
+import { pendingInputSchema } from "@answra/shared/schema";
+import { isSteerOf } from "./inbox";
+import type { SessionInboxStore } from "./inboxStore";
 
 export class MemoryInboxStore implements SessionInboxStore {
   private readonly sessions = new Map<string, PendingInput[]>();
@@ -24,15 +21,15 @@ export class MemoryInboxStore implements SessionInboxStore {
   }
 
   async list(sessionId: string): Promise<readonly PendingInput[]> {
-    return sorted(this.sessions.get(sessionId) ?? []);
+    return sorted(this.itemsOf(sessionId));
   }
 
   async listSteers(sessionId: string, turnId: string): Promise<readonly PendingInput[]> {
-    return sorted(this.require(sessionId).filter((item) => isSteerOf(item, turnId)));
+    return sorted(this.itemsOf(sessionId).filter((item) => isSteerOf(item, turnId)));
   }
 
   async peekQueue(sessionId: string): Promise<PendingInput | undefined> {
-    return sorted(this.require(sessionId)).find((item) => item.delivery === "queue");
+    return sorted(this.itemsOf(sessionId)).find((item) => item.delivery === "queue");
   }
 
   async complete(sessionId: string, inputIds: readonly string[]): Promise<void> {
@@ -40,15 +37,14 @@ export class MemoryInboxStore implements SessionInboxStore {
     const ids = new Set(inputIds);
     this.sessions.set(
       sessionId,
-      this.require(sessionId).filter((item) => !ids.has(item.inputId)),
+      this.itemsOf(sessionId).filter((item) => !ids.has(item.inputId)),
     );
   }
 
   async cancel(sessionId: string, inputId: string): Promise<void> {
-    const items = this.require(sessionId);
     this.sessions.set(
       sessionId,
-      items.filter((item) => item.inputId !== inputId),
+      this.itemsOf(sessionId).filter((item) => item.inputId !== inputId),
     );
   }
 
@@ -56,11 +52,10 @@ export class MemoryInboxStore implements SessionInboxStore {
     this.sessions.set(sessionId, []);
   }
 
-  async demoteSteer(sessionId: string, inputId: string): Promise<void> {
-    const items = this.require(sessionId);
+  async promoteAsTurn(sessionId: string, inputId: string): Promise<void> {
     this.sessions.set(
       sessionId,
-      items.map((item) => {
+      this.itemsOf(sessionId).map((item) => {
         if (item.inputId !== inputId) return item;
         const { turnId: _turnId, ...rest } = item;
         return pendingInputSchema.parse({ ...rest, delivery: "queue" });
@@ -68,23 +63,8 @@ export class MemoryInboxStore implements SessionInboxStore {
     );
   }
 
-  async demoteTurn(sessionId: string, turnId: string): Promise<readonly PendingInput[]> {
-    const items = this.require(sessionId);
-    const demoted = sorted(items.filter((item) => isSteerOf(item, turnId))).map((item) => {
-      const { turnId: _turnId, ...rest } = item;
-      return pendingInputSchema.parse({ ...rest, delivery: "queue" });
-    });
-    if (demoted.length === 0) return [];
-    const byId = new Map(demoted.map((item) => [item.inputId, item]));
-    this.sessions.set(
-      sessionId,
-      items.map((item) => byId.get(item.inputId) ?? item),
-    );
-    return demoted;
-  }
-
   async count(sessionId: string, delivery?: SessionInputDelivery): Promise<number> {
-    const items = this.sessions.get(sessionId) ?? [];
+    const items = this.itemsOf(sessionId);
     return delivery === undefined
       ? items.length
       : items.filter((item) => item.delivery === delivery).length;
@@ -92,6 +72,10 @@ export class MemoryInboxStore implements SessionInboxStore {
 
   async clear(sessionId: string): Promise<void> {
     this.sessions.set(sessionId, []);
+  }
+
+  private itemsOf(sessionId: string): PendingInput[] {
+    return this.sessions.get(sessionId) ?? [];
   }
 
   private require(sessionId: string): PendingInput[] {

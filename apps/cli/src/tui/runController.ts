@@ -77,9 +77,11 @@ export class TuiRunController {
 
   runtime(): TuiRuntime {
     const active = this.activeRuntime();
+    // 提升出来的 Turn（异常收口后的 steer）没有本地 run，snapshot 的 activeTurnId 是唯一事实来源。
+    const snapshotRunning = this.store.getSnapshot().view.activeTurnId !== undefined;
     return {
-      runActive: [...this.runtimes.values()].some((item) => item.runs.busy),
-      activeRunActive: active?.runs.busy ?? false,
+      runActive: [...this.runtimes.values()].some((item) => item.runs.busy) || snapshotRunning,
+      activeRunActive: (active?.runs.busy ?? false) || snapshotRunning,
       compactionActive: this.store.getSnapshot().compactionActive,
     };
   }
@@ -89,7 +91,14 @@ export class TuiRunController {
   }
 
   cancel(): boolean {
-    return this.activeRuntime()?.runs.cancel() ?? false;
+    const active = this.activeRuntime();
+    if (active === undefined) return false;
+    if (active.runs.cancel()) return true;
+    // 本地队列已空但 agent 侧 Turn 仍在运行（例如异常收口后提升的 steer）：按 snapshot 取消。
+    const turnId = this.store.getSnapshot().view.activeTurnId;
+    if (turnId === undefined) return false;
+    active.session.cancelTurn(turnId);
+    return true;
   }
 
   async activate(conversationId: string): Promise<void> {

@@ -40,6 +40,7 @@ function stepStart(): StepStart {
     turnId: TEST_TURN_ID,
     stepId: TEST_STEP_ID,
     index: 0,
+    toolStepIndex: 0,
     agentId: "general",
     source: "user",
     messageId: "assistant-1",
@@ -300,7 +301,7 @@ describe("ProviderStepRunner", () => {
     });
 
     await runner.run(
-      { ...stepStart(), index: MAX_TOOL_STEPS },
+      { ...stepStart(), toolStepIndex: MAX_TOOL_STEPS },
       context,
       new AbortController().signal,
     );

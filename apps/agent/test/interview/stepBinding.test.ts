@@ -29,6 +29,7 @@ function stepStart(overrides: Partial<StepStart> = {}): StepStart {
     turnId: turnId("turn-1"),
     stepId: stepId("step-1"),
     index: 0,
+    toolStepIndex: 0,
     agentId: "interview.rehearsal",
     source: "reply",
     messageId: "assistant-1",

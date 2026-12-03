@@ -92,7 +92,7 @@ export class ProviderStepRunner implements StepRunner {
     const liveOutput = createLiveToolOutputRelay(context.events);
     const emitter: AgentToolOutputEmitter = { toolOutput: liveOutput.emit };
     const prepareModelRequest = async (): Promise<AgentModelRequest> =>
-      prepareForStep(await this.prepareRequest(step, signal, emitter), step.index);
+      prepareForStep(await this.prepareRequest(step, signal, emitter), step.toolStepIndex);
     let modelRequest = await prepareModelRequest();
     if (this.contextManager !== undefined) {
       modelRequest = await this.contextManager.prepare({
@@ -278,9 +278,12 @@ function retryEvent(retry: RetryAttempt): AgentStreamEvent {
 
 async function prepareForStep(
   request: AgentModelRequest,
-  stepNumber: number,
+  toolStepIndex: number,
 ): Promise<AgentModelRequest> {
-  const policy = await request.prepareStep?.({ stepNumber, messages: request.messages });
+  const policy = await request.prepareStep?.({
+    stepNumber: toolStepIndex,
+    messages: request.messages,
+  });
   if (policy === undefined) return request;
   return { ...request, ...policy };
 }

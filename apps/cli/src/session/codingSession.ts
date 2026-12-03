@@ -275,8 +275,8 @@ export class CodingSession {
   }
 
   /**
-   * 交给 host 队列接受一条用户消息。已有活动 Turn 时 host 返回 queued，
-   * 消息会在当前 step 结束后自动开始；不等待 Turn 开始。
+   * 交给 host 接纳一条用户消息。活动 Turn 期间 steer 会插入当前 Turn 的下一步，
+   * 不新建本地 run；Turn 已收尾时 host 才返回 `queued`，需要等新 Turn 启动。
    */
   async enqueue(
     text: string,

@@ -8,6 +8,7 @@ import type {
   TurnId,
   TurnRunContext,
   TurnStart,
+  TurnSteerPort,
 } from "../../../src/core/session/contracts";
 import { turnId } from "../../../src/core/session/contracts";
 import { SessionItemRecorder } from "../../../src/core/session/itemRecorder";
@@ -44,10 +45,17 @@ class FakeTurnExecutor implements TurnExecutor {
   readonly runtimes: TurnRunContext[] = [];
   private readonly runs = new Map<string, Deferred<TurnFinish>>();
   private readonly starters = new Map<string, Deferred<TurnStart>>();
+  private readonly steerPorts = new Map<string, TurnSteerPort>();
 
-  run(turn: TurnStart, runtime: TurnRunContext, signal: AbortSignal): Promise<TurnFinish> {
+  run(
+    turn: TurnStart,
+    runtime: TurnRunContext,
+    signal: AbortSignal,
+    steer?: TurnSteerPort,
+  ): Promise<TurnFinish> {
     this.starts.push(turn);
     this.runtimes.push(runtime);
+    if (steer !== undefined) this.steerPorts.set(turn.turnId, steer);
     const run = deferred<TurnFinish>();
     this.runs.set(turn.turnId, run);
     this.starters.get(turn.turnId)?.resolve(turn);
@@ -65,6 +73,14 @@ class FakeTurnExecutor implements TurnExecutor {
     return run.promise;
   }
 
+  consumeSteers(id: TurnId): Promise<boolean> {
+    return this.requireSteerPort(id).consumeSteers(id);
+  }
+
+  trySeal(id: TurnId): Promise<boolean> {
+    return this.requireSteerPort(id).trySeal(id);
+  }
+
   started(id: TurnId): Promise<TurnStart> {
     const started = this.starts.find((turn) => turn.turnId === id);
     if (started !== undefined) return Promise.resolve(started);
@@ -77,6 +93,12 @@ class FakeTurnExecutor implements TurnExecutor {
     const run = this.runs.get(id);
     if (run === undefined) throw new Error(`Turn 未启动：${id}`);
     run.resolve(finish);
+  }
+
+  private requireSteerPort(id: TurnId): TurnSteerPort {
+    const port = this.steerPorts.get(id);
+    if (port === undefined) throw new Error(`Turn 未提供 steer 端口：${id}`);
+    return port;
   }
 }
 
@@ -189,7 +211,6 @@ describe("TurnScheduler", () => {
     await expect(submitUser(scheduler, "turn-2")).resolves.toEqual({
       status: "queued",
       turnId: TEST_TURN_ID_2,
-      messageId: "assistant-message",
       position: 1,
     });
 
@@ -557,7 +578,6 @@ describe("TurnScheduler", () => {
     await expect(submitWithDelivery(scheduler, "steer-1", "steer")).resolves.toEqual({
       status: "steered",
       turnId: TEST_TURN_ID,
-      messageId: "assistant-message",
       position: 0,
     });
 
@@ -610,23 +630,65 @@ describe("TurnScheduler", () => {
     await scheduler.waitForIdle();
   });
 
-  it("demotes an undelivered steer to a queued turn when the active turn ends", async () => {
-    const { scheduler, executor } = await createScheduler();
+  it("promotes an undelivered steer to a new turn when the turn closes abnormally", async () => {
+    const { scheduler, inbox, executor } = await createScheduler();
     await submitUser(scheduler, "turn-1");
     await executor.started(TEST_TURN_ID);
     await submitWithDelivery(scheduler, "turn-2", "steer");
+
+    // 异常收口（执行器没能走到收口闸门）：在 idle 边界立即改挂为新 Turn 并启动，
+    // 不把已接纳的输入留给下一次进程启动。
+    executor.finish(TEST_TURN_ID, {
+      turnId: TEST_TURN_ID,
+      outcome: "failed",
+      reason: "unknown",
+    });
+    const promoted = await executor.started(turnId("turn-2"));
+
+    expect(promoted.input?.id).toBe("turn-2");
+    expect(executor.starts.map((turn) => turn.turnId)).toEqual([TEST_TURN_ID, turnId("turn-2")]);
+    await expect(inbox.list(TEST_SESSION_ID)).resolves.toEqual([]);
+
+    executor.finish(turnId("turn-2"), {
+      turnId: turnId("turn-2"),
+      outcome: "completed",
+      reason: "completed",
+    });
+    await scheduler.waitForIdle();
+  });
+
+  it("keeps the turn open through the seal gate while steers are pending", async () => {
+    const { scheduler, inbox, executor } = await createScheduler();
+    await submitUser(scheduler, "turn-1");
+    await executor.started(TEST_TURN_ID);
+    await submitWithDelivery(scheduler, "turn-2", "steer");
+
+    await expect(executor.trySeal(TEST_TURN_ID)).resolves.toBe(false);
+    await expect(executor.consumeSteers(TEST_TURN_ID)).resolves.toBe(true);
+    await expect(executor.trySeal(TEST_TURN_ID)).resolves.toBe(true);
+
+    // 封闭后到达的 steer 不再插入，也不再被改写成 queue 行；按提交创建新 Turn。
+    await expect(submitWithDelivery(scheduler, "turn-3", "steer")).resolves.toEqual({
+      status: "queued",
+      turnId: turnId("turn-3"),
+      position: 1,
+    });
+    expect(scheduler.snapshot().turns).toMatchObject([
+      { turnId: TEST_TURN_ID, status: "running" },
+      { turnId: turnId("turn-3"), status: "queued" },
+    ]);
+    await expect(inbox.list(TEST_SESSION_ID)).resolves.toEqual([]);
 
     executor.finish(TEST_TURN_ID, {
       turnId: TEST_TURN_ID,
       outcome: "completed",
       reason: "completed",
     });
-    const started = await executor.started(TEST_TURN_ID_2);
+    const next = await executor.started(turnId("turn-3"));
+    expect(next.input?.id).toBe("turn-3");
 
-    expect(started.input?.id).toBe("turn-2");
-
-    executor.finish(TEST_TURN_ID_2, {
-      turnId: TEST_TURN_ID_2,
+    executor.finish(turnId("turn-3"), {
+      turnId: turnId("turn-3"),
       outcome: "completed",
       reason: "completed",
     });

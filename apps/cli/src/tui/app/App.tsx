@@ -80,7 +80,7 @@ export function App({
     process.platform === "win32" ? Math.max(1, rows - WINDOWS_RESERVED_FRAME_ROWS) : rows;
   const compaction = state.view.contextCompaction;
   const compacting = state.compactionActive || compaction?.state === "started";
-  const busy = state.phase !== "idle" || compacting;
+  const busy = state.phase !== "idle" || compacting || state.view.activeTurnId !== undefined;
   const compactionFailed = compaction?.state === "failed";
   const [transcriptMode, setTranscriptMode] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);

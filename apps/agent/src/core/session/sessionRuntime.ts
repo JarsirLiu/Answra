@@ -188,7 +188,7 @@ export class SessionRuntime {
 
   /**
    * 未投递输入总数（steer + queue），不依赖 Scheduler 是否已创建。
-   * 恢复前的令牌门禁必须用它：崩溃遗留的 steer 会在恢复时降级为 queue 并立即执行。
+   * 恢复前的令牌门禁必须用它：崩溃遗留的 steer 会在恢复时改挂为下一个新 Turn。
    */
   pendingInputCount(sessionId: SessionId): Promise<number> {
     return this.inbox.count(sessionId);

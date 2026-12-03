@@ -219,18 +219,14 @@ describe("TuiRunController", () => {
       position: 0,
     });
     controller.submit("inserted");
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(store.getSnapshot().queuedPrompts).toEqual([]));
 
-    expect(store.getSnapshot().queuedPrompts).toEqual([]);
     expect(store.getSnapshot().phase).toBe("running");
     expect(active.waits).toHaveLength(1);
     expect(store.getSnapshot().notifications.current?.text).toContain("已插入当前回合");
 
     active.waits.shift()?.();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(store.getSnapshot().phase).toBe("idle");
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("idle"));
   });
 
   it("does not drop a prompt queued after cancellation clears an in-flight send", async () => {
@@ -307,6 +303,18 @@ describe("TuiRunController", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(store.getSnapshot().phase).toBe("idle");
+  });
+
+  it("cancels a turn that only exists in the snapshot", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize({ ...snapshot("conversation-1", 3), activeTurnId: "promoted-turn" });
+    const controller = createController(active.session, store);
+
+    // 异常收口后提升的 Turn 没有本地 run，activeTurnId 是唯一运行事实。
+    expect(controller.runtime()).toMatchObject({ runActive: true, activeRunActive: true });
+    expect(controller.cancel()).toBe(true);
+    expect(active.session.cancelTurn).toHaveBeenCalledWith("promoted-turn");
   });
 
   it("reports the active conversation on register, switch, new and delete", async () => {

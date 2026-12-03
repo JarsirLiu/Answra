@@ -26,10 +26,13 @@ export interface SessionInboxStore {
   cancel(sessionId: string, inputId: string): Promise<void>;
   /** 取消会话的全部 pending；取消活动 Turn 或清空会话时使用。 */
   cancelAll(sessionId: string): Promise<void>;
-  /** 崩溃恢复：把已结束 Turn 的 steer 降级为 queue，避免丢用户消息。 */
-  demoteSteer(sessionId: string, inputId: string): Promise<void>;
-  /** Turn 收口时把该 Turn 剩余 steer 全部降级为 queue；返回被降级的行。 */
-  demoteTurn(sessionId: string, turnId: string): Promise<readonly PendingInput[]>;
+  /**
+   * 把一条 pending steer 改挂为下一个新 Turn 的输入（idle 边界）。
+   *
+   * 只在 Turn 已经结束、这条 steer 不可能再投递进原 Turn 时使用：崩溃恢复，
+   * 或异常收口（写条目失败、step 抛错）。正常收口由 `trySeal` 闸门保证没有剩余 steer。
+   */
+  promoteAsTurn(sessionId: string, inputId: string): Promise<void>;
   /** 未投递输入数量；按投递语义过滤时只数该语义。 */
   count(sessionId: string, delivery?: SessionInputDelivery): Promise<number>;
   /** 清空会话的收件箱；会话行本身保留。 */

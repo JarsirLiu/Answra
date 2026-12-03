@@ -55,15 +55,26 @@ export interface TurnSubmission {
   runtime: TurnRunContext;
 }
 
-export interface TurnSubmissionResult {
-  /** `steered` 表示输入已进入当前 Turn 的收件箱，没有创建新 Turn。 */
-  status: "started" | "queued" | "steered";
-  turnId: TurnId;
-  /** 当前 Turn 首条 assistant 消息 id；renderer 以此作为 runId 与取消键。 */
-  messageId?: string;
-  /** 0 表示已启动；正整数表示仍在队列中的位置。 */
-  position: number;
-}
+export type TurnSubmissionResult =
+  | {
+      status: "started";
+      turnId: TurnId;
+      /** 当前 Turn 首条 assistant 消息 id；renderer 以此作为 runId 与取消键。 */
+      messageId: string;
+      position: 0;
+    }
+  | {
+      status: "queued";
+      turnId: TurnId;
+      /** 正整数：仍在队列中的位置。assistant 消息尚未分配。 */
+      position: number;
+    }
+  | {
+      /** 输入已进入当前活动 Turn 的收件箱，没有创建新 Turn，也没有新的 assistant 消息。 */
+      status: "steered";
+      turnId: TurnId;
+      position: 0;
+    };
 
 export interface CancelTurnOptions {
   /** 取消活动 Turn 时同时清空 queued Turn；默认保留队列。 */
@@ -211,7 +222,13 @@ export interface StepStart {
   sessionId: SessionId;
   turnId: TurnId;
   stepId: StepId;
+  /** Turn 内从 0 开始的 step 序号；只表达顺序，不因 steer 重置。 */
   index: number;
+  /**
+   * 距上一次输入投递（Turn 开始或 steer 插入）的 step 序号。
+   * 领域层用它执行「工具步额度」，新输入投递后从 0 重新计算。
+   */
+  toolStepIndex: number;
   agentId: string;
   /** Turn 的提交来源；领域用它区分 opening 与 reply，不从消息或运行状态推演。 */
   source: TurnSource;
@@ -271,9 +288,30 @@ export interface StepRunner {
   run(step: StepStart, context: StepRunContext, signal: AbortSignal): Promise<StepRunnerResult>;
 }
 
+/**
+ * TurnExecutor 在 step 循环里唯一能触碰收件箱的入口。
+ *
+ * 实现必须与 Scheduler 的接纳/取消共用同一个串行点，否则「读取 steer」与
+ * 「写入 user 条目」之间会插进取消，取消后仍往 transcript 写消息。
+ */
+export interface TurnSteerPort {
+  /** 取走并投递当前 Turn 的 steer（写 transcript 后删行）；没有待投递输入时返回 false。 */
+  consumeSteers(turnId: TurnId): Promise<boolean>;
+  /**
+   * 收口前封闭 Turn：没有未投递 steer 时返回 true 并拒绝后续插入；
+   * 返回 false 表示仍有 steer，执行器必须继续 step 而不是返回终态。
+   */
+  trySeal(turnId: TurnId): Promise<boolean>;
+}
+
 /** 一轮问答的执行端口；终态由 Scheduler 写入，执行器只返回结果。 */
 export interface TurnExecutor {
-  run(turn: TurnStart, runtime: TurnRunContext, signal: AbortSignal): Promise<TurnFinish>;
+  run(
+    turn: TurnStart,
+    runtime: TurnRunContext,
+    signal: AbortSignal,
+    steer?: TurnSteerPort,
+  ): Promise<TurnFinish>;
 }
 
 export interface SessionCompactionRequest {

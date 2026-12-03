@@ -16,12 +16,12 @@ import { validateModelRequest } from "../core/model/requestContent";
 import type { SessionId, StepRunner, StepStart, TurnId } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import { SessionItemRecorder } from "../core/session/itemRecorder";
+import { MemoryInboxStore } from "../core/session/memoryInboxStore";
 import { SessionFrameBus } from "../core/session/sessionFrameBus";
 import { SessionRuntime } from "../core/session/sessionRuntime";
 import { SessionStepExecutor } from "../core/session/stepExecutor";
 import { SessionTurnExecutor } from "../core/session/turnExecutor";
 import type { SessionItemStore } from "../core/transcript/itemStore";
-import { MemoryInboxStore } from "../core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { createUserMessage } from "../core/transcript/message";
 import type { ConversationStore } from "../core/transcript/store";
@@ -80,7 +80,6 @@ export class AnswerApplication {
     const turnExecutor = new SessionTurnExecutor({
       recorder,
       stepExecutor,
-      inbox,
       createMessageId: () => randomUUID(),
     });
     this.sessionRuntime = new SessionRuntime({

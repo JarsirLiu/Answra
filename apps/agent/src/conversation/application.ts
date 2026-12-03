@@ -36,6 +36,7 @@ import type {
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import type { SessionInboxStore } from "../core/session/inboxStore";
 import { SessionItemRecorder } from "../core/session/itemRecorder";
+import { MemoryInboxStore } from "../core/session/memoryInboxStore";
 import { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
 import { sessionErrorText } from "../core/session/sessionErrorText";
 import { SessionFrameBus } from "../core/session/sessionFrameBus";
@@ -49,7 +50,6 @@ import {
   type TeamPresetCatalog,
 } from "../core/team/preset";
 import type { SessionItemStore } from "../core/transcript/itemStore";
-import { MemoryInboxStore } from "../core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { createUserMessage } from "../core/transcript/message";
 import type {
@@ -195,7 +195,6 @@ export class ConversationApplication {
     const turnExecutor = new SessionTurnExecutor({
       recorder,
       stepExecutor,
-      inbox,
       createMessageId: () => randomUUID(),
     });
     this.sessionRuntime = new SessionRuntime({
@@ -341,7 +340,6 @@ export class ConversationApplication {
   }): Promise<{
     session: SessionId;
     turnId: TurnId;
-    messageId?: string;
     seed: ConversationSessionSeed;
     requested?: ConversationBot;
   }> {
@@ -382,7 +380,6 @@ export class ConversationApplication {
     return {
       session,
       turnId: submission.turnId,
-      ...(submission.messageId === undefined ? {} : { messageId: submission.messageId }),
       seed: teamSeed,
       ...(requested ? { requested } : {}),
     };

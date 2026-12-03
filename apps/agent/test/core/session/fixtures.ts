@@ -9,8 +9,8 @@ import {
   type TurnRunContext,
   turnId,
 } from "../../../src/core/session/contracts";
+import { MemoryInboxStore } from "../../../src/core/session/memoryInboxStore";
 import type { SessionItemStore } from "../../../src/core/transcript/itemStore";
-import { MemoryInboxStore } from "../../../src/core/transcript/memoryInboxStore";
 import { MemorySessionItemStore } from "../../../src/core/transcript/memoryItemStore";
 import { MemoryConversationStore } from "../../../src/core/transcript/memoryStore";
 

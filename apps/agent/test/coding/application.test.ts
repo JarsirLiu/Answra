@@ -273,6 +273,45 @@ describe("CLI coding host", () => {
     ).toEqual(["first", "second requirement"]);
   });
 
+  it("keeps the turn open when a steer arrives during the final step", async () => {
+    let release!: () => void;
+    responseGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    respond = (call) => streamBody(call === 1 ? "first answer" : "second answer");
+    await host.runtime.createConversation("coding-turn-steer-final");
+
+    const first = await host.runtime.enqueue(
+      "coding-turn-steer-final",
+      { text: "first", images: [] },
+      ACCESS_TOKEN,
+    );
+    if (first.status !== "started") throw new Error("first message did not start");
+    await expect.poll(() => requests.length, { timeout: 5_000, interval: 10 }).toBe(1);
+
+    // 模型已经流式生成最终回答时插入：这条消息必须留在当前 Turn，而不是变成新 Turn。
+    const second = await host.runtime.enqueue(
+      "coding-turn-steer-final",
+      { text: "stay in this turn", images: [] },
+      ACCESS_TOKEN,
+    );
+    expect(second).toEqual({ status: "steered", turnId: first.turnId, position: 0 });
+
+    release();
+    await host.runtime.waitForTurn("coding-turn-steer-final", first.turnId);
+
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain("stay in this turn");
+    const final = await host.runtime.getSnapshot("coding-turn-steer-final");
+    expect(final.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(final.activeTurnId).toBeUndefined();
+  });
+
   it("drops an undelivered steer when the active coding run is cancelled", async () => {
     holdResponse = true;
     await host.runtime.createConversation("coding-cancel");

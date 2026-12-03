@@ -13,23 +13,17 @@ import type {
   TurnRecorder,
   TurnRunContext,
   TurnStart,
+  TurnSteerPort,
 } from "./contracts";
 import { stepId } from "./contracts";
-import { pendingInputMessage } from "./inbox";
-import type { SessionInboxStore } from "./inboxStore";
 import { sessionErrorText } from "./sessionErrorText";
-
-const DEFAULT_MAX_TURN_STEPS = 32;
 
 export interface SessionTurnExecutorOptions {
   recorder: TurnRecorder;
   stepExecutor: StepExecutor;
-  /** 输入收件箱；配置后每个 step 前投递当前 Turn 的 steer。 */
-  inbox?: SessionInboxStore;
   /** assistant 消息 id 由 transcript 宿主提供；TurnExecutor 不拥有消息身份。 */
   createMessageId: () => string;
   createStepId?: () => StepId;
-  maxSteps?: number;
   now?: () => Date;
 }
 
@@ -42,38 +36,36 @@ interface TurnStats {
 export class SessionTurnExecutor implements TurnExecutor {
   private readonly recorder: TurnRecorder;
   private readonly stepExecutor: StepExecutor;
-  private readonly inbox?: SessionInboxStore;
   private readonly createStepId: () => StepId;
   private readonly createMessageId: () => string;
-  private readonly maxSteps: number;
   private readonly now: () => Date;
 
   constructor({
     recorder,
     stepExecutor,
-    inbox,
     createMessageId,
     createStepId = () => stepId(randomUUID()),
-    maxSteps = DEFAULT_MAX_TURN_STEPS,
     now = () => new Date(),
   }: SessionTurnExecutorOptions) {
-    if (!Number.isInteger(maxSteps) || maxSteps < 1)
-      throw new Error("Turn 最大 step 数必须为正整数");
     this.recorder = recorder;
     this.stepExecutor = stepExecutor;
-    this.inbox = inbox;
     this.createStepId = createStepId;
     this.createMessageId = createMessageId;
-    this.maxSteps = maxSteps;
     this.now = now;
   }
 
-  async run(turn: TurnStart, runtime: TurnRunContext, signal: AbortSignal): Promise<TurnFinish> {
+  async run(
+    turn: TurnStart,
+    runtime: TurnRunContext,
+    signal: AbortSignal,
+    steer?: TurnSteerPort,
+  ): Promise<TurnFinish> {
     const startedAt = this.now().getTime();
     let agentId = turn.agentId;
     let messageId = turn.messageId;
     let handoff: StepHandoff | undefined;
     let index = 0;
+    let toolStepIndex = 0;
     let executed = 0;
     const stats: TurnStats = {};
 
@@ -91,18 +83,24 @@ export class SessionTurnExecutor implements TurnExecutor {
         errorText,
       );
 
+    /**
+     * 收口前唯一闸门：Scheduler 在同一串行点确认收件箱没有待投递 steer 并把 Turn 封闭。
+     * 返回 undefined 表示仍有 steer，必须继续 step，而不是把输入改写成新 Turn 或留给恢复。
+     */
+    const settle = async (candidate: TurnFinish): Promise<TurnFinish | undefined> => {
+      if (steer === undefined) return candidate;
+      return (await steer.trySeal(turn.turnId)) ? candidate : undefined;
+    };
+
     while (true) {
       if (signal.aborted) return done("aborted", "cancelled");
-      if (index >= this.maxSteps) {
-        return done(
-          "failed",
-          "unknown",
-          `Turn 超过最大 step 数 ${this.maxSteps}，已停止以避免无限循环`,
-        );
-      }
 
       // 只有活动 Turn 的 steer 会在这里被取走；投递后写入 transcript，下一步请求自动可见。
-      const steered = await this.consumeSteers(turn);
+      const steered = (await steer?.consumeSteers(turn.turnId)) ?? false;
+      if (steered) {
+        // 新输入投递重置该 Bot 的工具步额度：用户插入的指令必须能继续调用工具执行。
+        toolStepIndex = 0;
+      }
       if (steered && index > 0) {
         // 旧 assistant 消息已在 steer 之前产生内容；为后续 step 开新消息，
         // 避免整条 assistant 消息跨到用户插入之后，破坏模型上下文顺序。
@@ -122,6 +120,7 @@ export class SessionTurnExecutor implements TurnExecutor {
           turnId: turn.turnId,
           stepId: this.createStepId(),
           index,
+          toolStepIndex,
           agentId,
           source: turn.source,
           messageId,
@@ -132,12 +131,25 @@ export class SessionTurnExecutor implements TurnExecutor {
         signal,
       );
       executed += 1;
+      toolStepIndex += 1;
       if (result.usage !== undefined) stats.usage = result.usage;
       if (result.finishReason !== undefined) stats.finishReason = result.finishReason;
 
       if (result.outcome === "aborted" || signal.aborted) return done("aborted", "cancelled");
-      if (result.outcome === "failed") return failedFinish(result, done);
-      if (result.finishReason === "error") return done("failed", "model-error", result.errorText);
+
+      // 一个 step 的终态先经 settle：若这一步期间到了 steer，Turn 继续而不是收口。
+      const terminal =
+        result.outcome === "failed"
+          ? failedFinish(result, done)
+          : result.finishReason === "error"
+            ? done("failed", "model-error", result.errorText)
+            : undefined;
+      if (terminal !== undefined) {
+        const settled = await settle(terminal);
+        if (settled !== undefined) return settled;
+        index += 1;
+        continue;
+      }
 
       if (result.continuation === "context-recovered") {
         index += 1;
@@ -148,7 +160,12 @@ export class SessionTurnExecutor implements TurnExecutor {
         const fromAgentId = agentId;
         const nextHandoff = normalizeHandoff(result.handoff);
         const handoffError = validateHandoff(fromAgentId, nextHandoff);
-        if (handoffError !== undefined) return done("failed", "handoff-failed", handoffError);
+        if (handoffError !== undefined) {
+          const settled = await settle(done("failed", "handoff-failed", handoffError));
+          if (settled !== undefined) return settled;
+          index += 1;
+          continue;
+        }
         const sourceMessageId = messageId;
         const nextMessageId = this.createMessageId();
         await this.recorder.recordHandoff(turn.sessionId, {
@@ -175,22 +192,10 @@ export class SessionTurnExecutor implements TurnExecutor {
         continue;
       }
 
-      return done("completed", "completed");
+      const settled = await settle(done("completed", "completed"));
+      if (settled !== undefined) return settled;
+      index += 1;
     }
-  }
-
-  private async consumeSteers(turn: TurnStart): Promise<boolean> {
-    if (this.inbox === undefined) return false;
-    const pending = await this.inbox.listSteers(turn.sessionId, turn.turnId);
-    for (const input of pending) {
-      await this.recorder.recordSteer(turn.sessionId, pendingInputMessage(input), turn.turnId);
-    }
-    // 条目已经落库才确认删除；中途失败时 pending 仍在，恢复会重新投递。
-    await this.inbox.complete(
-      turn.sessionId,
-      pending.map((input) => input.inputId),
-    );
-    return pending.length > 0;
   }
 }
 

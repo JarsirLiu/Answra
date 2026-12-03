@@ -7,9 +7,12 @@ import type {
   StoredHandoff,
   TurnRecorder,
   TurnStart,
+  TurnSteerPort,
 } from "../../../src/core/session/contracts";
+import { MemoryInboxStore } from "../../../src/core/session/memoryInboxStore";
 import { SessionTurnExecutor } from "../../../src/core/session/turnExecutor";
-import { MemoryInboxStore } from "../../../src/core/transcript/memoryInboxStore";
+import { TurnInbox } from "../../../src/core/session/turnInbox";
+import { MemorySessionItemStore } from "../../../src/core/transcript/memoryItemStore";
 import { TEST_SESSION_ID, TEST_TURN_ID, TEST_TURN_RUNTIME, userMessage } from "./fixtures";
 
 class ScriptedStepExecutor implements StepExecutor {
@@ -200,7 +203,7 @@ describe("SessionTurnExecutor", () => {
     expect(stepExecutor.calls).toHaveLength(1);
   });
 
-  it("stops after the configured maximum number of steps", async () => {
+  it("advances toolStepIndex with every step when no steer interrupts", async () => {
     const stepExecutor = new ScriptedStepExecutor(
       {
         stepId: "step-1" as StepResult["stepId"],
@@ -210,20 +213,72 @@ describe("SessionTurnExecutor", () => {
       {
         stepId: "step-2" as StepResult["stepId"],
         outcome: "completed",
-        finishReason: "tool-calls",
+        finishReason: "stop",
       },
     );
     const executor = new SessionTurnExecutor({
       recorder: new RecordingTurnRecorder(),
       stepExecutor,
       createMessageId: () => "m",
-      maxSteps: 2,
     });
 
-    const finish = await executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal);
+    await executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal);
 
-    expect(finish).toMatchObject({ outcome: "failed", reason: "unknown" });
-    expect(finish.errorText).toContain("最大 step 数");
+    expect(stepExecutor.calls.map((step) => [step.index, step.toolStepIndex])).toEqual([
+      [0, 0],
+      [1, 1],
+    ]);
+  });
+
+  it("resets toolStepIndex after a steer is delivered", async () => {
+    const inbox = new MemoryInboxStore();
+    await inbox.create(TEST_SESSION_ID);
+    const recorder = new RecordingTurnRecorder();
+    const calls: StepStart[] = [];
+    const stepExecutor: StepExecutor = {
+      async run(step) {
+        calls.push(step);
+        if (calls.length === 1) {
+          await admitSteer(inbox, "steer-1", "重置工具步额度");
+          return {
+            stepId: "step-1" as StepResult["stepId"],
+            outcome: "completed",
+            finishReason: "tool-calls",
+          };
+        }
+        return calls.length === 2
+          ? {
+              stepId: "step-2" as StepResult["stepId"],
+              outcome: "completed",
+              finishReason: "tool-calls",
+            }
+          : {
+              stepId: "step-3" as StepResult["stepId"],
+              outcome: "completed",
+              finishReason: "stop",
+            };
+      },
+    };
+    const executor = new SessionTurnExecutor({
+      recorder,
+      stepExecutor,
+      createMessageId: () => "m",
+    });
+
+    const finish = await executor.run(
+      turnStart(),
+      TEST_TURN_RUNTIME,
+      new AbortController().signal,
+      createSteerPort(inbox, recorder),
+    );
+
+    expect(finish.outcome).toBe("completed");
+    // 第二步前投递了 steer：toolStepIndex 归零并重新累计，Turn 级 index 继续递增。
+    expect(calls.map((step) => [step.index, step.toolStepIndex])).toEqual([
+      [0, 0],
+      [1, 0],
+      [2, 1],
+    ]);
   });
 
   it("reports a failed step as a failed turn", async () => {
@@ -298,11 +353,15 @@ describe("SessionTurnExecutor", () => {
     const executor = new SessionTurnExecutor({
       recorder,
       stepExecutor,
-      inbox,
       createMessageId: () => "m",
     });
 
-    await executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal);
+    await executor.run(
+      turnStart(),
+      TEST_TURN_RUNTIME,
+      new AbortController().signal,
+      createSteerPort(inbox, recorder),
+    );
 
     expect(recorder.steers).toEqual([{ turnId: TEST_TURN_ID, messageId: "steer-1" }]);
     await expect(inbox.list(TEST_SESSION_ID)).resolves.toEqual([]);
@@ -336,11 +395,15 @@ describe("SessionTurnExecutor", () => {
     const executor = new SessionTurnExecutor({
       recorder,
       stepExecutor,
-      inbox,
       createMessageId: () => "m",
     });
 
-    const finish = await executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal);
+    const finish = await executor.run(
+      turnStart(),
+      TEST_TURN_RUNTIME,
+      new AbortController().signal,
+      createSteerPort(inbox, recorder),
+    );
 
     expect(finish.outcome).toBe("completed");
     expect(recorder.steers).toEqual([{ turnId: TEST_TURN_ID, messageId: "steer-1" }]);
@@ -362,15 +425,20 @@ describe("SessionTurnExecutor", () => {
       }
     }
     const stepExecutor = new ScriptedStepExecutor();
+    const recorder = new FailingRecorder();
     const executor = new SessionTurnExecutor({
-      recorder: new FailingRecorder(),
+      recorder,
       stepExecutor,
-      inbox,
       createMessageId: () => "m",
     });
 
     await expect(
-      executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal),
+      executor.run(
+        turnStart(),
+        TEST_TURN_RUNTIME,
+        new AbortController().signal,
+        createSteerPort(inbox, recorder),
+      ),
     ).rejects.toThrow("写入 transcript 失败");
 
     expect(stepExecutor.calls).toEqual([]);
@@ -378,7 +446,65 @@ describe("SessionTurnExecutor", () => {
       { inputId: "steer-1", delivery: "steer", turnId: TEST_TURN_ID },
     ]);
   });
+
+  it("continues the turn when a steer arrives during the final step", async () => {
+    const inbox = new MemoryInboxStore();
+    await inbox.create(TEST_SESSION_ID);
+    const recorder = new RecordingTurnRecorder();
+    const calls: StepStart[] = [];
+    const stepExecutor: StepExecutor = {
+      async run(step) {
+        calls.push(step);
+        if (calls.length === 1) {
+          await admitSteer(inbox, "steer-1", "回答完才发现");
+          return {
+            stepId: "step-1" as StepResult["stepId"],
+            outcome: "completed",
+            finishReason: "stop",
+          };
+        }
+        return {
+          stepId: "step-2" as StepResult["stepId"],
+          outcome: "completed",
+          finishReason: "stop",
+        };
+      },
+    };
+    const executor = new SessionTurnExecutor({
+      recorder,
+      stepExecutor,
+      createMessageId: () => "m",
+    });
+
+    const finish = await executor.run(
+      turnStart(),
+      TEST_TURN_RUNTIME,
+      new AbortController().signal,
+      createSteerPort(inbox, recorder),
+    );
+
+    // 模型已经给了收尾信号，但那一 step 期间到达的 steer 必须在同一 Turn 内消费。
+    expect(finish).toMatchObject({ outcome: "completed", steps: 2 });
+    expect(recorder.steers).toEqual([{ turnId: TEST_TURN_ID, messageId: "steer-1" }]);
+    expect(recorder.rotations).toHaveLength(1);
+    expect(calls.map((call) => call.messageId)).toEqual(["assistant-1", "m"]);
+    await expect(inbox.list(TEST_SESSION_ID)).resolves.toEqual([]);
+  });
 });
+
+/** 用真实 TurnInbox 包装内存收件箱；Scheduler 之外的测试没有并发接纳，无需封闭状态。 */
+function createSteerPort(inbox: MemoryInboxStore, recorder: TurnRecorder): TurnSteerPort {
+  const turnInbox = new TurnInbox({
+    sessionId: TEST_SESSION_ID,
+    items: new MemorySessionItemStore(),
+    store: inbox,
+    recorder,
+  });
+  return {
+    consumeSteers: (target) => turnInbox.consumeSteers(target),
+    trySeal: async (target) => !(await turnInbox.hasSteers(target)),
+  };
+}
 
 async function admitSteer(inbox: MemoryInboxStore, inputId: string, text: string): Promise<void> {
   await inbox.admit({

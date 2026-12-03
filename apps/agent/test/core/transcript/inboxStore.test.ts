@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { PendingInputDraft } from "@answra/shared/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionInboxStore } from "../../../src/core/session/inboxStore";
-import { MemoryInboxStore } from "../../../src/core/transcript/memoryInboxStore";
+import { MemoryInboxStore } from "../../../src/core/session/memoryInboxStore";
 import { SESSION_SCHEMA_SQL } from "../../../src/core/transcript/persistence/sqlite/schema";
 import { SqliteInboxStore } from "../../../src/core/transcript/persistence/sqlite/sqliteInboxStore";
 
@@ -97,36 +97,22 @@ describe.each(harnesses)("$name session inbox store", ({ open }) => {
     expect((await store.list(SESSION)).map((item) => item.inputId)).toEqual(["s-2"]);
   });
 
-  it("demotes a steer to a queued input on recovery", async () => {
-    const store = await open();
-    await store.admit(steer("s-1", TURN, "一"));
-
-    await store.demoteSteer(SESSION, "s-1");
-
-    const remaining = await store.list(SESSION);
-    expect(remaining).toHaveLength(1);
-    expect(remaining[0]).toMatchObject({ inputId: "s-1", delivery: "queue" });
-    expect(remaining[0]?.turnId).toBeUndefined();
-  });
-
-  it("demotes every steer of a turn when it closes", async () => {
+  it("promotes a steer left by an ended turn to a new queued input", async () => {
     const store = await open();
     await store.admit(steer("s-1", TURN, "一"));
     await store.admit(queue("q-1", "二"));
-    await store.admit(steer("s-2", TURN, "三"));
-    await store.admit(steer("s-3", "turn-2", "四"));
+    await store.admit(steer("s-2", "turn-2", "三"));
 
-    const demoted = await store.demoteTurn(SESSION, TURN);
+    await store.promoteAsTurn(SESSION, "s-1");
 
-    expect(demoted.map((item) => item.inputId)).toEqual(["s-1", "s-2"]);
     const remaining = await store.list(SESSION);
     expect(remaining.map((item) => [item.inputId, item.delivery])).toEqual([
       ["s-1", "queue"],
       ["q-1", "queue"],
-      ["s-2", "queue"],
-      ["s-3", "steer"],
+      ["s-2", "steer"],
     ]);
-    expect(await store.count(SESSION, "queue")).toBe(3);
+    expect(remaining[0]?.turnId).toBeUndefined();
+    expect(await store.count(SESSION, "queue")).toBe(2);
     expect(await store.count(SESSION, "steer")).toBe(1);
   });
 
