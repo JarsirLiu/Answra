@@ -7,6 +7,7 @@ import {
   findChatProviderPreset,
   inferChatProviderId,
 } from "@answra/shared";
+import type { McpPanelPort } from "../mcp/contracts";
 import type { ModelCatalog } from "../model/catalog";
 import type { ModelSettings, ProviderKeyStore, SavedModelList } from "../model/ports";
 import type { TuiViewStore } from "./app/viewStore";
@@ -28,6 +29,8 @@ export interface TuiPanelHandlerOptions {
   /** 按厂商读写 Key；远程目标不提供。缺省表示当前目标不支持本机改 Key。 */
   readonly providerKeys?: () => ProviderKeyStore | undefined;
   readonly modelCatalog: ModelCatalog;
+  /** MCP 面板端口；缺省表示当前环境未启用 MCP。 */
+  readonly mcp?: McpPanelPort;
   readonly ensureSession: (model: ConversationModelConfig, accessToken?: string) => Promise<void>;
 }
 
@@ -39,6 +42,7 @@ export function createTuiPanelHandlers({
   modelCredentials,
   providerKeys = () => undefined,
   modelCatalog,
+  mcp,
   ensureSession,
 }: TuiPanelHandlerOptions): TuiPanelHandlers {
   /** 把已生效的模型接到活动会话，并同步状态行；切换与编辑共用。 */
@@ -283,6 +287,18 @@ export function createTuiPanelHandlers({
       } catch (error) {
         return { skills: [], error: messageOf(error) };
       }
+    },
+    loadMcp: async () => {
+      if (mcp === undefined) throw new Error("当前环境未启用 MCP");
+      return mcp.snapshot();
+    },
+    reconnectMcp: async (target) => {
+      if (mcp === undefined) throw new Error("当前环境未启用 MCP");
+      return mcp.reconnect(target);
+    },
+    setMcpEnabled: async (serverId, enabled) => {
+      if (mcp === undefined) throw new Error("当前环境未启用 MCP");
+      return mcp.setEnabled(serverId, enabled);
     },
     close: (reason) => {
       const panel = store.getSnapshot().panel;

@@ -3,6 +3,7 @@ import { accessDenial } from "./access";
 import { availabilityDenial, capabilityDenial } from "./availability";
 import type { TuiCommandKind } from "./catalog";
 import { handleLogin, handleLogout, handleStatus } from "./handlers/account";
+import { handleMcp } from "./handlers/mcp";
 import { handleExit, handleHelp } from "./handlers/meta";
 import { handleModel, handleProvider } from "./handlers/model";
 import { handleConnect, handleDisconnect, handleRemote } from "./handlers/remote";
@@ -71,6 +72,8 @@ function runHandler(
       return handleSessions(args, deps);
     case "skills":
       return handleSkills(args, deps);
+    case "mcp":
+      return handleMcp(args, deps);
     case "resume":
       return handleResume(args, deps);
     case "delete":

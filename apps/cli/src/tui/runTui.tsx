@@ -5,6 +5,7 @@ import { render } from "ink";
 import { createImageAttachmentReader } from "../adapters/imageAttachmentReader";
 import type { ImageAttachment } from "../image/attachment";
 import type { ImageAttachmentReader } from "../image/ports";
+import type { McpPanelPort } from "../mcp/contracts";
 import type { ModelCatalog } from "../model/catalog";
 import type { ModelSettings, ProviderKeyStore } from "../model/ports";
 import type { RemoteAuthPort } from "../remote/auth/remoteAuthService";
@@ -63,6 +64,8 @@ export interface TuiRunOptions {
   readFrames?: (conversationId: string, afterSeq: number) => Promise<SessionFrame[]>;
   /** 已连线远程目标；缺省表示当前环境不支持 `/connect`。 */
   connectRemote?: TuiRemoteTargetFactory;
+  /** MCP 面板动作；缺省表示当前环境未启用 MCP。 */
+  mcp?: McpPanelPort;
 }
 
 export type TuiRunner = (options: TuiRunOptions) => Promise<number>;
@@ -91,6 +94,7 @@ export async function runInkTui({
   revokeRemoteHostKey,
   readFrames,
   connectRemote: connectRemoteTarget,
+  mcp,
 }: TuiRunOptions): Promise<number> {
   const imageReader = injectedImageReader ?? createImageAttachmentReader();
   let setupStep: TuiSetupStep | undefined = initialSession === undefined ? "base-url" : undefined;
@@ -383,6 +387,7 @@ export async function runInkTui({
     connectRemote,
     disconnectRemote,
     activeRemoteTarget: () => remoteTarget?.info,
+    ...(mcp === undefined ? {} : { mcp }),
   };
 
   const panelHandlers = createTuiPanelHandlers({
@@ -393,6 +398,7 @@ export async function runInkTui({
     modelCredentials: activeModelCredentials,
     providerKeys: () => targetController.target.providerKeys,
     modelCatalog: activeModelCatalog,
+    ...(mcp === undefined ? {} : { mcp }),
     ensureSession,
   });
 

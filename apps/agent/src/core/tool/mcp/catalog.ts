@@ -30,6 +30,8 @@ export interface McpServerSummary {
   /** 连接结果；失败也保留，调用方据此展示原因而不是只看日志。 */
   readonly status: McpServerStatus;
   readonly toolCount: number;
+  /** 实际注册给模型的工具名（已按 allowedTools 过滤）；面板的 View tools 直接展示。 */
+  readonly toolNames: readonly string[];
   readonly error?: string;
 }
 
@@ -200,6 +202,7 @@ function buildProjection(
         ...(server.label === undefined ? {} : { label: server.label }),
         status: "failed",
         toolCount: 0,
+        toolNames: [],
         error: slot.failure,
       });
       continue;
@@ -218,6 +221,7 @@ function buildProjection(
     }
 
     let toolCount = 0;
+    const toolNames: string[] = [];
     let invalidSchemas = 0;
     let duplicates = 0;
     for (const tool of tools.tools) {
@@ -237,6 +241,7 @@ function buildProjection(
       const modelName = uniqueModelToolName(baseName, usedNames);
       usedNames.add(modelName);
       entries.push(createMcpToolEntry({ server, tool, client: slot.client, modelName }));
+      toolNames.push(tool.name);
       toolCount += 1;
     }
     if (invalidSchemas > 0) {
@@ -255,6 +260,7 @@ function buildProjection(
       ...(server.label === undefined ? {} : { label: server.label }),
       status: "connected",
       toolCount,
+      toolNames,
     });
   }
 

@@ -9,7 +9,7 @@ import {
 } from "@answra/shared";
 import type { CliOptions } from "../config/cliOptions";
 import { resolveWorkspaceRoot } from "../config/workspace";
-import type { McpRefreshResult } from "../mcp/contracts";
+import type { McpPanelPort, McpRefreshResult } from "../mcp/contracts";
 import { resolveModelAccessToken } from "../model/accessToken";
 import { MissingModelConfigError } from "../model/errors";
 import type { ModelOverrides } from "../model/ports";
@@ -176,6 +176,31 @@ async function runInteractive(
     return host;
   };
 
+  /** 面板动作后的工具集同步：本机与远程 host 都要换，否则远程目标仍用旧工具。 */
+  const applyMcpEntries = (entries: readonly AnyToolEntry[]): void => {
+    mcpEntries = entries;
+    host?.setMcpTools?.(entries);
+    activeRemoteHost?.setMcpTools?.(entries);
+  };
+
+  const mcpRuntime = deps.mcp;
+  const mcpPort: McpPanelPort | undefined =
+    mcpRuntime === undefined
+      ? undefined
+      : {
+          snapshot: () => mcpRuntime.snapshot(workspaceRoot),
+          reconnect: async (target) => {
+            const result = await mcpRuntime.reconnect(workspaceRoot, target);
+            applyMcpEntries(result.entries);
+            return result.snapshot;
+          },
+          setEnabled: async (serverId, enabled) => {
+            const result = await mcpRuntime.setEnabled(workspaceRoot, serverId, enabled);
+            applyMcpEntries(result.entries);
+            return result.snapshot;
+          },
+        };
+
   /** 发送前重载 MCP；宿主未创建时只更新待创建条目。 */
   const sessionHost = (): CodingSessionHost => {
     const target = ensureHost();
@@ -285,6 +310,7 @@ async function runInteractive(
       modelCredentials: deps.modelCredentials,
       ...(deps.providerKeys === undefined ? {} : { providerKeys: deps.providerKeys }),
       modelCatalog: deps.modelCatalog,
+      ...(mcpPort === undefined ? {} : { mcp: mcpPort }),
       botName: "coding.engineer",
       workspaceRoot,
       altScreen,

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { McpCatalogClient } from "@answra/agent/composition";
@@ -308,5 +308,117 @@ describe("createCliMcpRuntime", () => {
     expect(statuses.some((line) => line.includes("broken") && line.includes("spawn failed"))).toBe(
       true,
     );
+  });
+
+  it("builds a panel snapshot with source, tools, endpoints and project disabled state", async () => {
+    const globalPath = path.join(dir, "mcp.json");
+    await writeJson(globalPath, { version: 1, servers: { files: FILE_SERVER } });
+    const root = path.join(dir, "repo");
+    await writeJson(path.join(root, ".answra", "mcp.json"), {
+      version: 1,
+      servers: {
+        web: { enabled: true, transport: "http", url: "https://mcp.example.test/mcp?token=secret" },
+      },
+      disabled: ["files"],
+    });
+    const manager = runtime({ globalPath });
+    await manager.load(root);
+
+    const snapshot = await manager.snapshot(root);
+
+    expect(snapshot.diagnostics).toEqual([]);
+    expect(snapshot.servers).toEqual([
+      {
+        id: "files",
+        source: "global",
+        enabled: true,
+        toggleable: true,
+        status: "disabled",
+        reason: "已在本项目禁用（/mcp 可开启）",
+        toolCount: 0,
+        toolNames: [],
+        endpoint: { kind: "stdio", command: "node", args: [] },
+        configPath: globalPath,
+      },
+      {
+        id: "web",
+        source: "project",
+        enabled: true,
+        toggleable: true,
+        status: "connected",
+        toolCount: 1,
+        toolNames: ["read"],
+        endpoint: { kind: "http", origin: "https://mcp.example.test" },
+        configPath: path.join(root, ".answra", "mcp.json"),
+      },
+    ]);
+    await manager.dispose();
+  });
+
+  it("toggles only the project disabled list and reconnects on enable", async () => {
+    const globalPath = path.join(dir, "mcp.json");
+    await writeJson(globalPath, { version: 1, servers: { files: FILE_SERVER } });
+    const root = path.join(dir, "repo");
+    const connected: McpServerDefinition[] = [];
+    const clients: ReturnType<typeof fakeClient>[] = [];
+    const manager = runtime({ globalPath, connected, clients });
+    await manager.load(root);
+
+    const disabled = await manager.setEnabled(root, "files", false);
+    expect(disabled.entries).toEqual([]);
+    expect(disabled.snapshot.servers[0]).toMatchObject({ status: "disabled", toggleable: true });
+    expect(clients[0]?.closed()).toBe(true);
+    const project = JSON.parse(await readFile(path.join(root, ".answra", "mcp.json"), "utf8"));
+    expect(project).toEqual({ version: 1, servers: {}, disabled: ["files"] });
+
+    const enabled = await manager.setEnabled(root, "files", true);
+    expect(enabled.entries.map((entry) => entry.id)).toEqual(["mcp:files:read"]);
+    expect(enabled.snapshot.servers[0]).toMatchObject({ status: "connected" });
+    await manager.dispose();
+  });
+
+  it("refuses to enable a server disabled by its own config", async () => {
+    const root = path.join(dir, "repo");
+    await writeJson(path.join(root, ".answra", "mcp.json"), {
+      version: 1,
+      servers: { files: { ...FILE_SERVER, enabled: false } },
+    });
+    const manager = runtime({});
+    await manager.load(root);
+
+    const snapshot = await manager.snapshot(root);
+    expect(snapshot.servers[0]).toMatchObject({
+      status: "disabled",
+      toggleable: false,
+      reason: "配置中已禁用（enabled=false）",
+    });
+    await expect(manager.setEnabled(root, "files", true)).rejects.toThrow(/配置中禁用/);
+    await manager.dispose();
+  });
+
+  it("reconnects a failed server and refreshes the tool entries", async () => {
+    const globalPath = path.join(dir, "mcp.json");
+    await writeJson(globalPath, { version: 1, servers: { files: FILE_SERVER } });
+    let attempts = 0;
+    const manager = createCliMcpRuntime({
+      environment: { MCP_TOKEN: "secret-value" },
+      globalConfigPath: globalPath,
+      projectConfigPath: async (root) => path.join(root, ".answra", "mcp.json"),
+      connect: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("spawn failed");
+        return fakeClient();
+      },
+    });
+    const root = path.join(dir, "repo");
+    await manager.load(root);
+    expect((await manager.snapshot(root)).servers[0]).toMatchObject({ status: "failed" });
+
+    const result = await manager.reconnect(root, "files");
+
+    expect(result.entries.map((entry) => entry.id)).toEqual(["mcp:files:read"]);
+    expect(result.snapshot.servers[0]).toMatchObject({ status: "connected", toolCount: 1 });
+    expect(result.diagnostics).toEqual([]);
+    await manager.dispose();
   });
 });

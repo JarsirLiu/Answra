@@ -6,6 +6,7 @@ import type {
   ManualCompactionResult,
 } from "@answra/shared";
 import type { RemoteCapability } from "@answra/shared/schema";
+import type { McpPanelPort } from "../../mcp/contracts";
 import type { ModelSettings } from "../../model/ports";
 import type { RemoteAuthPort } from "../../remote/auth/remoteAuthService";
 import type { CodingSession } from "../../session/codingSession";
@@ -104,6 +105,12 @@ export interface TuiSkillDeps extends TuiCommandBase {
   readonly openPanel: (panel: TuiPanel) => void;
 }
 
+/** MCP 族：/mcp 的查看与启停。 */
+export interface TuiMcpDeps extends TuiCommandBase {
+  readonly mcp?: McpPanelPort;
+  readonly openPanel: (panel: TuiPanel) => void;
+}
+
 /** 组合根注入的完整端口；dispatch 用它做判定与分派，handler 只接收对应窄端口。 */
 export interface TuiCommandDeps
   extends TuiSessionDeps,
@@ -112,7 +119,8 @@ export interface TuiCommandDeps
     TuiHostDeps,
     TuiRemoteDeps,
     TuiMetaDeps,
-    TuiSkillDeps {
+    TuiSkillDeps,
+    TuiMcpDeps {
   /** 运行/压缩状态快照；access 策略的唯一运行时输入。 */
   readonly runtime: () => TuiRuntime;
   /** 活动目标类型；availability 策略的唯一目标输入。 */

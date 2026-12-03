@@ -10,6 +10,7 @@ export type TuiCommandKind =
   | "new"
   | "sessions"
   | "skills"
+  | "mcp"
   | "resume"
   | "delete"
   | "compact"
@@ -83,6 +84,20 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     access: ALWAYS_AVAILABLE,
     availability: "any",
     requires: "skills",
+  },
+  {
+    kind: "mcp",
+    name: "mcp",
+    summary: "查看并管理 MCP server 连接",
+    argumentHint: "[reconnect|enable|disable] [name|all]",
+    helpUsage: "/mcp [reconnect <name|all> | enable <name> | disable <name>]",
+    helpDetails: [
+      { usage: "/mcp", summary: "打开 server 列表：状态、工具与错误详情" },
+      { usage: "/mcp reconnect <name|all>", summary: "重连指定 server；all 重试全部失败项" },
+      { usage: "/mcp enable|disable <name>", summary: "在本项目启停 server，不删除配置" },
+    ],
+    access: idleOnly("管理 MCP server"),
+    availability: "local",
   },
   {
     kind: "resume",

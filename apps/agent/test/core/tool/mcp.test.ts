@@ -178,9 +178,15 @@ describe("MCP tool catalog", () => {
       "mcp_other_read_file",
     ]);
     expect(catalog.servers).toEqual([
-      { id: "files", label: "Files", status: "connected", toolCount: 2 },
-      { id: "other", status: "connected", toolCount: 1 },
-      { id: "broken", status: "failed", toolCount: 0, error: "spawn failed" },
+      {
+        id: "files",
+        label: "Files",
+        status: "connected",
+        toolCount: 2,
+        toolNames: ["read.file", "write.file"],
+      },
+      { id: "other", status: "connected", toolCount: 1, toolNames: ["read.file"] },
+      { id: "broken", status: "failed", toolCount: 0, toolNames: [], error: "spawn failed" },
     ]);
 
     await catalog.dispose();
@@ -228,7 +234,7 @@ describe("MCP tool catalog", () => {
 
     expect(catalog.entries.map((entry) => entry.id)).toEqual(["mcp:files:read.file"]);
     expect(catalog.servers).toEqual([
-      { id: "files", label: "Files", status: "connected", toolCount: 1 },
+      { id: "files", label: "Files", status: "connected", toolCount: 1, toolNames: ["read.file"] },
     ]);
     expect(statuses.some((line) => line.includes("工具名重复"))).toBe(true);
   });
@@ -324,6 +330,7 @@ describe("MCP tool catalog reload", () => {
       label: "Files",
       status: "connected",
       toolCount: 1,
+      toolNames: ["read.file"],
     });
     expect(tracker.connected).toEqual(["files", "files"]);
     expect(tracker.closed).toEqual(["files"]);
@@ -351,7 +358,14 @@ describe("MCP tool catalog reload", () => {
 
     expect(catalog.entries).toEqual([]);
     expect(catalog.servers).toEqual([
-      { id: "files", label: "Files", status: "failed", toolCount: 0, error: "spawn failed" },
+      {
+        id: "files",
+        label: "Files",
+        status: "failed",
+        toolCount: 0,
+        toolNames: [],
+        error: "spawn failed",
+      },
     ]);
 
     const summary = await catalog.reconnect("files");

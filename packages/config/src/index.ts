@@ -14,7 +14,7 @@ export {
   type LocalModelConfig,
 } from "./contracts";
 export { type LocalModelPatch, mergeLocalModel, normalizeLocalModel } from "./localModel";
-export { projectMcpConfigPath, readMcpConfig } from "./mcpStore";
+export { projectMcpConfigPath, readMcpConfig, updateDisabledMcpServers } from "./mcpStore";
 export {
   activateLocalModel,
   dedupeByIdentity,

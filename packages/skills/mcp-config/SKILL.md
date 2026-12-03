@@ -52,16 +52,18 @@ Answra 的 MCP 配置是两份独立的 `mcp.json`，与模型配置（`config.j
 - `version` 必须是 `1`；`servers` 是「名字 → 配置」的对象，**名字就是 id**，条目里不要再写 `id`。
 - 名字只能是小写字母、数字、短横线，最长 32 字符（如 `files`、`remote-docs`）。
 - `enabled` 必填，布尔值；`false` 表示保留定义但不连接。
+- 可选的顶层 `disabled` 是「只在当前项目禁用」的 server 名数组；只在**项目层**生效，通常由 `/mcp` 面板写入，不要手动复制 server 定义来表达禁用。
 - `transport` 必填，只能是 `stdio` 或 `http`，不接受省略后推断。
 - `stdio` 必填 `command`；可选 `args`、`env`、`cwd`。
 - `http` 必填 `url`；可选 `headers`。
 - 两者都可选 `label`（展示名）与 `allowedTools`（只暴露列出的工具名）。
-- 没有列出的字段会被判为非法，不要写别的键。
+- server 条目里没有列出的字段会被判为非法，不要写别的键；文档顶层只允许 `version`、`servers`、`disabled`。
 
 ## 合并规则
 
 - 项目层与全局层按 id 合并：项目同名项覆盖全局项。
 - 项目层里写 `"名字": null` 表示在本项目移除该全局 server。
+- 项目层 `disabled` 里的名字仍保留定义，只是不在本项目连接；全局文件里的 `disabled` 不生效。
 - 两层都没写的 server 不存在。
 
 ## secret 规则（不可协商）
@@ -90,11 +92,12 @@ export MCP_TOKEN="..."        # macOS / Linux
 - 每次用户发送消息前，CLI 会重读两层 `mcp.json`；定义变化时只重连变化过的 server。
 - 因此**本轮刚写完的 MCP 工具在当前轮不可用**，下一轮才可用；不要声称「现在就能调用」，也不要建议重启。
 - 配置有语法错误或非法字段时，旧连接会被保留并在下一条消息提示问题；修好文件后下一条消息自动恢复。
-- 失败信息只保留定义，不会自动重试；定义发生变化（或 CLI 重启）才会再次连接。
+- 失败信息只保留定义，不会自动重试；定义发生变化（或 CLI 重启）才会再次连接。需要立即重试时让用户运行 `/mcp reconnect <name>`，或在 `/mcp` 面板按 `r`。
+- 临时停用某个 server 时，优先建议用户用 `/mcp` 面板 Space 或 `/mcp disable <name>`（写项目层 `disabled`），不要改全局文件或复制定义。
 
 ## 边界
 
 - 只改 `mcp.json`，不要动 `config.json`、`settings.json` 一类的其他配置。
 - 桌面端目前没有接入 MCP 工具；只在 CLI（`answra code`）里承诺可用。
 - 写全局文件会影响所有项目，先确认用户确实要全局。
-- 判断某个 server 是否连上，不要靠猜：让用户看下一条消息里的提示。
+- 判断某个 server 是否连上，不要靠猜：让用户看 `/mcp` 面板或下一条消息里的提示。

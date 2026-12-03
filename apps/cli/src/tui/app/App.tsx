@@ -12,6 +12,7 @@ import type { TuiSelectionStore } from "../interaction/selectionStore";
 import type { TuiSetupStep } from "../modelSetup";
 import { NotificationLine } from "../notices/NotificationLine";
 import { HelpPanel } from "../panels/HelpPanel";
+import { McpPanel } from "../panels/McpPanel";
 import { ModelPicker } from "../panels/ModelPicker";
 import type { TuiPanelHandlers } from "../panels/panel";
 import { ProviderPicker } from "../panels/provider/ProviderPicker";
@@ -198,6 +199,13 @@ export function App({
             />
           ) : state.panel === "skills" ? (
             <SkillsPanel close={() => panelHandlers.close()} load={panelHandlers.loadSkills} />
+          ) : state.panel === "mcp" ? (
+            <McpPanel
+              close={() => panelHandlers.close()}
+              load={panelHandlers.loadMcp}
+              reconnect={panelHandlers.reconnectMcp}
+              setEnabled={panelHandlers.setMcpEnabled}
+            />
           ) : state.panel === "status" ? (
             <StatusPanel
               account={state.authAccount}

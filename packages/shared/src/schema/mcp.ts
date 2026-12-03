@@ -94,6 +94,8 @@ export interface ParsedMcpDocument {
   readonly servers: readonly McpServerConfig[];
   /** 值为 `null` 的 server 名；项目配置用它移除全局 server。 */
   readonly removed: readonly string[];
+  /** 项目级禁用列表；被点名的 server 保留配置但不在本项目连接。 */
+  readonly disabled: readonly string[];
   readonly diagnostics: readonly McpDiagnostic[];
 }
 
@@ -110,7 +112,10 @@ export function parseMcpDocument(input: unknown): ParsedMcpDocument {
 
   const servers: McpServerConfig[] = [];
   const removed: string[] = [];
+  const disabled: string[] = [];
   const diagnostics: McpDiagnostic[] = [];
+
+  disabled.push(...parseDisabled(input.disabled, diagnostics));
 
   for (const [id, value] of Object.entries(input.servers)) {
     const path = `servers.${id}`;
@@ -134,7 +139,24 @@ export function parseMcpDocument(input: unknown): ParsedMcpDocument {
     servers.push(result.data);
   }
 
-  return { servers, removed, diagnostics };
+  return { servers, removed, disabled, diagnostics };
+}
+
+function parseDisabled(value: unknown, diagnostics: McpDiagnostic[]): readonly string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("MCP 配置的 disabled 必须是数组。");
+  const disabled: string[] = [];
+  for (const [index, entry] of value.entries()) {
+    if (!isMcpServerId(entry)) {
+      diagnostics.push({
+        path: `disabled.${index}`,
+        message: "server 名只能是小写字母、数字与短横线",
+      });
+      continue;
+    }
+    if (!disabled.includes(entry)) disabled.push(entry);
+  }
+  return disabled;
 }
 
 /**
@@ -168,34 +190,51 @@ export interface McpServerDefinition {
   readonly allowedTools?: readonly string[];
 }
 
+export type McpServerSkipKind = "disabled" | "missing-env" | "duplicate";
+
+export interface McpServerSkip {
+  readonly id: string;
+  readonly reason: string;
+  readonly kind: McpServerSkipKind;
+}
+
 export interface McpServerResolution {
   /** 已解析且可启动的 server。 */
   readonly servers: readonly McpServerDefinition[];
   /** 被禁用或缺少环境变量的 server；宿主据此输出状态，不启动半配置进程。 */
-  readonly disabled: readonly { readonly id: string; readonly reason: string }[];
+  readonly disabled: readonly McpServerSkip[];
 }
 
 export function resolveMcpServers(
   configs: readonly McpServerConfig[],
   environment: Readonly<Record<string, string | undefined>>,
+  projectDisabled: ReadonlySet<string> = new Set(),
 ): McpServerResolution {
   const servers: McpServerDefinition[] = [];
-  const disabled: { id: string; reason: string }[] = [];
+  const disabled: McpServerSkip[] = [];
   const seen = new Set<string>();
 
   for (const config of configs) {
     if (seen.has(config.id)) {
-      disabled.push({ id: config.id, reason: "server id 重复" });
+      disabled.push({ id: config.id, reason: "server id 重复", kind: "duplicate" });
       continue;
     }
     seen.add(config.id);
-    if (!config.enabled) continue;
+    if (projectDisabled.has(config.id)) {
+      disabled.push({ id: config.id, reason: "已在本项目禁用（/mcp 可开启）", kind: "disabled" });
+      continue;
+    }
+    if (!config.enabled) {
+      disabled.push({ id: config.id, reason: "配置中已禁用（enabled=false）", kind: "disabled" });
+      continue;
+    }
 
     const resolved = resolveReferences(config, environment);
     if (resolved.missing.length > 0) {
       disabled.push({
         id: config.id,
         reason: `缺少环境变量：${resolved.missing.join(", ")}`,
+        kind: "missing-env",
       });
       continue;
     }

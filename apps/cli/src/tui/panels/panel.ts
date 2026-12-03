@@ -1,9 +1,10 @@
-/** TUI 面板契约：面板种类与 `/model`、`/provider` 的窄宿主端口；不持有 store 或会话实现。 */
+/** TUI 面板契约：面板种类与 `/model`、`/provider`、`/mcp` 的窄宿主端口；不持有 store 或会话实现。 */
 import type {
   ConversationSessionSummary,
   SavedModelSummary,
   SavedModelTarget,
 } from "@answra/shared";
+import type { McpSnapshot } from "../../mcp/contracts";
 import type { CodingSkillSummary } from "../../session/codingSession";
 import type {
   ProviderFormData,
@@ -11,7 +12,7 @@ import type {
   ProviderSaveInput,
 } from "./provider/providerFormModel";
 
-export type TuiPanel = "model" | "provider" | "status" | "sessions" | "skills" | "help";
+export type TuiPanel = "model" | "provider" | "status" | "sessions" | "skills" | "mcp" | "help";
 
 export interface ModelPickerData {
   readonly current: string;
@@ -56,5 +57,9 @@ export interface TuiPanelHandlers {
   resumeSession(conversationId: string): Promise<void>;
   deleteSession(conversationId: string): Promise<void>;
   loadSkills(): Promise<SkillsPanelData>;
+  /** `/mcp` 列表与详情：最近一次加载快照，不重新读盘。 */
+  loadMcp(): Promise<McpSnapshot>;
+  reconnectMcp(target: string): Promise<McpSnapshot>;
+  setMcpEnabled(serverId: string, enabled: boolean): Promise<McpSnapshot>;
   close(reason?: "saved" | "dismissed" | "status" | "resumed"): void;
 }

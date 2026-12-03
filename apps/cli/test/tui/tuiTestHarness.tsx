@@ -65,6 +65,9 @@ export const PANEL_HANDLERS: TuiPanelHandlers = {
   resumeSession: async () => {},
   deleteSession: async () => {},
   loadSkills: async () => ({ skills: [] }),
+  loadMcp: async () => ({ servers: [], diagnostics: [] }),
+  reconnectMcp: async () => ({ servers: [], diagnostics: [] }),
+  setMcpEnabled: async () => ({ servers: [], diagnostics: [] }),
   close: () => {},
 };
 

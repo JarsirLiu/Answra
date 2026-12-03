@@ -33,6 +33,7 @@ describe("parseMcpDocument", () => {
 
     expect(parsed.diagnostics).toEqual([]);
     expect(parsed.removed).toEqual([]);
+    expect(parsed.disabled).toEqual([]);
     expect(parsed.servers).toEqual([
       {
         id: "files",
@@ -88,6 +89,20 @@ describe("parseMcpDocument", () => {
 
     expect(parsed.servers.map((server) => server.id)).toEqual(["files"]);
     expect(parsed.removed).toEqual(["gone"]);
+  });
+
+  it("parses the project disabled list and ignores invalid names", () => {
+    const parsed = parseMcpDocument({
+      version: 1,
+      servers: {},
+      disabled: ["files", "files", "Bad Name", 3],
+    });
+
+    expect(parsed.disabled).toEqual(["files"]);
+    expect(parsed.diagnostics.map((entry) => entry.path)).toEqual(["disabled.2", "disabled.3"]);
+    expect(() => parseMcpDocument({ version: 1, servers: {}, disabled: "files" })).toThrow(
+      /disabled/,
+    );
   });
 
   it("rejects structural problems instead of guessing", () => {
@@ -149,6 +164,20 @@ describe("resolveMcpServers", () => {
 
     expect(resolved.servers).toHaveLength(1);
     expect(resolved.servers[0]).toMatchObject({ id: "ready", env: { TOKEN: "secret-value" } });
-    expect(resolved.disabled).toEqual([{ id: "missing", reason: "缺少环境变量：MISSING_TOKEN" }]);
+    expect(resolved.disabled).toEqual([
+      { id: "missing", reason: "缺少环境变量：MISSING_TOKEN", kind: "missing-env" },
+      { id: "disabled", reason: "配置中已禁用（enabled=false）", kind: "disabled" },
+    ]);
+  });
+
+  it("skips servers disabled for the current project without touching their config", () => {
+    const resolved = resolveMcpServers(servers, { MCP_TOKEN: "secret-value" }, new Set(["ready"]));
+
+    expect(resolved.servers).toEqual([]);
+    expect(resolved.disabled[0]).toEqual({
+      id: "ready",
+      reason: "已在本项目禁用（/mcp 可开启）",
+      kind: "disabled",
+    });
   });
 });

@@ -3,7 +3,14 @@ import { availabilityDenial, capabilityDenial } from "../../../src/tui/commands/
 import { TUI_COMMANDS, type TuiCommandKind } from "../../../src/tui/commands/catalog";
 
 /** 只在本机目标下允许执行的命令。 */
-const LOCAL_ONLY: readonly TuiCommandKind[] = ["login", "logout", "status", "remote", "connect"];
+const LOCAL_ONLY: readonly TuiCommandKind[] = [
+  "login",
+  "logout",
+  "status",
+  "remote",
+  "connect",
+  "mcp",
+];
 /** 只在远程目标下允许执行的命令。 */
 const REMOTE_ONLY: readonly TuiCommandKind[] = ["disconnect"];
 
