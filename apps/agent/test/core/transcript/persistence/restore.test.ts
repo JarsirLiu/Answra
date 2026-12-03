@@ -21,6 +21,8 @@ describe("restoreContextState", () => {
       createdAt: CREATED_AT,
     };
 
-    expect(restoreContextState({ checkpoints: [], usageAnchor: anchor }).usageAnchor).toEqual(anchor);
+    expect(restoreContextState({ checkpoints: [], usageAnchor: anchor }).usageAnchor).toEqual(
+      anchor,
+    );
   });
 });
