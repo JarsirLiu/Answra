@@ -60,8 +60,8 @@ code 选项:
   Ctrl+O 切换详细 transcript，展开思考、工具输出与压缩摘要；PgUp/PgDn 或滚轮滚动。
   Home/End 只移动输入光标；Up/Down 浏览输入历史。
   全屏下滚轮/鼠标由 TUI 接管；复制请用终端原生选择（必要时按住 Shift）。
-  本地命令: /help、/clear、/config、/model、/exit（/quit 同义）。
-  /config 打开模型配置面板；/model 打开模型选择器；/model <ID> 直接切换并保存。
+  本地命令: /help、/clear、/provider、/model、/exit（/quit 同义）。
+  /provider 配置厂商、模型与 Key；/model 打开模型选择器；/model <ID> 直接切换并保存。
 
 说明:
   会话只保存在内存中，进程退出后不恢复。

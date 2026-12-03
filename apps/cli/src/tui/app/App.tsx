@@ -11,7 +11,6 @@ import type { PointerSource } from "../interaction/pointerInput";
 import type { TuiSelectionStore } from "../interaction/selectionStore";
 import type { TuiSetupStep } from "../modelSetup";
 import { NotificationLine } from "../notices/NotificationLine";
-import { ConfigPanel } from "../panels/ConfigPanel";
 import { HelpPanel } from "../panels/HelpPanel";
 import { ModelPicker } from "../panels/ModelPicker";
 import type { TuiPanelHandlers } from "../panels/panel";
@@ -175,14 +174,7 @@ export function App({
               </Text>
             </Box>
           ) : null}
-          {state.panel === "config" ? (
-            <ConfigPanel
-              close={panelHandlers.close}
-              initial={state.configDraft}
-              load={panelHandlers.loadConfig}
-              save={panelHandlers.saveConfig}
-            />
-          ) : state.panel === "model" ? (
+          {state.panel === "model" ? (
             <ModelPicker
               close={panelHandlers.close}
               load={panelHandlers.loadModels}
@@ -191,10 +183,10 @@ export function App({
           ) : state.panel === "provider" ? (
             <ProviderPicker
               activate={panelHandlers.activateProvider}
-              addPreset={panelHandlers.addProviderPreset}
               close={panelHandlers.close}
-              editKey={panelHandlers.editProviderKey}
               load={panelHandlers.loadProviders}
+              openForm={panelHandlers.loadProviderForm}
+              save={panelHandlers.saveProvider}
             />
           ) : state.panel === "sessions" ? (
             <SessionsPanel

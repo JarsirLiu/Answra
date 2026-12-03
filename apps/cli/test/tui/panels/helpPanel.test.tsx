@@ -9,7 +9,8 @@ describe("HelpPanel", () => {
 
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("本地命令："));
     expect(instance.lastFrame()).toContain("/skills");
-    expect(instance.lastFrame()).toContain("/config");
+    expect(instance.lastFrame()).toContain("/model");
+    expect(instance.lastFrame()).not.toContain("/config");
 
     instance.stdin.write("\u001b[6~");
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("/status"));

@@ -172,7 +172,7 @@ export function ModelPicker({
           ) : null}
           {shownError === undefined ? null : (
             <Box marginTop={1}>
-              <Text dimColor>按 Tab 输入模型 ID，或先 /config 检查端点。</Text>
+              <Text dimColor>按 Tab 输入模型 ID，或先 /provider 检查端点。</Text>
             </Box>
           )}
         </>

@@ -4,7 +4,7 @@ import { availabilityDenial, capabilityDenial } from "./availability";
 import type { TuiCommandKind } from "./catalog";
 import { handleLogin, handleLogout, handleStatus } from "./handlers/account";
 import { handleExit, handleHelp } from "./handlers/meta";
-import { handleConfig, handleModel, handleProvider } from "./handlers/model";
+import { handleModel, handleProvider } from "./handlers/model";
 import { handleConnect, handleDisconnect, handleRemote } from "./handlers/remote";
 import {
   handleClear,
@@ -77,8 +77,6 @@ function runHandler(
       return handleDelete(args, deps);
     case "compact":
       return handleCompact(args, deps);
-    case "config":
-      return handleConfig(args, deps);
     case "exit":
       return handleExit(args, deps);
     case "model":

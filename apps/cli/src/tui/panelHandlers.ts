@@ -1,10 +1,11 @@
-/** TUI 面板动作：配置、模型与会话历史；只调用运行控制器和持久化端口。 */
+/** TUI 面板动作：厂商、模型与会话历史；只调用运行控制器和持久化端口。 */
 import type { ModelCredentialStore } from "@answra/credentials";
 import {
   CHAT_PROVIDER_CATALOG,
   type ConversationModelConfig,
   CUSTOM_CHAT_PROVIDER_ID,
   findChatProviderPreset,
+  inferChatProviderId,
 } from "@answra/shared";
 import type { ModelCatalog } from "../model/catalog";
 import type { ModelSettings, ProviderKeyStore, SavedModelList } from "../model/ports";
@@ -40,65 +41,118 @@ export function createTuiPanelHandlers({
   modelCatalog,
   ensureSession,
 }: TuiPanelHandlerOptions): TuiPanelHandlers {
+  /** 把已生效的模型接到活动会话，并同步状态行；切换与编辑共用。 */
+  const applyModelToSession = async (
+    model: ConversationModelConfig,
+    accessToken: string | undefined,
+  ): Promise<void> => {
+    const runController = controller();
+    const activeSession = runController.activeSession;
+    if (activeSession === undefined) {
+      await ensureSession(model, accessToken);
+    } else {
+      activeSession.setModel(model);
+      if (accessToken !== undefined) activeSession.setAccessToken(accessToken);
+    }
+    store.setModelLabel(model.chat.model);
+    store.setModelConfigured(true);
+    store.setSetupStep(undefined);
+  };
+
   return {
-    loadConfig: async () => {
+    loadProviderForm: async (request) => {
+      let providerId: string;
+      let prefilledKey: string | undefined;
+      if (request.kind === "saved") {
+        const runController = controller();
+        assertAccessAllowed(PANEL_ACTION_ACCESS.activateProvider, runController.runtime());
+        const model = await modelSettings.activateSaved(request.target);
+        // 编辑已保存项即切换：保存后立即生效，取消编辑也保持该厂商。
+        const accessToken = isRemoteTarget() ? undefined : ((await modelCredentials.read()) ?? "");
+        await applyModelToSession(model, accessToken);
+        providerId = request.target.providerId;
+        prefilledKey = accessToken;
+      } else if (request.kind === "current") {
+        const list = await modelSettings.savedModels();
+        const snapshot = await modelSettings.snapshot();
+        providerId = list.current?.providerId ?? inferChatProviderId(snapshot.local.baseUrl);
+      } else {
+        providerId = request.providerId;
+      }
+
+      const preset = findChatProviderPreset(providerId);
+      const keys = providerKeys();
+      const canEditKey = !isRemoteTarget() && keys !== undefined;
+      if (request.kind === "new") {
+        const hasKey = keys === undefined ? false : await keys.has(providerId);
+        return {
+          providerId,
+          label: providerLabel(providerId),
+          baseUrl: preset?.baseUrl ?? "",
+          chatModel: "",
+          apiKey: "",
+          hasKey,
+          canEditKey,
+        };
+      }
+
       const snapshot = await modelSettings.snapshot();
-      const apiKey = await modelCredentials.read();
+      const apiKey = canEditKey ? (prefilledKey ?? (await modelCredentials.read()) ?? "") : "";
+      const hasKey = keys === undefined ? false : await keys.has(providerId);
       return {
-        baseUrl: snapshot.local.baseUrl,
+        providerId,
+        label: providerLabel(providerId),
+        baseUrl: preset?.baseUrl ?? snapshot.local.baseUrl,
         chatModel: snapshot.local.chatModel,
         ...(snapshot.local.answerModel === undefined
           ? {}
           : { answerModel: snapshot.local.answerModel }),
-        apiKey: apiKey ?? "",
-        ...(isRemoteTarget() ? { apiKeyManagedRemotely: true } : {}),
+        apiKey,
+        hasKey,
+        canEditKey,
+        ...(canEditKey ? {} : { apiKeyManagedRemotely: true }),
       };
     },
-    saveConfig: async (input) => {
+    saveProvider: async (input) => {
       const runController = controller();
-      assertAccessAllowed(PANEL_ACTION_ACCESS.saveConfig, runController.runtime());
-      const before = await modelSettings.snapshot();
+      assertAccessAllowed(PANEL_ACTION_ACCESS.saveProvider, runController.runtime());
+      const preset = findChatProviderPreset(input.providerId);
+      if (preset !== undefined && input.baseUrl !== preset.baseUrl) {
+        throw new Error(`${preset.label} 的端点由厂商决定，不能修改。`);
+      }
+      const baseUrl = preset?.baseUrl ?? input.baseUrl.trim();
+      if (input.providerId === CUSTOM_CHAT_PROVIDER_ID) {
+        const matched = CHAT_PROVIDER_CATALOG.find(
+          (item) => normalizeEndpoint(item.baseUrl) === normalizeEndpoint(baseUrl),
+        );
+        if (matched !== undefined) {
+          throw new Error(`该端点属于 ${matched.label}，请直接选择该厂商。`);
+        }
+      }
+      if (baseUrl === "") throw new Error("请填写 Base URL。");
+
+      let accessToken: string | undefined;
+      if (input.apiKey.kind !== "keep") {
+        const keys = providerKeys();
+        if (keys === undefined) throw new Error("当前目标不支持在本机修改模型 Key。");
+        const value = input.apiKey.kind === "clear" ? "" : input.apiKey.value;
+        await keys.set(input.providerId, value);
+        accessToken = value;
+      }
+
       const model = await modelSettings.addLocal({
-        baseUrl: input.baseUrl,
+        baseUrl,
         chatModel: input.chatModel,
         ...(input.answerModel === undefined ? {} : { answerModel: input.answerModel }),
       });
-      let accessToken: string;
-      if (input.apiKey.kind === "set") {
-        await modelCredentials.write(input.apiKey.value);
-        accessToken = input.apiKey.value;
-      } else if (input.apiKey.kind === "clear") {
-        await modelCredentials.clear();
-        accessToken = "";
-      } else {
+      if (accessToken === undefined && !isRemoteTarget()) {
         accessToken = (await modelCredentials.read()) ?? "";
       }
-      const activeSession = runController.activeSession;
-      if (activeSession === undefined) {
-        await ensureSession(model, accessToken);
-      } else {
-        activeSession.setModel(model);
-        activeSession.setAccessToken(accessToken);
-      }
+      await applyModelToSession(model, accessToken);
       store.clearError();
-      store.setModelLabel(model.chat.model);
-      store.setModelConfigured(true);
-      store.setSetupStep(undefined);
-      const changes: string[] = [];
-      if (before.local.baseUrl !== input.baseUrl) {
-        changes.push(`Set baseUrl to ${input.baseUrl}`);
-      }
-      if (before.local.chatModel !== input.chatModel) {
-        changes.push(`Set chatModel to ${input.chatModel}`);
-      }
-      if ((before.local.answerModel ?? "") !== (input.answerModel ?? "")) {
-        changes.push(`Set answerModel to ${input.answerModel ?? "(none)"}`);
-      }
-      if (input.apiKey.kind === "set") changes.push("Set API key");
-      else if (input.apiKey.kind === "clear") changes.push("Cleared API key");
       store.notify({
         key: "model",
-        text: changes.length === 0 ? "Config dialog dismissed" : changes.join("\n"),
+        text: `已保存厂商配置：${providerLabel(input.providerId)} · ${model.chat.model}`,
         tone: "success",
       });
     },
@@ -109,7 +163,7 @@ export function createTuiPanelHandlers({
         return {
           current,
           models: [],
-          error: "尚未配置模型，请先打开 /config。",
+          error: "尚未配置模型，请先打开 /provider。",
         };
       }
       try {
@@ -160,57 +214,16 @@ export function createTuiPanelHandlers({
       const model = await modelSettings.activateSaved(target);
       // 远程 Key 留在 host：controller 不读也不传；本地切完配置后再按新 provider 读 Key。
       const accessToken = isRemoteTarget() ? undefined : ((await modelCredentials.read()) ?? "");
-      const activeSession = runController.activeSession;
-      if (activeSession === undefined) {
-        await ensureSession(model, accessToken);
-      } else {
-        activeSession.setModel(model);
-        if (accessToken !== undefined) activeSession.setAccessToken(accessToken);
-      }
+      await applyModelToSession(model, accessToken);
       store.clearError();
-      store.setModelLabel(model.chat.model);
-      store.setModelConfigured(true);
-      store.setSetupStep(undefined);
       store.setPanel(undefined);
+      const missingKey = !isRemoteTarget() && accessToken === "";
       store.notify({
         key: "model",
-        text: `已切换厂商：${providerLabel(target.providerId)} · ${model.chat.model}`,
-        tone: "success",
-      });
-      if (accessToken === "") store.openConfigWithDraft({ focus: "apiKey" });
-    },
-    addProviderPreset: async (providerId) => {
-      const preset = findChatProviderPreset(providerId);
-      // 目录预设只带端点；挂载模型由用户自己填。自定义端点连端点也要自己填。
-      store.openConfigWithDraft({
-        baseUrl: preset?.baseUrl ?? "",
-        chatModel: "",
-        answerModel: "",
-        focus: preset === undefined ? "baseUrl" : "chatModel",
-      });
-    },
-    editProviderKey: async (providerId, apiKey) => {
-      const keys = providerKeys();
-      if (keys === undefined) {
-        throw new Error("当前目标不支持在本机修改模型 Key。");
-      }
-      const runController = controller();
-      assertAccessAllowed(PANEL_ACTION_ACCESS.editProviderKey, runController.runtime());
-      // 先确认目标是不是当前厂商，再落 Key；否则写完后读失败会留下改了一半的状态。
-      const list = await modelSettings.savedModels();
-      await keys.set(providerId, apiKey);
-      if (list.current?.providerId === providerId) {
-        // 当前厂商的 Key 改了，活动会话下一轮必须用新 token，不能等重建会话。
-        runController.activeSession?.setAccessToken(apiKey.trim());
-      }
-      store.clearError();
-      store.notify({
-        key: "provider-key",
-        text:
-          apiKey.trim() === ""
-            ? `已清除 ${providerLabel(providerId)} 的 API Key`
-            : `已保存 ${providerLabel(providerId)} 的 API Key`,
-        tone: apiKey.trim() === "" ? "warning" : "success",
+        text: missingKey
+          ? `已切换厂商：${providerLabel(target.providerId)} · ${model.chat.model}\n该厂商还没有 API Key，运行 /provider 按 e 配置。`
+          : `已切换厂商：${providerLabel(target.providerId)} · ${model.chat.model}`,
+        tone: missingKey ? "warning" : "success",
       });
     },
     loadSessions: async (cursor) => {
@@ -274,10 +287,7 @@ export function createTuiPanelHandlers({
     close: (reason) => {
       const panel = store.getSnapshot().panel;
       store.setPanel(undefined);
-      if (
-        reason === "dismissed" &&
-        (panel === undefined || panel === "config" || panel === "model")
-      ) {
+      if (reason === "dismissed" && (panel === undefined || panel === "model")) {
         store.notify({ key: "model", text: "Config dialog dismissed", tone: "success" });
       }
     },
@@ -286,6 +296,11 @@ export function createTuiPanelHandlers({
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "未知错误";
+}
+
+/** 端点比较忽略尾部斜杠，和厂商反查规则一致。 */
+function normalizeEndpoint(baseUrl: string): string {
+  return baseUrl.trim().replace(/\/+$/, "");
 }
 
 /** 目录全部厂商 + 当前/已保存条目，去重；Key 状态按该集合读取。 */

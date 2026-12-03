@@ -80,7 +80,7 @@ export async function handleConnect(args: readonly string[], deps: TuiRemoteDeps
     text: [
       `已连接远程：${info.label}`,
       `工作区：${info.workspaceRoot}`,
-      "之后的 /config、/model、会话与消息都在远端执行；/disconnect 回到本机。",
+      "之后的 /provider、/model、会话与消息都在远端执行；/disconnect 回到本机。",
     ].join("\n"),
     tone: "success",
   });

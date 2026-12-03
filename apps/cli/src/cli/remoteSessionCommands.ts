@@ -103,7 +103,7 @@ export async function startRemoteHostWithConnectionCode(
   await deps.remoteAuth.getAccessToken();
   const modelSnapshot = await deps.modelSettings.snapshot();
   if (!modelSnapshot.configured) {
-    throw new CliUsageError("请先用 /config 配置本机模型，再开启远程连接。");
+    throw new CliUsageError("请先用 /provider 配置本机模型，再开启远程连接。");
   }
   const resolveAccessToken = () =>
     resolveModelAccessToken(deps.env[CLI_API_KEY], deps.modelCredentials);

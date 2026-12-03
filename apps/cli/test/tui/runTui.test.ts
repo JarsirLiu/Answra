@@ -488,7 +488,7 @@ describe("runInkTui", () => {
     store.dispose();
   });
 
-  it("redirects /model add to /config", async () => {
+  it("redirects /model add to /provider", async () => {
     const { session } = createSession();
     const store = new TuiViewStore();
     const modelSettings = createModelSettings();
@@ -499,97 +499,42 @@ describe("runInkTui", () => {
 
     expect(modelSettings.addLocal).not.toHaveBeenCalled();
     expect(store.getSnapshot().notifications.current?.text).toBe(
-      "已改用 /config 修改完整模型配置。",
+      "已改用 /provider 添加厂商与模型。",
     );
 
     finish();
     store.dispose();
   });
 
-  it("loads and saves model config with keychain updates", async () => {
+  it("loads and saves the current provider form", async () => {
     const { session } = createSession();
     const store = new TuiViewStore();
     const modelSettings = createModelSettings();
     const modelCredentials = createModelCredentials("old-key");
     const { props, finish } = await start(session, store, false, modelSettings, modelCredentials);
 
-    const data = await props.panelHandlers.loadConfig();
-    expect(data).toMatchObject({
+    const form = await props.panelHandlers.loadProviderForm({ kind: "current" });
+    expect(form).toMatchObject({
+      providerId: "custom",
       baseUrl: "http://127.0.0.1:1234/v1",
       chatModel: "test-model",
-      apiKey: "old-key",
     });
 
-    await props.panelHandlers.saveConfig({
+    await props.panelHandlers.saveProvider({
+      providerId: "custom",
       baseUrl: "http://127.0.0.1:9999/v1",
       chatModel: "saved-model",
-      apiKey: { kind: "set", value: "new-key" },
+      apiKey: { kind: "keep" },
     });
 
     expect(modelSettings.addLocal).toHaveBeenCalledWith({
       baseUrl: "http://127.0.0.1:9999/v1",
       chatModel: "saved-model",
     });
-    expect(modelCredentials.write).toHaveBeenCalledWith("new-key");
     expect(session.setModel).toHaveBeenCalledWith(modelConfig("added-model"));
-    expect(session.setAccessToken).toHaveBeenCalledWith("new-key");
-    expect(store.getSnapshot()).toMatchObject({
-      modelLabel: "added-model",
-      notifications: {
-        current: {
-          text: [
-            "Set baseUrl to http://127.0.0.1:9999/v1",
-            "Set chatModel to saved-model",
-            "Set API key",
-          ].join("\n"),
-        },
-      },
-    });
-
-    finish();
-    store.dispose();
-  });
-
-  it("does not rewrite an unchanged API key when saving other fields", async () => {
-    const { session } = createSession();
-    const store = new TuiViewStore();
-    const modelSettings = createModelSettings();
-    const modelCredentials = createModelCredentials("stored-key");
-    const { props, finish } = await start(session, store, false, modelSettings, modelCredentials);
-
-    const data = await props.panelHandlers.loadConfig();
-    expect(data.apiKey).toBe("stored-key");
-
-    await props.panelHandlers.saveConfig({
-      baseUrl: "http://127.0.0.1:9999/v1",
-      chatModel: "saved-model",
-      apiKey: { kind: "keep" },
-    });
-
-    expect(modelCredentials.write).not.toHaveBeenCalled();
-    expect(modelCredentials.clear).not.toHaveBeenCalled();
-    expect(session.setAccessToken).toHaveBeenCalledWith("stored-key");
-    expect(store.getSnapshot().notifications.current?.text).toBe(
-      ["Set baseUrl to http://127.0.0.1:9999/v1", "Set chatModel to saved-model"].join("\n"),
-    );
-
-    finish();
-    store.dispose();
-  });
-
-  it("dismisses an unchanged config with the Claude Code message", async () => {
-    const { session } = createSession();
-    const store = new TuiViewStore();
-    const modelSettings = createModelSettings();
-    const { props, finish } = await start(session, store, false, modelSettings);
-
-    await props.panelHandlers.saveConfig({
-      baseUrl: "http://127.0.0.1:1234/v1",
-      chatModel: "test-model",
-      apiKey: { kind: "keep" },
-    });
-
-    expect(store.getSnapshot().notifications.current?.text).toBe("Config dialog dismissed");
+    expect(store.getSnapshot().modelLabel).toBe("added-model");
+    expect(store.getSnapshot().panel).toBeUndefined();
+    expect(store.getSnapshot().notifications.current?.text).toContain("已保存厂商配置");
 
     finish();
     store.dispose();
@@ -671,12 +616,12 @@ describe("runInkTui", () => {
 
     props.onSubmit("first");
     await tick();
-    props.onSubmit("/config");
+    props.onSubmit("/provider");
     await tick();
 
     expect(store.getSnapshot().panel).toBeUndefined();
     expect(store.getSnapshot().notifications.current?.text).toBe(
-      "当前运行中，先按 Esc 中断或等待本轮结束后再修改模型配置。",
+      "当前运行中，先按 Esc 中断或等待本轮结束后再切换模型厂商。",
     );
 
     finish();
@@ -802,18 +747,19 @@ describe("runInkTui", () => {
     store.dispose();
   });
 
-  it("opens /config and creates the session after saving when no model is configured", async () => {
+  it("opens /provider and creates the session after saving", async () => {
     const store = new TuiViewStore();
     const modelSettings = createModelSettings();
     const { session } = createSession();
     const create = vi.fn(() => session);
     const { props, finish } = await startUnconfigured(store, modelSettings, create);
 
-    props.onSubmit("/config");
+    props.onSubmit("/provider");
     await tick();
-    expect(store.getSnapshot().panel).toBe("config");
+    expect(store.getSnapshot().panel).toBe("provider");
 
-    await props.panelHandlers.saveConfig({
+    await props.panelHandlers.saveProvider({
+      providerId: "custom",
       baseUrl: "http://127.0.0.1:9999/v1",
       chatModel: "added-model",
       apiKey: { kind: "keep" },

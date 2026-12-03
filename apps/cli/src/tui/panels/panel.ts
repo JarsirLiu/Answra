@@ -1,13 +1,17 @@
-/** TUI 面板契约：面板种类与 `/config`、`/model`、`/provider` 的窄宿主端口；不持有 store 或会话实现。 */
+/** TUI 面板契约：面板种类与 `/model`、`/provider` 的窄宿主端口；不持有 store 或会话实现。 */
 import type {
   ConversationSessionSummary,
   SavedModelSummary,
   SavedModelTarget,
 } from "@answra/shared";
 import type { CodingSkillSummary } from "../../session/codingSession";
-import type { ConfigPanelData, ConfigSaveInput } from "./configForm";
+import type {
+  ProviderFormData,
+  ProviderFormRequest,
+  ProviderSaveInput,
+} from "./provider/providerFormModel";
 
-export type TuiPanel = "config" | "model" | "provider" | "status" | "sessions" | "skills" | "help";
+export type TuiPanel = "model" | "provider" | "status" | "sessions" | "skills" | "help";
 
 export interface ModelPickerData {
   readonly current: string;
@@ -41,14 +45,13 @@ export interface SkillsPanelData {
 }
 
 export interface TuiPanelHandlers {
-  loadConfig(): Promise<ConfigPanelData>;
-  saveConfig(input: ConfigSaveInput): Promise<void>;
   loadModels(): Promise<ModelPickerData>;
   selectModel(model: string): Promise<void>;
   loadProviders(): Promise<ProviderPickerData>;
   activateProvider(target: SavedModelTarget): Promise<void>;
-  addProviderPreset(providerId: string): Promise<void>;
-  editProviderKey(providerId: string, apiKey: string): Promise<void>;
+  /** 读取某个厂商的表单初值；`saved` 会先切换，保证保存后立即生效。 */
+  loadProviderForm(request: ProviderFormRequest): Promise<ProviderFormData>;
+  saveProvider(input: ProviderSaveInput): Promise<void>;
   loadSessions(cursor?: string): Promise<SessionsPanelData>;
   resumeSession(conversationId: string): Promise<void>;
   deleteSession(conversationId: string): Promise<void>;

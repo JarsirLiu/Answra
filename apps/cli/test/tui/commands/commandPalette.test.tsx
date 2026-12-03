@@ -63,7 +63,7 @@ describe("command palette execution", () => {
   });
 
   it("truncates rows to the available terminal width", () => {
-    const commands = ["help", "compact", "config"].map((name) => {
+    const commands = ["help", "compact", "provider"].map((name) => {
       const command = findTuiCommand(name);
       if (command === undefined) throw new Error(`missing command: ${name}`);
       return command;

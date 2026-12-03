@@ -1,7 +1,12 @@
 import type { ModelCredentialStore } from "@answra/credentials";
 import type { ConversationModelConfig, SavedModelSummary, SavedModelTarget } from "@answra/shared";
 import { describe, expect, it, vi } from "vitest";
-import type { ModelSettings, ProviderKeyStore, SavedModelList } from "../../src/model/ports";
+import type {
+  ModelSettings,
+  ModelSettingsSnapshot,
+  ProviderKeyStore,
+  SavedModelList,
+} from "../../src/model/ports";
 import { TuiViewStore } from "../../src/tui/app/viewStore";
 import { createTuiPanelHandlers } from "../../src/tui/panelHandlers";
 import type { TuiRunController } from "../../src/tui/runController";
@@ -42,6 +47,7 @@ interface HandlerOptions {
   readonly runActive?: boolean;
   readonly savedModels?: () => Promise<SavedModelList>;
   readonly activateSaved?: (target: SavedModelTarget) => Promise<ConversationModelConfig>;
+  readonly snapshot?: () => Promise<ModelSettingsSnapshot>;
   readonly readKey?: () => Promise<string | null>;
   readonly keys?: ProviderKeyStore;
 }
@@ -52,6 +58,11 @@ function createHandlers({
   runActive = false,
   savedModels = async () => ({ current: CURRENT, saved: [SAVED] }),
   activateSaved = async () => MODEL,
+  snapshot = async () => ({
+    source: "local" as const,
+    local: { baseUrl: "", chatModel: "" },
+    configured: false,
+  }),
   readKey = async () => "sk-new",
   keys,
 }: HandlerOptions = {}) {
@@ -64,11 +75,7 @@ function createHandlers({
   } as unknown as TuiRunController;
   const modelSettings: ModelSettings = {
     resolve: vi.fn(async () => MODEL),
-    snapshot: vi.fn(async () => ({
-      source: "local" as const,
-      local: { baseUrl: "", chatModel: "" },
-      configured: false,
-    })),
+    snapshot: vi.fn(snapshot),
     addLocal: vi.fn(async () => MODEL),
     switchChatModel: vi.fn(async () => MODEL),
     clearLocal: vi.fn(async () => {}),
@@ -130,8 +137,8 @@ describe("panel handlers /provider", () => {
     expect(store.getSnapshot().notifications.current?.text).toContain("DeepSeek");
   });
 
-  it("opens /config focused on the API key when the new provider has none", async () => {
-    const { handlers, store, activeSession } = createHandlers({
+  it("warns instead of opening a panel when the new provider has no key", async () => {
+    const { handlers, store } = createHandlers({
       readKey: async () => null,
     });
 
@@ -140,9 +147,8 @@ describe("panel handlers /provider", () => {
       baseUrl: "https://api.deepseek.com/v1",
     });
 
-    expect(activeSession?.setAccessToken).toHaveBeenCalledWith("");
-    expect(store.getSnapshot().panel).toBe("config");
-    expect(store.getSnapshot().configDraft).toEqual({ focus: "apiKey" });
+    expect(store.getSnapshot().panel).toBeUndefined();
+    expect(store.getSnapshot().notifications.current?.text).toContain("/provider");
   });
 
   it("does not read local credentials for a remote target", async () => {
@@ -221,66 +227,149 @@ describe("panel handlers /provider", () => {
     expect(data.keyStatusError).toBe("系统凭据库不可用");
   });
 
-  it("saves the current provider key and updates the active token", async () => {
+  it("prefills a catalog provider with its preset endpoint and no key", async () => {
+    const has = vi.fn(async () => false);
+    const { handlers } = createHandlers({ keys: { has, set: vi.fn(async () => {}) } });
+
+    const form = await handlers.loadProviderForm({ kind: "new", providerId: "deepseek" });
+
+    expect(form).toMatchObject({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "",
+      apiKey: "",
+      hasKey: false,
+      canEditKey: true,
+    });
+  });
+
+  it("leaves the endpoint empty for a new custom provider", async () => {
+    const { handlers } = createHandlers({
+      keys: { has: async () => false, set: vi.fn(async () => {}) },
+    });
+
+    const form = await handlers.loadProviderForm({ kind: "new", providerId: "custom" });
+
+    expect(form).toMatchObject({ providerId: "custom", baseUrl: "", chatModel: "" });
+  });
+
+  it("switches to the saved provider before prefilling its form", async () => {
+    const calls: string[] = [];
+    const { handlers, activeSession } = createHandlers({
+      activateSaved: async () => {
+        calls.push("activate");
+        return MODEL;
+      },
+      snapshot: async () => ({
+        source: "local",
+        local: { baseUrl: MODEL.chat.baseUrl, chatModel: MODEL.chat.model },
+        configured: true,
+      }),
+      keys: { has: async () => true, set: vi.fn(async () => {}) },
+    });
+
+    const form = await handlers.loadProviderForm({
+      kind: "saved",
+      target: { providerId: "deepseek", baseUrl: "https://api.deepseek.com/v1" },
+    });
+
+    expect(calls).toEqual(["activate"]);
+    expect(activeSession?.setModel).toHaveBeenCalledWith(MODEL);
+    expect(form).toMatchObject({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+      apiKey: "sk-new",
+    });
+  });
+
+  it("saves a catalog provider with the preset endpoint and writes the key", async () => {
     const set = vi.fn(async () => {});
-    const { handlers, activeSession, store } = createHandlers({
+    const { handlers, modelSettings, activeSession, store } = createHandlers({
       keys: { has: async () => false, set },
     });
 
-    await handlers.editProviderKey("custom", "sk-new");
+    await handlers.saveProvider({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+      apiKey: { kind: "set", value: "sk-new" },
+    });
 
-    expect(set).toHaveBeenCalledWith("custom", "sk-new");
+    expect(modelSettings.addLocal).toHaveBeenCalledWith({
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+    expect(set).toHaveBeenCalledWith("deepseek", "sk-new");
     expect(activeSession?.setAccessToken).toHaveBeenCalledWith("sk-new");
-    expect(store.getSnapshot().notifications.current?.text).toContain("已保存");
+    expect(store.getSnapshot().panel).toBeUndefined();
   });
 
-  it("does not touch the active token when another provider key changes", async () => {
+  it("rejects a catalog provider whose endpoint was tampered with", async () => {
+    const { handlers, modelSettings } = createHandlers({
+      keys: { has: async () => false, set: vi.fn(async () => {}) },
+    });
+
+    await expect(
+      handlers.saveProvider({
+        providerId: "deepseek",
+        baseUrl: "https://evil.example/v1",
+        chatModel: "deepseek-chat",
+        apiKey: { kind: "keep" },
+      }),
+    ).rejects.toThrow("端点由厂商决定");
+    expect(modelSettings.addLocal).not.toHaveBeenCalled();
+  });
+
+  it("rejects a custom provider that reuses a catalog endpoint", async () => {
+    const { handlers, modelSettings } = createHandlers({
+      keys: { has: async () => false, set: vi.fn(async () => {}) },
+    });
+
+    await expect(
+      handlers.saveProvider({
+        providerId: "custom",
+        baseUrl: "https://api.deepseek.com/v1",
+        chatModel: "deepseek-chat",
+        apiKey: { kind: "keep" },
+      }),
+    ).rejects.toThrow("该端点属于");
+    expect(modelSettings.addLocal).not.toHaveBeenCalled();
+  });
+
+  it("clears the provider key when the form asks to clear", async () => {
     const set = vi.fn(async () => {});
     const { handlers, activeSession } = createHandlers({
-      keys: { has: async () => false, set },
+      keys: { has: async () => true, set },
     });
 
-    await handlers.editProviderKey("deepseek", "sk-ds");
+    await handlers.saveProvider({
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:1234/v1",
+      chatModel: "local-model",
+      apiKey: { kind: "clear" },
+    });
 
-    expect(set).toHaveBeenCalledWith("deepseek", "sk-ds");
-    expect(activeSession?.setAccessToken).not.toHaveBeenCalled();
+    expect(set).toHaveBeenCalledWith("custom", "");
+    expect(activeSession?.setAccessToken).toHaveBeenCalledWith("");
   });
 
-  it("rejects key editing when the target has no provider key store", async () => {
-    const { handlers } = createHandlers();
-
-    await expect(handlers.editProviderKey("deepseek", "sk-ds")).rejects.toThrow("不支持");
-  });
-
-  it("rejects key editing while a run is active without writing the key", async () => {
+  it("rejects saving while a run is active without writing settings", async () => {
     const set = vi.fn(async () => {});
-    const { handlers } = createHandlers({
+    const { handlers, modelSettings } = createHandlers({
       runActive: true,
       keys: { has: async () => false, set },
     });
 
-    await expect(handlers.editProviderKey("deepseek", "sk-ds")).rejects.toThrow("修改模型 Key");
+    await expect(
+      handlers.saveProvider({
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        chatModel: "deepseek-chat",
+        apiKey: { kind: "set", value: "sk-new" },
+      }),
+    ).rejects.toThrow("修改模型配置");
+    expect(modelSettings.addLocal).not.toHaveBeenCalled();
     expect(set).not.toHaveBeenCalled();
-  });
-
-  it("prefills the catalog endpoint and focuses the chat model for add", async () => {
-    const { handlers, store } = createHandlers();
-
-    await handlers.addProviderPreset("deepseek");
-    expect(store.getSnapshot().panel).toBe("config");
-    expect(store.getSnapshot().configDraft).toEqual({
-      baseUrl: "https://api.deepseek.com/v1",
-      chatModel: "",
-      answerModel: "",
-      focus: "chatModel",
-    });
-
-    await handlers.addProviderPreset("custom");
-    expect(store.getSnapshot().configDraft).toEqual({
-      baseUrl: "",
-      chatModel: "",
-      answerModel: "",
-      focus: "baseUrl",
-    });
   });
 });

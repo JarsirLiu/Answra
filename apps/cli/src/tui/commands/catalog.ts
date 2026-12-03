@@ -13,7 +13,6 @@ export type TuiCommandKind =
   | "resume"
   | "delete"
   | "compact"
-  | "config"
   | "exit"
   | "model"
   | "provider"
@@ -114,15 +113,6 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     requires: "compaction",
   },
   {
-    kind: "config",
-    name: "config",
-    summary: "编辑当前目标模型配置",
-    helpUsage: "/config",
-    access: idleOnly("修改模型配置"),
-    availability: "any",
-    requires: "model-settings",
-  },
-  {
     kind: "model",
     name: "model",
     summary: "选择或切换模型",
@@ -140,7 +130,7 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     summary: "切换或添加模型厂商",
     helpUsage: "/provider",
     helpDetails: [
-      { usage: "/provider", summary: "列出全部厂商；Enter 切换/配置，e 修改该厂商的 Key" },
+      { usage: "/provider", summary: "列出全部厂商；Enter 切换/配置，e 编辑当前项或已保存项" },
     ],
     access: idleOnly("切换模型厂商"),
     availability: "any",

@@ -50,7 +50,7 @@ Answra 把桌面辅助、终端编码和远程连接放在同一个本地优先�
 
 - **代码协作**：运行 `answra code` 进入 TUI，支持文件读写、ripgrep 搜索和 shell 执行。
 - **会话管理**：多会话并行，支持 SQLite 持久化、列表、恢复和删除。
-- **模型配置**：通过 `/config` 管理模型端点与 API Key，密钥使用 OS keychain 存储。
+- **模型配置**：通过 `/provider` 管理厂商端点、模型与 API Key，密钥使用 OS keychain 存储。
 - **高效交互**：提供 `/help`、`/sessions`、`/model`、`/summarize` 等 Slash 命令，以及命令提示和参数补全。
 - **上下文控制**：自动压缩超限对话，支持手动摘要和 token 预算可视化。
 

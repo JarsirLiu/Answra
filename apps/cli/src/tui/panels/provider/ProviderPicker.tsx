@@ -1,15 +1,21 @@
-/** `/provider` 厂商选择器：列出目录全部厂商，已保存项切换，未配置项进入 `/config`。 */
+/**
+ * `/provider` 厂商面板：列表负责切换与打开表单，表单负责编辑端点、模型与 Key。
+ *
+ * 列表项按 Enter：当前项与未配置项打开表单，已保存项直接切换；按 `e` 编辑当前项
+ * 或已保存项。目录厂商的端点在表单里只读，自定义厂商可填，因此厂商身份不会因为
+ * 改地址被反查成另一家。
+ */
 import type { SavedModelTarget } from "@answra/shared";
 import { Box, Text, useInput } from "ink";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PanelFrame } from "../../chrome/PanelFrame";
 import { TUI_THEME } from "../../chrome/theme";
 import type { ProviderPickerData } from "../panel";
-import { ProviderKeyEditor } from "./ProviderKeyEditor";
+import { ProviderForm } from "./ProviderForm";
 import { ProviderRowList } from "./ProviderRowList";
+import type { ProviderFormData, ProviderFormRequest, ProviderSaveInput } from "./providerFormModel";
 import {
   type ProviderRow,
-  providerAddTargetOf,
   providerLabel,
   providerPickerRows,
   providerTargetOf,
@@ -22,44 +28,41 @@ type LoadState =
   | { readonly kind: "ready"; readonly data: ProviderPickerData }
   | { readonly kind: "error"; readonly message: string };
 
-interface EditingKey {
-  readonly providerId: string;
-  readonly label: string;
-  readonly hasKey: boolean;
-}
+type FormState =
+  | { readonly kind: "loading"; readonly label: string }
+  | { readonly kind: "ready"; readonly data: ProviderFormData }
+  | { readonly kind: "error"; readonly label: string; readonly message: string };
 
 export function ProviderPicker({
   load,
   activate,
-  addPreset,
-  editKey,
+  openForm,
+  save,
   close,
 }: {
   load(): Promise<ProviderPickerData>;
   activate(target: SavedModelTarget): Promise<void>;
-  addPreset(providerId: string): Promise<void>;
-  editKey(providerId: string, apiKey: string): Promise<void>;
+  openForm(request: ProviderFormRequest): Promise<ProviderFormData>;
+  save(input: ProviderSaveInput): Promise<void>;
   close(): void;
 }) {
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [editingKey, setEditingKey] = useState<EditingKey>();
+  const [form, setForm] = useState<FormState>();
+
+  const refresh = useCallback(async (): Promise<void> => {
+    try {
+      setState({ kind: "ready", data: await load() });
+    } catch (cause) {
+      setState({ kind: "error", message: messageOf(cause) });
+    }
+  }, [load]);
 
   useEffect(() => {
-    let alive = true;
-    load()
-      .then((data) => {
-        if (alive) setState({ kind: "ready", data });
-      })
-      .catch((cause: unknown) => {
-        if (alive) setState({ kind: "error", message: messageOf(cause) });
-      });
-    return () => {
-      alive = false;
-    };
-  }, [load]);
+    void refresh();
+  }, [refresh]);
 
   const data = state.kind === "ready" ? state.data : undefined;
   const rows = data === undefined ? [] : providerPickerRows(data);
@@ -72,15 +75,31 @@ export function ProviderPicker({
     state.kind === "error" ? state.message : state.kind === "ready" ? state.data.error : undefined;
   const shownError = error ?? loadError;
 
+  const open = async (request: ProviderFormRequest, label: string): Promise<void> => {
+    setForm({ kind: "loading", label });
+    setError(undefined);
+    try {
+      setForm({ kind: "ready", data: await openForm(request) });
+    } catch (cause) {
+      setForm({ kind: "error", label, message: messageOf(cause) });
+    }
+  };
+
   const chooseRow = async (row: ProviderRow): Promise<void> => {
+    if (row.kind === "current") {
+      await open({ kind: "current" }, providerLabel(row.providerId));
+      return;
+    }
+    if (row.kind === "available") {
+      await open({ kind: "new", providerId: row.providerId }, providerLabel(row.providerId));
+      return;
+    }
     const target = providerTargetOf(row);
-    const addTarget = providerAddTargetOf(row);
-    if (target === undefined && addTarget === undefined) return;
+    if (target === undefined) return;
     setBusy(true);
     setError(undefined);
     try {
-      if (target !== undefined) await activate(target);
-      else if (addTarget !== undefined) await addPreset(addTarget);
+      await activate(target);
       setBusy(false);
     } catch (cause) {
       setBusy(false);
@@ -88,26 +107,18 @@ export function ProviderPicker({
     }
   };
 
-  const saveKey = async (providerId: string, apiKey: string): Promise<void> => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      await editKey(providerId, apiKey);
-      setState((current) =>
-        current.kind === "ready"
-          ? { kind: "ready", data: withKeyState(current.data, providerId, apiKey.trim() !== "") }
-          : current,
-      );
-    } catch (cause) {
-      setError(messageOf(cause));
-    } finally {
-      setBusy(false);
-    }
+  const editRow = async (row: ProviderRow): Promise<void> => {
+    if (row.kind === "available") return;
+    const target = providerTargetOf(row);
+    await open(
+      target === undefined ? { kind: "current" } : { kind: "saved", target },
+      providerLabel(row.providerId),
+    );
   };
 
   useInput(
     (input, key) => {
-      if (busy || editingKey !== undefined) return;
+      if (busy || form !== undefined) return;
       if (key.escape) {
         close();
         return;
@@ -121,40 +132,64 @@ export function ProviderPicker({
         setSelected((index) => (index + 1) % rows.length);
         return;
       }
-      if (input === "e" && data?.canEditKeys === true) {
-        const row = rows[selected];
-        if (row !== undefined) {
-          setError(undefined);
-          setEditingKey({
-            providerId: row.providerId,
-            label: providerLabel(row.providerId),
-            hasKey: row.hasKey === true,
-          });
-        }
+      const row = rows[selected];
+      if (row === undefined) return;
+      if (input === "e") {
+        void editRow(row);
         return;
       }
       if (!key.return) return;
-      const row = rows[selected];
-      if (row !== undefined) void chooseRow(row);
+      void chooseRow(row);
     },
-    { isActive: !busy && editingKey === undefined },
+    { isActive: !busy && form === undefined },
   );
+
+  const saveForm = async (input: ProviderSaveInput): Promise<void> => {
+    await save(input);
+    setForm(undefined);
+    await refresh();
+  };
+
+  const backToList = (): void => {
+    setForm(undefined);
+    void refresh();
+  };
+
+  if (form !== undefined) {
+    const formLabel = form.kind === "ready" ? form.data.label : form.label;
+    return (
+      <PanelFrame
+        description={
+          form.kind === "ready" && !form.data.canEditKey
+            ? "编辑模型；API Key 由 host 管理。"
+            : "编辑端点、模型与 Key；目录厂商端点只读。"
+        }
+        footer={form.kind === "loading" ? "正在读取配置…" : undefined}
+        title={`厂商 · ${formLabel}`}
+      >
+        {form.kind === "loading" ? <Text dimColor>正在读取配置…</Text> : null}
+        {form.kind === "error" ? (
+          <Box flexDirection="column">
+            <Text color={TUI_THEME.error}>{form.message}</Text>
+            <Box marginTop={1}>
+              <Text dimColor>Esc 返回列表</Text>
+            </Box>
+          </Box>
+        ) : null}
+        {form.kind === "ready" ? (
+          <ProviderForm cancel={backToList} data={form.data} save={saveForm} />
+        ) : null}
+      </PanelFrame>
+    );
+  }
 
   const footer = busy
     ? "正在处理厂商…"
-    : editingKey !== undefined
-      ? "Enter 保存 · Esc 取消"
-      : data?.canEditKeys === true
-        ? "↑/↓ 选择 · Enter 切换/配置 · e 改 Key · Esc 关闭"
-        : "↑/↓ 选择 · Enter 切换/配置 · Esc 关闭";
+    : "↑/↓ 选择 · Enter 切换/配置 · e 编辑当前项或已保存项 · Esc 关闭";
 
   return (
     <PanelFrame
-      description={
-        data?.canEditKeys === true
-          ? "选择厂商：已保存的直接切换，未配置的进入 /config；e 修改该厂商的 Key。"
-          : "选择厂商：已保存的直接切换，未配置的进入 /config。"
-      }
+      description="选择厂商：已保存的直接切换；当前项、未配置项打开表单编辑。"
       footer={footer}
       title="厂商"
     >
@@ -177,38 +212,8 @@ export function ProviderPicker({
           <Text dimColor>当前目标不支持在本面板修改 Key；远程目标的 Key 请在 host 上配置。</Text>
         </Box>
       ) : null}
-      {editingKey === undefined ? null : (
-        <ProviderKeyEditor
-          busy={busy}
-          hasKey={editingKey.hasKey}
-          label={editingKey.label}
-          onCancel={() => setEditingKey(undefined)}
-          onSubmit={(value) => {
-            if (editingKey === undefined) return;
-            const providerId = editingKey.providerId;
-            setEditingKey(undefined);
-            const text = value.trim();
-            // 空输入只关闭编辑器，不清除已有 Key；清除需要显式输入 `-`，与 /config 一致。
-            if (text === "") return;
-            void saveKey(providerId, text === "-" ? "" : text);
-          }}
-        />
-      )}
     </PanelFrame>
   );
-}
-
-/** 保存成功后只改一行的 Key 状态，避免整张列表重新读 keychain。 */
-function withKeyState(
-  data: ProviderPickerData,
-  providerId: string,
-  hasKey: boolean,
-): ProviderPickerData {
-  if (data.keyed === undefined) return data;
-  const keyed = new Set(data.keyed);
-  if (hasKey) keyed.add(providerId);
-  else keyed.delete(providerId);
-  return { ...data, keyed: [...keyed] };
 }
 
 function messageOf(error: unknown): string {

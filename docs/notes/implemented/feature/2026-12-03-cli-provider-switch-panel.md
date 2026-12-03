@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 后续：`/provider` 已改为列表 + 表单的统一厂商编辑入口，`/config` 面板退役。本 Note 中「未配置行打开 `/config`」与「`e` 只改 Key」已被 [CLI `/provider` 统一厂商表单与 `/config` 门户退役](2026-12-03-cli-provider-form-and-config-retirement.md) 取代。
+
 ## 问题
 
 CLI 已经会把换下来的模型配置写进 `config.json` 的 `model.saved`，但没有入口读回来：`/config` 只能编辑当前生效的一份配置，`/model` 只替换模型 ID。用户从 DeepSeek 切到通义千问后，想切回 DeepSeek 只能重新填端点和模型；Key 虽然还留在 `model-api-key:deepseek`，却用不上。

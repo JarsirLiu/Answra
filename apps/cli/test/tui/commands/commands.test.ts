@@ -37,7 +37,7 @@ describe("parseTuiCommand", () => {
       command: { kind: "compact" },
       args: ["保留迁移决定"],
     });
-    expect(parseTuiCommand("/config")).toMatchObject({ command: { kind: "config" }, args: [] });
+    expect(parseTuiCommand("/config")).toEqual({ name: "config" });
     expect(parseTuiCommand("/provider")).toMatchObject({
       command: { kind: "provider" },
       args: [],
@@ -81,7 +81,6 @@ describe("parseTuiCommand", () => {
       "resume",
       "delete",
       "compact",
-      "config",
       "model",
       "provider",
       "login",
@@ -92,11 +91,7 @@ describe("parseTuiCommand", () => {
       "disconnect",
       "exit",
     ]);
-    expect(suggestTuiCommands("co").map((command) => command.name)).toEqual([
-      "compact",
-      "config",
-      "connect",
-    ]);
+    expect(suggestTuiCommands("co").map((command) => command.name)).toEqual(["compact", "connect"]);
     expect(suggestTuiCommands("mo").map((command) => command.name)).toEqual(["model"]);
     expect(suggestTuiCommands("pro").map((command) => command.name)).toEqual(["provider"]);
     expect(suggestTuiCommands("providers").map((command) => command.name)).toEqual(["provider"]);
@@ -122,7 +117,6 @@ describe("parseTuiCommand", () => {
       "resume",
       "delete",
       "compact",
-      "config",
       "provider",
       "login",
       "logout",
@@ -149,7 +143,7 @@ describe("parseTuiCommand", () => {
     expect(completeTuiCommand(requireCommand("help"))).toBe("/help");
     expect(completeTuiCommand(requireCommand("clear"))).toBe("/clear");
     expect(completeTuiCommand(requireCommand("compact"))).toBe("/compact ");
-    expect(completeTuiCommand(requireCommand("config"))).toBe("/config");
+    expect(completeTuiCommand(requireCommand("provider"))).toBe("/provider");
     expect(completeTuiCommand(requireCommand("model"))).toBe("/model ");
     expect(completeTuiCommand(requireCommand("quit"))).toBe("/exit");
   });
@@ -190,7 +184,7 @@ describe("catalog access", () => {
         scope: "active",
       });
     }
-    for (const name of ["model", "config", "provider", "compact", "exit"]) {
+    for (const name of ["model", "provider", "compact", "exit"]) {
       expect(requireCommand(name).access).toMatchObject({
         whileRunning: "deny",
         scope: "all",
@@ -216,7 +210,6 @@ describe("catalog availability", () => {
     expect(requireCommand("delete").requires).toBe("session-delete");
     expect(requireCommand("compact").requires).toBe("compaction");
     expect(requireCommand("skills").requires).toBe("skills");
-    expect(requireCommand("config").requires).toBe("model-settings");
     expect(requireCommand("model").requires).toBe("model-settings");
     expect(requireCommand("provider").requires).toBe("model-saved");
   });

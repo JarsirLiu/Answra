@@ -47,14 +47,20 @@ class ProbeEmitter {
 }
 
 export const PANEL_HANDLERS: TuiPanelHandlers = {
-  loadConfig: async () => ({ baseUrl: "", chatModel: "", apiKey: "" }),
-  saveConfig: async () => {},
   loadModels: async () => ({ current: "", models: [] }),
   selectModel: async () => {},
   loadProviders: async () => ({ saved: [], canEditKeys: false }),
   activateProvider: async () => {},
-  addProviderPreset: async () => {},
-  editProviderKey: async () => {},
+  loadProviderForm: async (request) => ({
+    providerId: request.kind === "new" ? request.providerId : "custom",
+    label: "测试厂商",
+    baseUrl: "",
+    chatModel: "",
+    apiKey: "",
+    hasKey: false,
+    canEditKey: false,
+  }),
+  saveProvider: async () => {},
   loadSessions: async () => ({ current: "", sessions: [] }),
   resumeSession: async () => {},
   deleteSession: async () => {},

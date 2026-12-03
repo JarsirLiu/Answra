@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 后续：`/config` 面板已在 [CLI `/provider` 统一厂商表单与 `/config` 门户退役](../feature/2026-12-03-cli-provider-form-and-config-retirement.md) 中整体删除，本 Note 描述的行内编辑交互已由 `/provider` 表单承接。
+
 ## 问题
 
 `/config` 的 Chat/Answer 模型行按 `Enter` 后进入模型子菜单或 `/model` 选择器，而不是像 Base URL、API Key 一样在当前行展开输入框。模型目录只有当前模型时，面板里没有可见的“编辑模型 ID”入口；用户只能离开 `/config` 使用 `/model <ID>`。

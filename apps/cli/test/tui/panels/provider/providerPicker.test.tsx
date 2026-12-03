@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { POINTER } from "../../../../src/tui/chrome/theme";
 import type { ProviderPickerData } from "../../../../src/tui/panels/panel";
 import { ProviderPicker } from "../../../../src/tui/panels/provider/ProviderPicker";
+import type {
+  ProviderFormData,
+  ProviderFormRequest,
+} from "../../../../src/tui/panels/provider/providerFormModel";
 
 const deepseek = {
   providerId: "deepseek",
@@ -15,19 +19,41 @@ const qwen = {
   model: "qwen-max",
 };
 
+function formData(overrides: Partial<ProviderFormData> = {}): ProviderFormData {
+  return {
+    providerId: "custom",
+    label: "自定义端点",
+    baseUrl: "http://127.0.0.1:1234/v1",
+    chatModel: "local-model",
+    apiKey: "",
+    hasKey: false,
+    canEditKey: true,
+    ...overrides,
+  };
+}
+
 function basePanel(
   overrides: Partial<{
     load: () => Promise<ProviderPickerData>;
     activate: (target: { providerId: string; baseUrl: string }) => Promise<void>;
-    addPreset: (providerId: string) => Promise<void>;
-    editKey: (providerId: string, apiKey: string) => Promise<void>;
+    openForm: (request: ProviderFormRequest) => Promise<ProviderFormData>;
+    save: (input: unknown) => Promise<void>;
     close: () => void;
   }> = {},
 ) {
   return {
     activate: vi.fn(async () => {}),
-    addPreset: vi.fn(async () => {}),
-    editKey: vi.fn(async () => {}),
+    openForm: vi.fn(async (request: ProviderFormRequest) =>
+      request.kind === "new"
+        ? formData({
+            providerId: request.providerId,
+            label: request.providerId,
+            baseUrl: "",
+            chatModel: "",
+          })
+        : formData(),
+    ),
+    save: vi.fn(async () => {}),
     close: vi.fn(),
     load: async () => ({
       current: deepseek,
@@ -84,14 +110,23 @@ describe("ProviderPicker", () => {
     instance.unmount();
   });
 
-  it("opens /config for an unconfigured catalog vendor", async () => {
+  it("opens the form for the current provider on Enter", async () => {
     const props = basePanel();
-    const instance = render(
-      <ProviderPicker
-        {...props}
-        load={async () => ({ current: deepseek, saved: [], canEditKeys: true })}
-      />,
-    );
+    const instance = render(<ProviderPicker {...props} />);
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("DeepSeek"));
+
+    instance.stdin.write("\r");
+
+    await vi.waitFor(() => expect(props.openForm).toHaveBeenCalledWith({ kind: "current" }));
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("Chat 模型"));
+    instance.unmount();
+  });
+
+  it("opens the form for an unconfigured catalog vendor", async () => {
+    const props = basePanel({
+      load: async () => ({ current: deepseek, saved: [], canEditKeys: true }),
+    });
+    const instance = render(<ProviderPicker {...props} />);
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM"));
 
     instance.stdin.write("\u001b[B");
@@ -100,20 +135,32 @@ describe("ProviderPicker", () => {
     );
     instance.stdin.write("\r");
 
-    await vi.waitFor(() => expect(props.addPreset).toHaveBeenCalledWith("nvidia"));
+    await vi.waitFor(() =>
+      expect(props.openForm).toHaveBeenCalledWith({ kind: "new", providerId: "nvidia" }),
+    );
     instance.unmount();
   });
 
-  it("does nothing when Enter is pressed on the current row", async () => {
+  it("edits a saved row with e", async () => {
     const props = basePanel();
     const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("DeepSeek"));
-
-    instance.stdin.write("\r");
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("qwen-max"));
 
-    expect(props.activate).not.toHaveBeenCalled();
-    expect(props.addPreset).not.toHaveBeenCalled();
+    instance.stdin.write("\u001b[B");
+    await vi.waitFor(() =>
+      expect(lineWith(instance.lastFrame() ?? "", "qwen-max")).toContain(POINTER),
+    );
+    instance.stdin.write("e");
+
+    await vi.waitFor(() =>
+      expect(props.openForm).toHaveBeenCalledWith({
+        kind: "saved",
+        target: {
+          providerId: "qwen",
+          baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        },
+      }),
+    );
     instance.unmount();
   });
 
@@ -147,100 +194,29 @@ describe("ProviderPicker", () => {
     instance.unmount();
   });
 
-  it("marks a configured vendor without a saved key and edits it with e", async () => {
-    const props = basePanel({
-      load: async () => ({ current: deepseek, saved: [], keyed: [], canEditKeys: true }),
-    });
-    const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("缺 Key"));
-
-    instance.stdin.write("e");
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("DeepSeek API Key"));
-
-    instance.stdin.write("sk-test");
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("•"));
-    instance.stdin.write("\r");
-
-    await vi.waitFor(() => expect(props.editKey).toHaveBeenCalledWith("deepseek", "sk-test"));
-    await vi.waitFor(() => expect(instance.lastFrame()).not.toContain("缺 Key"));
-    instance.unmount();
-  });
-
-  it("edits a key for a vendor that is not configured yet", async () => {
-    const props = basePanel({
-      load: async () => ({ current: deepseek, saved: [], keyed: [], canEditKeys: true }),
-    });
-    const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM"));
-
-    instance.stdin.write("\u001b[B");
-    await vi.waitFor(() =>
-      expect(lineWith(instance.lastFrame() ?? "", "NVIDIA NIM")).toContain(POINTER),
-    );
-    instance.stdin.write("e");
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM API Key"));
-
-    instance.stdin.write("nv-key");
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("•"));
-    instance.stdin.write("\r");
-
-    await vi.waitFor(() => expect(props.editKey).toHaveBeenCalledWith("nvidia", "nv-key"));
-    await vi.waitFor(() =>
-      expect(lineWith(instance.lastFrame() ?? "", "NVIDIA NIM")).toContain("已存 Key"),
-    );
-    instance.unmount();
-  });
-
-  it("keeps the existing key when submitting an empty value", async () => {
-    const props = basePanel({
-      load: async () => ({ current: deepseek, saved: [], keyed: ["deepseek"], canEditKeys: true }),
-    });
-    const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("DeepSeek"));
-    expect(instance.lastFrame() ?? "").not.toContain("缺 Key");
-
-    instance.stdin.write("e");
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("输入 - 清除"));
-    instance.stdin.write("\r");
-
-    await vi.waitFor(() => expect(instance.lastFrame()).not.toContain("API Key"));
-    expect(props.editKey).not.toHaveBeenCalled();
-    expect(instance.lastFrame() ?? "").not.toContain("缺 Key");
-    instance.unmount();
-  });
-
-  it("clears a provider key only when the value is a dash", async () => {
-    const props = basePanel({
-      load: async () => ({ current: deepseek, saved: [], keyed: ["deepseek"], canEditKeys: true }),
-    });
-    const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("DeepSeek"));
-
-    instance.stdin.write("e");
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("DeepSeek API Key"));
-    instance.stdin.write("-");
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("•"));
-    instance.stdin.write("\r");
-
-    await vi.waitFor(() => expect(props.editKey).toHaveBeenCalledWith("deepseek", ""));
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("缺 Key"));
-    instance.unmount();
-  });
-
-  it("does not offer key editing on a remote target", async () => {
+  it("locks the endpoint and hides the key on a remote target", async () => {
     const props = basePanel({
       load: async () => ({ current: deepseek, saved: [], canEditKeys: false }),
+      openForm: vi.fn(async () =>
+        formData({
+          providerId: "deepseek",
+          label: "DeepSeek",
+          baseUrl: "https://api.deepseek.com/v1",
+          canEditKey: false,
+          apiKeyManagedRemotely: true,
+        }),
+      ),
     });
     const instance = render(<ProviderPicker {...props} />);
-    await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM"));
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("DeepSeek"));
+
+    instance.stdin.write("\r");
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("Chat 模型"));
 
     const frame = instance.lastFrame() ?? "";
-    expect(frame).not.toContain("e 改 Key");
-    expect(frame).toContain("远程目标的 Key 请在 host 上配置");
-
-    instance.stdin.write("e");
-    await vi.waitFor(() => expect(instance.lastFrame()).not.toContain("API Key"));
-    expect(props.editKey).not.toHaveBeenCalled();
+    expect(frame).toContain("由 host 管理");
+    expect(frame).not.toContain("粘贴 API Key");
+    expect(frame).not.toContain("输入 - 清除");
     instance.unmount();
   });
 
