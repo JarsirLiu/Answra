@@ -187,4 +187,4 @@
 - AI 开发流程见 `.agents/skills/answra-change/SKILL.md`。本地 `pnpm verify` 只提示缺少配套 Note（`pnpm notes:hint`），不阻断提交；严格失败判定（缺少 Note、格式不完整、本地链接失效）由 `pnpm notes:check` 与 CI 执行。
 - 产品方向与 Agent 底座规划见 `.agents/skills/answra-vision/SKILL.md`（正文提案在 `docs/notes/proposed/architecture/2026-10-20-product-direction-and-agent-foundation.md`）。新增能力域、新功能规划或跨域能力（工具、打断、存储、媒体流）设计前先核对。
 - 会话架构速查见 `.agents/skills/answra-arch/SKILL.md`（分层目录：拓扑/事件/状态/Bot/工具/持久化/投影/落层判断/决策记录）。改事件、写入顺序、存储或投影时同笔更新对应主题文件。
-- 结构性变更同时同步本文件、Note 和 README 仓库结构表。
+- `AGENTS.md` 只维护跨包依赖方向、进程边界、命令/事件契约、门禁与硬性禁止项，必须保持稳定。功能新增/删除、模块内部目录与文件职责、实现细节不要求修改本文件：决定写进 Note，需要速查的拓扑细节加到 `.agents/skills/answra-arch/` 对应主题文件。只有新增/删除 workspace 包、改变依赖方向或进程边界时，才同步本文件与 README 仓库结构表。
