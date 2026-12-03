@@ -53,12 +53,60 @@ describe("parseSkillDocument", () => {
     expect(parseSkillDocument(["---", "name: demo", "body"].join("\n"))).toBeUndefined();
   });
 
-  it("returns undefined for a line that is not a key/value pair", () => {
+  it("accepts nested mappings such as metadata", () => {
     const parsed = parseSkillDocument(
-      ["---", "name: demo", "  - 列表项", "---", "body"].join("\n"),
+      [
+        "---",
+        "name: lark-attendance",
+        "version: 1.0.0",
+        'description: "飞书考勤打卡：查询自己的考勤打卡记录"',
+        "metadata:",
+        "  requires:",
+        '    bins: ["lark-cli"]',
+        '  cliHelp: "lark-cli attendance --help"',
+        "---",
+        "body",
+      ].join("\n"),
     );
 
-    expect(parsed).toBeUndefined();
+    expect(parsed?.frontmatter).toEqual({
+      name: "lark-attendance",
+      description: "飞书考勤打卡：查询自己的考勤打卡记录",
+    });
+    expect(parsed?.content).toBe("body");
+  });
+
+  it("accepts unknown keys whose value is a list", () => {
+    const parsed = parseSkillDocument(
+      [
+        "---",
+        "name: demo",
+        "description: 描述",
+        "allowed-tools:",
+        "  - Read",
+        "  - Grep",
+        "---",
+        "body",
+      ].join("\n"),
+    );
+
+    expect(parsed?.frontmatter).toEqual({ name: "demo", description: "描述" });
+  });
+
+  it("reads a folded block scalar description", () => {
+    const parsed = parseSkillDocument(
+      ["---", "name: demo", "description: >", "  第一行", "  第二行", "---", "body"].join("\n"),
+    );
+
+    expect(parsed?.frontmatter.description).toBe("第一行 第二行");
+  });
+
+  it("keeps literal values when the header is not strict YAML", () => {
+    const parsed = parseSkillDocument(
+      ["---", "name: demo", "description: 用途: 写简历", "---", "body"].join("\n"),
+    );
+
+    expect(parsed?.frontmatter).toEqual({ name: "demo", description: "用途: 写简历" });
   });
 
   it("treats an empty description as absent", () => {

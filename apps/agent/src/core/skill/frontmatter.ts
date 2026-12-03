@@ -1,7 +1,13 @@
 /**
- * SKILL.md 的 YAML frontmatter 解析：只支持 `key: value` 扁平字符串，
- * 不支持嵌套、列表与多行标量——skill 只需 name/description，多余语法一律视为非法。
+ * SKILL.md 的 frontmatter 头解析。
+ *
+ * 只消费 `name` / `description`，但**不对结构设限**：嵌套映射（如 `metadata`）、
+ * 列表、块标量与未知键都可以原样存在，第三方 skill（飞书系列等）不需要改写。
+ * 结构解析交给 `yaml`；YAML 解析失败时退回逐行读取顶层 `key: value`，
+ * 避免未加引号的冒号让整个 skill 从索引里消失。
  */
+
+import { parse as parseYaml } from "yaml";
 
 export interface SkillFrontmatter {
   readonly name: string | undefined;
@@ -14,11 +20,12 @@ export interface ParsedSkillDocument {
 }
 
 const DELIMITER = "---";
-const FRONTMATTER_KEY_PATTERN = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/;
+const TOP_LEVEL_KEY_PATTERN = /^([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(.*)$/;
+const BLOCK_SCALAR_PATTERN = /^[|>][+-]?$/;
 
 /**
- * 解析失败返回 `undefined`：没有 frontmatter、分隔符不闭合、行不符合 `key: value`
- * 都算失败。调用方据此跳过该文件，不猜测结构。
+ * 解析失败返回 `undefined`：没有 frontmatter 或分隔符不闭合。
+ * frontmatter 内部结构宽松处理，不因单个字段的写法丢整份 skill。
  */
 export function parseSkillDocument(text: string): ParsedSkillDocument | undefined {
   const lines = text.replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
@@ -27,11 +34,8 @@ export function parseSkillDocument(text: string): ParsedSkillDocument | undefine
   const closingIndex = lines.findIndex((line, index) => index > 0 && line.trim() === DELIMITER);
   if (closingIndex < 0) return undefined;
 
-  const frontmatter = parseFrontmatterLines(lines.slice(1, closingIndex));
-  if (!frontmatter) return undefined;
-
   return {
-    frontmatter,
+    frontmatter: parseHeader(lines.slice(1, closingIndex)),
     content: lines
       .slice(closingIndex + 1)
       .join("\n")
@@ -39,26 +43,78 @@ export function parseSkillDocument(text: string): ParsedSkillDocument | undefine
   };
 }
 
-function parseFrontmatterLines(lines: readonly string[]): SkillFrontmatter | undefined {
+function parseHeader(lines: readonly string[]): SkillFrontmatter {
+  return parseYamlHeader(lines.join("\n")) ?? parseLooseHeader(lines);
+}
+
+/** `failsafe` schema 把标量保留为字符串，`version: 1.0` 不会被转成数字或日期。 */
+function parseYamlHeader(source: string): SkillFrontmatter | undefined {
+  let data: unknown;
+  try {
+    data = parseYaml(source, { schema: "failsafe" });
+  } catch {
+    return undefined;
+  }
+  if (data === null || data === undefined) return EMPTY_FRONTMATTER;
+  if (typeof data !== "object" || Array.isArray(data)) return undefined;
+
+  const record = data as Record<string, unknown>;
+  return {
+    name: scalarToString(record.name),
+    description: scalarToString(record.description),
+  };
+}
+
+/** YAML 写坏时的兜底：只认顶层 `key: value`，缩进行属于上一个键，直接忽略。 */
+function parseLooseHeader(lines: readonly string[]): SkillFrontmatter {
   let name: string | undefined;
   let description: string | undefined;
 
-  for (const line of lines) {
-    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
-    const match = FRONTMATTER_KEY_PATTERN.exec(line);
-    if (!match) return undefined;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    if (/^\s/.test(line)) continue;
 
+    const match = TOP_LEVEL_KEY_PATTERN.exec(line);
+    if (!match) continue;
     const key = match[1];
-    const value = unquote(match[2] ?? "");
+    if (key !== "name" && key !== "description") continue;
+
+    const raw = (match[2] ?? "").trim();
+    const value = BLOCK_SCALAR_PATTERN.test(raw)
+      ? readBlockScalar(lines, index, raw)
+      : unquote(raw);
     if (key === "name") name = value;
-    else if (key === "description") description = value;
-    // 其余键（如 slash）当前不消费，但允许存在以保持前向兼容。
+    else description = value;
   }
 
   return { name: emptyToUndefined(name), description: emptyToUndefined(description) };
 }
 
-/** 去掉成对引号；YAML 引号内的转义不在本实现范围内。 */
+function readBlockScalar(lines: readonly string[], startIndex: number, indicator: string): string {
+  const folded = indicator.startsWith(">");
+  const collected: string[] = [];
+  for (let index = startIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index] ?? "";
+    if (line.trim() === "") {
+      collected.push("");
+      continue;
+    }
+    if (!/^\s/.test(line)) break;
+    collected.push(line.trim());
+  }
+  while (collected.at(-1) === "") collected.pop();
+  return folded ? collected.join(" ").replace(/\s+/g, " ").trim() : collected.join("\n").trim();
+}
+
+function scalarToString(value: unknown): string | undefined {
+  if (typeof value === "string") return emptyToUndefined(value);
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return undefined;
+}
+
+/** 去掉成对引号；转义不在本实现范围内，交给 YAML 主路径处理。 */
 function unquote(value: string): string {
   const trimmed = value.trim();
   const quote = trimmed[0];
@@ -73,3 +129,5 @@ function emptyToUndefined(value: string | undefined): string | undefined {
   const trimmed = value.trim();
   return trimmed === "" ? undefined : trimmed;
 }
+
+const EMPTY_FRONTMATTER: SkillFrontmatter = { name: undefined, description: undefined };

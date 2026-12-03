@@ -322,28 +322,29 @@ async function readSkill(
   }
 
   const directory = path.dirname(filePath);
-  const name = parsed.frontmatter.name ?? fallbackName(filePath, root);
+  const name = parsed.frontmatter.name ?? derivedName(filePath, root);
   if (!name || name !== path.basename(name)) {
     onWarning?.(`skill 名称非法，已跳过：${filePath}`);
     return undefined;
   }
 
-  // 无 description 的 skill 无法让模型判断何时加载，不进索引也不可调用。
+  // description 缺失时仍保留 skill：可以按名称加载，只是模型无法主动匹配。
   const description = parsed.frontmatter.description;
   if (!description) {
-    onWarning?.(`skill 缺少 description，已跳过：${filePath}`);
-    return undefined;
+    onWarning?.(`skill 缺少 description，只能按名称加载：${filePath}`);
   }
 
-  return { name, description, directory, content: parsed.content, source };
+  return { name, description: description ?? "", directory, content: parsed.content, source };
 }
 
 /**
- * 只在文件直接位于来源根下（`<root>/<name>.md`）时用文件名兜底；
- * 子目录形态（`<root>/<dir>/SKILL.md`）必须由 frontmatter 显式声明 name。
+ * 没有显式 name 时按位置推断：`<root>/<dir>/SKILL.md` 用目录名，
+ * 直接放在来源根下的 `<name>.md` 用文件名。
  */
-function fallbackName(filePath: string, root: string): string | undefined {
-  if (path.basename(filePath) === SKILL_FILE_BASENAME) return undefined;
+function derivedName(filePath: string, root: string): string | undefined {
+  if (path.basename(filePath) === SKILL_FILE_BASENAME) {
+    return path.basename(path.dirname(filePath));
+  }
   if (path.dirname(filePath) !== root) return undefined;
   return path.basename(filePath, path.extname(filePath));
 }

@@ -70,7 +70,7 @@ describe("scanSkills", () => {
     ]);
   });
 
-  it("falls back to the file name only for files directly under the root", async () => {
+  it("derives a missing name from the directory or file name", async () => {
     const root = await makeRoot();
     await fs.writeFile(
       path.join(root, "from-filename.md"),
@@ -79,17 +79,16 @@ describe("scanSkills", () => {
     );
     await writeSkill(
       root,
-      "nested",
+      "from-directory",
       ["---", "description: 无 name 的子目录", "---", "body"].join("\n"),
     );
 
     const catalog = await scanSkills(rootsWith({ builtin: root }));
 
-    // 子目录形态没有 name 就无法确定身份，只能跳过；单文件用文件名兜底。
-    expect(catalog.list().map((skill) => skill.name)).toEqual(["from-filename"]);
+    expect(catalog.list().map((skill) => skill.name)).toEqual(["from-directory", "from-filename"]);
   });
 
-  it("skips skills without a description because the model cannot match them", async () => {
+  it("keeps a skill without a description but warns that it can only be loaded by name", async () => {
     const root = await makeRoot();
     await writeSkill(
       root,
@@ -102,7 +101,7 @@ describe("scanSkills", () => {
       warnings.push(message),
     );
 
-    expect(catalog.list()).toEqual([]);
+    expect(catalog.find("no-description")).toMatchObject({ description: "" });
     expect(warnings.join("\n")).toContain("缺少 description");
   });
 
@@ -358,15 +357,11 @@ describe("createLazySkillCatalog refresh", () => {
     const lazy = createLazySkillCatalog(rootsWith({ builtin: root }));
     await lazy.ready();
 
-    await writeSkill(
-      root,
-      "broken",
-      ["---", "name: broken", "---", "", "没有 description"].join("\n"),
-    );
+    await writeSkill(root, "broken", "# 没有 frontmatter");
     const result = await lazy.refresh();
 
     expect(result.changed).toBe(false);
-    expect(result.warnings.join("\n")).toContain("description");
+    expect(result.warnings.join("\n")).toContain("frontmatter");
     expect(lazy.catalog.find("stable")).toBeDefined();
     expect(lazy.catalog.find("broken")).toBeUndefined();
     lazy.dispose();
