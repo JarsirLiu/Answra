@@ -1,6 +1,6 @@
 # Note：上下文压缩在 91k 误触发——全局比例校准把估算放大到 216k 以上
 
-状态：提案
+状态：已实施
 
 ## 问题
 
@@ -48,13 +48,14 @@
   - `apps/agent/src/core/transcript/contextState.ts`：`ContextUsageAnchor` 持久化形状。
   - `apps/agent/src/core/context/compaction/plan.ts`：`finalRequestTokens < triggerTokens` 的阈值判定。
 - UI/进程/协议/持久化表面：
-  - `packages/ui/src/app/contextUsage.ts`：只展示 provider / compaction 来源的 `usedTokens`。
-  - `apps/cli/src/tui/chrome/StatusLine.tsx`、`apps/cli/src/tui/panels/StatusPanel.tsx`：`ctx used/limit` 展示。
+  - `packages/ui/src/app/contextCompaction.ts`：压缩文案；桌面与 CLI 共用。
+  - `apps/cli/src/tui/app/App.tsx`、`apps/cli/src/tui/panels/StatusPanel.tsx`：压缩中提示与 `/status` 压缩行。
   - `ContextState` 存在 `sessions.state_json`，新增可选字段不需要 SQLite 迁移。
 - 相关 Note：
   - [256k 上下文预算与旧工具结果清理](../../implemented/architecture/2026-11-13-context-budget-and-tool-result-clearing.md)：本提案修正其“第三阶段 usage 锚点”的比例校准做法，预算数值不变。
+  - [上下文用量按单次请求计](./2026-11-24-context-usage-counts-request-not-step.md)：其“锚点取首个请求”的规则由本次“最近一次成功请求 + 前缀校验”取代，展示语义不变。
 
-## 提案
+## 决定
 
 ### 1. 用“实报锚点 + 增量估算”替换全局比例乘法
 
@@ -84,11 +85,12 @@
 
 UI 在压缩中显示“上下文超限，正在压缩”或“本地估算 / 实报 / 阈值”，不再只显示上一次实报的 91k。
 
-### 4. 窗口显式化，默认仍是 256k
+### 4. 窗口显式化，默认仍是 256k（后续变更）
 
 - `LocalModelConfig` 增加可选 `contextWindow`，`/provider` 表单增加“上下文窗口”字段；未填时保持 256k 默认并在 UI 标注“未声明，按 256k”。
 - 桌面云端 `context_window` 透传逻辑不变。
 - 端点 `/models` 不返回上下文长度（已实测），因此不自动猜测；只允许用户显式设置或云端目录声明。
+- 本次不改默认 256k 行为，该条留待独立变更。
 
 明确不做：
 
@@ -111,7 +113,7 @@ UI 在压缩中显示“上下文超限，正在压缩”或“本地估算 / �
 3. `preparation.ts` 用锚点感知估算替换所有比例校准调用；压缩后重建路径仍用原始估算，下一次成功请求重新建立锚点。
 4. `compactor.prepare` 的入参增加 `reason`、`estimatedTokens`、`measuredTokens`，写入 `ContextCompactionStatus`。
 5. UI 展示压缩原因与估算/实报/阈值。
-6. `LocalModelConfig` 与 `/provider` 增加可选 `contextWindow`，默认仍 256k。（未实施，见下方实施进度）
+6. `sessionRecord.ts` / `restore.ts`：旧锚点缺 `coveredMessages` 时按失效丢弃，不需要 SQLite 迁移。
 
 ## 曾考虑的替代方案
 
@@ -121,45 +123,44 @@ UI 在压缩中显示“上下文超限，正在压缩”或“本地估算 / �
 - **只把阈值从 216k 调高（例如 240k）：** 舍弃。没有修正估算放大，只是把误触发点后移；真实请求仍可能远低于阈值，或反过来超过真实窗口。
 - **不暴露窗口配置，继续固定 256k：** 舍弃。用户明确知道 256k，但 1M 模型用户会被迫更早压缩、增加成本；更小窗口模型则可能直接失败。显式字段不改变默认行为，只消除“用户不知道”的代价。
 
-## 验收标准
+## 后果与防回退
 
-- 可观察结果：
-  - 重放本次会话数据（或等价 fixture）时，第二轮请求的估算落在 91k 附近（例如 ±20%），不再触发压缩。
-  - 只有 `measured + tail >= 216,000` 时才自动压缩。
-  - 压缩状态能显示 `reason`、`estimatedTokens`、`measuredTokens`、`triggerTokens`。
-- 自动化验证：
-  - `tokenEstimate` 单测：实报基数 + 增量、前缀变化回退到固定偏移、system 变化失效、消息数变少失效、非法锚点不采用。
-  - `preparation` 单测：原始估算越过阈值但 `measured + tail` 未越过时不压缩；锚点取最近一次成功请求；provider 未报 usage 时保留旧锚点。
-  - `plan` 单测：阈值边界（215,999 不压、216,000 压）。
-  - UI 测试：压缩文案展示原因与三个数字。
-- 需要的实机验证：
-  - 用当前 CLI 恢复该会话，继续发消息，确认 `ctx` 约 91k 且不压缩；再构造接近 216k 的上下文，确认按预期压缩。
-  - 用 1M 窗口模型显式配置，确认预算按比例放大且不会沿用 216k。
-
-## 实施进度（2026-12-03）
-
-已实施：
+已实施的行为：
 
 - `tokenEstimate.ts`：`resolveContextTokenEstimate` 用实报基数 + 增量；前缀失效时 `raw + 固定偏移`；`calibrateContextTokens` 已删除。
 - `usageAnchor.ts` / `usageState.ts`：锚点记录最近一次成功请求的 `{ inputTokens, estimatedTokens, coveredMessages }`，Turn 成功收口时提交；失败只丢弃本轮待定值，不再清空持久化锚点。
 - `preparation.ts` / `trim.ts`：阈值、清理触发与硬上限裁剪统一使用锚点感知估算。
 - `status.ts` / `lifecycle.ts` / `compactor.ts`：压缩状态写入 `reason`、`estimatedTokens`、`measuredTokens`、`triggerTokens`。
-- `sessionRecord.ts` / `restore.ts`：旧锚点缺 `coveredMessages` 时按失效丢弃，不需要 SQLite 迁移。
 - CLI：压缩中展示原因与三个数字（`contextCompactionLabel`），`/status` 面板新增压缩行。
 
 尚未实施：
 
 - 第 4 项「上下文窗口显式配置」（`LocalModelConfig.contextWindow` 与 `/provider` 表单字段）留给后续变更，本次不改默认 256k 行为。
 
-验证证据：
+防回退约束：
 
-- `pnpm --filter @answra/agent exec vitest run test/core/context`：12 个文件、131 个用例通过，包含「实报 91k + 75k 旧工具结果不触发压缩」和「原始估算越过阈值但实报 + 增量未越过时不压缩」两条回归用例。
-- `pnpm --filter @answra/ui exec vitest run test/contextCompaction.test.ts test/contextUsage.test.ts`：6 个用例通过。
+- `prepare` 登记锚点时必须传**原始估算**（`estimateContextRequestTokens`）与最终消息数，不能传锚点估算值，否则前缀校验永远失败。
+- 不得重新引入“整份估算 × 比例”的乘法；前缀一致性是复用实报值的唯一依据。
+- 旧 `state_json` 锚点缺少 `coveredMessages` 时按失效处理，不能假设字段存在，也不需要 SQLite 迁移。
+- 压缩成功后删除持久化锚点、由下一次成功请求重建，不得在压缩后继续沿用旧的实报基数。
 
-## 风险
+风险与代价：
 
 - 增量估算仍是字符级；单个超大工具结果可能被低估。保留 overflow 兜底和保守余量。
 - 锚点在 system/tools/模型变化时失效，会有一轮回退到全量估算，可能偏保守。
 - 端点 usage 若持续不稳定，锚点本身可能偏差；闸门只能降低概率，不能证明绝对准确。
-- 修改 `ContextUsageAnchor` 形状后，旧 `state_json` 里的锚点需要按“字段缺失即失效”处理，不能假设存在。
+- 浏览器截图在 `prepare` 之后追加，不计入本轮登记估算（约 2k 保守偏差，当前接受）。
 - 1M 窗口下 `summaryMaxTokens`、`pruneAt` 等按比例缩放的常量需要一并验证，避免只放大窗口而保留 256k 的保留量。
+
+## 验证
+
+- 自动化验证（本次实跑）：
+  - `pnpm --filter @answra/agent exec vitest run test/core/context test/core/transcript/persistence/restore.test.ts`：13 个文件、133 个用例通过。
+  - 其中包含“实报 91k + 75k 旧工具结果不触发压缩”和“原始估算越过阈值但实报 + 增量未越过时不压缩”两条回归用例。
+  - `tokenEstimate` 覆盖：实报基数 + 增量、前缀变化回退到固定偏移、system 变化失效、消息数变少失效、非法锚点不采用。
+  - `plan` 覆盖阈值边界（215,999 不压、216,000 压）。
+  - `pnpm --filter @answra/ui exec vitest run test/contextCompaction.test.ts test/contextUsage.test.ts`：6 个用例通过，覆盖压缩文案展示原因与三个数字。
+  - `@answra/shared`、`@answra/ui`、`@answra/cli` typecheck 通过；`node scripts/docs/check-notes.mjs` 通过。
+- 待实机验证：
+  - 用当前 CLI 恢复该会话，继续发消息，确认 `ctx` 约 91k 且不压缩；再构造接近 216k 的上下文，确认按预期压缩。
+  - 用 1M 窗口模型显式配置（需先落地第 4 项），确认预算按比例放大且不会沿用 216k。
