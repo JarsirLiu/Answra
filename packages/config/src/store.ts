@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   CUSTOM_CHAT_PROVIDER_ID,
   inferChatProviderId,
+  normalizeAnswerReasoningLevel,
   normalizeChatProviderId,
 } from "@answra/shared";
 import { parseClientAsrConfig } from "./asr";
@@ -113,8 +114,13 @@ function parseSavedLocalModels(
 
 function parseAnswerConfig(value: unknown): ClientAnswerConfig | undefined {
   if (!isRecord(value)) return undefined;
+  const reasoning = normalizeAnswerReasoningLevel(value.reasoning);
   const providerOptions = readProviderOptions(value.providerOptions);
-  return providerOptions === undefined ? undefined : { providerOptions };
+  if (reasoning === undefined && providerOptions === undefined) return undefined;
+  return {
+    ...(reasoning === undefined ? {} : { reasoning }),
+    ...(providerOptions === undefined ? {} : { providerOptions }),
+  };
 }
 
 function parseLocalModel(input: Record<string, unknown>): LocalModelConfig {

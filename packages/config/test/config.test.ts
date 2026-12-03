@@ -102,6 +102,27 @@ describe("shared client config", () => {
     });
   });
 
+  it("reads a canonical answer reasoning level and drops unknown values", () => {
+    const parse = (reasoning: unknown) =>
+      parseClientConfig({
+        version: 1,
+        model: defaultClientConfig().model,
+        answer: { reasoning },
+      });
+
+    expect(parse("high").answer).toEqual({ reasoning: "high" });
+    expect(parse("  off  ").answer).toEqual({ reasoning: "off" });
+    expect(parse("turbo").answer).toBeUndefined();
+    expect(parse(1).answer).toBeUndefined();
+    expect(
+      parseClientConfig({
+        version: 1,
+        model: defaultClientConfig().model,
+        answer: { reasoning: "max", providerOptions: { thinking: { type: "disabled" } } },
+      }).answer,
+    ).toEqual({ reasoning: "max", providerOptions: { thinking: { type: "disabled" } } });
+  });
+
   it("infers the provider from the endpoint when the file has no provider id", async () => {
     const file = await configFile();
     await writeFile(

@@ -4,6 +4,7 @@
  * 与对话、语音等领域平级：模型是独立的一层能力，不应挂在对话域下。
  * 这里只放设置载荷与摘要，不含任何凭据。
  */
+import type { AnswerReasoningLevel } from "./answerReasoning";
 
 /** 本地来源已选中但没有端点时的统一失败文案；与登录失败一样属于正常引导，不是崩溃。 */
 export const MODEL_REQUIRED_NOTICE = "请先在设置 → 模型中配置本地模型服务";
@@ -34,6 +35,8 @@ export interface ModelSettings {
   model: string;
   /** 截图答题模型 ID；留空沿用 `model`。 */
   answerModel?: string;
+  /** 截图答题推理强度；留空按 low 处理。 */
+  answerReasoning?: AnswerReasoningLevel;
   /** 本地端点的 API Key；留空表示沿用已保存的值。 */
   apiKey?: string;
 }
@@ -48,6 +51,8 @@ export interface ModelSettingsView {
   baseUrl: string;
   model: string;
   answerModel: string;
+  /** 答题推理强度；缺省表示默认 low。 */
+  answerReasoning?: AnswerReasoningLevel;
   /** 本地端点是否已配置可用。 */
   configured: boolean;
   /** 当前生效之外的其他已保存配置；不含 Key，按最近使用排序。 */

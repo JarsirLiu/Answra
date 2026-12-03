@@ -5,6 +5,7 @@
  * 本组件不缓存、不写日志。
  */
 import {
+  answerReasoningOptions,
   CHAT_PROVIDER_CATALOG,
   type ChatProviderPreset,
   CUSTOM_CHAT_PROVIDER_ID,
@@ -161,6 +162,22 @@ export function ChatProviderForm({
           spellCheck={false}
           value={form.model}
         />
+      </label>
+      <label className="setting-field">
+        <span>答题推理</span>
+        <select
+          onChange={(event) =>
+            update({ answerReasoning: event.target.value as typeof form.answerReasoning })
+          }
+          value={form.answerReasoning}
+        >
+          <option value="">默认（低）</option>
+          {answerReasoningOptions(form.providerId).map((option) => (
+            <option key={option.level} value={option.level}>
+              {option.label}
+            </option>
+          ))}
+        </select>
       </label>
       <div className="setting-field">
         <span className="setting-field-head">

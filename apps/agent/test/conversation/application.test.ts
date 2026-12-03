@@ -215,14 +215,16 @@ describe("ephemeral conversation runtime", () => {
     ).toBe(true);
   });
 
-  it("sets answer temperature and low reasoning effort without changing general chat", async () => {
+  it("sets answer temperature without hardcoding a vendor reasoning field", async () => {
     const answer = await runtime.runAnswer(
       "answer-tuning-conversation",
       { text: "这道题选什么", images: [] },
       ACCESS_TOKEN,
     );
     await waitForTerminal(answer.turnId);
-    expect(requests.at(-1)).toMatchObject({ temperature: 0.3, reasoningEffort: "low" });
+    expect(requests.at(-1)).toMatchObject({ temperature: 0.3 });
+    // 推理强度由端点参数按厂商注入；Agent 自己不再发 reasoningEffort。
+    expect(requests.at(-1)?.reasoningEffort).toBeUndefined();
 
     const chat = await runtime.sendChat(
       "general-chat",

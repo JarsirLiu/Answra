@@ -44,7 +44,6 @@ export const screenshotAnswerAgent: AgentDefinition<ConversationSendRequest> = {
       system: ANSWER_SYSTEM_PROMPT,
       messages: [{ role: "user", content }],
       temperature: 0.3,
-      providerOptions: { openaiCompatible: { reasoningEffort: "low" } },
     };
   },
 };

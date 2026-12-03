@@ -274,7 +274,7 @@ describe("ModelSettingsStore", () => {
     await expect(store.revealApiKey()).resolves.toBeNull();
   });
 
-  it("loads answer provider options and preserves them when saving from the UI", async () => {
+  it("loads answer reasoning and provider options and preserves both when saving from the UI", async () => {
     const paths = await createPaths();
     await mkdir(path.dirname(paths.configPath), { recursive: true });
     await writeFile(
@@ -282,17 +282,34 @@ describe("ModelSettingsStore", () => {
       JSON.stringify({
         version: 1,
         model: { source: "cloud", local: { baseUrl: "", chatModel: "" } },
-        answer: { providerOptions: { thinking: { type: "enabled" } } },
+        answer: {
+          reasoning: "high",
+          providerOptions: { thinking: { type: "enabled" } },
+        },
       }),
     );
     const store = createStore(paths, createCredentials());
 
     await store.init();
 
+    expect(store.read().answerReasoning).toBe("high");
     expect(store.read().answerProviderOptions).toEqual({ thinking: { type: "enabled" } });
-    await store.save({ source: "cloud", baseUrl: "", model: "" });
+    await store.save({
+      source: "cloud",
+      baseUrl: "",
+      model: "",
+      answerReasoning: "off",
+    });
     const raw = JSON.parse(await readFile(paths.configPath, "utf8"));
-    expect(raw.answer).toEqual({ providerOptions: { thinking: { type: "enabled" } } });
+    expect(raw.answer).toEqual({
+      reasoning: "off",
+      providerOptions: { thinking: { type: "enabled" } },
+    });
+
+    // 再次保存时不带档位：只清 reasoning，手工 providerOptions 必须保留。
+    await store.save({ source: "cloud", baseUrl: "", model: "" });
+    const cleared = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(cleared.answer).toEqual({ providerOptions: { thinking: { type: "enabled" } } });
   });
 
   it("keeps the shared local endpoint and key when switching to cloud", async () => {

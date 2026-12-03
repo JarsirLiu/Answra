@@ -101,6 +101,53 @@ describe("floating bar settings", () => {
     );
   });
 
+  it("saves the answer reasoning chosen for the provider", async () => {
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue({
+        source: "local",
+        localAvailable: true,
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        model: "deepseek-chat",
+        answerModel: "",
+        configured: true,
+        saved: [],
+      }),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+      saveModelSettings: vi.fn().mockImplementation(async (settings) => ({
+        source: settings.source,
+        localAvailable: true,
+        providerId: settings.providerId ?? "custom",
+        baseUrl: settings.baseUrl,
+        model: settings.model,
+        answerModel: settings.answerModel ?? "",
+        answerReasoning: settings.answerReasoning,
+        configured: Boolean(settings.baseUrl && settings.model),
+        saved: [],
+      })),
+      openExternal: vi.fn(),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+
+    const reasoning = screen.getByLabelText("答题推理");
+    expect(reasoning).toHaveValue("");
+    // DeepSeek 文档只有三档强度，不展示「中」。
+    expect(screen.queryByRole("option", { name: "中" })).not.toBeInTheDocument();
+
+    fireEvent.change(reasoning, { target: { value: "off" } });
+    expect(await screen.findByRole("option", { name: "关闭思考" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() =>
+      expect(bridge.saveModelSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ answerReasoning: "off" }),
+      ),
+    );
+  });
+
   it("picks a catalog provider, locks the endpoint, and saves the provider id", async () => {
     const bridge = {
       ...createConversationBridge(),

@@ -1,5 +1,5 @@
 /** 共享客户端配置契约：只放桌面与 CLI 都可复用的非 secret 字段。 */
-import type { AsrProtocol, ModelSource, TtsProtocol } from "@answra/shared";
+import type { AnswerReasoningLevel, AsrProtocol, ModelSource, TtsProtocol } from "@answra/shared";
 
 export const CLIENT_CONFIG_VERSION = 1 as const;
 export const CLIENT_CONFIG_FILE = "config.json";
@@ -23,6 +23,8 @@ export interface ClientModelConfig {
 
 /** 截图答题的本地扩展参数；不区分来源，云端与本地端点共用。 */
 export interface ClientAnswerConfig {
+  /** 答题推理强度；缺省按 low 处理，映射规则在 `@answra/shared`。 */
+  readonly reasoning?: AnswerReasoningLevel;
   readonly providerOptions?: Readonly<Record<string, unknown>>;
 }
 

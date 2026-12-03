@@ -100,7 +100,12 @@ describe("model router source selection", () => {
     await expect(router.resolve()).resolves.toEqual({
       config: {
         chat: { baseUrl: "http://127.0.0.1:1234/v1", model: "local-model", auth: "local" },
-        answer: { baseUrl: "http://127.0.0.1:1234/v1", model: "answer-model", auth: "local" },
+        answer: {
+          baseUrl: "http://127.0.0.1:1234/v1",
+          model: "answer-model",
+          auth: "local",
+          providerOptions: { reasoningEffort: "low" },
+        },
       },
       accessToken: "local-key",
     });
@@ -128,7 +133,13 @@ describe("model router source selection", () => {
   it("resolves the cloud subscription with the access token", async () => {
     const router = createRouter(createFakeStore({ source: "cloud", baseUrl: "", model: "" }));
     await expect(router.resolve()).resolves.toEqual({
-      config: shared.cloudConfig,
+      config: {
+        chat: shared.cloudConfig?.chat,
+        answer: {
+          ...shared.cloudConfig?.answer,
+          providerOptions: { reasoningEffort: "low" },
+        },
+      },
       accessToken: "cloud-token",
     });
   });
@@ -158,6 +169,7 @@ describe("model router source selection", () => {
     expect(resolved.config.answer.providerOptions).toEqual({
       max_completion_tokens: 4096,
       thinking: { type: "enabled" },
+      reasoningEffort: "low",
     });
     expect(resolved.config.chat).not.toHaveProperty("providerOptions");
   });
@@ -177,8 +189,52 @@ describe("model router source selection", () => {
 
     expect(resolved.config.answer.providerOptions).toEqual({
       thinking: { type: "enabled" },
+      reasoningEffort: "low",
     });
     expect(resolved.config.chat).not.toHaveProperty("providerOptions");
+  });
+
+  it("maps the answer reasoning level to the current vendor's request fields", async () => {
+    const store = createFakeStore({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      answerReasoning: "off",
+    });
+    const resolved = await createRouter(store).resolve();
+
+    expect(resolved.config.answer.providerOptions).toEqual({
+      thinking: { type: "disabled" },
+    });
+    expect(resolved.config.chat).not.toHaveProperty("providerOptions");
+  });
+
+  it("lets manual answer provider options override the derived level", async () => {
+    const store = createFakeStore({
+      source: "local",
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-plus",
+      answerReasoning: "off",
+      answerProviderOptions: { enable_thinking: true },
+    });
+    const resolved = await createRouter(store).resolve();
+
+    expect(resolved.config.answer.providerOptions).toEqual({ enable_thinking: true });
+  });
+
+  it("uses the OpenAI-compatible mapping for cloud answers regardless of the local provider", async () => {
+    const store = createFakeStore({
+      source: "cloud",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      answerReasoning: "off",
+    });
+    const resolved = await createRouter(store).resolve();
+
+    expect(resolved.config.answer.providerOptions).toEqual({ reasoningEffort: "none" });
   });
 
   it("rejects cloud calls without a session using the shared auth-required code", async () => {

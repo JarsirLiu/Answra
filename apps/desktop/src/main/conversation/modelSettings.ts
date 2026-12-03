@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   activateLocalModel,
   CLIENT_CONFIG_VERSION,
+  type ClientAnswerConfig,
   type ClientConfig,
   defaultClientConfig,
   findSavedLocalModel,
@@ -20,10 +21,12 @@ import {
   modelCredentialAccount,
 } from "@answra/credentials";
 import {
+  type AnswerReasoningLevel,
   chatProviderAccountId,
   type ModelSettings,
   type ModelSettingsView,
   type ModelSource,
+  normalizeAnswerReasoningLevel,
   normalizeChatProviderId,
   type SavedModelTarget,
 } from "@answra/shared";
@@ -46,6 +49,8 @@ export interface StoredModelSettings {
   baseUrl: string;
   model: string;
   answerModel?: string;
+  /** 截图答题推理强度；缺省按 low 处理。 */
+  answerReasoning?: AnswerReasoningLevel;
   /** 截图答题的厂商扩展参数；只从共享配置读取，不经渲染层提交。 */
   answerProviderOptions?: Readonly<Record<string, unknown>>;
 }
@@ -86,6 +91,7 @@ export function validateModelSettings(input: unknown): ModelSettings {
   const model = typeof record.model === "string" ? record.model.trim() : "";
   const answerModelRaw =
     typeof record.answerModel === "string" ? record.answerModel.trim() : undefined;
+  const answerReasoning = normalizeAnswerReasoningLevel(record.answerReasoning);
   const apiKeyRaw = typeof record.apiKey === "string" ? record.apiKey.trim() : undefined;
   if (source === "local") {
     if (!baseUrl) throw new Error("请填写本地模型地址");
@@ -101,6 +107,7 @@ export function validateModelSettings(input: unknown): ModelSettings {
     baseUrl,
     model,
     answerModel: answerModelRaw ? answerModelRaw : undefined,
+    ...(answerReasoning === undefined ? {} : { answerReasoning }),
     apiKey: apiKeyRaw ? apiKeyRaw : undefined,
   };
 }
@@ -119,6 +126,9 @@ export function toView(
     baseUrl: settings.baseUrl,
     model: settings.model,
     answerModel: settings.answerModel ?? "",
+    ...(settings.answerReasoning === undefined
+      ? {}
+      : { answerReasoning: settings.answerReasoning }),
     configured: Boolean(settings.baseUrl && settings.model),
     saved: saved.map((item) => ({
       providerId: chatProviderAccountId(item.providerId ?? ""),
@@ -173,12 +183,20 @@ export class ModelSettingsStore {
       await this.credential(providerId).write(settings.apiKey);
     }
     const local = this.resolveLocal(settings);
-    // 展开磁盘上的配置，只替换 model 段：tts / asr / answer 必须原样保留，
-    // 三个设置域共用同一个文件，任何一个域都不能重建整份配置。
+    // 展开磁盘上的配置，只替换 model 段：tts / asr 必须原样保留，answer 只替换
+    // 推理档位并保留手工 providerOptions。三个设置域共用同一个文件，
+    // 任何一个域都不能重建整份配置。
     // 切换厂商时旧配置由 activateLocalModel 留在 saved，列表里还能切回来。
     const config = await updateClientConfig(this.paths.configPath, (current) => {
       const base = current ?? defaultClientConfig();
-      return { ...base, model: activateLocalModel(base.model, settings.source, local) };
+      const nextModel = activateLocalModel(base.model, settings.source, local);
+      const nextAnswer = answerConfig(settings.answerReasoning, base.answer?.providerOptions);
+      const { answer: _previousAnswer, ...rest } = base;
+      return {
+        ...rest,
+        model: nextModel,
+        ...(nextAnswer === undefined ? {} : { answer: nextAnswer }),
+      };
     });
     this.applyConfig(config ?? defaultClientConfig());
   }
@@ -386,9 +404,22 @@ function storedSettings(config: ClientConfig): StoredModelSettings {
     baseUrl: config.model.local.baseUrl,
     model: config.model.local.chatModel,
     ...(config.model.local.answerModel ? { answerModel: config.model.local.answerModel } : {}),
+    ...(config.answer?.reasoning === undefined ? {} : { answerReasoning: config.answer.reasoning }),
     ...(config.answer?.providerOptions === undefined
       ? {}
       : { answerProviderOptions: config.answer.providerOptions }),
+  };
+}
+
+/** 合并答题段：保留手工 providerOptions，只替换推理强度；两者都空时不保留空对象。 */
+function answerConfig(
+  reasoning: AnswerReasoningLevel | undefined,
+  providerOptions: Readonly<Record<string, unknown>> | undefined,
+): ClientAnswerConfig | undefined {
+  if (reasoning === undefined && providerOptions === undefined) return undefined;
+  return {
+    ...(reasoning === undefined ? {} : { reasoning }),
+    ...(providerOptions === undefined ? {} : { providerOptions }),
   };
 }
 

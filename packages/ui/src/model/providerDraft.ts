@@ -1,5 +1,7 @@
 /** 设置 →「模型」本地分支的表单状态；纯函数，不读盘、不发请求。 */
 import {
+  type AnswerReasoningLevel,
+  answerReasoningForProvider,
   CHAT_PROVIDER_CATALOG,
   type ChatProviderPreset,
   CUSTOM_CHAT_PROVIDER_ID,
@@ -13,6 +15,8 @@ export interface ModelProviderFormState {
   readonly providerId: string;
   readonly baseUrl: string;
   readonly model: string;
+  /** 答题推理强度；空字符串表示默认（低）。 */
+  readonly answerReasoning: AnswerReasoningLevel | "";
   /** 只在渲染层内存中；保存后由主进程写 keychain。 */
   readonly apiKey: string;
 }
@@ -29,6 +33,7 @@ export function applyPreset(
     providerId: preset.id,
     baseUrl: preset.baseUrl,
     model: "",
+    answerReasoning: answerReasoningForProvider(preset.id, form.answerReasoning) ?? "",
     apiKey: "",
   };
 }
@@ -36,7 +41,13 @@ export function applyPreset(
 /** 切到自定义：保留当前端点作为起点，清空 Key。 */
 export function selectCustom(form: ModelProviderFormState): ModelProviderFormState {
   if (form.providerId === CUSTOM_CHAT_PROVIDER_ID) return form;
-  return { ...form, providerId: CUSTOM_CHAT_PROVIDER_ID, apiKey: "" };
+  return {
+    ...form,
+    providerId: CUSTOM_CHAT_PROVIDER_ID,
+    answerReasoning:
+      answerReasoningForProvider(CUSTOM_CHAT_PROVIDER_ID, form.answerReasoning) ?? "",
+    apiKey: "",
+  };
 }
 
 export function formOfView(view: ModelSettingsView): ModelProviderFormState {
@@ -44,6 +55,7 @@ export function formOfView(view: ModelSettingsView): ModelProviderFormState {
     providerId: view.providerId,
     baseUrl: view.baseUrl,
     model: view.model,
+    answerReasoning: answerReasoningForProvider(view.providerId, view.answerReasoning) ?? "",
     apiKey: "",
   };
 }
@@ -52,8 +64,20 @@ export function formOfView(view: ModelSettingsView): ModelProviderFormState {
 export function blankForm(): ModelProviderFormState {
   const first = CHAT_PROVIDER_CATALOG[0];
   if (first === undefined)
-    return { providerId: CUSTOM_CHAT_PROVIDER_ID, baseUrl: "", model: "", apiKey: "" };
-  return { providerId: first.id, baseUrl: first.baseUrl, model: "", apiKey: "" };
+    return {
+      providerId: CUSTOM_CHAT_PROVIDER_ID,
+      baseUrl: "",
+      model: "",
+      answerReasoning: "",
+      apiKey: "",
+    };
+  return {
+    providerId: first.id,
+    baseUrl: first.baseUrl,
+    model: "",
+    answerReasoning: "",
+    apiKey: "",
+  };
 }
 
 /** 表单 → 保存载荷；Key 留空时不带 `apiKey`，由主进程沿用该 provider 已保存的值。 */
@@ -66,6 +90,7 @@ export function draftOfForm(form: ModelProviderFormState, source: ModelSource): 
     providerId: form.providerId,
     baseUrl: form.baseUrl.trim(),
     model: form.model.trim(),
+    ...(form.answerReasoning === "" ? {} : { answerReasoning: form.answerReasoning }),
     ...(apiKey === "" ? {} : { apiKey }),
   };
 }

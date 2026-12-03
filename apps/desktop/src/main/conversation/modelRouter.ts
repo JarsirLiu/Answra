@@ -1,7 +1,11 @@
 import type { LocalModelConfig } from "@answra/config";
 import {
+  ANSWER_REASONING_DEFAULT,
+  type AnswerReasoningLevel,
+  answerReasoningProviderOptions,
   authRequiredError,
   type ConversationModelConfig,
+  CUSTOM_CHAT_PROVIDER_ID,
   type FeatureId,
   MODEL_REQUIRED_NOTICE,
   type ModelSettings,
@@ -110,7 +114,13 @@ export class ModelRouter {
   async resolve(options?: { forceRefresh?: boolean }): Promise<ResolvedModel> {
     await this.deps.store.init();
     const view = this.getView();
-    const answerProviderOptions = this.deps.store.read().answerProviderOptions;
+    const settings = this.deps.store.read();
+    // 云端端点没有本地厂商身份；只按 OpenAI 兼容的默认字段发 low，不改词典。
+    const answerProviderOptions = answerOptionsFor(
+      view.source === "local" ? view.providerId : CUSTOM_CHAT_PROVIDER_ID,
+      settings.answerReasoning,
+      settings.answerProviderOptions,
+    );
     if (view.source === "local") {
       if (!view.configured) throw new Error(MODEL_REQUIRED_NOTICE);
       return {
@@ -141,6 +151,18 @@ function validateSavedTarget(input: unknown): SavedModelTarget {
   if (!baseUrl) throw new Error("模型配置缺少端点");
   const providerId = typeof record.providerId === "string" ? record.providerId : "";
   return { providerId: normalizeChatProviderId(providerId), baseUrl };
+}
+
+/** 答题端点参数：先按当前 provider 翻译档位，再让手工 providerOptions 覆盖。 */
+function answerOptionsFor(
+  providerId: string,
+  level: AnswerReasoningLevel | undefined,
+  manual: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> {
+  return {
+    ...answerReasoningProviderOptions(providerId, level ?? ANSWER_REASONING_DEFAULT),
+    ...(manual ?? {}),
+  };
 }
 
 /**
