@@ -4,7 +4,7 @@ import path from "node:path";
 import type { McpCatalogClient } from "@answra/agent/composition";
 import type { McpServerDefinition } from "@answra/shared/schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createCliMcpTools } from "../../src/adapters/mcpTools";
+import { createCliMcpRuntime } from "../../src/adapters/mcpTools";
 
 let dir: string;
 
@@ -45,19 +45,21 @@ function fakeClient(): McpCatalogClient & { readonly closed: () => boolean } {
 }
 
 /** 全局与项目都放在临时目录，测试不触碰真实配置。 */
-function tools(options: {
+function runtime(options: {
   statuses?: string[];
   connected?: McpServerDefinition[];
   clients?: ReturnType<typeof fakeClient>[];
   globalPath?: string;
+  failIds?: readonly string[];
 }) {
   const statuses = options.statuses;
-  return createCliMcpTools({
+  return createCliMcpRuntime({
     environment: { MCP_TOKEN: "secret-value" },
     globalConfigPath: options.globalPath ?? path.join(dir, "missing.json"),
     projectConfigPath: async (root) => path.join(root, ".answra", "mcp.json"),
     ...(statuses === undefined ? {} : { onStatus: (line) => statuses.push(line) }),
     connect: async (server) => {
+      if (options.failIds?.includes(server.id) === true) throw new Error("spawn failed");
       options.connected?.push(server);
       const client = fakeClient();
       options.clients?.push(client);
@@ -73,9 +75,11 @@ const FILE_SERVER = {
   env: { TOKEN: envRef("MCP_TOKEN") },
 };
 
-describe("createCliMcpTools", () => {
+const OTHER_SERVER = { enabled: true, transport: "stdio", command: "other" };
+
+describe("createCliMcpRuntime", () => {
   it("returns no tools when neither layer exists", async () => {
-    const loaded = await tools({}).load(path.join(dir, "repo"));
+    const loaded = await runtime({}).load(path.join(dir, "repo"));
     expect(loaded).toEqual([]);
   });
 
@@ -85,7 +89,7 @@ describe("createCliMcpTools", () => {
     const connected: McpServerDefinition[] = [];
     const statuses: string[] = [];
 
-    const loaded = await tools({ globalPath, connected, statuses }).load(path.join(dir, "repo"));
+    const loaded = await runtime({ globalPath, connected, statuses }).load(path.join(dir, "repo"));
 
     expect(loaded.map((entry) => entry.id)).toEqual(["mcp:files:read"]);
     expect(connected).toEqual([
@@ -103,7 +107,7 @@ describe("createCliMcpTools", () => {
     const globalPath = path.join(dir, "mcp.json");
     await writeJson(globalPath, {
       version: 1,
-      servers: { files: FILE_SERVER, legacy: { enabled: true, transport: "stdio", command: "x" } },
+      servers: { files: FILE_SERVER, legacy: OTHER_SERVER },
     });
     const root = path.join(dir, "repo");
     const projectPath = path.join(root, ".answra", "mcp.json");
@@ -117,7 +121,7 @@ describe("createCliMcpTools", () => {
     });
     const connected: McpServerDefinition[] = [];
 
-    const loaded = await tools({ globalPath, connected }).load(root);
+    const loaded = await runtime({ globalPath, connected }).load(root);
 
     expect(loaded.map((entry) => entry.id)).toEqual(["mcp:files:read", "mcp:extra:read"]);
     expect(connected.map((server) => [server.id, server.command])).toEqual([
@@ -142,7 +146,7 @@ describe("createCliMcpTools", () => {
     const statuses: string[] = [];
     const connected: McpServerDefinition[] = [];
 
-    const loaded = await tools({ globalPath, statuses, connected }).load(path.join(dir, "repo"));
+    const loaded = await runtime({ globalPath, statuses, connected }).load(path.join(dir, "repo"));
 
     expect(loaded).toEqual([]);
     expect(connected).toEqual([]);
@@ -163,7 +167,7 @@ describe("createCliMcpTools", () => {
     );
     const statuses: string[] = [];
 
-    const loaded = await tools({ globalPath, statuses }).load(root);
+    const loaded = await runtime({ globalPath, statuses }).load(root);
 
     expect(loaded.map((entry) => entry.id)).toEqual(["mcp:files:read"]);
     expect(statuses.some((line) => line.includes("读取 MCP 配置失败"))).toBe(true);
@@ -174,7 +178,7 @@ describe("createCliMcpTools", () => {
     await writeJson(globalPath, { version: 1, servers: { files: FILE_SERVER } });
     const connected: McpServerDefinition[] = [];
     const clients: ReturnType<typeof fakeClient>[] = [];
-    const manager = tools({ globalPath, connected, clients });
+    const manager = runtime({ globalPath, connected, clients });
     const root = path.join(dir, "repo");
 
     await manager.load(root);
@@ -187,5 +191,122 @@ describe("createCliMcpTools", () => {
 
     await manager.load(root);
     expect(connected).toHaveLength(2);
+  });
+
+  it("keeps connections when the files did not change", async () => {
+    const globalPath = path.join(dir, "mcp.json");
+    await writeJson(globalPath, { version: 1, servers: { files: FILE_SERVER } });
+    const connected: McpServerDefinition[] = [];
+    const clients: ReturnType<typeof fakeClient>[] = [];
+    const manager = runtime({ globalPath, connected, clients });
+    const root = path.join(dir, "repo");
+
+    await manager.load(root);
+    const result = await manager.refresh(root);
+
+    expect(result.changed).toBe(false);
+    expect(result.entries.map((entry) => entry.id)).toEqual(["mcp:files:read"]);
+    expect(connected).toHaveLength(1);
+    expect(clients[0]?.closed()).toBe(false);
+    await manager.dispose();
+  });
+
+  it("reconnects only the changed server and keeps the untouched one", async () => {
+    const globalPath = path.join(dir, "mcp.json");
+    await writeJson(globalPath, {
+      version: 1,
+      servers: { files: FILE_SERVER, other: OTHER_SERVER },
+    });
+    const connected: McpServerDefinition[] = [];
+    const clients: ReturnType<typeof fakeClient>[] = [];
+    const manager = runtime({ globalPath, connected, clients });
+    const root = path.join(dir, "repo");
+
+    await manager.load(root);
+    await writeJson(globalPath, {
+      version: 1,
+      servers: { files: { ...FILE_SERVER, command: "node-2" }, other: OTHER_SERVER },
+    });
+    const result = await manager.refresh(root);
+
+    expect(result.changed).toBe(true);
+    expect(connected.map((server) => `${server.id}:${server.command}`)).toEqual([
+      "files:node",
+      "other:other",
+      "files:node-2",
+    ]);
+    expect(clients[0]?.closed()).toBe(true);
+    expect(clients[1]?.closed()).toBe(false);
+    expect(result.entries.map((entry) => entry.id)).toEqual(["mcp:files:read", "mcp:other:read"]);
+    await manager.dispose();
+  });
+
+  it("drops removed servers and closes their connections", async () => {
+    const globalPath = path.join(dir, "mcp.json");
+    await writeJson(globalPath, {
+      version: 1,
+      servers: { files: FILE_SERVER, other: OTHER_SERVER },
+    });
+    const clients: ReturnType<typeof fakeClient>[] = [];
+    const manager = runtime({ globalPath, clients });
+    const root = path.join(dir, "repo");
+
+    await manager.load(root);
+    await writeJson(globalPath, { version: 1, servers: { other: OTHER_SERVER } });
+    const result = await manager.refresh(root);
+
+    expect(result.changed).toBe(true);
+    expect(result.entries.map((entry) => entry.id)).toEqual(["mcp:other:read"]);
+    expect(clients[0]?.closed()).toBe(true);
+    expect(clients[1]?.closed()).toBe(false);
+
+    await writeJson(globalPath, { version: 1, servers: {} });
+    const empty = await manager.refresh(root);
+    expect(empty.entries).toEqual([]);
+    expect(clients[1]?.closed()).toBe(true);
+    await manager.dispose();
+  });
+
+  it("keeps the previous connections when a reload cannot read the file", async () => {
+    const globalPath = path.join(dir, "mcp.json");
+    await writeJson(globalPath, { version: 1, servers: { files: FILE_SERVER } });
+    const clients: ReturnType<typeof fakeClient>[] = [];
+    const manager = runtime({ globalPath, clients });
+    const root = path.join(dir, "repo");
+
+    await manager.load(root);
+    await writeFile(globalPath, "{ not json", "utf8");
+    const result = await manager.refresh(root);
+
+    expect(result.changed).toBe(false);
+    expect(result.entries.map((entry) => entry.id)).toEqual(["mcp:files:read"]);
+    expect(result.diagnostics.some((line) => line.includes("读取 MCP 配置失败"))).toBe(true);
+    expect(clients[0]?.closed()).toBe(false);
+
+    const repeated = await manager.refresh(root);
+    expect(repeated.diagnostics).toEqual([]);
+    await manager.dispose();
+  });
+
+  it("keeps failed servers visible in diagnostics after loading", async () => {
+    const globalPath = path.join(dir, "mcp.json");
+    await writeJson(globalPath, {
+      version: 1,
+      servers: { files: FILE_SERVER, broken: OTHER_SERVER },
+    });
+    const statuses: string[] = [];
+    const connected: McpServerDefinition[] = [];
+
+    const loaded = await runtime({
+      globalPath,
+      statuses,
+      connected,
+      failIds: ["broken"],
+    }).load(path.join(dir, "repo"));
+
+    expect(loaded.map((entry) => entry.id)).toEqual(["mcp:files:read"]);
+    expect(statuses.some((line) => line.includes("broken") && line.includes("spawn failed"))).toBe(
+      true,
+    );
   });
 });

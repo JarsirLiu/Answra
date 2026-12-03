@@ -9,13 +9,14 @@ import {
 } from "@answra/shared";
 import type { CliOptions } from "../config/cliOptions";
 import { resolveWorkspaceRoot } from "../config/workspace";
+import type { McpRefreshResult } from "../mcp/contracts";
 import { resolveModelAccessToken } from "../model/accessToken";
 import { MissingModelConfigError } from "../model/errors";
 import type { ModelOverrides } from "../model/ports";
 import { createStreamPresenter } from "../presentation/streamPresenter";
 import { CodingSession, type CodingSessionHost } from "../session/codingSession";
 import { TuiViewStore } from "../tui/app/viewStore";
-import type { TuiRemoteConnectInput } from "../tui/commands/ports";
+import type { RemoteHostHandle, TuiRemoteConnectInput } from "../tui/commands/ports";
 import { connectRemoteTarget } from "../tui/targets/remoteTarget";
 import type { CliDependencies } from "./dependencies";
 import { CliUsageError } from "./errors";
@@ -28,7 +29,7 @@ type CodeOptions = Extract<CliOptions, { kind: "code" }>;
 
 export async function runCodeCommand(options: CodeOptions, deps: CliDependencies): Promise<number> {
   const workspaceRoot = await resolveWorkspaceRoot(options.cwd ?? deps.cwd);
-  const mcpTools = await deps.loadMcpTools?.(workspaceRoot);
+  const mcpTools = deps.mcp === undefined ? undefined : await deps.mcp.load(workspaceRoot);
   const explicitAccessToken = (options.apiKey ?? deps.env[CLI_API_KEY] ?? "").trim();
   const interactive = options.prompt === undefined && deps.input.isTTY;
   const text = (await resolvePrompt(options.prompt, deps)).trim();
@@ -128,6 +129,8 @@ async function runInteractive(
 ): Promise<number> {
   let session: CodingSession | undefined;
   let host: CodingSessionHost | undefined;
+  let mcpEntries = mcpTools;
+  let activeRemoteHost: RemoteHostHandle | undefined;
   const store = new TuiViewStore({
     readFrames: (conversationId, afterSeq) => {
       if (host === undefined) throw new Error("Agent host 尚未创建");
@@ -135,15 +138,58 @@ async function runInteractive(
     },
   });
 
+  /** 每次发送前重读磁盘配置；变更后同步本机与远程 host 的工具注册表。 */
+  const refreshMcp = async (): Promise<void> => {
+    if (deps.mcp === undefined) return;
+    let result: McpRefreshResult;
+    try {
+      result = await deps.mcp.refresh(workspaceRoot);
+    } catch (error) {
+      store.notify({
+        key: "mcp",
+        text: `MCP 重载失败：${messageOf(error)}`,
+        tone: "warning",
+      });
+      return;
+    }
+    if (!result.changed && result.diagnostics.length === 0) return;
+    if (result.changed) {
+      mcpEntries = result.entries;
+      host?.setMcpTools?.(result.entries);
+      activeRemoteHost?.setMcpTools?.(result.entries);
+    }
+    store.notify({
+      key: "mcp",
+      text: mcpNotice(result),
+      tone: result.diagnostics.length === 0 ? "info" : "warning",
+    });
+  };
+
   const ensureHost = (): CodingSessionHost => {
     host ??= deps.createSessionHost({
       onSessionFrame: (frame) => store.applyFrame(frame),
       onLiveFrame: (frame) => store.applyLiveFrame(frame),
       onSnapshot: (snapshot) => store.applySnapshot(snapshot),
       workspaceRoot,
-      ...(mcpTools === undefined ? {} : { mcpTools }),
+      ...(mcpEntries === undefined ? {} : { mcpTools: mcpEntries }),
     });
     return host;
+  };
+
+  /** 发送前重载 MCP；宿主未创建时只更新待创建条目。 */
+  const sessionHost = (): CodingSessionHost => {
+    const target = ensureHost();
+    return {
+      ...target,
+      send: async (conversationId, request, token) => {
+        await refreshMcp();
+        return target.send(conversationId, request, token);
+      },
+      enqueue: async (conversationId, request, token) => {
+        await refreshMcp();
+        return target.enqueue(conversationId, request, token);
+      },
+    };
   };
 
   const createSession = (
@@ -152,7 +198,7 @@ async function runInteractive(
     conversationId?: string,
   ): CodingSession => {
     const next = new CodingSession({
-      host: ensureHost(),
+      host: sessionHost(),
       conversationId: conversationId ?? deps.createConversationId(),
       createConversationId: deps.createConversationId,
       model,
@@ -196,6 +242,39 @@ async function runInteractive(
           return target;
         };
 
+  const startRemoteHost =
+    deps.remoteKeys === undefined || deps.remoteRuntime === undefined
+      ? undefined
+      : async (): Promise<RemoteHostHandle> => {
+          const handle = await startRemoteHostWithConnectionCode(deps, workspaceRoot, (line) =>
+            store.notify({
+              key: "remote-status",
+              text: line,
+              tone: "info",
+              timeoutMs: 30_000,
+            }),
+          );
+          const clear = (): void => {
+            if (activeRemoteHost === tracked) activeRemoteHost = undefined;
+          };
+          const tracked: RemoteHostHandle = {
+            ...handle,
+            done: handle.done.then(clear, (error: unknown) => {
+              clear();
+              throw error;
+            }),
+            stop: async () => {
+              try {
+                await handle.stop();
+              } finally {
+                clear();
+              }
+            },
+          };
+          activeRemoteHost = tracked;
+          return tracked;
+        };
+
   try {
     return await deps.runTui({
       ...(initial ?? {}),
@@ -213,18 +292,7 @@ async function runInteractive(
       readFrames: (conversationId, afterSeq) =>
         host === undefined ? Promise.resolve([]) : host.readFrames(conversationId, afterSeq),
       ...(connectRemote === undefined ? {} : { connectRemote }),
-      startRemoteHost:
-        deps.remoteKeys === undefined || deps.remoteRuntime === undefined
-          ? undefined
-          : () =>
-              startRemoteHostWithConnectionCode(deps, workspaceRoot, (line) =>
-                store.notify({
-                  key: "remote-status",
-                  text: line,
-                  tone: "info",
-                  timeoutMs: 30_000,
-                }),
-              ),
+      ...(startRemoteHost === undefined ? {} : { startRemoteHost }),
       ...(deps.remoteKeys === undefined
         ? {}
         : { revokeRemoteHostKey: (keyId: string) => revokeHostKey(deps, keyId) }),
@@ -241,4 +309,19 @@ async function resolvePrompt(prompt: string | undefined, deps: CliDependencies):
   if (prompt !== undefined) return prompt;
   if (deps.input.isTTY) return "";
   return deps.input.readAll();
+}
+
+/** 重载结果压成一条可读通知；问题最多列三条，避免撑爆通知区。 */
+function mcpNotice(result: McpRefreshResult): string {
+  const problems = result.diagnostics.slice(0, 3);
+  const omitted = result.diagnostics.length - problems.length;
+  const tail = omitted > 0 ? [`…另 ${omitted} 条问题`] : [];
+  if (!result.changed) {
+    return ["MCP 配置有问题，继续使用上一次的连接：", ...problems, ...tail].join("\n");
+  }
+  return [`MCP 配置已更新：${result.entries.length} 个工具`, ...problems, ...tail].join("\n");
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

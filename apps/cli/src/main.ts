@@ -12,7 +12,7 @@ import {
 } from "@answra/remote-node";
 import { createAgentCodingSessionHost } from "./adapters/agentCodingHost";
 import { withLocalProviderProfiles } from "./adapters/localProviderProfiles";
-import { createCliMcpTools } from "./adapters/mcpTools";
+import { createCliMcpRuntime } from "./adapters/mcpTools";
 import { createOpenAiModelCatalog } from "./adapters/openAiModelCatalog";
 import { createProviderModelCredentials } from "./adapters/providerModelCredentials";
 import { createSharedModelStore } from "./adapters/sharedModelStore";
@@ -46,7 +46,7 @@ async function main(): Promise<void> {
     const sessionStore = new SqliteConversationStore(
       join(resolveDefaultConfigDir(), "cli", "sessions"),
     );
-    const mcpTools = createCliMcpTools({
+    const mcp = createCliMcpRuntime({
       environment: process.env,
       onStatus: (message) => process.stderr.write(`[mcp] ${message}\n`),
     });
@@ -113,13 +113,13 @@ async function main(): Promise<void> {
               ...(mcpEntries === undefined ? {} : { mcpTools: mcpEntries }),
             }),
           ),
-        loadMcpTools: (workspaceRoot) => mcpTools.load(workspaceRoot),
+        mcp,
         createConversationId: randomUUID,
         runTui: createInkTuiRunner(),
         onInterrupt: (handler) => onProcessInterrupt(handler),
       });
     } finally {
-      await mcpTools.dispose();
+      await mcp.dispose();
       await sessionStore.close();
     }
   } catch (error) {

@@ -39,6 +39,8 @@ export interface RemoteCodingHostOptions {
 
 export interface RemoteCodingHost {
   port: HostCommandPort;
+  /** 整体替换 MCP 工具条目；缺省表示该 host 不支持运行期重载。 */
+  setMcpTools?(entries: readonly AnyToolEntry[]): void;
   dispose(): void;
 }
 
@@ -146,6 +148,7 @@ export function createRemoteCodingHost({
 
   return {
     port,
+    setMcpTools: (entries) => coding.setMcpTools(entries),
     dispose: () => coding.dispose(),
   };
 }

@@ -37,6 +37,11 @@ export class ToolRegistry {
     this.entries.set(entry.id, entry);
   }
 
+  /** 只从注册表摘除，不释放条目持有的连接；连接生命周期由注册方管理。 */
+  unregister(id: ToolId): void {
+    this.entries.delete(id);
+  }
+
   list(): readonly AnyToolEntry[] {
     return [...this.entries.values()];
   }

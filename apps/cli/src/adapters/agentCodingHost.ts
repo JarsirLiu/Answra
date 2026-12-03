@@ -49,6 +49,7 @@ export function createAgentCodingSessionHost(host: CodingHost): CodingSessionHos
     waitForTurn: (conversationId, turnId) => host.runtime.waitForTurn(conversationId, turnId),
     readFrames: (conversationId, afterSeq) =>
       host.runtime.readFramesAfter(conversationId, afterSeq),
+    setMcpTools: (entries) => host.setMcpTools(entries),
     dispose: () => host.dispose(),
     shutdown: () => host.shutdown(),
   };

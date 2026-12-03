@@ -4,6 +4,7 @@ import type { ModelCredentialStore } from "@answra/credentials";
 import type { RemoteCredentialStore, RemoteHostKeyStore } from "@answra/remote";
 import type { RemoteRuntimeDependencies } from "@answra/remote-node";
 import type { ConversationSnapshot, LiveFrame, SessionFrame } from "@answra/shared";
+import type { McpRuntime } from "../mcp/contracts";
 import type { ModelCatalog } from "../model/catalog";
 import type { ModelSettings } from "../model/ports";
 import type { RemoteAuthPort } from "../remote/auth/remoteAuthService";
@@ -38,8 +39,8 @@ export interface CliDependencies {
   modelCredentials: ModelCredentialStore;
   modelCatalog: ModelCatalog;
   createSessionHost(options: SessionHostOptions): CodingSessionHost;
-  /** 按工作区加载 MCP 工具（同一进程内复用连接）；缺省表示该宿主不支持 MCP。 */
-  loadMcpTools?(workspaceRoot: string): Promise<readonly AnyToolEntry[]>;
+  /** MCP 运行时（按工作区持有连接并可重载）；缺省表示该宿主不支持 MCP。 */
+  mcp?: McpRuntime;
   createConversationId(): string;
   onInterrupt(handler: () => void): () => void;
   runTui: TuiRunner;

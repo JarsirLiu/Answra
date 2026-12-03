@@ -130,6 +130,7 @@ apps/cli              独立终端宿主：coding Bot 的 CLI 入口、模型配
   src/config           argv 语法与工作区校验；不读写配置
   src/model            CLI 模型设置域：选择、优先级与应用服务端口
   src/session          单活动 run 的 CodingSession 用例：新建/恢复/列表/删除
+  src/mcp              MCP 运行时端口：按工作区加载与重载连接；实现留在 adapters
   src/adapters         @answra/config 共享文件实现与 @answra/agent/composition 端口映射；keychain 由 main 注入
   src/remote           远程 host 适配与 CLI 本地密钥存储
   src/presentation     Agent 事件与模型摘要到文本/工具行的纯投影

@@ -6,6 +6,7 @@ import { MCP_TOOL_GROUP_ID } from "../../../src/core/tool/ids";
 import {
   createMcpToolCatalog,
   createMcpToolEntry,
+  type McpCatalogClient,
   mcpModelToolName,
   mcpToolId,
   modelText,
@@ -177,10 +178,10 @@ describe("MCP tool catalog", () => {
       "mcp_other_read_file",
     ]);
     expect(catalog.servers).toEqual([
-      { id: "files", label: "Files", toolCount: 2 },
-      { id: "other", toolCount: 1 },
+      { id: "files", label: "Files", status: "connected", toolCount: 2 },
+      { id: "other", status: "connected", toolCount: 1 },
+      { id: "broken", status: "failed", toolCount: 0, error: "spawn failed" },
     ]);
-    expect(statuses.some((line) => line.includes("broken"))).toBe(true);
 
     await catalog.dispose();
     expect(closed.sort()).toEqual(["files", "other"]);
@@ -226,8 +227,137 @@ describe("MCP tool catalog", () => {
     });
 
     expect(catalog.entries.map((entry) => entry.id)).toEqual(["mcp:files:read.file"]);
-    expect(catalog.servers).toEqual([{ id: "files", label: "Files", toolCount: 1 }]);
+    expect(catalog.servers).toEqual([
+      { id: "files", label: "Files", status: "connected", toolCount: 1 },
+    ]);
     expect(statuses.some((line) => line.includes("工具名重复"))).toBe(true);
+  });
+});
+
+describe("MCP tool catalog reload", () => {
+  interface Tracker {
+    connected: string[];
+    closed: string[];
+  }
+
+  function trackedConnect(tracker: Tracker) {
+    return async (server: McpServerDefinition): Promise<McpCatalogClient> => {
+      tracker.connected.push(server.id);
+      return {
+        async listTools() {
+          return { tools: [TOOL], ignored: 0 };
+        },
+        async callTool() {
+          return { content: [], isError: false };
+        },
+        async close() {
+          tracker.closed.push(server.id);
+        },
+      };
+    };
+  }
+
+  const OTHER: McpServerDefinition = {
+    id: "other",
+    transport: "http",
+    url: "https://mcp.example.test/mcp",
+  };
+
+  it("reuses connections whose definition did not change", async () => {
+    const tracker: Tracker = { connected: [], closed: [] };
+    const catalog = await createMcpToolCatalog({
+      servers: [SERVER],
+      connect: trackedConnect(tracker),
+    });
+
+    await catalog.applyServers([SERVER]);
+
+    expect(tracker.connected).toEqual(["files"]);
+    expect(tracker.closed).toEqual([]);
+    await catalog.dispose();
+  });
+
+  it("reconnects only the server whose definition changed", async () => {
+    const tracker: Tracker = { connected: [], closed: [] };
+    const catalog = await createMcpToolCatalog({
+      servers: [SERVER, OTHER],
+      connect: trackedConnect(tracker),
+    });
+
+    await catalog.applyServers([{ ...SERVER, command: "node-2" }, OTHER]);
+
+    expect(tracker.connected).toEqual(["files", "other", "files"]);
+    expect(tracker.closed).toEqual(["files"]);
+    expect(catalog.entries.map((entry) => entry.id)).toEqual([
+      "mcp:files:read.file",
+      "mcp:other:read.file",
+    ]);
+    await catalog.dispose();
+  });
+
+  it("closes dropped servers and rejects reconnecting unknown ids", async () => {
+    const tracker: Tracker = { connected: [], closed: [] };
+    const catalog = await createMcpToolCatalog({
+      servers: [SERVER, OTHER],
+      connect: trackedConnect(tracker),
+    });
+
+    await catalog.applyServers([OTHER]);
+
+    expect(tracker.closed).toEqual(["files"]);
+    expect(catalog.servers.map((server) => server.id)).toEqual(["other"]);
+    await expect(catalog.reconnect("files")).rejects.toThrow(/未应用/);
+    await catalog.dispose();
+  });
+
+  it("forces a new connection on reconnect", async () => {
+    const tracker: Tracker = { connected: [], closed: [] };
+    const catalog = await createMcpToolCatalog({
+      servers: [SERVER],
+      connect: trackedConnect(tracker),
+    });
+
+    const summary = await catalog.reconnect("files");
+
+    expect(summary).toEqual({
+      id: "files",
+      label: "Files",
+      status: "connected",
+      toolCount: 1,
+    });
+    expect(tracker.connected).toEqual(["files", "files"]);
+    expect(tracker.closed).toEqual(["files"]);
+    await catalog.dispose();
+  });
+
+  it("keeps a failed server visible and recovers it on reconnect", async () => {
+    let attempts = 0;
+    const catalog = await createMcpToolCatalog({
+      servers: [SERVER],
+      connect: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("spawn failed");
+        return {
+          async listTools() {
+            return { tools: [TOOL], ignored: 0 };
+          },
+          async callTool() {
+            return { content: [], isError: false };
+          },
+          async close() {},
+        };
+      },
+    });
+
+    expect(catalog.entries).toEqual([]);
+    expect(catalog.servers).toEqual([
+      { id: "files", label: "Files", status: "failed", toolCount: 0, error: "spawn failed" },
+    ]);
+
+    const summary = await catalog.reconnect("files");
+    expect(summary.status).toBe("connected");
+    expect(catalog.entries.map((entry) => entry.id)).toEqual(["mcp:files:read.file"]);
+    await catalog.dispose();
   });
 });
 
@@ -268,5 +398,31 @@ describe("mcp:* authorization", () => {
     expect(() => new ToolRegistry().authorize({ tools: [toolId("workspace:*")] }, CONTEXT)).toThrow(
       /工具组为空/,
     );
+  });
+
+  it("unregisters an entry without disposing it", () => {
+    let disposed = false;
+    const registry = new ToolRegistry();
+    const entry = {
+      ...createMcpToolEntry({
+        server: SERVER,
+        tool: TOOL,
+        client: {
+          async callTool() {
+            return { content: [], isError: false };
+          },
+        },
+        modelName: "mcp_files_read_file",
+      }),
+      dispose: () => {
+        disposed = true;
+      },
+    };
+    registry.register(entry);
+
+    registry.unregister(entry.id);
+
+    expect(registry.list()).toEqual([]);
+    expect(disposed).toBe(false);
   });
 });

@@ -100,6 +100,7 @@
 | `src/config` | argv 语法、工作区校验与宿主 skill 根目录解析 | 不读写配置、不启动会话、不写事件 |
 | `src/model` | CLI 模型设置域：选择、优先级、应用服务、持久化端口、已保存厂商列表与切换、模型目录端口 | 不 import `tui`/`cli`/`adapters`，不碰 `node:fs`、Ink 或终端输出 |
 | `src/session` | `CodingSession` 单活动 run 用例、新建/恢复/列表/删除、skill 目录读取与窄宿主端口 | 不实现模型调用、TUI 或进程 I/O |
+| `src/mcp` | MCP 运行时端口契约：按工作区加载/重载连接与重载结果 | 只放端口类型，不读文件、不连接 server；实现留在 `src/adapters/mcpTools.ts` |
 | `src/adapters` | `@answra/config` 共享文件实现、OpenAI 兼容 `/models` 模型目录、MCP 工具目录装配、`@answra/agent/composition` 的 `CodingHost` 到 CLI 端口映射 | 不复制 Agent 运行时语义，不承载模型合并规则；MCP 的全局/项目配置读取、合并与环境引用解析只在组合根，不进入 `src/cli` |
 | `src/remote` | CLI 远程 host/controller 适配、模型设置与已保存厂商转发、host key 与 controller 连接码存储 | 信令/WebRTC 只调用 `@answra/remote-node`；host 与 controller 共用同一协议，不复制重连语义；host 每次发送按当前 provider 解析 Key，不缓存启动令牌；key 与连接码不进共享 config |
 | `src/presentation` | Agent 事件到非 TTY 文本、工具行与模型摘要格式化 | 纯投影，不读写会话或进程 |
@@ -121,7 +122,7 @@
 
 - CLI 只从 `@answra/agent/composition` 组装 coding host，不使用 worker 线协议、不启动 VAD/ASR、不 import `conversation`/`interview` 领域。
 - CLI 模型配置只从 `@answra/config` 读取文件实现与纯合并函数；`src/model` 不碰文件路径，真实读写由 `main.ts` 注入 `src/adapters/sharedModelStore.ts`。模型列表只经 `ModelCatalog` 端口与 `src/adapters/openAiModelCatalog.ts` 访问当前端点。TUI 的 `/provider` 经 `savedModels()` / `activateSaved()` 读 `model.saved`，身份匹配只复用 `findSavedLocalModel`；远程目标的同一入口由 host 的 `model-saved` 能力提供。API Key 只走环境变量/参数或 `@answra/credentials` 的 OS keychain（TUI 的 `/config` 从 keychain 回填、默认掩码、`Ctrl+R` 显示/隐藏；未修改时不重写），不进入共享文件；keychain 不可用时 fail-closed。
-- CLI MCP 配置只从 `@answra/config` 读取两份独立文件：全局 `mcp.json` 与项目根 `.answra/mcp.json`，按 server 名合并、项目优先、`null` 删除；`servers` 是名字到配置的记录，逐条诊断坏条目。`${env:NAME}` 由 `main.ts` 用进程环境解析后交给 `src/adapters/mcpTools.ts`。TUI host 与 remote host 按工作区共用同一工具目录，退出时统一 dispose；桌面 worker 尚未接线，不得声称桌面会话可用 MCP 工具。
+- CLI MCP 配置只从 `@answra/config` 读取两份独立文件：全局 `mcp.json` 与项目根 `.answra/mcp.json`，按 server 名合并、项目优先、`null` 删除；`servers` 是名字到配置的记录，逐条诊断坏条目。`${env:NAME}` 由 `main.ts` 用进程环境解析后交给 `src/adapters/mcpTools.ts`。TUI host 与 remote host 按工作区共用同一工具目录，退出时统一 dispose；桌面 worker 尚未接线，不得声称桌面会话可用 MCP 工具。每次 `send` / `enqueue` 前由 `codeCommand.ts` 调 `McpRuntime.refresh` 重读两层文件，定义变化时只重连变化的 server 并同步两个 host 的注册表；读盘失败保留上一份连接。配置由内置 skill `mcp-config` 指导模型直接用 `workspace.edit` 写文件，不新增 MCP 管理工具、确认流程或 `/mcp` 面板。
 - CLI 远程同时保留 host 与 controller：TUI 内 `/remote` 开启本机 host 并生成持久连接码，`/connect` 用连接码连接另一台 CLI 并把活动执行目标切到远端，`/disconnect` 回到本机会话；`answra remote host` 保留为无 TUI 的 host 入口。host 记录只存 secret 哈希，controller 连接码存 `remote/controller.json`，两者都不进入共享模型配置。断线时保持远程目标并拒绝发送，不静默回退本机 Agent。
 - CLI 会话历史由 `main.ts` 注入 `SqliteConversationStore(resolveDefaultConfigDir()/cli/sessions)`；数据库为根目录下 `sessions.sqlite`，旧 JSON 首次启动导入 `legacy/`；列表按 `(updated_at, conversation_id)` keyset 游标分页（默认 50、上限 200），`/sessions` 按页追加；`src/session` 只切会话，`/new`、`/sessions`、`/resume`、`/delete` 走 `CodingSession` 与 catalog，host 由 `runInteractive` 统一 dispose。
 - CLI 运行时目标为 Node >=22.13，构建 target 为 `node22.14`，与仓库开发、CI 与 pnpm 下限一致。

@@ -34,9 +34,12 @@ export { executeToolCall } from "./executor/executeToolCall";
 export { ToolExecutionError } from "./executor/result";
 export {
   createMcpToolCatalog,
+  MCP_SERVER_ERROR_MAX_CHARS,
   type McpCatalogClient,
+  type McpServerStatus,
   type McpServerSummary,
   type McpToolCatalog,
   type McpToolCatalogOptions,
+  mcpServerDefinitionKey,
 } from "./mcp";
 export { type ToolAuthorization, ToolRegistry, type ToolSessionContext } from "./registry";

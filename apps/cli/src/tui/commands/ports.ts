@@ -1,4 +1,5 @@
 /** TUI 命令执行端口：按命令族拆窄依赖；handler 只拿到本族需要的端口，作用域由类型保证。 */
+import type { AnyToolEntry } from "@answra/agent/composition";
 import type {
   ConversationModelConfig,
   ConversationSnapshot,
@@ -17,6 +18,8 @@ export interface RemoteHostHandle {
   readonly code?: string;
   readonly keyId: string;
   readonly done: Promise<void>;
+  /** 配置重载后同步远程 host 的工具注册表；缺省表示该 host 不支持。 */
+  setMcpTools?(entries: readonly AnyToolEntry[]): void;
   stop(): Promise<void>;
 }
 

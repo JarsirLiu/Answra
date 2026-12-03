@@ -1,5 +1,6 @@
 /** CLI coding 的单 Bot 会话用例：打开、发送、等待与取消；不涉及 TUI 或进程 I/O。 */
 import { randomUUID } from "node:crypto";
+import type { AnyToolEntry } from "@answra/agent/composition";
 import type {
   ConversationModelConfig,
   ConversationSendRequest,
@@ -69,6 +70,8 @@ export interface CodingSessionHost {
   waitForTurn(conversationId: string, turnId: string): Promise<void>;
   /** 按 durable `seq` 读取事实帧，供 TUI 在缺口处整段重读。 */
   readFrames(conversationId: string, afterSeq: number): Promise<SessionFrame[]>;
+  /** 整体替换 MCP 工具条目；缺省表示该宿主不支持运行期重载。 */
+  setMcpTools?(entries: readonly AnyToolEntry[]): void;
   dispose(): void;
   shutdown?(): Promise<void>;
 }

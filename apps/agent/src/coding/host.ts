@@ -7,7 +7,7 @@ import { createInstructionLoader } from "../core/instruction";
 import { SessionFrameBus } from "../core/session/sessionFrameBus";
 import { createLazySkillCatalog } from "../core/skill/catalog";
 import type { SkillInfo, SkillRoots } from "../core/skill/contracts";
-import { type AnyToolEntry, createBuiltinToolRegistry } from "../core/tool";
+import { type AnyToolEntry, createBuiltinToolRegistry, type ToolId } from "../core/tool";
 import type { ConversationSessionCatalog } from "../core/transcript/catalog";
 import type { SessionItemStore } from "../core/transcript/itemStore";
 import { MemoryConversationStore } from "../core/transcript/memoryStore";
@@ -59,6 +59,11 @@ export interface CodingHost {
    * 工作区在 CLI 里是运行时确定的，启动时未必已知。
    */
   setWorkspaceRoot(workspaceRoot: string | null): Promise<void>;
+  /**
+   * 整体替换 MCP 工具条目；连接由宿主目录持有，这里只改注册表。
+   * 替换在下一次 `prepare` 授权时生效，不影响已在运行的 ToolSet。
+   */
+  setMcpTools(entries: readonly AnyToolEntry[]): void;
   dispose(): void;
   /** 退出屏障：abort 活动 run、等待最终落账并关闭 store；可重复调用。 */
   shutdown(): Promise<void>;
@@ -90,7 +95,16 @@ export function startCodingHost({
     ...(grepWorkerPath ? { workerPaths: { grep: grepWorkerPath } } : {}),
     ...(skills ? { skills } : {}),
   });
-  for (const entry of mcpTools) tools.register(entry);
+  let mcpToolIds = new Set<ToolId>();
+  const setMcpTools = (entries: readonly AnyToolEntry[]): void => {
+    for (const id of mcpToolIds) tools.unregister(id);
+    mcpToolIds = new Set();
+    for (const entry of entries) {
+      tools.register(entry);
+      mcpToolIds.add(entry.id);
+    }
+  };
+  setMcpTools(mcpTools);
   const bot = createCodingBot({
     agentRuntime,
     store,
@@ -129,6 +143,7 @@ export function startCodingHost({
       // 结果迟到由 catalog 自身按 generation 丢弃。
       await skillsReady?.setWorkspaceRoot(nextWorkspaceRoot);
     },
+    setMcpTools,
     dispose() {
       if (disposed) return;
       disposed = true;

@@ -1,4 +1,5 @@
 /** CLI 远程 host 命令：启动常驻 host、生成连接码并管理 host 访问密钥。 */
+import type { AnyToolEntry } from "@answra/agent/composition";
 import { isRemoteHostAccessKeyActive, type RemoteHostAccessKeyRecord } from "@answra/remote";
 import {
   type RemoteHostHandle,
@@ -24,7 +25,7 @@ export async function runRemoteHostCommand(
 ): Promise<void> {
   const runtime = requireRemoteRuntime(deps);
   const workspaceRoot = await resolveWorkspaceRoot(options.cwd ?? deps.cwd);
-  const mcpTools = await deps.loadMcpTools?.(workspaceRoot);
+  const mcpTools = await deps.mcp?.load(workspaceRoot);
   const record = await selectHostKey(remote, options.keyId, now);
   const resolveAccessToken = () =>
     resolveModelAccessToken(deps.env[CLI_API_KEY], deps.modelCredentials);
@@ -84,6 +85,8 @@ export interface RemoteHostConnectionCode {
   readonly code?: string;
   readonly keyId: string;
   readonly done: Promise<void>;
+  /** 配置重载后同步远程 host 的工具注册表。 */
+  setMcpTools(entries: readonly AnyToolEntry[]): void;
   stop(): Promise<void>;
 }
 
@@ -123,7 +126,7 @@ export async function startRemoteHostWithConnectionCode(
       : undefined;
   const record = created?.record ?? existing;
   if (record === undefined) throw new Error("无法创建远程连接码。");
-  const mcpTools = await deps.loadMcpTools?.(workspaceRoot);
+  const mcpTools = await deps.mcp?.load(workspaceRoot);
   const createHost = deps.createRemoteHost ?? createRemoteCodingHost;
   const host = createHost({
     workspaceRoot,
@@ -147,6 +150,7 @@ export async function startRemoteHostWithConnectionCode(
       ...(created === undefined ? {} : { code: created.generated.key }),
       keyId: record.keyId,
       done: handle.done,
+      setMcpTools: (entries) => host.setMcpTools?.(entries),
       stop: async () => {
         try {
           await handle.stop();
