@@ -119,6 +119,8 @@ describe("ProviderPicker", () => {
 
     await vi.waitFor(() => expect(props.openForm).toHaveBeenCalledWith({ kind: "current" }));
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("Chat 模型"));
+    // CLI coding 只用 chat 路由；桌面答题的 Answer 模型不进 CLI 表单。
+    expect(instance.lastFrame()).not.toContain("Answer 模型");
     instance.unmount();
   });
 

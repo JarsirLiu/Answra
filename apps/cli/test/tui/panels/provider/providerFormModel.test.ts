@@ -30,22 +30,29 @@ describe("providerFormModel", () => {
   });
 
   it("shows the key field only when the target can edit keys", () => {
-    expect(providerFormFields(data())).toEqual(["baseUrl", "chatModel", "answerModel", "apiKey"]);
-    expect(providerFormFields(data({ canEditKey: false }))).toEqual([
-      "baseUrl",
-      "chatModel",
-      "answerModel",
-    ]);
+    expect(providerFormFields(data())).toEqual(["baseUrl", "chatModel", "apiKey"]);
+    expect(providerFormFields(data({ canEditKey: false }))).toEqual(["baseUrl", "chatModel"]);
+  });
+
+  it("does not expose the desktop answer model but preserves it on save", () => {
+    const form = data({ answerModel: "deepseek-reasoner" });
+    expect(providerFormFields(form)).not.toContain("answerModel");
+
+    const input = providerSaveInput(
+      { baseUrl: "https://api.deepseek.com/v1", chatModel: "deepseek-chat", apiKey: "" },
+      form,
+    );
+    expect(input.answerModel).toBe("deepseek-reasoner");
   });
 
   it("requires a custom endpoint and a chat model", () => {
     const custom = data({ providerId: "custom", baseUrl: "" });
-    expect(
-      validateProviderForm({ baseUrl: "", chatModel: "m", answerModel: "", apiKey: "" }, custom),
-    ).toBe("请填写 Base URL。");
+    expect(validateProviderForm({ baseUrl: "", chatModel: "m", apiKey: "" }, custom)).toBe(
+      "请填写 Base URL。",
+    );
     expect(
       validateProviderForm(
-        { baseUrl: "http://127.0.0.1:1234/v1", chatModel: " ", answerModel: "", apiKey: "" },
+        { baseUrl: "http://127.0.0.1:1234/v1", chatModel: " ", apiKey: "" },
         custom,
       ),
     ).toBe("请填写 Chat 模型 ID。");
@@ -56,7 +63,6 @@ describe("providerFormModel", () => {
       {
         baseUrl: "https://evil.example/v1",
         chatModel: "deepseek-chat",
-        answerModel: "deepseek-reasoner",
         apiKey: "",
       },
       data(),
@@ -66,14 +72,14 @@ describe("providerFormModel", () => {
       providerId: "deepseek",
       baseUrl: "https://api.deepseek.com/v1",
       chatModel: "deepseek-chat",
-      answerModel: "deepseek-reasoner",
       apiKey: { kind: "keep" },
     });
+    expect(input.answerModel).toBeUndefined();
   });
 
   it("uses the typed endpoint for a custom vendor", () => {
     const input = providerSaveInput(
-      { baseUrl: " http://127.0.0.1:8000/v1 ", chatModel: "m", answerModel: "", apiKey: "" },
+      { baseUrl: " http://127.0.0.1:8000/v1 ", chatModel: "m", apiKey: "" },
       data({ providerId: "custom", baseUrl: "" }),
     );
 
@@ -92,11 +98,10 @@ describe("providerFormModel", () => {
     expect(providerApiKeyUpdate("sk-new", "sk-old")).toEqual({ kind: "set", value: "sk-new" });
   });
 
-  it("masks a stored key and keeps answer fallback readable", () => {
+  it("masks a stored key and keeps the endpoint readable", () => {
     const form = data({ apiKey: "sk-stored", hasKey: true });
     const values = providerFormFromData(form);
 
-    expect(displayProviderValue("answerModel", values, form, false)).toBe("与 Chat 相同");
     expect(displayProviderValue("apiKey", values, form, false)).toBe("已保存");
     expect(displayProviderValue("baseUrl", values, form, false)).toBe(
       "https://api.deepseek.com/v1",

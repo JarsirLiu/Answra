@@ -7,12 +7,11 @@
  */
 import { findChatProviderPreset, type SavedModelTarget } from "@answra/shared";
 
-export type ProviderFormField = "baseUrl" | "chatModel" | "answerModel" | "apiKey";
+export type ProviderFormField = "baseUrl" | "chatModel" | "apiKey";
 
 export const PROVIDER_FORM_LABELS: Readonly<Record<ProviderFormField, string>> = {
   baseUrl: "Base URL",
   chatModel: "Chat 模型",
-  answerModel: "Answer 模型",
   apiKey: "API Key",
 };
 
@@ -40,7 +39,6 @@ export interface ProviderFormData {
 export interface ProviderFormValues {
   readonly baseUrl: string;
   readonly chatModel: string;
-  readonly answerModel: string;
   readonly apiKey: string;
 }
 
@@ -59,7 +57,7 @@ export interface ProviderSaveInput {
 }
 
 export function providerFormFields(data: ProviderFormData): readonly ProviderFormField[] {
-  return ["baseUrl", "chatModel", "answerModel", ...(data.canEditKey ? (["apiKey"] as const) : [])];
+  return ["baseUrl", "chatModel", ...(data.canEditKey ? (["apiKey"] as const) : [])];
 }
 
 /** 目录厂商的端点固定；自定义厂商才允许改。 */
@@ -71,7 +69,6 @@ export function providerFormFromData(data: ProviderFormData): ProviderFormValues
   return {
     baseUrl: data.baseUrl,
     chatModel: data.chatModel,
-    answerModel: data.answerModel ?? "",
     apiKey: data.apiKey,
   };
 }
@@ -90,7 +87,8 @@ export function providerSaveInput(
   data: ProviderFormData,
 ): ProviderSaveInput {
   const preset = findChatProviderPreset(data.providerId);
-  const answerModel = values.answerModel.trim();
+  // Answer 模型属于桌面答题能力，CLI 不展示也不修改；保存时原样保留已有值。
+  const answerModel = data.answerModel?.trim() ?? "";
   return {
     providerId: data.providerId,
     baseUrl: preset?.baseUrl ?? values.baseUrl.trim(),
@@ -118,8 +116,6 @@ export function displayProviderValue(
       return values.baseUrl === "" ? "(未配置)" : values.baseUrl;
     case "chatModel":
       return values.chatModel === "" ? "(未配置)" : values.chatModel;
-    case "answerModel":
-      return values.answerModel === "" ? "与 Chat 相同" : values.answerModel;
     case "apiKey": {
       if (data.hasKey && values.apiKey.trim() === "") return "已保存";
       const update = providerApiKeyUpdate(values.apiKey, data.apiKey);
@@ -140,8 +136,6 @@ export function providerFieldHint(field: ProviderFormField, data: ProviderFormDa
         : "输入 Base URL，Enter 确认";
     case "chatModel":
       return "输入模型 ID，Enter 确认";
-    case "answerModel":
-      return "留空表示与 Chat 相同";
     case "apiKey":
       return data.hasKey ? "直接回车不修改；输入 - 清除" : "粘贴 API Key，Enter 保存";
   }

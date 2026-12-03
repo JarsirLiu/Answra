@@ -16,7 +16,7 @@
 
 - 代码/模块：
   - `apps/cli/src/tui/panels/provider/providerFormModel.ts`（新增：表单值、字段顺序、校验、Key 更新意图、展示值）
-  - `apps/cli/src/tui/panels/provider/ProviderForm.tsx`（新增：行内编辑端点/模型/Answer 模型/Key）
+  - `apps/cli/src/tui/panels/provider/ProviderForm.tsx`（新增：行内编辑端点、Chat 模型与 Key）
   - `apps/cli/src/tui/panels/provider/ProviderPicker.tsx`（改为列表 + 表单两态）
   - `apps/cli/src/tui/panels/provider/ProviderRowList.tsx`、`providerPresentation.ts`
   - `apps/cli/src/tui/panels/panel.ts`（移除 `loadConfig`/`saveConfig`/`addProviderPreset`/`editProviderKey`，新增 `loadProviderForm`/`saveProvider`）
@@ -28,7 +28,7 @@
 - UI/进程/协议/持久化表面：
   - `/config` 命令整体删除（不保留别名）；配置厂商、模型与 Key 统一只走 `/provider`。
   - `/provider` 列表：当前项 Enter 打开表单；已保存项 Enter 切换、`e` 打开表单（编辑即切换）；未配置项 Enter 打开新增表单。
-  - 表单字段：Base URL（仅自定义厂商可编辑）、Chat 模型、Answer 模型、API Key（远程目标不显示）。
+  - 表单字段：Base URL（仅自定义厂商可编辑）、Chat 模型、API Key（远程目标不显示）。Answer 模型属于桌面截图答题，CLI 不展示。
   - 持久化仍写 `config.json` 的 `model.local`，Key 仍写 `model-api-key:<providerId>`；不新增协议字段。
 - 相关 Note：[CLI `/provider` 厂商切换面板](2026-12-03-cli-provider-switch-panel.md)、[对话模型的厂商目录与按 provider 隔离 Key](../architecture/2026-12-01-chat-model-provider-catalog.md)。
 
@@ -65,6 +65,12 @@
 - 编辑已保存厂商时，`loadProviderForm` 先切换再回填，保存后当前会话立即用新配置与新 Key。
 - 远程目标 `canEditKey === false`，表单不渲染 Key 行，只提示 Key 由 host 管理；模型与端点仍经 host 的 `addLocal` 保存。
 
+### CLI 不再展示 Answer 模型
+
+- `ClientModelConfig.local.answerModel` 是桌面截图答题的模型，CLI coding 会话的 Bot 固定 `modelRoute: "chat"`，`answer` 路由不会被使用。
+- `/provider` 表单移除 `Answer 模型` 行；`ProviderFormData.answerModel` 仍由宿主读取，但只用于保存时原样带回，避免 CLI 改 Chat 模型时抹掉桌面已配置的答题模型。
+- 新建厂商或从未配置过 `answerModel` 时继续不写该字段；CLI 不提供修改或清除答题模型的入口。
+
 ## 影响表面
 
 - `/config` 已删除，输入后按未知命令提示；配置模型只能通过 `/provider`。
@@ -81,6 +87,7 @@
 - **让目录厂商的端点可编辑，保存时显式提交 `providerId`：** 舍弃。CLI 的 `addLocal` 只接受 `baseUrl`/`chatModel`/`answerModel`，本地与远程协议都没有 `providerId`；为这一个表单扩协议会同时改 `packages/remote` 和 host，收益不抵成本。
 - **在 `/provider` 里 `e` 只改 Key，模型仍走 `/config`：** 舍弃。用户改一家厂商要跨两个面板，且 `/config` 的 Base URL 仍是误操作入口。
 - **允许 `custom` 复用目录端点：** 舍弃。`inferChatProviderId` 会把端点认成目录厂商，Key account 随之切换，等于把本次要修的误操作留在另一个入口。
+- **在 CLI `/provider` 表单里继续暴露 Answer 模型：** 舍弃。CLI coding 只用 chat 路由，这个字段只会让用户误以为 CLI 会用它；它还属于桌面截图答题，在 CLI 修改会跨客户端改掉桌面设置。
 - **新增 `providerId` 或删除 `custom` 厂商：** 舍弃。`providerId` 会改本地与远程协议；删除 `custom` 会让自建 OpenAI 兼容端点失去入口。
 
 ## 后果与防回退
@@ -92,13 +99,14 @@
 - `custom` 端点与目录端点相等时必须拒绝保存；不得为了「允许代理地址」放宽成 substring 或前缀匹配。
 - `loadProviderForm({ kind: "saved" })` 的切换副作用是预期行为；不要在保存失败时回滚到旧厂商，否则取消编辑后当前状态与列表选中项不一致。
 - 远程表单不得渲染 Key 行；Key 仍只由 host 解析。
+- `/provider` 表单不得重新加入 `Answer 模型` 行；保存路径必须原样保留 `ProviderFormData.answerModel`，不得因为表单没有该字段就把它清掉。
 
 ## 验证
 
 - `pnpm --filter @answra/cli typecheck`：通过。
 - `pnpm --filter @answra/cli test`：77 个测试文件、535 个用例全部通过，包含：
-  - `providerFormModel.test.ts`：端点锁定、字段集合、校验、预置端点覆盖、Key 更新意图、展示值。
-  - `providerPicker.test.tsx`：列表渲染、Enter 切换/打开表单、`e` 编辑已保存项、远程隐藏 Key 行、Key 状态告警。
+  - `providerFormModel.test.ts`：端点锁定、字段集合、校验、预置端点覆盖、Key 更新意图、展示值；Answer 模型不出现在字段里但保存时原样保留。
+  - `providerPicker.test.tsx`：列表渲染、Enter 切换/打开表单、`e` 编辑已保存项、表单不含 Answer 模型、远程隐藏 Key 行、Key 状态告警。
   - `panelHandlers.test.ts`：`loadProviderForm` 三种来源、目录端点篡改拒绝、`custom` 复用目录端点拒绝、Key 清除、运行中拒绝保存。
   - `runTui.test.ts`：`/provider` 打开面板、表单保存创建会话、`/model add` 指向 `/provider`。
   - `commands.test.ts`：`/config` 不再被解析为命令，帮助与补全只剩 `/provider`。
