@@ -70,6 +70,7 @@ async function main(): Promise<void> {
         cwd: process.cwd(),
         modelSettings,
         modelCredentials,
+        providerKeys: modelCredentials,
         modelCatalog: createOpenAiModelCatalog(),
         remoteKeys: {
           hostKeys: createFileRemoteHostKeyStore(),

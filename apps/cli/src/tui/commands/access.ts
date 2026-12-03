@@ -26,6 +26,7 @@ export const PANEL_ACTION_ACCESS = {
   deleteSession: idleOnly("删除会话", "active"),
   selectModel: idleOnly("切换模型"),
   activateProvider: idleOnly("切换模型厂商"),
+  editProviderKey: idleOnly("修改模型 Key"),
   saveConfig: idleOnly("修改模型配置"),
 } as const;
 

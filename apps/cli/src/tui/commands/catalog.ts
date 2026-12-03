@@ -140,7 +140,7 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     summary: "切换或添加模型厂商",
     helpUsage: "/provider",
     helpDetails: [
-      { usage: "/provider", summary: "列出全部厂商；Enter 切换已保存项或配置未配置项" },
+      { usage: "/provider", summary: "列出全部厂商；Enter 切换/配置，e 修改该厂商的 Key" },
     ],
     access: idleOnly("切换模型厂商"),
     availability: "any",

@@ -6,7 +6,7 @@ import type { RemoteRuntimeDependencies } from "@answra/remote-node";
 import type { ConversationSnapshot, LiveFrame, SessionFrame } from "@answra/shared";
 import type { McpRuntime } from "../mcp/contracts";
 import type { ModelCatalog } from "../model/catalog";
-import type { ModelSettings } from "../model/ports";
+import type { ModelSettings, ProviderKeyStore } from "../model/ports";
 import type { RemoteAuthPort } from "../remote/auth/remoteAuthService";
 import type { RemoteControllerStateStore } from "../remote/controller/stateStore";
 import type { RemoteCodingHost, RemoteCodingHostOptions } from "../remote/host/commandPort";
@@ -37,6 +37,8 @@ export interface CliDependencies {
   cwd: string;
   modelSettings: ModelSettings;
   modelCredentials: ModelCredentialStore;
+  /** 按厂商读写 Key；缺省表示该宿主不支持在本面板改 Key。 */
+  providerKeys?: ProviderKeyStore;
   modelCatalog: ModelCatalog;
   createSessionHost(options: SessionHostOptions): CodingSessionHost;
   /** MCP 运行时（按工作区持有连接并可重载）；缺省表示该宿主不支持 MCP。 */

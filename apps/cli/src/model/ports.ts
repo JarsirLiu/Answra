@@ -40,6 +40,19 @@ export interface SavedModelList {
 }
 
 /**
+ * 按厂商寻址的模型 Key 端口：显式给出 providerId，不依赖当前生效配置。
+ *
+ * `/provider` 用它展示每家厂商的 Key 状态并就地修改；远程目标的 Key 归 host，
+ * 不提供该端口。
+ */
+export interface ProviderKeyStore {
+  /** 该厂商是否已保存 Key；实现可以把旧版单账户 Key 只计入当前厂商。 */
+  has(providerId: string): Promise<boolean>;
+  /** 写入或清除该厂商的 Key；空字符串表示清除。 */
+  set(providerId: string, apiKey: string): Promise<void>;
+}
+
+/**
  * 共享配置文件端口。实现只做 `@answra/config` 的读写，不解释优先级或 source；
  * 合并与校验策略由 `ModelSettings` 维护，避免第二个写者分叉。
  */

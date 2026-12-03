@@ -15,10 +15,16 @@ export interface ModelPickerData {
   readonly error?: string;
 }
 
-/** 厂商面板数据：当前项与其它已保存配置；不含 Key。 */
+/** 厂商面板数据：当前项、其它已保存配置，以及本机可查到的 Key 状态；不含 Key 本身。 */
 export interface ProviderPickerData {
   readonly current?: SavedModelSummary;
   readonly saved: readonly SavedModelSummary[];
+  /** 已保存 Key 的 provider；`undefined` 表示状态未知。 */
+  readonly keyed?: readonly string[];
+  /** 当前目标是否允许在本面板修改 Key；远程目标为 false。 */
+  readonly canEditKeys: boolean;
+  /** 读取 Key 状态失败时的提示；不影响切换与配置。 */
+  readonly keyStatusError?: string;
   readonly error?: string;
 }
 
@@ -42,6 +48,7 @@ export interface TuiPanelHandlers {
   loadProviders(): Promise<ProviderPickerData>;
   activateProvider(target: SavedModelTarget): Promise<void>;
   addProviderPreset(providerId: string): Promise<void>;
+  editProviderKey(providerId: string, apiKey: string): Promise<void>;
   loadSessions(cursor?: string): Promise<SessionsPanelData>;
   resumeSession(conversationId: string): Promise<void>;
   deleteSession(conversationId: string): Promise<void>;

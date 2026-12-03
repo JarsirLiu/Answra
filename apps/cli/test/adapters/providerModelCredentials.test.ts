@@ -49,6 +49,7 @@ describe("createProviderModelCredentials", () => {
     harness.setConfig(localConfig("https://api.deepseek.com/v1", "deepseek"));
 
     await expect(harness.credentials.read()).resolves.toBe("deepseek-key");
+    expect(harness.key("legacy")).toBe("old-key");
   });
 
   it("infers the provider from the endpoint when the config omits the id", async () => {
@@ -61,28 +62,65 @@ describe("createProviderModelCredentials", () => {
     expect(harness.key("custom")).toBeNull();
   });
 
-  it("falls back to the legacy single account without rewriting it", async () => {
+  it("migrates the legacy account to the current provider and removes the legacy entry", async () => {
     const harness = createHarness({ legacy: "old-key" });
     harness.setConfig(localConfig("http://127.0.0.1:1234/v1"));
 
     await expect(harness.credentials.read()).resolves.toBe("old-key");
-    expect(harness.key("custom")).toBeNull();
+
+    expect(harness.key("custom")).toBe("old-key");
+    expect(harness.key("legacy")).toBeNull();
   });
 
-  it("prefers the current provider key over the legacy account", async () => {
-    const harness = createHarness({ custom: "current-key", legacy: "old-key" });
-    harness.setConfig(localConfig("http://127.0.0.1:1234/v1"));
-
-    await expect(harness.credentials.read()).resolves.toBe("current-key");
-  });
-
-  it("clears only the current provider account", async () => {
-    const harness = createHarness({ deepseek: "deepseek-key", qwen: "qwen-key" });
+  it("clears the current provider account and the legacy account", async () => {
+    const harness = createHarness({ deepseek: "deepseek-key", qwen: "qwen-key", legacy: "old" });
     harness.setConfig(localConfig("https://api.deepseek.com/v1", "deepseek"));
 
     await harness.credentials.clear();
 
     expect(harness.key("deepseek")).toBeNull();
     expect(harness.key("qwen")).toBe("qwen-key");
+    expect(harness.key("legacy")).toBeNull();
+  });
+
+  it("reports and migrates the legacy key only for the current provider", async () => {
+    const harness = createHarness({ legacy: "old-key" });
+    harness.setConfig(localConfig("https://api.deepseek.com/v1", "deepseek"));
+
+    await expect(harness.credentials.has("deepseek")).resolves.toBe(true);
+    await expect(harness.credentials.has("qwen")).resolves.toBe(false);
+
+    expect(harness.key("deepseek")).toBe("old-key");
+    expect(harness.key("legacy")).toBeNull();
+  });
+
+  it("does not let a cleared current provider fall back to the legacy key", async () => {
+    const harness = createHarness({ legacy: "old-key" });
+    harness.setConfig(localConfig("https://api.deepseek.com/v1", "deepseek"));
+
+    await harness.credentials.set("deepseek", "");
+
+    await expect(harness.credentials.read()).resolves.toBeNull();
+    await expect(harness.credentials.has("deepseek")).resolves.toBe(false);
+    expect(harness.key("legacy")).toBeNull();
+  });
+
+  it("keeps the legacy key when another provider is cleared", async () => {
+    const harness = createHarness({ legacy: "old-key" });
+    harness.setConfig(localConfig("https://api.deepseek.com/v1", "deepseek"));
+
+    await harness.credentials.set("qwen", "");
+
+    expect(harness.key("legacy")).toBe("old-key");
+  });
+
+  it("clears the legacy account once the current provider has a key", async () => {
+    const harness = createHarness({ legacy: "old-key" });
+    harness.setConfig(localConfig("https://api.deepseek.com/v1", "deepseek"));
+
+    await harness.credentials.set("deepseek", "new-key");
+
+    expect(harness.key("deepseek")).toBe("new-key");
+    expect(harness.key("legacy")).toBeNull();
   });
 });

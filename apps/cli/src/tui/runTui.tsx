@@ -6,7 +6,7 @@ import { createImageAttachmentReader } from "../adapters/imageAttachmentReader";
 import type { ImageAttachment } from "../image/attachment";
 import type { ImageAttachmentReader } from "../image/ports";
 import type { ModelCatalog } from "../model/catalog";
-import type { ModelSettings } from "../model/ports";
+import type { ModelSettings, ProviderKeyStore } from "../model/ports";
 import type { RemoteAuthPort } from "../remote/auth/remoteAuthService";
 import type { CodingSession } from "../session/codingSession";
 import type { OpenBrowser } from "../transport/openBrowser";
@@ -47,6 +47,8 @@ export interface TuiRunOptions {
   store: TuiViewStore;
   modelSettings: ModelSettings;
   modelCredentials: ModelCredentialStore;
+  /** 按厂商读写 Key；缺省表示当前环境不提供本机 Key 编辑。 */
+  providerKeys?: ProviderKeyStore;
   modelCatalog: ModelCatalog;
   botName: string;
   workspaceRoot: string;
@@ -77,6 +79,7 @@ export async function runInkTui({
   store,
   modelSettings,
   modelCredentials,
+  providerKeys,
   modelCatalog,
   botName,
   workspaceRoot,
@@ -120,6 +123,7 @@ export async function runInkTui({
     workspaceRoot,
     modelSettings,
     modelCredentials,
+    ...(providerKeys === undefined ? {} : { providerKeys }),
     modelCatalog,
     ...(initialSession === undefined ? {} : { initialSession }),
   });
@@ -387,6 +391,7 @@ export async function runInkTui({
     isRemoteTarget: () => remoteTarget !== undefined,
     modelSettings: activeModelSettings,
     modelCredentials: activeModelCredentials,
+    providerKeys: () => targetController.target.providerKeys,
     modelCatalog: activeModelCatalog,
     ensureSession,
   });

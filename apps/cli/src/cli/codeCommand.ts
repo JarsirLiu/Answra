@@ -283,6 +283,7 @@ async function runInteractive(
       store,
       modelSettings: deps.modelSettings,
       modelCredentials: deps.modelCredentials,
+      ...(deps.providerKeys === undefined ? {} : { providerKeys: deps.providerKeys }),
       modelCatalog: deps.modelCatalog,
       botName: "coding.engineer",
       workspaceRoot,

@@ -5,28 +5,30 @@ import {
   findChatProviderPreset,
   type SavedModelTarget,
 } from "@answra/shared";
-import type { ProviderPickerData } from "./panel";
+import type { ProviderPickerData } from "../panel";
 
 /** 厂商列表的一行：当前生效、已保存待切换，或目录里尚未配置。 */
-export type ProviderRow =
+export type ProviderRow = {
+  readonly providerId: string;
+  /** 本机已知的 Key 状态；`undefined` 表示未知（远程目标或凭据库不可用）。 */
+  readonly hasKey?: boolean;
+} & (
   | {
       readonly kind: "current";
-      readonly providerId: string;
       readonly baseUrl: string;
       readonly model: string;
     }
   | {
       readonly kind: "saved";
-      readonly providerId: string;
       readonly baseUrl: string;
       readonly model: string;
     }
   | {
       readonly kind: "available";
-      readonly providerId: string;
       /** 目录端点；自定义厂商为空，由用户自己填。 */
       readonly baseUrl: string;
-    };
+    }
+);
 
 /**
  * 当前项优先、已保存项其次，最后补齐目录里尚未配置的厂商与自定义入口。
@@ -35,6 +37,7 @@ export type ProviderRow =
  * 两条相同厂商之间犹豫该选哪条。
  */
 export function providerPickerRows(data: ProviderPickerData): readonly ProviderRow[] {
+  const keyed = data.keyed === undefined ? undefined : new Set(data.keyed);
   const rows: ProviderRow[] = [];
   const configured = new Set<string>();
   if (data.current !== undefined) {
@@ -52,7 +55,8 @@ export function providerPickerRows(data: ProviderPickerData): readonly ProviderR
   if (!configured.has(CUSTOM_CHAT_PROVIDER_ID)) {
     rows.push({ kind: "available", providerId: CUSTOM_CHAT_PROVIDER_ID, baseUrl: "" });
   }
-  return rows;
+  if (keyed === undefined) return rows;
+  return rows.map((row) => ({ ...row, hasKey: keyed.has(row.providerId) }));
 }
 
 export function providerLabel(providerId: string): string {

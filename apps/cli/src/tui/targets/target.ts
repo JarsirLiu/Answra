@@ -3,7 +3,7 @@ import type { ModelCredentialStore } from "@answra/credentials";
 import type { ConversationModelConfig } from "@answra/shared";
 import type { RemoteCapability, SessionFrame } from "@answra/shared/schema";
 import type { ModelCatalog } from "../../model/catalog";
-import type { ModelSettings } from "../../model/ports";
+import type { ModelSettings, ProviderKeyStore } from "../../model/ports";
 import type { CodingSession } from "../../session/codingSession";
 import type { TuiRunController } from "../runController";
 
@@ -22,6 +22,8 @@ export interface TuiTarget {
   readonly capabilities: ReadonlySet<RemoteCapability>;
   readonly modelSettings: ModelSettings;
   readonly modelCredentials: ModelCredentialStore;
+  /** 按厂商读写本机 Key；远程目标的 Key 归 host，不提供。 */
+  readonly providerKeys?: ProviderKeyStore;
   readonly modelCatalog: ModelCatalog;
   readonly controller: TuiRunController;
   createSession(

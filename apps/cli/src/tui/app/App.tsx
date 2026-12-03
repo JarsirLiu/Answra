@@ -14,8 +14,8 @@ import { NotificationLine } from "../notices/NotificationLine";
 import { ConfigPanel } from "../panels/ConfigPanel";
 import { HelpPanel } from "../panels/HelpPanel";
 import { ModelPicker } from "../panels/ModelPicker";
-import { ProviderPicker } from "../panels/ProviderPicker";
 import type { TuiPanelHandlers } from "../panels/panel";
+import { ProviderPicker } from "../panels/provider/ProviderPicker";
 import { SessionsPanel } from "../panels/SessionsPanel";
 import { SkillsPanel } from "../panels/SkillsPanel";
 import { StatusPanel } from "../panels/StatusPanel";
@@ -193,6 +193,7 @@ export function App({
               activate={panelHandlers.activateProvider}
               addPreset={panelHandlers.addProviderPreset}
               close={panelHandlers.close}
+              editKey={panelHandlers.editProviderKey}
               load={panelHandlers.loadProviders}
             />
           ) : state.panel === "sessions" ? (

@@ -3,7 +3,7 @@ import type { ModelCredentialStore } from "@answra/credentials";
 import type { SessionFrame } from "@answra/shared";
 import { REMOTE_CAPABILITIES } from "@answra/shared/schema";
 import type { ModelCatalog } from "../../model/catalog";
-import type { ModelSettings } from "../../model/ports";
+import type { ModelSettings, ProviderKeyStore } from "../../model/ports";
 import type { CodingSession } from "../../session/codingSession";
 import type { TuiViewStore } from "../app/viewStore";
 import type { TuiSessionFactory } from "../runController";
@@ -17,6 +17,7 @@ export interface LocalTargetOptions {
   workspaceRoot: string;
   modelSettings: ModelSettings;
   modelCredentials: ModelCredentialStore;
+  providerKeys?: ProviderKeyStore;
   modelCatalog: ModelCatalog;
   initialSession?: CodingSession;
 }
@@ -29,6 +30,7 @@ export function createLocalTarget({
   workspaceRoot,
   modelSettings,
   modelCredentials,
+  providerKeys,
   modelCatalog,
   initialSession,
 }: LocalTargetOptions): TuiTarget {
@@ -54,6 +56,7 @@ export function createLocalTarget({
     capabilities: new Set(REMOTE_CAPABILITIES),
     modelSettings,
     modelCredentials,
+    ...(providerKeys === undefined ? {} : { providerKeys }),
     modelCatalog,
     controller,
     createSession,
