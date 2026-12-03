@@ -16,6 +16,7 @@ export type TuiCommandKind =
   | "config"
   | "exit"
   | "model"
+  | "provider"
   | "login"
   | "logout"
   | "status"
@@ -131,6 +132,17 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     access: idleOnly("切换模型"),
     availability: "any",
     requires: "model-settings",
+  },
+  {
+    kind: "provider",
+    name: "provider",
+    aliases: ["providers"],
+    summary: "切换或添加模型厂商",
+    helpUsage: "/provider",
+    helpDetails: [{ usage: "/provider", summary: "列出已保存厂商；Enter 切换，a 添加" }],
+    access: idleOnly("切换模型厂商"),
+    availability: "any",
+    requires: "model-saved",
   },
   {
     kind: "login",

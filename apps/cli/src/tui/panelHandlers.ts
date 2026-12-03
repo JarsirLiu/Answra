@@ -1,11 +1,12 @@
 /** TUI 面板动作：配置、模型与会话历史；只调用运行控制器和持久化端口。 */
 import type { ModelCredentialStore } from "@answra/credentials";
-import type { ConversationModelConfig } from "@answra/shared";
+import { type ConversationModelConfig, findChatProviderPreset } from "@answra/shared";
 import type { ModelCatalog } from "../model/catalog";
 import type { ModelSettings } from "../model/ports";
 import type { TuiViewStore } from "./app/viewStore";
 import { assertAccessAllowed, PANEL_ACTION_ACCESS } from "./commands/access";
 import type { TuiPanelHandlers } from "./panels/panel";
+import { providerLabel } from "./panels/providerPresentation";
 import type { TuiRunController } from "./runController";
 
 const SESSION_PAGE_SIZE = 20;
@@ -132,6 +133,52 @@ export function createTuiPanelHandlers({
         key: "model",
         text: `已切换模型：${model.chat.model}`,
         tone: "success",
+      });
+    },
+    loadProviders: async () => {
+      try {
+        const list = await modelSettings.savedModels();
+        return {
+          ...(list.current === undefined ? {} : { current: list.current }),
+          saved: list.saved,
+        };
+      } catch (error) {
+        return { saved: [], error: messageOf(error) };
+      }
+    },
+    activateProvider: async (target) => {
+      const runController = controller();
+      assertAccessAllowed(PANEL_ACTION_ACCESS.activateProvider, runController.runtime());
+      const model = await modelSettings.activateSaved(target);
+      // 远程 Key 留在 host：controller 不读也不传；本地切完配置后再按新 provider 读 Key。
+      const accessToken = isRemoteTarget() ? undefined : ((await modelCredentials.read()) ?? "");
+      const activeSession = runController.activeSession;
+      if (activeSession === undefined) {
+        await ensureSession(model, accessToken);
+      } else {
+        activeSession.setModel(model);
+        if (accessToken !== undefined) activeSession.setAccessToken(accessToken);
+      }
+      store.clearError();
+      store.setModelLabel(model.chat.model);
+      store.setModelConfigured(true);
+      store.setSetupStep(undefined);
+      store.setPanel(undefined);
+      store.notify({
+        key: "model",
+        text: `已切换厂商：${providerLabel(target.providerId)} · ${model.chat.model}`,
+        tone: "success",
+      });
+      if (accessToken === "") store.openConfigWithDraft({ focus: "apiKey" });
+    },
+    addProviderPreset: async (providerId) => {
+      const preset = findChatProviderPreset(providerId);
+      // 目录预设只带端点；挂载模型由用户自己填。自定义端点连端点也要自己填。
+      store.openConfigWithDraft({
+        baseUrl: preset?.baseUrl ?? "",
+        chatModel: "",
+        answerModel: "",
+        focus: preset === undefined ? "baseUrl" : "chatModel",
       });
     },
     loadSessions: async (cursor) => {

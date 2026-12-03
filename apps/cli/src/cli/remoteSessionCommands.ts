@@ -26,14 +26,15 @@ export async function runRemoteHostCommand(
   const workspaceRoot = await resolveWorkspaceRoot(options.cwd ?? deps.cwd);
   const mcpTools = await deps.loadMcpTools?.(workspaceRoot);
   const record = await selectHostKey(remote, options.keyId, now);
-  const accessToken = await resolveModelAccessToken(deps.env[CLI_API_KEY], deps.modelCredentials);
+  const resolveAccessToken = () =>
+    resolveModelAccessToken(deps.env[CLI_API_KEY], deps.modelCredentials);
   const createHost = deps.createRemoteHost ?? createRemoteCodingHost;
   const remoteHost = createHost({
     workspaceRoot,
     modelSettings: deps.modelSettings,
     modelCredentials: deps.modelCredentials,
     modelCatalog: deps.modelCatalog,
-    accessToken,
+    resolveAccessToken,
     ...(mcpTools === undefined ? {} : { mcpTools }),
   });
 
@@ -101,7 +102,8 @@ export async function startRemoteHostWithConnectionCode(
   if (!modelSnapshot.configured) {
     throw new CliUsageError("请先用 /config 配置本机模型，再开启远程连接。");
   }
-  const accessToken = await resolveModelAccessToken(deps.env[CLI_API_KEY], deps.modelCredentials);
+  const resolveAccessToken = () =>
+    resolveModelAccessToken(deps.env[CLI_API_KEY], deps.modelCredentials);
   const now = remote.now?.() ?? new Date();
   const existing = (await remote.hostKeys.list()).find(
     (record) =>
@@ -128,7 +130,7 @@ export async function startRemoteHostWithConnectionCode(
     modelSettings: deps.modelSettings,
     modelCredentials: deps.modelCredentials,
     modelCatalog: deps.modelCatalog,
-    accessToken,
+    resolveAccessToken,
     ...(mcpTools === undefined ? {} : { mcpTools }),
   });
 

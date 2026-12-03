@@ -84,6 +84,7 @@ describe("fake host command port", () => {
       "skills",
       "multi-bot",
       "model-settings",
+      "model-saved",
     ]);
 
     const settings = host.settings;

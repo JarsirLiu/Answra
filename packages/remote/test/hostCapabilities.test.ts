@@ -47,6 +47,7 @@ describe("host capabilities", () => {
     expect(hostCapabilities({ ...port, settings: fake.settings })).toEqual([
       "conversation",
       "model-settings",
+      "model-saved",
     ]);
     expect(
       hostCapabilities({ ...port, listBots: fake.listBots, selectBot: fake.selectBot }),
@@ -73,6 +74,19 @@ describe("host capabilities", () => {
 
     expect(hostCapabilities({ ...port, listBots: fake.listBots })).toEqual(["conversation"]);
     expect(hostCapabilities({ ...port, selectBot: fake.selectBot })).toEqual(["conversation"]);
+  });
+
+  it("requires saved and activateSaved together before declaring model-saved", () => {
+    const fake = createFakeHostCommandPort();
+    const port = basePort(fake);
+    const settings = fake.settings;
+    if (settings === undefined) throw new Error("fake host must expose settings");
+    const { saved: _saved, activateSaved: _activateSaved, ...settingsWithoutSaved } = settings;
+
+    expect(hostCapabilities({ ...port, settings: settingsWithoutSaved })).toEqual([
+      "conversation",
+      "model-settings",
+    ]);
   });
 
   it("never declares orchestration capabilities no host implements", () => {

@@ -2,17 +2,27 @@
 import {
   activateLocalModel,
   type ClientConfig,
+  type ClientModelConfig,
   defaultClientConfig,
+  findSavedLocalModel,
+  isEmptyLocalModel,
   type LocalModelConfig,
   normalizeLocalModel,
 } from "@answra/config";
-import type { ConversationModelConfig } from "@answra/shared";
+import {
+  type ConversationModelConfig,
+  inferChatProviderId,
+  normalizeChatProviderId,
+  type SavedModelSummary,
+  type SavedModelTarget,
+} from "@answra/shared";
 import type {
   LocalModelInput,
   ModelOverrides,
   ModelSettings,
   ModelSettingsSnapshot,
   ModelSettingsStore,
+  SavedModelList,
 } from "./ports";
 import { resolveLocalModel } from "./precedence";
 import { selectChatModel, selectLocalModel } from "./selection";
@@ -64,6 +74,19 @@ export class ModelSettingsService implements ModelSettings {
     }));
   }
 
+  async savedModels(): Promise<SavedModelList> {
+    const config = await this.load();
+    return toSavedModelList(config.model);
+  }
+
+  async activateSaved(target: SavedModelTarget): Promise<ConversationModelConfig> {
+    const config = await this.load();
+    const entry = findSavedLocalModel(config.model.saved ?? [], target);
+    if (entry === undefined) throw new Error("未找到该模型配置，请重新填写并保存");
+    await this.writeModel("local", entry);
+    return resolveLocalModel([], entry);
+  }
+
   /**
    * 只替换 `model` 段：桌面与 CLI 共用同一个 config.json，整份覆盖会把
    * 桌面的 tts / asr / answer 一起抹掉。换端点时旧配置由 `activateLocalModel`
@@ -86,4 +109,20 @@ export class ModelSettingsService implements ModelSettings {
 
 function isConfigured(config: ClientConfig): boolean {
   return Boolean(config.model.local.baseUrl && config.model.local.chatModel);
+}
+
+function toSavedModelList(model: ClientModelConfig): SavedModelList {
+  const current = isEmptyLocalModel(model.local) ? undefined : toSavedModelSummary(model.local);
+  return {
+    ...(current === undefined ? {} : { current }),
+    saved: (model.saved ?? []).map(toSavedModelSummary),
+  };
+}
+
+function toSavedModelSummary(local: LocalModelConfig): SavedModelSummary {
+  return {
+    providerId: normalizeChatProviderId(local.providerId ?? inferChatProviderId(local.baseUrl)),
+    baseUrl: local.baseUrl,
+    model: local.chatModel,
+  };
 }

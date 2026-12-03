@@ -93,6 +93,7 @@ describe("remote host/controller sessions", () => {
         "skills",
         "multi-bot",
         "model-settings",
+        "model-saved",
       ],
     });
     expect(welcome.leaseId).toMatch(/^lease-/);
@@ -107,7 +108,64 @@ describe("remote host/controller sessions", () => {
       "skills",
       "multi-bot",
       "model-settings",
+      "model-saved",
     ]);
+
+    controller.close();
+    host.close();
+    link.disconnect();
+  });
+
+  it("lists saved models and activates one through the host port", async () => {
+    const { controller, host, link } = await createSessions({
+      hostPort: createFakeHostCommandPort({
+        savedModels: [
+          {
+            providerId: "deepseek",
+            baseUrl: "https://api.deepseek.com/v1",
+            model: "deepseek-chat",
+          },
+        ],
+      }),
+    });
+    await controller.connect();
+    const settings = controller.settings();
+    if (settings.saved === undefined || settings.activateSaved === undefined) {
+      throw new Error("fake host must expose saved model switching");
+    }
+
+    expect(await settings.saved()).toEqual({
+      current: {
+        providerId: "custom",
+        baseUrl: "http://127.0.0.1:1234/v1",
+        model: "local-model",
+      },
+      saved: [
+        {
+          providerId: "deepseek",
+          baseUrl: "https://api.deepseek.com/v1",
+          model: "deepseek-chat",
+        },
+      ],
+    });
+
+    await settings.activateSaved({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+    });
+
+    expect(await settings.snapshot()).toMatchObject({
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+    expect(await settings.saved()).toEqual({
+      current: {
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        model: "deepseek-chat",
+      },
+      saved: [],
+    });
 
     controller.close();
     host.close();

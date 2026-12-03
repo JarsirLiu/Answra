@@ -16,6 +16,8 @@ import {
   type RemoteLocalModelInput,
   type RemoteModelConfig,
   type RemoteModelSettingsView,
+  type RemoteSavedModelList,
+  type RemoteSavedModelTarget,
   type RemoteSendCommand,
   type RemoteSessionListQuery,
   type RemoteSkillSummary,
@@ -27,6 +29,7 @@ import {
   remoteModelSettingsViewSchema,
   remoteQueueCompletionSchema,
   remoteQueueStartSchema,
+  remoteSavedModelListSchema,
   remoteSendResultSchema,
   remoteSkillListSchema,
   type SessionFrame,
@@ -95,6 +98,8 @@ export class RemoteControllerSession {
       addLocal: (input) => this.settingsAddLocal(input),
       switchChatModel: (chatModel) => this.settingsSwitchChatModel(chatModel),
       clearLocal: () => this.settingsClearLocal(),
+      saved: () => this.settingsSaved(),
+      activateSaved: (target) => this.settingsActivateSaved(target),
     };
 
     this.unsubscribers.push(
@@ -296,6 +301,18 @@ export class RemoteControllerSession {
 
   private settingsClearLocal(): Promise<RemoteModelSettingsView> {
     return this.sendCommand({ type: "settings-clear-local" }, (value) =>
+      remoteModelSettingsViewSchema.parse(value),
+    );
+  }
+
+  private settingsSaved(): Promise<RemoteSavedModelList> {
+    return this.sendCommand({ type: "settings-saved" }, (value) =>
+      remoteSavedModelListSchema.parse(value),
+    );
+  }
+
+  private settingsActivateSaved(target: RemoteSavedModelTarget): Promise<RemoteModelSettingsView> {
+    return this.sendCommand({ type: "settings-activate-saved", target }, (value) =>
       remoteModelSettingsViewSchema.parse(value),
     );
   }

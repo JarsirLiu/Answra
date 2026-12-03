@@ -5,6 +5,7 @@ import {
   remoteErrorSchema,
   remoteFrameSchema,
   remoteModelSettingsViewSchema,
+  remoteSavedModelListSchema,
   remoteSendResultSchema,
   signalingFrameSchema,
 } from "../src/schema";
@@ -186,6 +187,53 @@ describe("remote frame schema", () => {
         apiKey: "secret",
       }).success,
     ).toBe(false);
+  });
+
+  it("parses saved model commands and keeps API keys out of summaries", () => {
+    expect(remoteCommandSchema.safeParse({ type: "settings-saved" }).success).toBe(true);
+    expect(
+      remoteCommandSchema.safeParse({
+        type: "settings-activate-saved",
+        target: { providerId: "deepseek", baseUrl: "https://api.deepseek.com/v1" },
+      }).success,
+    ).toBe(true);
+    expect(
+      remoteCommandSchema.safeParse({
+        type: "settings-activate-saved",
+        target: {
+          providerId: "deepseek",
+          baseUrl: "https://api.deepseek.com/v1",
+          apiKey: "secret",
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      remoteSavedModelListSchema.safeParse({
+        current: {
+          providerId: "deepseek",
+          baseUrl: "https://api.deepseek.com/v1",
+          model: "deepseek-chat",
+        },
+        saved: [],
+      }).success,
+    ).toBe(true);
+    expect(
+      remoteSavedModelListSchema.safeParse({
+        current: {
+          providerId: "deepseek",
+          baseUrl: "https://api.deepseek.com/v1",
+          model: "deepseek-chat",
+          apiKey: "secret",
+        },
+        saved: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts model-saved as a known capability", () => {
+    expect(remoteCapabilitiesSchema.parse(["model-saved", "future-capability"])).toEqual([
+      "model-saved",
+    ]);
   });
 
   it("round-trips remote lifecycle and access-key errors", () => {

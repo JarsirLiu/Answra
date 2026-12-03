@@ -12,6 +12,8 @@ import type {
   RemoteLocalModelInput,
   RemoteModelConfig,
   RemoteModelSettingsView,
+  RemoteSavedModelList,
+  RemoteSavedModelTarget,
   RemoteSendCommand,
   RemoteSessionListQuery,
   RemoteSkillSummary,
@@ -25,6 +27,10 @@ export interface HostModelSettingsPort {
   addLocal(input: RemoteLocalModelInput): Promise<RemoteModelSettingsView>;
   switchChatModel(chatModel: string): Promise<RemoteModelSettingsView>;
   clearLocal(): Promise<RemoteModelSettingsView>;
+  /** 当前项与已保存厂商；缺省表示该 host 不支持 `/provider` 切换。 */
+  saved?(): Promise<RemoteSavedModelList>;
+  /** 切换到已保存条目；缺省表示该 host 不支持 `/provider` 切换。 */
+  activateSaved?(target: RemoteSavedModelTarget): Promise<RemoteModelSettingsView>;
 }
 
 /**

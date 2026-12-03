@@ -258,3 +258,79 @@ describe("ModelSettingsService persistence", () => {
     });
   });
 });
+
+describe("ModelSettingsService saved models", () => {
+  const deepseekLocal = {
+    providerId: "deepseek",
+    baseUrl: "https://api.deepseek.com/v1",
+    chatModel: "deepseek-chat",
+  };
+  const qwenLocal = {
+    providerId: "qwen",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    chatModel: "qwen-max",
+  };
+
+  function configWithSaved(): ClientConfig {
+    return {
+      version: 1,
+      model: { source: "local", local: deepseekLocal, saved: [qwenLocal] },
+    };
+  }
+
+  it("lists the current entry and other saved providers without secrets", async () => {
+    const { settings } = createSettings(configWithSaved());
+
+    expect(await settings.savedModels()).toEqual({
+      current: {
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        model: "deepseek-chat",
+      },
+      saved: [
+        {
+          providerId: "qwen",
+          baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          model: "qwen-max",
+        },
+      ],
+    });
+  });
+
+  it("omits current when the local config is empty", async () => {
+    const { settings } = createSettings();
+
+    expect(await settings.savedModels()).toEqual({ saved: [] });
+  });
+
+  it("switches to a saved entry and keeps the previous one", async () => {
+    const { settings, read } = createSettings(configWithSaved());
+
+    const model = await settings.activateSaved({
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    });
+
+    expect(model.chat).toEqual({
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-max",
+      auth: "local",
+    });
+    expect(read()?.model.local).toEqual(qwenLocal);
+    expect(read()?.model.saved).toEqual([deepseekLocal]);
+  });
+
+  it("rejects an unknown target without writing", async () => {
+    const { settings, read } = createSettings(configWithSaved());
+    const before = read();
+
+    await expect(
+      settings.activateSaved({
+        providerId: "openai",
+        baseUrl: "https://api.openai.com/v1",
+      }),
+    ).rejects.toThrow("未找到该模型配置");
+
+    expect(read()).toBe(before);
+  });
+});

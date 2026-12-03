@@ -77,9 +77,9 @@ export function chatProviderAccountId(providerId: string): string {
 /**
  * 按端点反查目录 id：只认精确匹配（忽略尾部斜杠），不做模糊猜测。
  *
- * CLI 没有厂商选择器，保存时只有 baseUrl。靠这一条把 CLI 写的配置归到与
- * 桌面相同的 provider，Key 才会落到同一个 keychain account；目录外端点
- * 与空值一律落到 `custom`。
+ * 表单保存只提交 baseUrl（`/provider` 的切换走已保存条目，不经这里）。靠这一条
+ * 把新写的配置归到与桌面相同的 provider，Key 才会落到同一个 keychain account；
+ * 目录外端点与空值一律落到 `custom`。
  */
 export function inferChatProviderId(baseUrl: string): string {
   const normalized = baseUrl.trim().replace(/\/+$/, "");

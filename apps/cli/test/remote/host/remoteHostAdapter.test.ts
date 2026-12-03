@@ -35,6 +35,15 @@ function createSettings(): ModelSettings {
     clearLocal: vi.fn(async () => {
       snapshot = { source: "cloud", local: { baseUrl: "", chatModel: "" }, configured: false };
     }),
+    savedModels: vi.fn(async () => ({
+      current: {
+        providerId: "custom",
+        baseUrl: MODEL.chat.baseUrl,
+        model: MODEL.chat.model,
+      },
+      saved: [],
+    })),
+    activateSaved: vi.fn(async () => MODEL),
   };
 }
 
@@ -78,7 +87,7 @@ describe("remote CLI host adapter", () => {
       workspaceRoot: process.cwd(),
       modelSettings: settings,
       ...createModelDeps(),
-      accessToken: "",
+      resolveAccessToken: async () => "",
     });
     hosts.push(host);
 
@@ -104,7 +113,33 @@ describe("remote CLI host adapter", () => {
       "compaction",
       "skills",
       "model-settings",
+      "model-saved",
     ]);
+  });
+
+  it("re-resolves the model key for every send so provider switches apply", async () => {
+    const resolveAccessToken = vi.fn(async () => "sk-current");
+    const host = createRemoteCodingHost({
+      workspaceRoot: process.cwd(),
+      modelSettings: createSettings(),
+      ...createModelDeps(),
+      resolveAccessToken,
+    });
+    hosts.push(host);
+    requireApplyModel(host.port)(MODEL);
+
+    const send = () =>
+      host.port.send({
+        operation: "chat.send",
+        conversationId: "conversation-1",
+        request: { text: "hello", images: [] },
+      });
+
+    await host.port.createConversation("conversation-1");
+    await send();
+    await send();
+
+    expect(resolveAccessToken).toHaveBeenCalledTimes(3);
   });
 
   it("lists models with the host's own key without exposing it", async () => {
@@ -113,7 +148,7 @@ describe("remote CLI host adapter", () => {
       workspaceRoot: process.cwd(),
       modelSettings: createSettings(),
       ...deps,
-      accessToken: "",
+      resolveAccessToken: async () => "",
     });
     hosts.push(host);
 
@@ -135,7 +170,7 @@ describe("remote CLI host adapter", () => {
       workspaceRoot: process.cwd(),
       modelSettings: createSettings(),
       ...createModelDeps(),
-      accessToken: "",
+      resolveAccessToken: async () => "",
       catalog,
     });
     hosts.push(host);
@@ -156,6 +191,7 @@ describe("remote CLI host adapter", () => {
       "compaction",
       "skills",
       "model-settings",
+      "model-saved",
     ]);
   });
 
@@ -164,7 +200,7 @@ describe("remote CLI host adapter", () => {
       workspaceRoot: process.cwd(),
       modelSettings: createSettings(),
       ...createModelDeps(),
-      accessToken: "",
+      resolveAccessToken: async () => "",
     });
     hosts.push(host);
 
@@ -176,6 +212,7 @@ describe("remote CLI host adapter", () => {
       "compaction",
       "skills",
       "model-settings",
+      "model-saved",
     ]);
   });
 
@@ -184,7 +221,7 @@ describe("remote CLI host adapter", () => {
       workspaceRoot: process.cwd(),
       modelSettings: createSettings(),
       ...createModelDeps(),
-      accessToken: "",
+      resolveAccessToken: async () => "",
     });
     hosts.push(host);
 

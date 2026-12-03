@@ -32,6 +32,8 @@ export function withLocalProviderProfiles(settings: ModelSettings): ModelSetting
     switchChatModel: async (chatModel) => applyProfiles(await settings.switchChatModel(chatModel)),
     snapshot: () => settings.snapshot(),
     clearLocal: () => settings.clearLocal(),
+    savedModels: () => settings.savedModels(),
+    activateSaved: async (target) => applyProfiles(await settings.activateSaved(target)),
   };
 }
 

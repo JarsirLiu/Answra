@@ -3,7 +3,12 @@
  * 唯一文件实现位于 `apps/cli/src/adapters/sharedModelStore.ts`，由 `main.ts` 注入。
  */
 import type { ClientConfig, LocalModelConfig } from "@answra/config";
-import type { ConversationModelConfig, ModelSource } from "@answra/shared";
+import type {
+  ConversationModelConfig,
+  ModelSource,
+  SavedModelSummary,
+  SavedModelTarget,
+} from "@answra/shared";
 
 /**
  * 单次解析中的一层覆盖。字段缺省表示继续向下一层查找，空字符串视为未提供。
@@ -28,6 +33,12 @@ export interface ModelSettingsSnapshot {
   readonly configured: boolean;
 }
 
+/** 厂商列表：当前项单独给出，`saved` 只放当前项之外的已保存配置。 */
+export interface SavedModelList {
+  readonly current?: SavedModelSummary;
+  readonly saved: readonly SavedModelSummary[];
+}
+
 /**
  * 共享配置文件端口。实现只做 `@answra/config` 的读写，不解释优先级或 source；
  * 合并与校验策略由 `ModelSettings` 维护，避免第二个写者分叉。
@@ -46,6 +57,8 @@ export interface ModelSettingsStore {
  * - `addLocal`：校验并写入共享本地模型，把 `source` 切到 `local`；
  * - `switchChatModel`：在已配置的本地端点上替换 chat 模型并持久化；
  * - `clearLocal`：清空共享 `model.local`，把 `source` 置回 `cloud`；
+ * - `savedModels`：列出当前项与其它已保存配置，切厂商前展示；
+ * - `activateSaved`：按 `providerId + baseUrl` 切到已保存条目；
  * - `snapshot`：返回无 secret 摘要，不读环境变量。
  *
  * 实现不得保存或返回 API Key；凭据由命令层从 env/flag 注入会话。
@@ -56,4 +69,6 @@ export interface ModelSettings {
   addLocal(input: LocalModelInput): Promise<ConversationModelConfig>;
   switchChatModel(chatModel: string): Promise<ConversationModelConfig>;
   clearLocal(): Promise<void>;
+  savedModels(): Promise<SavedModelList>;
+  activateSaved(target: SavedModelTarget): Promise<ConversationModelConfig>;
 }

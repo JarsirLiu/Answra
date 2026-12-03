@@ -17,6 +17,7 @@ import {
   type TuiNotification,
   type TuiNotificationState,
 } from "../notices/notification";
+import type { ConfigDraft } from "../panels/configForm";
 import type { TuiPanel } from "../panels/panel";
 import type { TuiCompactionBoundary } from "../transcript/compactionBoundary";
 
@@ -63,6 +64,8 @@ export interface TuiState {
   localError?: string;
   notifications: TuiNotificationState;
   panel?: TuiPanel;
+  /** 一次性预填：只在通过 `openConfigWithDraft` 打开 `/config` 时存在。 */
+  configDraft?: ConfigDraft;
 }
 
 type Listener = () => void;
@@ -303,8 +306,14 @@ export class TuiViewStore {
   }
 
   setPanel(panel: TuiPanel | undefined): void {
-    if (this.state.panel === panel) return;
-    this.setState({ ...this.state, panel });
+    const { configDraft: _configDraft, ...rest } = this.state;
+    if (this.state.panel === panel && this.state.configDraft === undefined) return;
+    this.setState({ ...rest, panel });
+  }
+
+  /** 打开 `/config` 并带上一次性预填；离开面板时由 `setPanel` 清空。 */
+  openConfigWithDraft(draft: ConfigDraft): void {
+    this.setState({ ...this.state, panel: "config", configDraft: draft });
   }
 
   /** 应用已收集的 live 增量；snapshot 到达前它们是唯一的文本来源。 */

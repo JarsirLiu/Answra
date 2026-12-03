@@ -25,6 +25,17 @@ export interface ConfigFormValues {
   readonly answerModel: string;
 }
 
+/**
+ * 打开配置面板时的一次性覆盖：预填厂商端点、清掉上一家的模型，并指定焦点。
+ * 只影响本次表单初值，不写配置。
+ */
+export interface ConfigDraft {
+  readonly baseUrl?: string;
+  readonly chatModel?: string;
+  readonly answerModel?: string;
+  readonly focus?: ConfigField;
+}
+
 export type ConfigApiKeyUpdate =
   | { readonly kind: "keep" }
   | { readonly kind: "clear" }
@@ -37,12 +48,12 @@ export interface ConfigSaveInput {
   readonly apiKey: ConfigApiKeyUpdate;
 }
 
-export function configFormFromData(data: ConfigPanelData): ConfigFormValues {
+export function configFormFromData(data: ConfigPanelData, draft?: ConfigDraft): ConfigFormValues {
   return {
-    baseUrl: data.baseUrl,
+    baseUrl: draft?.baseUrl ?? data.baseUrl,
     apiKey: data.apiKey,
-    chatModel: data.chatModel,
-    answerModel: data.answerModel ?? "",
+    chatModel: draft?.chatModel ?? data.chatModel,
+    answerModel: draft?.answerModel ?? data.answerModel ?? "",
   };
 }
 

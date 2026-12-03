@@ -1,13 +1,14 @@
 /** 用 host 的模型设置驱动现有 TUI `/model`，不在 controller 本地读写配置。 */
 import type { LocalModelConfig } from "@answra/config";
 import type { HostModelSettingsPort } from "@answra/remote";
-import type { ConversationModelConfig } from "@answra/shared";
+import type { ConversationModelConfig, SavedModelTarget } from "@answra/shared";
 import type { RemoteModelSettingsView } from "@answra/shared/schema";
 import type {
   LocalModelInput,
   ModelOverrides,
   ModelSettings,
   ModelSettingsSnapshot,
+  SavedModelList,
 } from "../../model/ports";
 
 export function createRemoteModelSettings(settings: HostModelSettingsPort): ModelSettings {
@@ -26,6 +27,14 @@ export function createRemoteModelSettings(settings: HostModelSettingsPort): Mode
     },
     async clearLocal() {
       await settings.clearLocal();
+    },
+    async savedModels(): Promise<SavedModelList> {
+      if (settings.saved === undefined) throw savedSwitchingUnsupported();
+      return settings.saved();
+    },
+    async activateSaved(target: SavedModelTarget) {
+      if (settings.activateSaved === undefined) throw savedSwitchingUnsupported();
+      return toConversationModelConfig(await settings.activateSaved(target));
     },
   };
 }
@@ -60,4 +69,8 @@ function toConversationModelConfig(view: RemoteModelSettingsView): ConversationM
       auth,
     },
   };
+}
+
+function savedSwitchingUnsupported(): Error {
+  return new Error("当前远程 host 版本不支持厂商切换，请升级 host。");
 }

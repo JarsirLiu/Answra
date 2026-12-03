@@ -21,6 +21,7 @@ export const remoteCapabilitySchema = z.enum([
   "team",
   "handoff",
   "model-settings",
+  "model-saved",
 ]);
 
 /** 协议当前已知的全部能力；用于派生规则完备性与本机目标的全集。 */

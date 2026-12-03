@@ -38,6 +38,14 @@ describe("parseTuiCommand", () => {
       args: ["保留迁移决定"],
     });
     expect(parseTuiCommand("/config")).toMatchObject({ command: { kind: "config" }, args: [] });
+    expect(parseTuiCommand("/provider")).toMatchObject({
+      command: { kind: "provider" },
+      args: [],
+    });
+    expect(parseTuiCommand("/providers")).toMatchObject({
+      command: { kind: "provider" },
+      args: [],
+    });
     expect(parseTuiCommand("/quit")).toMatchObject({ command: { kind: "exit" }, args: [] });
   });
 
@@ -75,6 +83,7 @@ describe("parseTuiCommand", () => {
       "compact",
       "config",
       "model",
+      "provider",
       "login",
       "logout",
       "status",
@@ -89,6 +98,8 @@ describe("parseTuiCommand", () => {
       "connect",
     ]);
     expect(suggestTuiCommands("mo").map((command) => command.name)).toEqual(["model"]);
+    expect(suggestTuiCommands("pro").map((command) => command.name)).toEqual(["provider"]);
+    expect(suggestTuiCommands("providers").map((command) => command.name)).toEqual(["provider"]);
     expect(suggestTuiCommands("log").map((command) => command.name)).toEqual(["login", "logout"]);
     expect(suggestTuiCommands("qu").map((command) => command.name)).toEqual(["exit"]);
     expect(suggestTuiCommands("压缩").map((command) => command.name)).toEqual(["compact"]);
@@ -112,6 +123,7 @@ describe("parseTuiCommand", () => {
       "delete",
       "compact",
       "config",
+      "provider",
       "login",
       "logout",
       "status",
@@ -178,7 +190,7 @@ describe("catalog access", () => {
         scope: "active",
       });
     }
-    for (const name of ["model", "config", "compact", "exit"]) {
+    for (const name of ["model", "config", "provider", "compact", "exit"]) {
       expect(requireCommand(name).access).toMatchObject({
         whileRunning: "deny",
         scope: "all",
@@ -206,6 +218,7 @@ describe("catalog availability", () => {
     expect(requireCommand("skills").requires).toBe("skills");
     expect(requireCommand("config").requires).toBe("model-settings");
     expect(requireCommand("model").requires).toBe("model-settings");
+    expect(requireCommand("provider").requires).toBe("model-saved");
   });
 
   it("leaves target-internal commands without a capability requirement", () => {

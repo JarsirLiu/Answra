@@ -14,6 +14,7 @@ import { NotificationLine } from "../notices/NotificationLine";
 import { ConfigPanel } from "../panels/ConfigPanel";
 import { HelpPanel } from "../panels/HelpPanel";
 import { ModelPicker } from "../panels/ModelPicker";
+import { ProviderPicker } from "../panels/ProviderPicker";
 import type { TuiPanelHandlers } from "../panels/panel";
 import { SessionsPanel } from "../panels/SessionsPanel";
 import { SkillsPanel } from "../panels/SkillsPanel";
@@ -177,6 +178,7 @@ export function App({
           {state.panel === "config" ? (
             <ConfigPanel
               close={panelHandlers.close}
+              initial={state.configDraft}
               load={panelHandlers.loadConfig}
               save={panelHandlers.saveConfig}
             />
@@ -185,6 +187,13 @@ export function App({
               close={panelHandlers.close}
               load={panelHandlers.loadModels}
               select={panelHandlers.selectModel}
+            />
+          ) : state.panel === "provider" ? (
+            <ProviderPicker
+              activate={panelHandlers.activateProvider}
+              addPreset={panelHandlers.addProviderPreset}
+              close={panelHandlers.close}
+              load={panelHandlers.loadProviders}
             />
           ) : state.panel === "sessions" ? (
             <SessionsPanel

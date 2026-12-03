@@ -277,4 +277,35 @@ describe("ConfigPanel", () => {
     );
     instance.unmount();
   }, 40_000);
+
+  it("prefills the draft endpoint and focuses the chat model", async () => {
+    const props = basePanel();
+    const instance = render(
+      <ConfigPanel
+        {...props}
+        initial={{
+          baseUrl: "https://api.deepseek.com/v1",
+          chatModel: "",
+          answerModel: "",
+          focus: "chatModel",
+        }}
+      />,
+    );
+    await waitForFrame(instance, (frame) => expect(frame).toContain("输入模型 ID"));
+
+    const frame = instance.lastFrame() ?? "";
+    expect(frame).toContain("https://api.deepseek.com/v1");
+    expect(frame).toContain(EDITING_HINT);
+    expect(frame).not.toMatch(/Chat 模型 +qwen/);
+    instance.unmount();
+  });
+
+  it("focuses the API key when the draft asks for it", async () => {
+    const props = basePanel();
+    const instance = render(<ConfigPanel {...props} initial={{ focus: "apiKey" }} />);
+    await waitForFrame(instance, (frame) => expect(frame).toContain(API_KEY_EDITING_HINT));
+
+    expect(instance.lastFrame() ?? "").not.toContain("sk-existing-1234");
+    instance.unmount();
+  });
 });

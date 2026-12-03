@@ -14,6 +14,8 @@ function settingsFor(config: ConversationModelConfig): ModelSettings {
       configured: false,
     }),
     clearLocal: async () => {},
+    savedModels: async () => ({ saved: [] }),
+    activateSaved: async () => config,
   };
 }
 

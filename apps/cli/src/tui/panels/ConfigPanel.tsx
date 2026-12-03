@@ -1,10 +1,12 @@
 /** `/config` 面板：可搜索设置列表与行内编辑；只编排 TUI 状态，I/O 由宿主端口注入。 */
 import { Text, useInput } from "ink";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PanelFrame } from "../chrome/PanelFrame";
 import { TUI_THEME } from "../chrome/theme";
 import { ConfigList } from "./ConfigList";
 import {
+  CONFIG_FIELDS,
+  type ConfigDraft,
   type ConfigField,
   type ConfigFormValues,
   type ConfigPanelData,
@@ -24,11 +26,15 @@ export function ConfigPanel({
   load,
   save,
   close,
+  initial,
 }: {
   load(): Promise<ConfigPanelData>;
   save(input: ConfigSaveInput): Promise<void>;
   close(reason?: "saved" | "dismissed"): void;
+  /** 打开面板时的预填与焦点；只在首次加载时生效。 */
+  initial?: ConfigDraft;
 }) {
+  const initialRef = useRef(initial);
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [searchMode, setSearchMode] = useState(true);
   const [query, setQuery] = useState("");
@@ -43,7 +49,13 @@ export function ConfigPanel({
     load()
       .then((data) => {
         if (!alive) return;
-        setState({ kind: "ready", data, values: configFormFromData(data) });
+        const draft = initialRef.current;
+        setState({ kind: "ready", data, values: configFormFromData(data, draft) });
+        if (draft?.focus === undefined) return;
+        setSearchMode(false);
+        setIndex(Math.max(0, CONFIG_FIELDS.indexOf(draft.focus)));
+        if (draft.focus === "apiKey" && data.apiKeyManagedRemotely === true) return;
+        setEditing(draft.focus);
       })
       .catch((cause: unknown) => {
         if (alive) setState({ kind: "error", message: messageOf(cause) });

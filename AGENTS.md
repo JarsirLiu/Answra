@@ -29,10 +29,10 @@
 - 新增共享能力时：类型/常量进 `shared`，纯 UI 进 `ui`，平台能力进 `desktop`，与平台无关的 Agent 运行时进 `agent`；跨桌面/CLI 的非 secret 客户端配置进 `config`，共享本地模型 API Key 进 `credentials`；与宿主无关的第三方 API 协议适配（如 TTS 合成）进 `tts`，语音转录协议进 `asr`。
 - `@answra/tts` 是 Node-only 宿主无关合成库：只依赖 `@answra/shared`，不 import Electron / Node 内置 / Agent / config / credentials；只接收已解密 Key，不读 keychain、不写盘、不播放。协议 adapter 在 `src/protocols/`，切句/并发/排序策略在 `src/strategies/`；新增厂商优先加预设数据，换策略只改配置。
 - `@answra/asr` 是 Node-only 宿主无关转录库：只依赖 `@answra/shared`，不 import Electron / Node 内置 / Agent / config / credentials / TTS；只接收已解密 Key，不读 keychain、不写盘、不播放、不触发回答。协议 adapter 在 `src/protocols/`，音频封装在 `src/audio/`，编排策略在 `src/strategies/`；新增厂商优先加预设数据，换 wire 格式才改协议。MiMo 响应字段等未文档化的形状必须由真实端点验证锁定，不长期依赖兜底解析。
-- `@answra/config` 是 Node-only 客户端配置库：只存本地模型地址/模型 ID 等非 secret 字段；API Key 由 `@answra/credentials` 写入 OS keychain，登录令牌仍由桌面 `safeStorage` 负责，CLI 不得解密桌面 `safeStorage` 文件。MCP 配置走独立 `mcp.json`（全局 + 项目级），不与 `config.json` 混写，读取失败不得连带模型配置失败。
+- `@answra/config` 是 Node-only 客户端配置库：只存本地模型地址/模型 ID 等非 secret 字段；API Key 由 `@answra/credentials` 写入 OS keychain，登录令牌仍由桌面 `safeStorage` 负责，CLI 不得解密桌面 `safeStorage` 文件。模型条目的身份、`activateLocalModel` 与 `findSavedLocalModel` 是桌面/CLI 共用纯函数，任何一端都不得另写一套匹配规则。MCP 配置走独立 `mcp.json`（全局 + 项目级），不与 `config.json` 混写，读取失败不得连带模型配置失败。
 - `@answra/credentials` 是 Node-only OS 凭据库：只封装本地模型 API Key 的 keychain 读写，不读写 `config.json`、不依赖 Electron/CLI/Agent；keychain 不可用时 fail-closed，不回退明文。桌面 main 与 CLI 共用同一 service；模型 Key 按 `model-api-key:<providerId>` 分 account，CLI 读取时回退旧 `local-model-api-key`。
 - `@answra/mcp` 是 Node-only 宿主无关的 MCP 协议库：不依赖其他 workspace 包，可使用 Node 内置模块（`child_process`、`node:stream`）与全局 `fetch`；不 import Electron/Agent/CLI/desktop/config/UI，不读写配置文件、不注册工具。协议与消息在 `src/protocol/`，stdio / Streamable HTTP 在 `src/transport/`，client 生命周期在 `src/client/`；新增传输先补协议 Note，不把 Agent 语义塞进该包。
-- `@answra/remote` 是平台无关的远程连接核心：只放远程帧编解码、host/controller 端口、配对/信令状态机与 fake ports；只能依赖 `@answra/shared`，不得 import Electron/Node/React/Ink/Agent/CLI/desktop。WebRTC、WebSocket、OS keychain 由各宿主适配。
+- `@answra/remote` 是平台无关的远程连接核心：只放远程帧编解码、host/controller 端口、配对/信令状态机与 fake ports；只能依赖 `@answra/shared`，不得 import Electron/Node/React/Ink/Agent/CLI/desktop。WebRTC、WebSocket、OS keychain 由各宿主适配。模型设置端口含已保存厂商列表与切换，能力按 `model-saved` 派生；不得把 `saved` 加进 `RemoteModelSettingsView` 破坏旧端解析。
 - `@answra/remote-node` 是 Node-only 远程适配库：只封装信令 HTTP/WebSocket、计时器、`node-datachannel` WebRTC 与 `startRemoteHost` 组合；只能依赖 `@answra/remote`、`@answra/shared` 与 Node 内置模块，不得 import Electron/React/Ink/Agent/CLI/desktop。CLI 与桌面 main 共用，controller 侧不得依赖该包。
 - `apps/mobile` 是 Android-first Expo/RN 移动端 controller：只依赖 `@answra/shared` 与 `@answra/remote`；不得 import `@answra/agent`、`@answra/remote-node`、`@answra/config`、`@answra/credentials`、`@answra/ui`、desktop 或 CLI。WebRTC/WebSocket/SecureStore 只在 `src/transport`、`src/auth`、`src/credentials` 适配。
 - `@answra/skills` 是纯内容包：只放内置 skill 的 Markdown 与资源，不含运行时代码；宿主解析目录后注入 agent，agent 不 import 该包。
@@ -98,10 +98,10 @@
 | `src/main.ts` | 可执行组合根：注入 process/env/stdin/stdout、SIGINT 与真实 Agent host | 只接线，不承载命令解析、会话状态机或呈现逻辑 |
 | `src/cli` | 顶层命令分派、`code`/`config`/`remote` 用例、依赖端口、help/error | 只依赖端口，不 import Electron 或 desktop |
 | `src/config` | argv 语法、工作区校验与宿主 skill 根目录解析 | 不读写配置、不启动会话、不写事件 |
-| `src/model` | CLI 模型设置域：选择、优先级、应用服务、持久化端口与模型目录端口 | 不 import `tui`/`cli`/`adapters`，不碰 `node:fs`、Ink 或终端输出 |
+| `src/model` | CLI 模型设置域：选择、优先级、应用服务、持久化端口、已保存厂商列表与切换、模型目录端口 | 不 import `tui`/`cli`/`adapters`，不碰 `node:fs`、Ink 或终端输出 |
 | `src/session` | `CodingSession` 单活动 run 用例、新建/恢复/列表/删除、skill 目录读取与窄宿主端口 | 不实现模型调用、TUI 或进程 I/O |
 | `src/adapters` | `@answra/config` 共享文件实现、OpenAI 兼容 `/models` 模型目录、MCP 工具目录装配、`@answra/agent/composition` 的 `CodingHost` 到 CLI 端口映射 | 不复制 Agent 运行时语义，不承载模型合并规则；MCP 的全局/项目配置读取、合并与环境引用解析只在组合根，不进入 `src/cli` |
-| `src/remote` | CLI 远程 host/controller 适配与 host key、controller 连接码存储 | 信令/WebRTC 只调用 `@answra/remote-node`；host 与 controller 共用同一协议，不复制重连语义；key 与连接码不进共享 config |
+| `src/remote` | CLI 远程 host/controller 适配、模型设置与已保存厂商转发、host key 与 controller 连接码存储 | 信令/WebRTC 只调用 `@answra/remote-node`；host 与 controller 共用同一协议，不复制重连语义；host 每次发送按当前 provider 解析 Key，不缓存启动令牌；key 与连接码不进共享 config |
 | `src/presentation` | Agent 事件到非 TTY 文本、工具行与模型摘要格式化 | 纯投影，不读写会话或进程 |
 | `src/tui` | TUI 组合根：`runTui.tsx` 只做启动、登录/设置、命令与面板接线及渲染；备用屏幕用 Ink 原生 `alternateScreen` | 不 import Electron/desktop 或 `@answra/config`；`runTui.tsx` 不承载 Agent 命令分派、命令可用性规则或每会话 queue，也不保存运行状态 |
 | `src/tui/runController.ts` | 每会话运行控制器：`CodingSession` 注册、切换/新建/删除与活动会话投影 | 不 import Ink/React/Node 进程；不创建第二套事件或 run 状态；后台完成只更新快照，不覆盖活动 phase |
@@ -114,13 +114,13 @@
 | `src/tui/chrome` | 状态行、Spinner、主题与面板外框 | 不持有会话或工具状态 |
 | `src/tui/commands` | slash 命令元数据、解析、`access` 策略、唯一分派边界与帮助/候选/参数提示 | 不承载 Agent 命令或 runtime；`dispatch.ts` 之外不写命令可用性规则 |
 | `src/tui/commands/handlers` | 按命令族执行：session/skill/model/account/remote/meta | 不判断 busy、不写第二套拒绝文案、不 import Ink |
-| `src/tui/panels` | 面板 UI 与本地交互：config/model/sessions/skills/status/help | 不判断 busy、不调用 session 或 `runTui` |
+| `src/tui/panels` | 面板 UI 与本地交互：config/model/provider/sessions/skills/status/help | 不判断 busy、不调用 session 或 `runTui` |
 | `src/tui/notices` | 通知队列纯状态机与唯一通知渲染 | 队列不依赖 Ink/React/timer；渲染不持有队列或创建 timer |
 | `src/tui/interaction` | 终端交互原语：指针解析、选区 store/action 与剪贴板输出 | 不 import `transcript`/`composer`/`runTui`；不解析 Ink 组件；指针/选区状态只由 store 写 |
 | `src/transport` | stdin/stdout/stderr 适配 | 不定义业务行为 |
 
 - CLI 只从 `@answra/agent/composition` 组装 coding host，不使用 worker 线协议、不启动 VAD/ASR、不 import `conversation`/`interview` 领域。
-- CLI 模型配置只从 `@answra/config` 读取文件实现与纯合并函数；`src/model` 不碰文件路径，真实读写由 `main.ts` 注入 `src/adapters/sharedModelStore.ts`。模型列表只经 `ModelCatalog` 端口与 `src/adapters/openAiModelCatalog.ts` 访问当前端点。API Key 只走环境变量/参数或 `@answra/credentials` 的 OS keychain（TUI 的 `/config` 从 keychain 回填、默认掩码、`Ctrl+R` 显示/隐藏；未修改时不重写），不进入共享文件；keychain 不可用时 fail-closed。
+- CLI 模型配置只从 `@answra/config` 读取文件实现与纯合并函数；`src/model` 不碰文件路径，真实读写由 `main.ts` 注入 `src/adapters/sharedModelStore.ts`。模型列表只经 `ModelCatalog` 端口与 `src/adapters/openAiModelCatalog.ts` 访问当前端点。TUI 的 `/provider` 经 `savedModels()` / `activateSaved()` 读 `model.saved`，身份匹配只复用 `findSavedLocalModel`；远程目标的同一入口由 host 的 `model-saved` 能力提供。API Key 只走环境变量/参数或 `@answra/credentials` 的 OS keychain（TUI 的 `/config` 从 keychain 回填、默认掩码、`Ctrl+R` 显示/隐藏；未修改时不重写），不进入共享文件；keychain 不可用时 fail-closed。
 - CLI MCP 配置只从 `@answra/config` 读取两份独立文件：全局 `mcp.json` 与项目根 `.answra/mcp.json`，按 server 名合并、项目优先、`null` 删除；`servers` 是名字到配置的记录，逐条诊断坏条目。`${env:NAME}` 由 `main.ts` 用进程环境解析后交给 `src/adapters/mcpTools.ts`。TUI host 与 remote host 按工作区共用同一工具目录，退出时统一 dispose；桌面 worker 尚未接线，不得声称桌面会话可用 MCP 工具。
 - CLI 远程同时保留 host 与 controller：TUI 内 `/remote` 开启本机 host 并生成持久连接码，`/connect` 用连接码连接另一台 CLI 并把活动执行目标切到远端，`/disconnect` 回到本机会话；`answra remote host` 保留为无 TUI 的 host 入口。host 记录只存 secret 哈希，controller 连接码存 `remote/controller.json`，两者都不进入共享模型配置。断线时保持远程目标并拒绝发送，不静默回退本机 Agent。
 - CLI 会话历史由 `main.ts` 注入 `SqliteConversationStore(resolveDefaultConfigDir()/cli/sessions)`；数据库为根目录下 `sessions.sqlite`，旧 JSON 首次启动导入 `legacy/`；列表按 `(updated_at, conversation_id)` keyset 游标分页（默认 50、上限 200），`/sessions` 按页追加；`src/session` 只切会话，`/new`、`/sessions`、`/resume`、`/delete` 走 `CodingSession` 与 catalog，host 由 `runInteractive` 统一 dispose。

@@ -20,6 +20,10 @@ export const HOST_CAPABILITY_RULES: ReadonlyArray<readonly [RemoteCapability, Ca
   ["team", () => false],
   ["handoff", () => false],
   ["model-settings", (port) => port.settings !== undefined],
+  [
+    "model-saved",
+    (port) => port.settings?.saved !== undefined && port.settings.activateSaved !== undefined,
+  ],
 ];
 
 /** 能力是端口形状的函数；控制器只消费返回值，不猜命令。 */

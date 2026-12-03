@@ -17,7 +17,7 @@ import type { RemoteLink } from "../ports/remoteLink";
 import type { Unsubscribe } from "../ports/subscription";
 import { RemoteOperationError, remoteError, toRemoteError } from "../protocol/errors";
 import { hostCapabilities } from "./capabilities";
-import type { HostCommandPort } from "./hostPort";
+import type { HostCommandPort, HostModelSettingsPort } from "./hostPort";
 
 export interface RemoteHostSessionOptions {
   host: HostCommandPort;
@@ -267,6 +267,10 @@ export class RemoteHostSession {
         return this.requireSettings().switchChatModel(command.chatModel);
       case "settings-clear-local":
         return this.requireSettings().clearLocal();
+      case "settings-saved":
+        return this.requireSavedSettings().saved();
+      case "settings-activate-saved":
+        return this.requireSavedSettings().activateSaved(command.target);
       case "list-models":
         return this.requireListModels()();
     }
@@ -279,6 +283,25 @@ export class RemoteHostSession {
       );
     }
     return this.host.settings;
+  }
+
+  /** 已保存厂商的读取与切换必须同时实现，避免只开一半入口。 */
+  private requireSavedSettings(): {
+    saved(): ReturnType<NonNullable<HostModelSettingsPort["saved"]>>;
+    activateSaved(
+      target: Parameters<NonNullable<HostModelSettingsPort["activateSaved"]>>[0],
+    ): ReturnType<NonNullable<HostModelSettingsPort["activateSaved"]>>;
+  } {
+    const settings = this.host.settings;
+    if (settings?.saved === undefined || settings.activateSaved === undefined) {
+      throw new RemoteOperationError(
+        remoteError("invalid-command", "saved model switching is unsupported"),
+      );
+    }
+    return {
+      saved: settings.saved.bind(settings),
+      activateSaved: settings.activateSaved.bind(settings),
+    };
   }
 
   private requireApplyModel(): NonNullable<HostCommandPort["applyModel"]> {

@@ -252,6 +252,16 @@ export class RemoteControllerConnection {
       switchChatModel: async (chatModel) =>
         this.requireSession().settings().switchChatModel(chatModel),
       clearLocal: async () => this.requireSession().settings().clearLocal(),
+      saved: async () => {
+        const saved = this.requireSession().settings().saved;
+        if (saved === undefined) throw unsupportedSavedSwitching();
+        return saved();
+      },
+      activateSaved: async (target) => {
+        const activate = this.requireSession().settings().activateSaved;
+        if (activate === undefined) throw unsupportedSavedSwitching();
+        return activate(target);
+      },
     };
   }
 
@@ -418,4 +428,10 @@ export class RemoteControllerConnection {
     this.currentState = state;
     for (const listener of this.stateListeners) listener(state);
   }
+}
+
+function unsupportedSavedSwitching(): RemoteOperationError {
+  return new RemoteOperationError(
+    remoteError("invalid-command", "saved model switching is unsupported"),
+  );
 }

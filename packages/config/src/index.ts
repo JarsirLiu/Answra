@@ -18,6 +18,7 @@ export { projectMcpConfigPath, readMcpConfig } from "./mcpStore";
 export {
   activateLocalModel,
   dedupeByIdentity,
+  findSavedLocalModel,
   isEmptyLocalModel,
   localModelIdentity,
 } from "./modelPresets";

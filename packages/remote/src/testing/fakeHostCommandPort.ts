@@ -1,4 +1,5 @@
-﻿import type {
+import { inferChatProviderId } from "@answra/shared";
+import type {
   BotSummary,
   ConversationSessionPage,
   ConversationSnapshot,
@@ -6,6 +7,8 @@
   RemoteLocalModelInput,
   RemoteModelConfig,
   RemoteModelSettingsView,
+  RemoteSavedModelSummary,
+  RemoteSavedModelTarget,
   RemoteSendCommand,
   RemoteSkillSummary,
   SessionFrame,
@@ -23,6 +26,7 @@ import {
 export interface FakeHostCommandPortOptions {
   snapshot?: ConversationSnapshot;
   modelSettings?: RemoteModelSettingsView;
+  savedModels?: readonly RemoteSavedModelSummary[];
   models?: readonly string[];
   bots?: readonly BotSummary[];
   sessionPage?: ConversationSessionPage;
@@ -63,6 +67,7 @@ export function createFakeHostCommandPort(
   const snapshotListeners = new Set<(snapshot: ConversationSnapshot) => void>();
   let currentSnapshot = options.snapshot ?? createFakeConversationSnapshot();
   let currentModelSettings = options.modelSettings ?? createFakeModelSettingsView();
+  let currentSaved = [...(options.savedModels ?? [])];
   let turnSequence = 0;
 
   const settings: HostModelSettingsPort = {
@@ -94,6 +99,34 @@ export function createFakeHostCommandPort(
         baseUrl: "",
         chatModel: "",
         configured: false,
+      };
+      return currentModelSettings;
+    },
+    async saved() {
+      const current =
+        currentModelSettings.baseUrl === ""
+          ? undefined
+          : {
+              providerId: inferChatProviderId(currentModelSettings.baseUrl),
+              baseUrl: currentModelSettings.baseUrl,
+              model: currentModelSettings.chatModel,
+            };
+      return {
+        ...(current === undefined ? {} : { current }),
+        saved: [...currentSaved],
+      };
+    },
+    async activateSaved(target: RemoteSavedModelTarget) {
+      const entry = currentSaved.find(
+        (item) => item.providerId === target.providerId && item.baseUrl === target.baseUrl,
+      );
+      if (entry === undefined) throw new Error("saved model not found");
+      currentSaved = currentSaved.filter((item) => item !== entry);
+      currentModelSettings = {
+        source: "local",
+        baseUrl: entry.baseUrl,
+        chatModel: entry.model,
+        configured: true,
       };
       return currentModelSettings;
     },

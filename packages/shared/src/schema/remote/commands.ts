@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS } from "../status";
-import { remoteLocalModelInputSchema, remoteModelConfigSchema } from "./modelSettings";
+import {
+  remoteLocalModelInputSchema,
+  remoteModelConfigSchema,
+  remoteSavedModelTargetSchema,
+} from "./modelSettings";
 
 export const REMOTE_SESSION_LIST_MAX_LIMIT = 200;
 
@@ -119,6 +123,13 @@ export const remoteCommandSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("settings-clear-local"),
+  }),
+  z.strictObject({
+    type: z.literal("settings-saved"),
+  }),
+  z.strictObject({
+    type: z.literal("settings-activate-saved"),
+    target: remoteSavedModelTargetSchema,
   }),
   z.strictObject({
     type: z.literal("list-models"),

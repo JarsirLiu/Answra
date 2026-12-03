@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ClientModelConfig, LocalModelConfig } from "../src/contracts";
-import { activateLocalModel, localModelIdentity } from "../src/modelPresets";
+import { activateLocalModel, findSavedLocalModel, localModelIdentity } from "../src/modelPresets";
 import { parseClientConfig } from "../src/store";
 
 const deepseek: LocalModelConfig = {
@@ -83,6 +83,66 @@ describe("activateLocalModel", () => {
     });
     expect(next.local.chatModel).toBe("llama3:70b");
     expect(next.saved).toBeUndefined();
+  });
+});
+
+describe("findSavedLocalModel", () => {
+  it("matches a catalog entry by provider id and endpoint", () => {
+    expect(
+      findSavedLocalModel([qwen, deepseek], {
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1/",
+      }),
+    ).toEqual(deepseek);
+  });
+
+  it("matches a custom entry by endpoint because custom shares one identity", () => {
+    const lmStudio: LocalModelConfig = {
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:1234/v1",
+      chatModel: "local-model",
+    };
+    const ollama: LocalModelConfig = {
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:11434/v1",
+      chatModel: "llama3",
+    };
+
+    expect(
+      findSavedLocalModel([lmStudio, ollama], {
+        providerId: "custom",
+        baseUrl: "http://127.0.0.1:11434/v1",
+      }),
+    ).toEqual(ollama);
+  });
+
+  it("returns undefined when the provider or endpoint does not match", () => {
+    expect(
+      findSavedLocalModel([deepseek], {
+        providerId: "openai",
+        baseUrl: "https://api.deepseek.com/v1",
+      }),
+    ).toBeUndefined();
+    expect(
+      findSavedLocalModel([qwen], {
+        providerId: "qwen",
+        baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1/other",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("treats an unknown provider id as custom, matching the config normalizer", () => {
+    const custom: LocalModelConfig = {
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:1234/v1",
+      chatModel: "local-model",
+    };
+    expect(
+      findSavedLocalModel([custom], {
+        providerId: "removed-vendor",
+        baseUrl: "http://127.0.0.1:1234/v1",
+      }),
+    ).toEqual(custom);
   });
 });
 

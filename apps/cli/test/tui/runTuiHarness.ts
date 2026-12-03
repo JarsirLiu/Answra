@@ -101,6 +101,15 @@ export function createModelSettings(): ModelSettings {
     addLocal: vi.fn(async () => modelConfig("added-model")),
     switchChatModel: vi.fn(async (model) => modelConfig(model)),
     clearLocal: vi.fn(async () => {}),
+    savedModels: vi.fn(async () => ({
+      current: {
+        providerId: "custom",
+        baseUrl: "http://127.0.0.1:1234/v1",
+        model: "test-model",
+      },
+      saved: [],
+    })),
+    activateSaved: vi.fn(async () => modelConfig("saved-model")),
   };
 }
 

@@ -26,10 +26,11 @@ import type { ModelSettings } from "../../model/ports";
 export interface RemoteCodingHostOptions {
   workspaceRoot: string;
   modelSettings: ModelSettings;
-  /** 远端模型的 API Key 只在本进程内使用，用于枚举模型目录。 */
+  /** 远端模型的 API Key 只在本进程内使用，用于枚举模型目录与会话发送。 */
   modelCredentials: ModelCredentialStore;
   modelCatalog: ModelCatalog;
-  accessToken: string;
+  /** 每次发送前按当前 providerId 解析 Key；切换厂商后无需重启 host。 */
+  resolveAccessToken: () => Promise<string>;
   /** 会话历史目录；缺省表示该 host 不提供 `/sessions`。 */
   catalog?: ConversationSessionCatalog;
   /** 宿主已连接的 MCP 工具条目；生命周期由调用方持有。 */
@@ -46,7 +47,7 @@ export function createRemoteCodingHost({
   modelSettings,
   modelCredentials,
   modelCatalog,
-  accessToken,
+  resolveAccessToken,
   catalog,
   mcpTools,
 }: RemoteCodingHostOptions): RemoteCodingHost {
@@ -74,18 +75,21 @@ export function createRemoteCodingHost({
   const port: HostCommandPort = {
     /** 这是 CLI coding host：会话带工具与 coding workspace。 */
     codingHost: true,
-    createConversation: (conversationId) =>
-      coding.runtime.createConversation(conversationId, accessToken),
-    clearConversation: (conversationId) =>
-      coding.runtime.clearConversation(conversationId, accessToken),
-    snapshot: (conversationId) => coding.runtime.getSnapshot(conversationId, accessToken),
+    createConversation: async (conversationId) =>
+      coding.runtime.createConversation(conversationId, await resolveAccessToken()),
+    clearConversation: (conversationId) => coding.runtime.clearConversation(conversationId),
+    snapshot: (conversationId) => coding.runtime.getSnapshot(conversationId),
     readFrames: (conversationId, afterSeq) =>
       coding.runtime.readFramesAfter(conversationId, afterSeq),
     async send(command) {
       if (command.operation !== "chat.send") {
         throw new RemoteOperationError(remoteError("invalid-command", "team send is unsupported"));
       }
-      return coding.runtime.enqueue(command.conversationId, command.request, accessToken);
+      return coding.runtime.enqueue(
+        command.conversationId,
+        command.request,
+        await resolveAccessToken(),
+      );
     },
     ...(catalog === undefined
       ? {}
@@ -107,8 +111,8 @@ export function createRemoteCodingHost({
         source,
         directory,
       })),
-    compactConversation: (conversationId, instructions) =>
-      coding.runtime.compactConversation(conversationId, accessToken, {
+    compactConversation: async (conversationId, instructions) =>
+      coding.runtime.compactConversation(conversationId, await resolveAccessToken(), {
         ...(instructions === undefined ? {} : { instructions }),
       }),
     waitQueue: (conversationId, queueId) => coding.runtime.waitForQueue(conversationId, queueId),
@@ -159,6 +163,17 @@ function createHostModelSettings(modelSettings: ModelSettings): HostModelSetting
     },
     async clearLocal() {
       await modelSettings.clearLocal();
+      return toRemoteModelSettings(await modelSettings.snapshot());
+    },
+    saved: async () => {
+      const list = await modelSettings.savedModels();
+      return {
+        ...(list.current === undefined ? {} : { current: list.current }),
+        saved: [...list.saved],
+      };
+    },
+    async activateSaved(target) {
+      await modelSettings.activateSaved(target);
       return toRemoteModelSettings(await modelSettings.snapshot());
     },
   };

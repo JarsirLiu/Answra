@@ -59,11 +59,17 @@ export {
   type RemoteModelConfig,
   type RemoteModelSettingsView,
   type RemoteModelSource,
+  type RemoteSavedModelList,
+  type RemoteSavedModelSummary,
+  type RemoteSavedModelTarget,
   remoteLocalModelInputSchema,
   remoteModelConfigSchema,
   remoteModelEndpointSchema,
   remoteModelSettingsViewSchema,
   remoteModelSourceSchema,
+  remoteSavedModelListSchema,
+  remoteSavedModelSummarySchema,
+  remoteSavedModelTargetSchema,
 } from "./modelSettings";
 export {
   type RemoteBotList,

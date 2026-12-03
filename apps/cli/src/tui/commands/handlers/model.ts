@@ -1,4 +1,4 @@
-/** 模型类命令：/config 与 /model；只执行，不判断运行状态。 */
+/** 模型类命令：/config、/model 与 /provider；只执行，不判断运行状态。 */
 import type { TuiModelDeps } from "../ports";
 
 const MODEL_NOTICE_KEY = "model";
@@ -13,6 +13,18 @@ export function handleConfig(args: readonly string[], deps: TuiModelDeps): void 
     return;
   }
   deps.openPanel("config");
+}
+
+export function handleProvider(args: readonly string[], deps: TuiModelDeps): void {
+  if (args.length > 0) {
+    deps.store.notify({
+      key: MODEL_NOTICE_KEY,
+      text: "/provider 不接受参数。",
+      tone: "warning",
+    });
+    return;
+  }
+  deps.openPanel("provider");
 }
 
 export async function handleModel(args: readonly string[], deps: TuiModelDeps): Promise<void> {

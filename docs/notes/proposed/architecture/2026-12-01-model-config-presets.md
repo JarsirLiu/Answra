@@ -75,8 +75,10 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
 
 ### CLI
 
-- `writeModel` 改用 `activateLocalModel`，CLI 换端点时旧配置也留在 `saved`。
-- `/config` 显示当前厂商名；不提供列表选择，CLI 保持「一个活动配置」。
+- `writeModel` 使用 `activateLocalModel`，CLI 换端点时旧配置也留在 `saved`。
+- `/provider` 面板列出当前项与 `saved` 条目，Enter 切换；`a` 进入预设并复用 `/config` 预填端点、清空模型。
+- 远程目标通过 host 的 `model-saved` 能力提供同一列表与切换；旧 host 不声明该能力时入口自动关闭。
+- 实现细节见 [CLI `/provider` 厂商切换面板](../../implemented/feature/2026-12-03-cli-provider-switch-panel.md)。
 
 ### 兼容
 
@@ -97,7 +99,7 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
 - **`saved` 包含当前条目：** 舍弃。同一份配置存两处，任一写入方只更新其一就会漂移。
 - **提供删除条目按钮：** 舍弃。用户明确不要；条目只在切换时使用，清空配置即等于不需要，删除反而要额外定义「删条目是否删 Key」。
 - **每家企业一个配置文件：** 舍弃。`config.json` 是桌面与 CLI 的单一约定，拆文件会让 CLI、TTS、ASR 都要跟着改。
-- **CLI 也维护 `saved` 列表并选择：** 舍弃。CLI 是单活动配置的终端场景，列表只对桌面设置页有意义。
+- **CLI 只保留单活动配置、不提供列表：** 曾按「终端只有一份活动配置」舍弃；用户后来要求 CLI 在远程目标下也能切换厂商，已改为 `/provider` 面板复用同一身份规则，见 [CLI `/provider` 厂商切换面板](../../implemented/feature/2026-12-03-cli-provider-switch-panel.md)。
 
 ## 验收标准
 

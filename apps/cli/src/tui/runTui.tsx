@@ -134,6 +134,8 @@ export async function runInkTui({
     switchChatModel: (chatModel) =>
       targetController.target.modelSettings.switchChatModel(chatModel),
     clearLocal: () => targetController.target.modelSettings.clearLocal(),
+    savedModels: () => targetController.target.modelSettings.savedModels(),
+    activateSaved: (target) => targetController.target.modelSettings.activateSaved(target),
   };
   const activeModelCredentials: ModelCredentialStore = {
     read: () => targetController.target.modelCredentials.read(),
