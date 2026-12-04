@@ -17,8 +17,8 @@ agent utility process
 ├─ InterviewApplication    ─┼─→ SessionRuntime ─→ TurnScheduler ─→ TurnExecutor
 ├─ CodingApplication       ─┤                         └─→ StepExecutor ─→ ProviderStepRunner
 └─ AnswerApplication       ─┘
-        │  InterviewApplication 的底座由 assembleInterviewSession() 装配；
-        │  open() 只恢复，beginSession()/openWithOpening() 才允许领域开场
+        │  Session 底座由 core/session/sessionAssembly.ts 的 assembleSession() 统一装配；
+        │  Application 只注入 prepare/defaults；open() 只恢复，beginSession() 才开场
         │  SessionItemRecorder.append（唯一写入顺序）
         ▼
   ① SessionItemStore（sessions.sqlite / 内存）：分配 seq 并写条目

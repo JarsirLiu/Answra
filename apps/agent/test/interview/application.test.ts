@@ -226,7 +226,7 @@ describe("InterviewApplication", () => {
   it("keeps the intake guided opening", async () => {
     const { app, steps } = createHarness({ mode: "intake" });
 
-    const result = await app.openWithOpening("conversation-1");
+    const result = await app.beginSession("conversation-1");
 
     expect(result.turnId).toBeDefined();
     await app.waitForTurn("conversation-1", result.turnId as string);
@@ -254,13 +254,13 @@ describe("InterviewApplication", () => {
     app.setProfileReady(false);
     app.setHandoffTask("conversation-1", "补充项目指标，保留未知字段");
 
-    const result = await app.openWithOpening("conversation-1");
+    const result = await app.beginSession("conversation-1");
     if (result.turnId === undefined) throw new Error("handoff should start an opening turn");
     await app.waitForTurn("conversation-1", result.turnId);
     expect(steps.at(-1)).toEqual(expect.objectContaining({ source: "opening" }));
 
     // 交接只兑现一次；再次打开回到普通恢复。
-    const next = await app.openWithOpening("conversation-1");
+    const next = await app.beginSession("conversation-1");
     expect(next.turnId).toBeUndefined();
     // 普通 open 永远不消费交接，也不会开场。
     const plain = await app.open("conversation-1");
@@ -276,7 +276,7 @@ describe("InterviewApplication", () => {
     await app.waitForTurn("conversation-1", reply.turnId);
 
     // 普通回复不消费交接；下一次 opening 仍然带着它。
-    const opened = await app.openWithOpening("conversation-1");
+    const opened = await app.beginSession("conversation-1");
     expect(opened.turnId).toBeDefined();
   });
 

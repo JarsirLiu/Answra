@@ -13,25 +13,18 @@ import type {
 import type { SessionFrame, TurnOutcome } from "@answra/shared/schema";
 import type { CodingAgentInput } from "../bots/coding/agent";
 import type { CodingBot } from "../bots/coding/bot";
-import { ProviderStepRunner } from "../core/agent/providerStepRunner";
 import type { AgentRuntime } from "../core/agent/runtime";
-import { ContextCompactor } from "../core/context/compaction/compactor";
-import { ContextPreparation } from "../core/context/preparation";
-import { PreparationStepContextManager } from "../core/context/stepContextManager";
+import type { ContextPreparation } from "../core/context/preparation";
 import { validateModelRequest } from "../core/model/requestContent";
 import type { SessionCompactionRequest, SessionId, StepRunner } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import type { SessionInboxStore } from "../core/session/inboxStore";
-import { SessionItemRecorder } from "../core/session/itemRecorder";
-import { MemoryInboxStore } from "../core/session/memoryInboxStore";
-import { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
+import type { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
+import { assembleSession } from "../core/session/sessionAssembly";
 import { sessionErrorText } from "../core/session/sessionErrorText";
-import { SessionFrameBus } from "../core/session/sessionFrameBus";
-import { SessionRuntime } from "../core/session/sessionRuntime";
-import { SessionStepExecutor } from "../core/session/stepExecutor";
-import { SessionTurnExecutor } from "../core/session/turnExecutor";
+import type { SessionFrameBus } from "../core/session/sessionFrameBus";
+import type { SessionRuntime } from "../core/session/sessionRuntime";
 import type { SessionItemStore } from "../core/transcript/itemStore";
-import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { createUserMessage } from "../core/transcript/message";
 import type {
   ConversationSessionMetadata,
@@ -62,12 +55,10 @@ export class CodingApplication {
   private readonly agentRuntime: AgentRuntime;
   private readonly store: ConversationStore;
   private readonly bot: CodingBot;
-  private readonly contextCompactor: ContextCompactor;
   private readonly contextPreparation: ContextPreparation;
-  private readonly sessionFrames: SessionFrameBus;
   private readonly sessionRuntime: SessionRuntime;
   private readonly recovery: SessionRecoveryCoordinator;
-  private readonly onSnapshot?: CodingApplicationOptions["onSnapshot"];
+  private readonly pushSnapshot: (sessionId: SessionId) => Promise<void>;
   private readonly tokens = new Map<string, () => Promise<string>>();
   private closing = false;
   private workspaceRoot: string | null = null;
@@ -86,91 +77,31 @@ export class CodingApplication {
     this.agentRuntime = agentRuntime;
     this.store = store;
     this.bot = bot;
-    this.onSnapshot = onSnapshot;
-    this.sessionFrames = sessionFrames ?? new SessionFrameBus();
-    this.contextCompactor = new ContextCompactor({
-      store,
-      generate: ({ prompt, accessToken, signal }) =>
-        agentRuntime.generateText({
-          prompt,
-          accessToken,
-          ...(signal ? { signal } : {}),
-        }),
-      ...(onSnapshot ? { onSnapshot } : {}),
-    });
-    this.contextPreparation = new ContextPreparation({
-      compactor: this.contextCompactor,
-      contextStateStore: store,
-      contextWindow: () => this.agentRuntime.chatContextWindow(),
-    });
-    const items = sessionItems ?? new MemorySessionItemStore();
-    const inbox = sessionInbox ?? new MemoryInboxStore();
-    const recorder = new SessionItemRecorder({
-      items,
-      store,
-      frames: this.sessionFrames,
-      onSnapshot: (id) => this.pushSnapshot(id),
-      onTurnFinished: (id, outcome) => this.contextPreparation.recordTurnFinished(id, outcome),
-    });
     const binding = createCodingStepBinding({
       bot,
       workspaceRoot: () => this.workspaceRoot,
     });
-    const runner =
-      stepRunner ??
-      new ProviderStepRunner({
-        getEndpoint: () => this.agentRuntime.chatEndpoint(),
-        prepare: binding.prepare,
-        contextManager: new PreparationStepContextManager(this.contextPreparation),
-        onRequestFinished: async ({ sessionId, contextInputTokens }) => {
-          await this.contextPreparation.recordRequestUsage(sessionId, contextInputTokens);
-          await this.pushSnapshot(sessionId);
-        },
-        tokenProvider:
-          typeof this.agentRuntime.modelTokenProvider === "function"
-            ? this.agentRuntime.modelTokenProvider()
-            : undefined,
-      });
-    const stepExecutor = new SessionStepExecutor({
-      recorder,
-      runner,
-      onStepFinished: async (step, result) => {
-        await this.contextPreparation.recordStepFinished(step.sessionId, {
-          index: step.index,
-          ...(result.requestTokens?.firstInputTokens === undefined
-            ? {}
-            : { anchorInputTokens: result.requestTokens.firstInputTokens }),
-        });
-        // 上下文用量在 step 结束时已经确定，立即推一次快照，状态行不必等 Turn 收口。
-        await this.pushSnapshot(step.sessionId);
-      },
-    });
-    const turnExecutor = new SessionTurnExecutor({
-      recorder,
-      stepExecutor,
-      createMessageId: () => randomUUID(),
-    });
-    this.sessionRuntime = new SessionRuntime({
-      items,
-      inbox,
+    const assembly = assembleSession({
+      agentRuntime,
       store,
-      recorder,
-      executor: turnExecutor,
+      prepare: binding.prepare,
+      // coding 只有一个 Bot，来源固定为用户消息。
+      defaults: { agentId: bot.id, source: "user" },
       compactor: {
         compact: (request, signal) => this.compactWithRuntime(request, signal),
       },
-      // coding 只有一个 Bot，来源固定为用户消息。
-      defaults: { agentId: bot.id, source: "user" },
-      createMessageId: () => randomUUID(),
+      ...(sessionItems === undefined ? {} : { sessionItems }),
+      ...(sessionInbox === undefined ? {} : { sessionInbox }),
+      ...(sessionFrames === undefined ? {} : { sessionFrames }),
+      ...(stepRunner === undefined ? {} : { stepRunner }),
+      ...(onSnapshot === undefined ? {} : { onSnapshot }),
+      // 上下文用量在 step 结束即确定，立即推一次快照，状态行不必等 Turn 收口。
+      refreshSnapshotAfterStep: true,
     });
-    this.recovery = new SessionRecoveryCoordinator({
-      recoverFacts: (id) => this.sessionRuntime.recoverFacts(id),
-      refreshTranscript: (id) => this.sessionRuntime.refreshTranscript(id),
-      resumeQueued: (id, runtime) => this.sessionRuntime.resumeQueued(id, runtime),
-      onRecovered: async (id, plan) => {
-        if (plan.closedTurnIds.length > 0) await this.pushSnapshot(id);
-      },
-    });
+    this.contextPreparation = assembly.contextPreparation;
+    this.sessionRuntime = assembly.sessionRuntime;
+    this.recovery = assembly.recovery;
+    this.pushSnapshot = assembly.pushSnapshot;
   }
 
   setWorkspaceRoot(root: string | null): void {
@@ -418,7 +349,7 @@ export class CodingApplication {
         ...(request.instructions === undefined
           ? {}
           : { compactionInstructions: request.instructions }),
-        onStatus: () => this.pushSnapshot(conversationId),
+        onStatus: () => this.pushSnapshot(asSessionId(conversationId)),
       });
     } catch (error) {
       return { status: "failed", errorText: sessionErrorText(error) };
@@ -445,14 +376,5 @@ export class CodingApplication {
       participantAgentIds: [this.bot.id],
       bots: [{ id: this.bot.id, name: this.bot.identity.name, role: this.bot.identity.role }],
     };
-  }
-
-  private async pushSnapshot(conversationId: string): Promise<void> {
-    await this.pushSnapshotValue(await this.loadSnapshot(conversationId));
-  }
-
-  private async pushSnapshotValue(snapshot: ConversationSnapshot): Promise<void> {
-    if (!this.onSnapshot) return;
-    await this.onSnapshot(snapshot);
   }
 }

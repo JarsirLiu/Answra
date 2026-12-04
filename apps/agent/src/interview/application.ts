@@ -18,6 +18,7 @@ import type { SessionId, StepRunner } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import type { SessionInboxStore } from "../core/session/inboxStore";
 import type { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
+import { assembleSession } from "../core/session/sessionAssembly";
 import type { SessionFrameBus } from "../core/session/sessionFrameBus";
 import type { SessionRuntime } from "../core/session/sessionRuntime";
 import type { SessionItemStore } from "../core/transcript/itemStore";
@@ -25,7 +26,7 @@ import { createUserMessage } from "../core/transcript/message";
 import type { ConversationStore } from "../core/transcript/store";
 import type { CommittedInterviewTurn, InterviewAgentInput } from "./contracts";
 import { InterviewReplyLoop } from "./reply/loop";
-import { assembleInterviewSession } from "./sessionAssembly";
+import { createInterviewStepBinding } from "./stepBinding";
 
 export interface InterviewApplicationOptions {
   agentRuntime: AgentRuntime;
@@ -83,27 +84,31 @@ export class InterviewApplication {
     this.onSnapshot = options.onSnapshot;
     this.onError = options.onError;
 
-    const assembly = assembleInterviewSession({
-      agentRuntime: options.agentRuntime,
-      store: options.store,
+    const binding = createInterviewStepBinding({
       executor: options.executor,
-      authorAgentId: options.authorAgentId,
-      ...(options.sessionItems === undefined ? {} : { sessionItems: options.sessionItems }),
-      ...(options.sessionInbox === undefined ? {} : { sessionInbox: options.sessionInbox }),
-      ...(options.sessionFrames === undefined ? {} : { sessionFrames: options.sessionFrames }),
-      ...(options.stepRunner === undefined ? {} : { stepRunner: options.stepRunner }),
       workspaceRoot: () => this.workspaceRoot,
       interviewDataRoot: () => this.interviewDataRoot,
       profileSeed: () => this.profileSeed,
       handoffTask: (conversationId) => this.pendingHandoffs.get(conversationId) ?? null,
+    });
+    const assembly = assembleSession({
+      agentRuntime: options.agentRuntime,
+      store: options.store,
+      prepare: binding.prepare,
+      // 面试只有一位面试官 Bot；转写与开场都由它回复。
+      defaults: { agentId: options.authorAgentId, source: "reply" },
+      ...(options.sessionItems === undefined ? {} : { sessionItems: options.sessionItems }),
+      ...(options.sessionInbox === undefined ? {} : { sessionInbox: options.sessionInbox }),
+      ...(options.sessionFrames === undefined ? {} : { sessionFrames: options.sessionFrames }),
+      ...(options.stepRunner === undefined ? {} : { stepRunner: options.stepRunner }),
       onSnapshot: options.onSnapshot,
       ...(options.onAssistantReply === undefined
         ? {}
-        : { onAssistantReply: options.onAssistantReply }),
-      ...(options.onTurnFinished === undefined ? {} : { onTurnFinished: options.onTurnFinished }),
-      onTurnClosed: (conversationId) => {
+        : { onAssistantMessageFinished: options.onAssistantReply }),
+      onTurnFinished: (conversationId, outcome) => {
         // 只有消费过交接的 opening Turn 才清空；失败/中止同样丢弃，避免污染后续回合。
         if (this.handoffTurns.delete(conversationId)) this.pendingHandoffs.delete(conversationId);
+        options.onTurnFinished?.(conversationId, outcome);
       },
     });
     this.sessionRuntime = assembly.sessionRuntime;
@@ -158,27 +163,15 @@ export class InterviewApplication {
 
   /**
    * 打开会话只恢复事实：不触发模型、不开场。
-   * 交接开场与资料整理引导开场必须走 `openWithOpening`，避免「打开视图」隐含执行副作用。
+   * 需要开场时由调用方显式走 `beginSession`，不给「打开视图」附加副作用。
    */
   async open(conversationId: string): Promise<{ snapshot: ConversationSnapshot }> {
     return { snapshot: await this.createConversation(conversationId) };
   }
 
   /**
-   * 打开并允许领域自己的开场策略：资料整理在引导阶段会主动开场，
-   * 待消费的交接任务也从这里兑现。演练用 `beginSession`，辅助永不自动开场。
-   */
-  async openWithOpening(
-    conversationId: string,
-  ): Promise<{ snapshot: ConversationSnapshot; turnId?: string }> {
-    const snapshot = await this.createConversation(conversationId);
-    if (this.mode === "assist") return { snapshot };
-    return this.maybeOpen(conversationId, snapshot);
-  }
-
-  /**
-   * 显式开始一次会话：演练麦克风启动与「开始面试演练」走这里。
-   * 辅助没有开场语义，必须显式失败，不能静默 no-op 掩盖调用错误。
+   * 显式开始一次会话：演练麦克风/「开始面试演练」与资料整理的引导开场都走这里，
+   * 待消费的交接任务也从这里兑现。辅助没有开场语义，必须显式失败。
    */
   async beginSession(
     conversationId: string,
