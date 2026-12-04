@@ -224,6 +224,23 @@ describe("interview onboarding panel", () => {
     expect(screen.getByText("我们先从自我介绍开始，请讲讲你最近负责的项目。")).toBeInTheDocument();
   });
 
+  it("shows a notice when the explicit rehearsal begin fails", async () => {
+    const bridge = createOnboardingBridge(onboardingState({ status: "completed", step: "ready" }));
+    bridge.beginInterviewRehearsal = vi.fn(async () => {
+      throw new Error("开场失败");
+    });
+    render(<FloatingBarApp bridge={bridge} />);
+    openInterview();
+
+    // 等资料会话打开完成，按钮才可用；点击后进入显式 begin。
+    await waitFor(() => expect(screen.getByRole("button", { name: "开始面试演练" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "开始面试演练" }));
+
+    // 开场失败不回退阶段，但必须让用户看到原因。
+    expect(await screen.findByText("开场失败")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "面试演练" })).toBeInTheDocument();
+  });
+
   it("navigates back with previous and forward with next", async () => {
     const bridge = createOnboardingBridge(
       onboardingState({

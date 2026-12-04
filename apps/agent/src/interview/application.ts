@@ -12,29 +12,20 @@ import type {
 } from "@answra/shared";
 import type { SessionFrame, TurnOutcome } from "@answra/shared/schema";
 import type { AgentExecutor, AgentId } from "../core/agent/definition";
-import { ProviderStepRunner } from "../core/agent/providerStepRunner";
 import type { AgentRuntime } from "../core/agent/runtime";
-import { ContextCompactor } from "../core/context/compaction/compactor";
-import { ContextPreparation } from "../core/context/preparation";
-import { PreparationStepContextManager } from "../core/context/stepContextManager";
 import { validateModelRequest } from "../core/model/requestContent";
 import type { SessionId, StepRunner } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import type { SessionInboxStore } from "../core/session/inboxStore";
-import { SessionItemRecorder } from "../core/session/itemRecorder";
-import { MemoryInboxStore } from "../core/session/memoryInboxStore";
-import { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
-import { SessionFrameBus } from "../core/session/sessionFrameBus";
-import { SessionRuntime } from "../core/session/sessionRuntime";
-import { SessionStepExecutor } from "../core/session/stepExecutor";
-import { SessionTurnExecutor } from "../core/session/turnExecutor";
+import type { SessionRecoveryCoordinator } from "../core/session/recoveryCoordinator";
+import type { SessionFrameBus } from "../core/session/sessionFrameBus";
+import type { SessionRuntime } from "../core/session/sessionRuntime";
 import type { SessionItemStore } from "../core/transcript/itemStore";
-import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { createUserMessage } from "../core/transcript/message";
 import type { ConversationStore } from "../core/transcript/store";
 import type { CommittedInterviewTurn, InterviewAgentInput } from "./contracts";
 import { InterviewReplyLoop } from "./reply/loop";
-import { createInterviewStepBinding } from "./stepBinding";
+import { assembleInterviewSession } from "./sessionAssembly";
 
 export interface InterviewApplicationOptions {
   agentRuntime: AgentRuntime;
@@ -70,9 +61,6 @@ export class InterviewApplication {
   private readonly requestAccessToken: () => Promise<string>;
   private readonly onSnapshot: (snapshot: ConversationSnapshot) => Promise<void>;
   private readonly onError: InterviewApplicationOptions["onError"];
-  private readonly contextCompactor: ContextCompactor;
-  private readonly contextPreparation: ContextPreparation;
-  private readonly sessionFrames: SessionFrameBus;
   private readonly sessionRuntime: SessionRuntime;
   private readonly recovery: SessionRecoveryCoordinator;
   private readonly replyLoop: InterviewReplyLoop;
@@ -94,100 +82,32 @@ export class InterviewApplication {
     this.requestAccessToken = options.requestAccessToken;
     this.onSnapshot = options.onSnapshot;
     this.onError = options.onError;
-    this.sessionFrames = options.sessionFrames ?? new SessionFrameBus();
-    this.contextCompactor = new ContextCompactor({
-      store: options.store,
-      generate: ({ prompt, accessToken, signal }) =>
-        options.agentRuntime.generateText({
-          prompt,
-          accessToken,
-          ...(signal ? { signal } : {}),
-        }),
-      onSnapshot: options.onSnapshot,
-    });
-    this.contextPreparation = new ContextPreparation({
-      compactor: this.contextCompactor,
-      contextStateStore: options.store,
-      contextWindow: () => options.agentRuntime.chatContextWindow(),
-    });
 
-    const items = options.sessionItems ?? new MemorySessionItemStore();
-    const inbox = options.sessionInbox ?? new MemoryInboxStore();
-    const onAssistantReply = options.onAssistantReply;
-    const recorder = new SessionItemRecorder({
-      items,
+    const assembly = assembleInterviewSession({
+      agentRuntime: options.agentRuntime,
       store: options.store,
-      frames: this.sessionFrames,
-      onSnapshot: (id) => this.pushSnapshot(id),
-      onTurnFinished: (id, outcome) => {
-        this.contextPreparation.recordTurnFinished(id, outcome);
-        // 只有消费过交接的 opening Turn 才清空；失败/中止同样丢弃，避免污染后续回合。
-        if (this.handoffTurns.delete(id)) this.pendingHandoffs.delete(id);
-        options.onTurnFinished?.(id, outcome);
-      },
-      ...(onAssistantReply === undefined
-        ? {}
-        : {
-            onAssistantMessageFinished: (id: SessionId, message: ConversationMessage) =>
-              onAssistantReply(id, message),
-          }),
-    });
-    const binding = createInterviewStepBinding({
       executor: options.executor,
+      authorAgentId: options.authorAgentId,
+      ...(options.sessionItems === undefined ? {} : { sessionItems: options.sessionItems }),
+      ...(options.sessionInbox === undefined ? {} : { sessionInbox: options.sessionInbox }),
+      ...(options.sessionFrames === undefined ? {} : { sessionFrames: options.sessionFrames }),
+      ...(options.stepRunner === undefined ? {} : { stepRunner: options.stepRunner }),
       workspaceRoot: () => this.workspaceRoot,
       interviewDataRoot: () => this.interviewDataRoot,
       profileSeed: () => this.profileSeed,
       handoffTask: (conversationId) => this.pendingHandoffs.get(conversationId) ?? null,
-    });
-    const runner =
-      options.stepRunner ??
-      new ProviderStepRunner({
-        getEndpoint: () => this.agentRuntime.chatEndpoint(),
-        prepare: binding.prepare,
-        contextManager: new PreparationStepContextManager(this.contextPreparation),
-        onRequestFinished: async ({ sessionId, contextInputTokens }) => {
-          await this.contextPreparation.recordRequestUsage(sessionId, contextInputTokens);
-          await this.pushSnapshot(sessionId);
-        },
-        tokenProvider:
-          typeof this.agentRuntime.modelTokenProvider === "function"
-            ? this.agentRuntime.modelTokenProvider()
-            : undefined,
-      });
-    const stepExecutor = new SessionStepExecutor({
-      recorder,
-      runner,
-      onStepFinished: (step, result) =>
-        this.contextPreparation.recordStepFinished(step.sessionId, {
-          index: step.index,
-          ...(result.requestTokens?.firstInputTokens === undefined
-            ? {}
-            : { anchorInputTokens: result.requestTokens.firstInputTokens }),
-        }),
-    });
-    const turnExecutor = new SessionTurnExecutor({
-      recorder,
-      stepExecutor,
-      createMessageId: () => randomUUID(),
-    });
-    this.sessionRuntime = new SessionRuntime({
-      items,
-      inbox,
-      store: options.store,
-      recorder,
-      executor: turnExecutor,
-      // 面试只有一位面试官 Bot；转写与开场都由它回复。
-      defaults: { agentId: options.authorAgentId, source: "reply" },
-      createMessageId: () => randomUUID(),
-    });
-    this.recovery = new SessionRecoveryCoordinator({
-      recoverFacts: (id) => this.sessionRuntime.recoverFacts(id),
-      refreshTranscript: (id) => this.sessionRuntime.refreshTranscript(id),
-      resumeQueued: (id, runtime) => this.sessionRuntime.resumeQueued(id, runtime),
-      onRecovered: async (id, plan) => {
-        if (plan.closedTurnIds.length > 0) await this.pushSnapshot(id);
+      onSnapshot: options.onSnapshot,
+      ...(options.onAssistantReply === undefined
+        ? {}
+        : { onAssistantReply: options.onAssistantReply }),
+      ...(options.onTurnFinished === undefined ? {} : { onTurnFinished: options.onTurnFinished }),
+      onTurnClosed: (conversationId) => {
+        // 只有消费过交接的 opening Turn 才清空；失败/中止同样丢弃，避免污染后续回合。
+        if (this.handoffTurns.delete(conversationId)) this.pendingHandoffs.delete(conversationId);
       },
     });
+    this.sessionRuntime = assembly.sessionRuntime;
+    this.recovery = assembly.recovery;
 
     this.replyLoop = new InterviewReplyLoop({
       ports: {
@@ -237,25 +157,34 @@ export class InterviewApplication {
   }
 
   /**
-   * 打开会话只恢复事实：辅助永不主动开场，演练只在宿主要求交接时开场，
-   * 资料整理是引导阶段，保留一次主动开场。
+   * 打开会话只恢复事实：不触发模型、不开场。
+   * 交接开场与资料整理引导开场必须走 `openWithOpening`，避免「打开视图」隐含执行副作用。
    */
-  async open(conversationId: string): Promise<{ snapshot: ConversationSnapshot; turnId?: string }> {
+  async open(conversationId: string): Promise<{ snapshot: ConversationSnapshot }> {
+    return { snapshot: await this.createConversation(conversationId) };
+  }
+
+  /**
+   * 打开并允许领域自己的开场策略：资料整理在引导阶段会主动开场，
+   * 待消费的交接任务也从这里兑现。演练用 `beginSession`，辅助永不自动开场。
+   */
+  async openWithOpening(
+    conversationId: string,
+  ): Promise<{ snapshot: ConversationSnapshot; turnId?: string }> {
     const snapshot = await this.createConversation(conversationId);
     if (this.mode === "assist") return { snapshot };
-    if (this.mode === "rehearsal" && !this.pendingHandoffs.has(conversationId)) return { snapshot };
     return this.maybeOpen(conversationId, snapshot);
   }
 
   /**
    * 显式开始一次会话：演练麦克风启动与「开始面试演练」走这里。
-   * 只有演练与资料整理允许对空会话发起开场；辅助只确保会话存在。
+   * 辅助没有开场语义，必须显式失败，不能静默 no-op 掩盖调用错误。
    */
   async beginSession(
     conversationId: string,
   ): Promise<{ snapshot: ConversationSnapshot; turnId?: string }> {
+    if (this.mode === "assist") throw new Error("面试辅助不支持主动开场");
     const snapshot = await this.createConversation(conversationId);
-    if (this.mode === "assist") return { snapshot };
     return this.maybeOpen(conversationId, snapshot);
   }
 
@@ -442,9 +371,5 @@ export class InterviewApplication {
 
   private async loadRecoverySnapshot(conversationId: string): Promise<ConversationSnapshot> {
     return this.store.load(conversationId);
-  }
-
-  private async pushSnapshot(conversationId: string): Promise<void> {
-    await this.onSnapshot(await this.loadRecoverySnapshot(conversationId));
   }
 }

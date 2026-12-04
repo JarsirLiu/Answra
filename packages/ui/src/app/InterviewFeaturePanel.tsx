@@ -29,6 +29,8 @@ export function InterviewFeaturePanel({
   const [mode, setMode] = useState<InterviewTextChatMode>("rehearsal");
   /** 阶段事实已写入、会话尚未开始时仍停在制作分身，避免聊天面板先挂载读到空快照。 */
   const [startingRehearsal, setStartingRehearsal] = useState(false);
+  /** 显式开场失败不阻断进入演练，但必须让用户看到失败原因。 */
+  const [startupNotice, setStartupNotice] = useState<string>();
   const sessions = useInterviewSessions(platform);
   const refreshHistory = sessions.refreshHistory;
   // 引导阶段还没有演练面板，不为了历史列表提前拉起 Agent worker。
@@ -47,10 +49,15 @@ export function InterviewFeaturePanel({
    */
   async function startRehearsal(): Promise<void> {
     setStartingRehearsal(true);
+    setStartupNotice(undefined);
     try {
       await onboarding.startRehearsal();
       // 开场失败不回退阶段：演练面板仍可打开，用户可用麦克风重试。
-      await sessions.beginRehearsal().catch(() => undefined);
+      await sessions.beginRehearsal().catch((error: unknown) => {
+        setStartupNotice(
+          error instanceof Error ? error.message : "开始面试演练失败，可点麦克风重试",
+        );
+      });
     } finally {
       setStartingRehearsal(false);
     }
@@ -102,6 +109,8 @@ export function InterviewFeaturePanel({
         onLoadMoreHistory={() => void sessions.loadMoreHistory(mode)}
         onResumeConversation={(conversationId) => sessions.resumeConversation(mode, conversationId)}
         onDeleteConversation={(conversationId) => sessions.deleteConversation(mode, conversationId)}
+        startupNotice={startupNotice}
+        onDismissStartupNotice={() => setStartupNotice(undefined)}
         platform={platform}
       />
     );

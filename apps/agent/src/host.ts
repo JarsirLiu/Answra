@@ -657,7 +657,8 @@ export function startAgentHost({
       }
       case "interview-intake-open":
         interviewRoles.set(command.conversationId, "intake");
-        return interviewIntake.open(command.conversationId);
+        // 资料整理重新进入时要消费待办交接；其它 open 保持严格只读。
+        return interviewIntake.openWithOpening(command.conversationId);
       case "interview-intake-message":
         interviewRoles.set(command.conversationId, "intake");
         return interviewIntake.sendMessage(command.conversationId, {

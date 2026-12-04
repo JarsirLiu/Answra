@@ -38,6 +38,9 @@ interface InterviewTextChatPanelProps {
   onLoadMoreHistory: () => void;
   onResumeConversation: (conversationId: string) => void;
   onDeleteConversation: (conversationId: string) => Promise<void>;
+  /** 引导阶段「开始面试演练」失败时的提示；失败不阻断进入面板，用户可点麦克风重试。 */
+  startupNotice?: string;
+  onDismissStartupNotice?: () => void;
 }
 
 /** 波形槽位固定且顺序稳定，预生成稳定 key，避免用数组下标做元素身份。 */
@@ -75,6 +78,8 @@ export function InterviewTextChatPanel({
   onLoadMoreHistory,
   onResumeConversation,
   onDeleteConversation,
+  startupNotice,
+  onDismissStartupNotice,
 }: InterviewTextChatPanelProps) {
   const { stop: stopPlayback, failure: ttsFailure, dismissFailure } = useTtsPlayback(platform);
   const stopSpeech = useCallback(
@@ -217,14 +222,16 @@ export function InterviewTextChatPanel({
     );
   }
 
+  const noticeText = actionError ?? ttsFailure ?? startupNotice;
   const notice =
-    ttsFailure || actionError ? (
+    noticeText !== undefined ? (
       <div className="interview-tts-notice" role="status">
-        <span>{actionError ?? ttsFailure}</span>
+        <span>{noticeText}</span>
         <SurfaceButton
           onClick={() => {
             setActionError(undefined);
             dismissFailure();
+            onDismissStartupNotice?.();
           }}
           size="sm"
           variant="quiet"
