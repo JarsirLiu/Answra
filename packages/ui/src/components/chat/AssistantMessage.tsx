@@ -1,8 +1,8 @@
 import type { ConversationMessagePart } from "@answra/shared";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import styles from "./AssistantMessage.module.css";
 import { MessageActions } from "./MessageActions";
-import { MessageTimeline } from "./MessageTimeline";
+import { buildMessageTimeline, MessageTimeline } from "./MessageTimeline";
 
 interface AssistantMessageProps {
   /** 按事件顺序排列的正文/思维链/工具 part；传入后优先于 content/reasoning。 */
@@ -49,12 +49,27 @@ export function AssistantMessage({
   onAloud,
   children,
 }: AssistantMessageProps) {
-  const timelineParts = parts ?? legacyParts(content, reasoning);
-  const text = textFromParts(timelineParts).trim();
+  const timelineParts = useMemo(
+    () => parts ?? legacyParts(content, reasoning),
+    [parts, content, reasoning],
+  );
+  const model = useMemo(
+    () => buildMessageTimeline(timelineParts, thinking || streaming),
+    [timelineParts, thinking, streaming],
+  );
+  // 折叠时操作条只拿最终正文，与屏幕上可见内容一致。
+  const text = (
+    model.kind === "folded" ? model.finalText.text : textFromParts(timelineParts)
+  ).trim();
   const done = !thinking && !streaming && Boolean(text);
   return (
     <div className={styles.stack}>
-      <MessageTimeline parts={timelineParts} thinking={thinking} thinkingMs={thinkingMs} />
+      <MessageTimeline
+        parts={timelineParts}
+        streaming={streaming}
+        thinking={thinking}
+        thinkingMs={thinkingMs}
+      />
       {children}
       {done ? (
         <MessageActions

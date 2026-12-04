@@ -8,6 +8,8 @@ interface ThinkingReasoningProps {
   thinking: boolean;
   /** 思考耗时（毫秒）；未记录时省略时长。 */
   durationMs?: number;
+  /** 初始展开；用于嵌在已展开的过程折叠条内，避免二次点击。 */
+  defaultOpen?: boolean;
 }
 
 /** 按中英文句读与换行切句，逐句显现。 */
@@ -28,10 +30,15 @@ function latestLine(text: string): string {
  * 思维链折叠块：默认只显示一行状态摘要，点开才渲染完整思考过程。
  * 思考中摘要跟随最新一行并横向滚到行尾，完成后回到首行。
  */
-export function ThinkingReasoning({ reasoning, thinking, durationMs }: ThinkingReasoningProps) {
+export function ThinkingReasoning({
+  reasoning,
+  thinking,
+  durationMs,
+  defaultOpen = false,
+}: ThinkingReasoningProps) {
   const sentences = toSentences(reasoning);
   const done = !thinking;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const summaryRef = useRef<HTMLSpanElement>(null);
   // 思考中只看最新一行；结束后只保留时长标题，不再展示摘要。
   const summary = thinking ? latestLine(reasoning) : "";
