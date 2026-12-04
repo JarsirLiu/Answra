@@ -1,7 +1,6 @@
 /** ripgrep 参数构造；把 GrepInput 投影为固定 CLI 契约。 */
 
 import { ToolExecutionError } from "../../../executor/result";
-import { GREP_MAX_LINE_CHARS } from "../output";
 import type { GrepInput } from "../schema";
 
 const VCS_DIRS = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"] as const;
@@ -48,13 +47,16 @@ export function buildRipgrepArgs(
     "--hidden",
     "--color",
     "never",
-    "--max-columns",
-    String(GREP_MAX_LINE_CHARS),
+    // --max-columns/--max-columns-preview 对 --json 输出无效；行长度统一由 output.ts 截断。
     ...VCS_DIRS.flatMap((directory) => ["--glob", `!**/${directory}/**`]),
   ];
   if (input.glob) args.push("--glob", input.glob);
   if (input.type) args.push("--glob", typeToGlob(input.type));
   if (input["-i"]) args.push("--ignore-case");
+  if (input.text) args.push("--text");
+  if (input.fixed_strings) args.push("--fixed-strings");
+  if (input.word) args.push("--word-regexp");
+  if (input.no_ignore) args.push("--no-ignore");
   if (input.multiline) args.push("--multiline", "--multiline-dotall");
   if (context.beforeContext > 0) args.push("--before-context", String(context.beforeContext));
   if (context.afterContext > 0) args.push("--after-context", String(context.afterContext));

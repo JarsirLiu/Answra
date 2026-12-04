@@ -11,6 +11,7 @@ import {
   MAX_TOOL_VALUE_CHARS,
   numberField,
   stringField,
+  toolFailureText,
 } from "../toolCallPresentation";
 
 const MAX_GREP_FILES = 20;
@@ -64,7 +65,8 @@ export function GrepToolCall({ part }: ToolCallRendererProps) {
   const files = parseFilesOutput(part.output);
   const counts = parseCountOutput(part.output);
   const text = parseTextOutput(part.output, input);
-  const error = part.errorText ? clipText(part.errorText, MAX_TOOL_VALUE_CHARS) : undefined;
+  const failure = toolFailureText(part.errorText);
+  const error = failure ? clipText(failure, MAX_TOOL_VALUE_CHARS) : undefined;
   const malformed =
     part.output !== undefined && !content && !files && !counts && !text
       ? clipText(formatToolValue(part.output), MAX_TOOL_VALUE_CHARS)

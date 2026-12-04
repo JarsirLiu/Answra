@@ -16,6 +16,8 @@ export const MAX_TOOL_VALUE_CHARS = 8_000;
 export const TOOL_INPUT_SIZE_STEP_CHARS = 100;
 export const TOOL_INPUT_SIZE_KB = 1024;
 
+export { toolFailureText } from "../../tool-presentation";
+
 /** Rounds the streamed argument size so the meter does not change on every delta. */
 export function formatToolInputStreamSize(chars: number): string {
   if (chars < TOOL_INPUT_SIZE_STEP_CHARS) return `${chars} 字符`;

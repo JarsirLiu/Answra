@@ -31,6 +31,7 @@ export function buildRunCommandDescription(runtime: ShellRuntime): string {
     "Executes a shell command or continues an existing shell session in the current workspace.",
     "",
     "- Use this to run tests, type checks and other verification commands; use Edit for text-file changes instead of shell redirection.",
+    "- Not suitable for reading or decoding binary/private files (for example .opf, .db, .zip, .xlsx): use text search in binary mode instead of dumping raw bytes or hex through the shell.",
     ...shellNotes,
     "- Multiple statements run in one shell process, so variables and state persist.",
     "- Omit `sessionId` to start a command; `command` is then required.",

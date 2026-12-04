@@ -3,7 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { executeToolCall, type ToolContext } from "../../../src/core/tool";
-import { formatGrepOutput } from "../../../src/core/tool/builtin/grep/output";
+import {
+  formatGrepOutput,
+  type ParseGrepOutputOptions,
+  parseGrepOutput,
+} from "../../../src/core/tool/builtin/grep/output";
+import { createRipgrepOutputCollector } from "../../../src/core/tool/builtin/grep/ripgrep/boundedOutput";
 import { executeGrep, grepTool } from "../../../src/core/tool/builtin/grep/tool";
 
 function context(
@@ -17,6 +22,34 @@ function context(
     runId: "run-1",
     sessionId: "session-1",
   };
+}
+
+const CONTENT_PARSE_OPTIONS: ParseGrepOutputOptions = {
+  afterContext: 0,
+  beforeContext: 0,
+  headLimit: 250,
+  lineNumbers: true,
+  offset: 0,
+  onlyMatching: false,
+  outputMode: "content",
+};
+
+function formatSingleMatch(data: {
+  readonly lines?: { readonly text?: string; readonly bytes?: string };
+  readonly submatches?: readonly {
+    readonly match?: { readonly text?: string; readonly bytes?: string };
+  }[];
+}): string {
+  const stdout = JSON.stringify({
+    type: "match",
+    data: {
+      path: { text: "a.bin" },
+      line_number: 1,
+      lines: data.lines,
+      submatches: data.submatches ?? [],
+    },
+  });
+  return formatGrepOutput(parseGrepOutput(stdout, CONTENT_PARSE_OPTIONS));
 }
 
 describe("Grep tool", () => {
@@ -374,6 +407,147 @@ describe("Grep tool", () => {
     expect(formatGrepOutput(output)).toContain("[结果达到上限]");
   });
 
+  it("searches binary files with text mode and skips them without it", async () => {
+    const root = await createRoot();
+    await fs.writeFile(
+      path.join(root, "project.opf"),
+      Buffer.concat([
+        Buffer.from("target 13线串焊机01\n"),
+        Buffer.from([0, 1, 2, 3]),
+        Buffer.from("target second\n"),
+      ]),
+    );
+
+    const withoutText = await executeGrep(context(root), {
+      pattern: "target",
+      output_mode: "content",
+    });
+    expect(formatGrepOutput(withoutText)).toBe("未找到匹配内容");
+
+    const withText = await executeGrep(context(root), {
+      pattern: "target",
+      output_mode: "content",
+      text: true,
+    });
+    const modelContent = formatGrepOutput(withText);
+    expect(modelContent).toContain("13线串焊机01");
+    expect(modelContent).toContain("second");
+  });
+
+  it("reads UTF-16LE files with a BOM through ripgrep", async () => {
+    const root = await createRoot();
+    await fs.writeFile(path.join(root, "utf16.bin"), Buffer.from("\uFEFF中文", "utf16le"));
+
+    const output = await executeGrep(context(root), {
+      pattern: "中",
+      output_mode: "content",
+      text: true,
+    });
+
+    expect(formatGrepOutput(output)).toContain("中文");
+  });
+
+  it("decodes BOM-marked UTF-16LE bytes from the JSON byte path", () => {
+    const bytes = Buffer.from("\uFEFF中文", "utf16le");
+
+    const content = formatSingleMatch({ lines: { bytes: bytes.toString("base64") } });
+
+    expect(content).toBe("a.bin:1:中文");
+  });
+
+  it("keeps ASCII and replacement markers for unknown encodings instead of guessing UTF-16", () => {
+    // GBK: 目标ABC\n
+    const gbk = Buffer.from([0xc4, 0xbf, 0xb1, 0xea, 0x41, 0x42, 0x43, 0x0a]);
+
+    const content = formatSingleMatch({ lines: { bytes: gbk.toString("base64") } });
+
+    expect(content).toContain("ABC");
+    expect(content).toContain("\uFFFD");
+    expect(content).not.toContain("目标");
+  });
+
+  it("decodes submatch bytes in only-matching mode", () => {
+    const stdout = JSON.stringify({
+      type: "match",
+      data: {
+        path: { text: "a.bin" },
+        line_number: 1,
+        lines: { bytes: Buffer.from([0xc4, 0xbf, 0xb1, 0xea, 0x0a]).toString("base64") },
+        submatches: [
+          { match: { bytes: Buffer.from([0xc4, 0xbf, 0xb1, 0xea]).toString("base64") } },
+        ],
+      },
+    });
+
+    const output = parseGrepOutput(stdout, { ...CONTENT_PARSE_OPTIONS, onlyMatching: true });
+    const content = formatGrepOutput(output);
+
+    expect(content.startsWith("a.bin:1:")).toBe(true);
+    expect(content).toContain("\uFFFD");
+    expect(content).not.toContain("目标");
+  });
+
+  it("replaces control characters in text lines", () => {
+    const content = formatSingleMatch({ lines: { text: "a\u0000b\u0001c\n" } });
+
+    expect(content).toBe("a.bin:1:a.b.c");
+  });
+
+  it("treats the pattern as a literal with fixed_strings", async () => {
+    const root = await createRoot();
+    await fs.writeFile(path.join(root, "a.txt"), "a.b\naXb");
+
+    const regex = await executeGrep(context(root), { pattern: "a.b", output_mode: "content" });
+    const fixed = await executeGrep(context(root), {
+      pattern: "a.b",
+      output_mode: "content",
+      fixed_strings: true,
+    });
+
+    expect(formatGrepOutput(regex)).toContain("aXb");
+    const fixedContent = formatGrepOutput(fixed);
+    expect(fixedContent).toContain("a.b");
+    expect(fixedContent).not.toContain("aXb");
+  });
+
+  it("matches whole words only with word", async () => {
+    const root = await createRoot();
+    await fs.writeFile(path.join(root, "a.txt"), "cat\nconcatenate");
+
+    const output = await executeGrep(context(root), {
+      pattern: "cat",
+      output_mode: "content",
+      word: true,
+    });
+
+    const modelContent = formatGrepOutput(output);
+    expect(modelContent).toContain("cat");
+    expect(modelContent).not.toContain("concatenate");
+  });
+
+  it("includes ignored files only with no_ignore", async () => {
+    const root = await createRoot();
+    await fs.mkdir(path.join(root, ".git"));
+    await fs.writeFile(path.join(root, ".gitignore"), "ignored.txt\n");
+    await fs.writeFile(path.join(root, "ignored.txt"), "needle");
+    await fs.writeFile(path.join(root, "visible.txt"), "needle");
+
+    const byDefault = await executeGrep(context(root), { pattern: "needle" });
+    const withIgnored = await executeGrep(context(root), { pattern: "needle", no_ignore: true });
+
+    expect(byDefault).toMatchObject({ type: "files_with_matches", files: ["visible.txt"] });
+    expect(withIgnored).toMatchObject({ type: "files_with_matches" });
+    expect(formatGrepOutput(withIgnored)).toContain("ignored.txt");
+  });
+
+  it("bounds collected ripgrep output and reports overflow", () => {
+    const collector = createRipgrepOutputCollector(5);
+    collector.stream.write(Buffer.from("abc"));
+    collector.stream.write(Buffer.from("defg"));
+
+    expect(collector.result()).toEqual({ text: "abcde", overflow: true });
+  });
+
   describe("worker path", () => {
     it("executes ripgrep through the configured worker script", async () => {
       const root = await createRoot();
@@ -414,6 +588,18 @@ describe("Grep tool", () => {
       await expect(
         executeGrep(contextWithWorker(root, workerPath), { pattern: "needle" }),
       ).rejects.toMatchObject({ code: "handler-failed", message: "worker boom" });
+    });
+
+    it("fails with output-too-large when ripgrep output overflows", async () => {
+      const root = await createRoot();
+      const workerPath = await createWorker(
+        root,
+        'import { parentPort } from "node:worker_threads"\nparentPort.postMessage({ ok: true, code: 0, stdout: "", stderr: "", overflow: true })',
+      );
+
+      await expect(
+        executeGrep(contextWithWorker(root, workerPath), { pattern: "needle" }),
+      ).rejects.toMatchObject({ code: "output-too-large" });
     });
 
     it("maps a worker that exits without a message to handler-failed", async () => {

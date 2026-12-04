@@ -14,6 +14,7 @@ import {
   MAX_TOOL_VALUE_CHARS,
   numberField,
   stringField,
+  toolFailureText,
 } from "../toolCallPresentation";
 import styles from "./edit.module.css";
 import { buildEditDiff } from "./editDiff";
@@ -42,7 +43,8 @@ export function EditToolCall({ part }: ToolCallRendererProps) {
   const businessError =
     outputText?.startsWith(TOOL_FAILURE_PREFIX) === true ? outputText : undefined;
   const rawError = part.errorText ?? businessError;
-  const error = rawError ? clipText(rawError, MAX_TOOL_VALUE_CHARS) : undefined;
+  const failure = toolFailureText(rawError);
+  const error = failure ? clipText(failure, MAX_TOOL_VALUE_CHARS) : undefined;
   const malformed =
     part.output !== undefined &&
     outputText === undefined &&

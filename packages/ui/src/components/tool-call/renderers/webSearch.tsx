@@ -2,7 +2,13 @@ import { Search } from "lucide-react";
 import { ToolCallCard } from "../ToolCallCard";
 import { ToolDetailSection, ToolErrorBlock, ToolOutputBlock } from "../ToolCallDetails";
 import type { ToolCallRendererProps } from "../toolCallPart";
-import { asRecord, clipText, MAX_TOOL_VALUE_CHARS, stringField } from "../toolCallPresentation";
+import {
+  asRecord,
+  clipText,
+  MAX_TOOL_VALUE_CHARS,
+  stringField,
+  toolFailureText,
+} from "../toolCallPresentation";
 import styles from "./webSearch.module.css";
 
 interface WebSearchHit {
@@ -29,7 +35,8 @@ export function WebSearchToolCall({ part }: ToolCallRendererProps) {
   const input = asRecord(part.input);
   const query = input ? stringField(input, "query") : undefined;
   const parsed = parseSearchOutput(part.output);
-  const error = part.errorText ? clipText(part.errorText, MAX_TOOL_VALUE_CHARS) : undefined;
+  const failure = toolFailureText(part.errorText);
+  const error = failure ? clipText(failure, MAX_TOOL_VALUE_CHARS) : undefined;
   const hits = parsed?.kind === "hits" ? parsed.hits : [];
   const total = parsed?.kind === "hits" ? parsed.total : undefined;
   const summaryExtra =

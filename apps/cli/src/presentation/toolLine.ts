@@ -1,5 +1,5 @@
 /** Non-TTY tool lines; summaries come from the shared presentation model. */
-import { presentToolCall } from "@answra/ui/tool-presentation";
+import { presentToolCall, toolFailureText } from "@answra/ui/tool-presentation";
 import { toolLabel } from "./toolLabels";
 import { formatToolSummary } from "./toolSummary";
 
@@ -31,9 +31,10 @@ export function toolStartLine(call: ToolStartLineInput): string {
 export function toolFinishLine(result: ToolFinishLineInput): string {
   const label = toolLabel(result.toolName);
   const status = result.outcome === "output" ? "ok" : "failed";
+  const reason = toolFailureText(result.errorText);
   const error =
-    result.outcome !== "output" && result.errorText !== undefined
-      ? `: ${oneLine(result.errorText, MAX_ERROR_CHARS)}`
+    result.outcome !== "output" && reason !== undefined
+      ? `: ${oneLine(reason, MAX_ERROR_CHARS)}`
       : "";
   const duration = result.durationMs === undefined ? "" : ` ${result.durationMs}ms`;
   return `${label} ${status}${duration}${error}`;

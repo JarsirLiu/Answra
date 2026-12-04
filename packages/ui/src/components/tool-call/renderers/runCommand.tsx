@@ -11,6 +11,7 @@ import {
   isToolCallRunning,
   MAX_TOOL_VALUE_CHARS,
   stringField,
+  toolFailureText,
 } from "../toolCallPresentation";
 
 interface ShellResultOutput {
@@ -47,7 +48,8 @@ export function RunCommandToolCall({ part }: ToolCallRendererProps) {
   const sessionId = input ? stringField(input, "sessionId") : undefined;
   const chars = input ? stringField(input, "chars") : undefined;
   const parsed = parseShellOutput(part.output);
-  const error = part.errorText ? clipText(part.errorText, MAX_TOOL_VALUE_CHARS) : undefined;
+  const failure = toolFailureText(part.errorText);
+  const error = failure ? clipText(failure, MAX_TOOL_VALUE_CHARS) : undefined;
   const malformed =
     part.output !== undefined && parsed === undefined
       ? clipText(formatToolValue(part.output), MAX_TOOL_VALUE_CHARS)

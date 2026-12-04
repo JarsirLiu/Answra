@@ -3,11 +3,14 @@
 import { Worker } from "node:worker_threads";
 import { ripgrep } from "ripgrep";
 import { ToolExecutionError } from "../../../executor/result";
+import { createRipgrepOutputCollector, GREP_MAX_RAW_OUTPUT_BYTES } from "./boundedOutput";
 
 export interface RipgrepResult {
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
+  /** 输出达到字节上限，`stdout` 只是前缀，结果不完整。 */
+  readonly overflow: boolean;
 }
 
 interface GrepWorkerResponse {
@@ -15,6 +18,7 @@ interface GrepWorkerResponse {
   readonly code?: number;
   readonly stdout?: string;
   readonly stderr?: string;
+  readonly overflow?: boolean;
   readonly error?: string;
 }
 
@@ -26,10 +30,14 @@ export async function runRipgrep(
 ): Promise<RipgrepResult> {
   if (workerPath) return runRipgrepInWorker(args, searchRoot, workerPath, signal);
   try {
-    return await ripgrep(args, {
+    const collector = createRipgrepOutputCollector(GREP_MAX_RAW_OUTPUT_BYTES);
+    const result = await ripgrep(args, {
       buffer: true,
+      stdout: collector.stream,
       preopens: { ".": searchRoot },
     });
+    const { text, overflow } = collector.result();
+    return { code: result.code, stdout: text, stderr: result.stderr, overflow };
   } catch (error) {
     throw new ToolExecutionError("handler-failed", errorMessage(error));
   }
@@ -87,6 +95,7 @@ function runRipgrepInWorker(
           code: message.code ?? 2,
           stdout: message.stdout ?? "",
           stderr: message.stderr ?? "",
+          overflow: message.overflow ?? false,
         });
       });
     });

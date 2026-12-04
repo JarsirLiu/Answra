@@ -2,11 +2,17 @@ import { Wrench } from "lucide-react";
 import { ToolCallCard } from "./ToolCallCard";
 import { ToolDetailSection, ToolErrorBlock, ToolOutputBlock } from "./ToolCallDetails";
 import type { ToolCallRendererProps } from "./toolCallPart";
-import { clipText, formatToolValue, MAX_TOOL_VALUE_CHARS } from "./toolCallPresentation";
+import {
+  clipText,
+  formatToolValue,
+  MAX_TOOL_VALUE_CHARS,
+  toolFailureText,
+} from "./toolCallPresentation";
 
 /** Unknown tools keep the shared shell and expose their raw payload on demand. */
 export function ToolCallFallback({ part }: ToolCallRendererProps) {
-  const error = part.errorText ? clipText(part.errorText, MAX_TOOL_VALUE_CHARS) : undefined;
+  const failure = toolFailureText(part.errorText);
+  const error = failure ? clipText(failure, MAX_TOOL_VALUE_CHARS) : undefined;
   const input =
     part.input !== undefined || part.inputText !== undefined
       ? clipText(formatToolValue(part.input ?? part.inputText), MAX_TOOL_VALUE_CHARS)

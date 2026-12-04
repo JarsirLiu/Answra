@@ -2,6 +2,7 @@
 
 import { parentPort, workerData } from "node:worker_threads";
 import { ripgrep } from "ripgrep";
+import { createRipgrepOutputCollector, GREP_MAX_RAW_OUTPUT_BYTES } from "./ripgrep/boundedOutput";
 
 interface GrepWorkerData {
   readonly args: readonly string[];
@@ -13,6 +14,7 @@ interface GrepWorkerResponse {
   readonly code?: number;
   readonly stdout?: string;
   readonly stderr?: string;
+  readonly overflow?: boolean;
   readonly error?: string;
 }
 
@@ -32,14 +34,18 @@ export function runGrepWorker(): void {
 }
 
 async function executeGrepWorker(data: GrepWorkerData): Promise<GrepWorkerResponse> {
+  const collector = createRipgrepOutputCollector(GREP_MAX_RAW_OUTPUT_BYTES);
   const result = await ripgrep(data.args, {
     buffer: true,
+    stdout: collector.stream,
     preopens: { ".": data.searchRoot },
   });
+  const { text, overflow } = collector.result();
   return {
     ok: true,
     code: result.code,
-    stdout: result.stdout,
+    stdout: text,
     stderr: result.stderr,
+    overflow,
   };
 }

@@ -18,6 +18,10 @@ export interface GrepInput {
   head_limit?: number;
   offset?: number;
   multiline?: boolean;
+  text?: boolean;
+  fixed_strings?: boolean;
+  word?: boolean;
+  no_ignore?: boolean;
 }
 
 export const MAX_PATTERN_LENGTH = 512;
@@ -104,6 +108,26 @@ export const GREP_INPUT_SCHEMA: JSONSchema7 = {
       type: "boolean",
       description:
         "Enable multiline mode where . matches newlines and patterns can span lines (rg -U --multiline-dotall). Default: false.",
+    },
+    text: {
+      type: "boolean",
+      description:
+        "Treat binary or non-text files as text (rg --text). Use for project files, logs, or exports that are not plain text; matches are readable snippets, not a structural parse.",
+    },
+    fixed_strings: {
+      type: "boolean",
+      description:
+        "Treat the pattern as a literal string instead of a regular expression (rg --fixed-strings). Use when the pattern contains regex metacharacters such as . * + ? ( ) [ ] { } | \\.",
+    },
+    word: {
+      type: "boolean",
+      description:
+        "Match whole words only (rg --word-regexp). Use for identifiers to avoid substring hits.",
+    },
+    no_ignore: {
+      type: "boolean",
+      description:
+        "Search files excluded by .gitignore/.ignore (rg --no-ignore). Use only when the target is a generated/ignored directory, and narrow with glob or head_limit.",
     },
   },
   required: ["pattern"],

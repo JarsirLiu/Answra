@@ -14,10 +14,9 @@ import {
 } from "./output";
 import { GREP_TOOL_DESCRIPTION } from "./prompt";
 import { buildRipgrepArgs } from "./ripgrep/args";
+import { GREP_MAX_RAW_OUTPUT_BYTES } from "./ripgrep/boundedOutput";
 import { createRipgrepError, runRipgrep } from "./ripgrep/runner";
 import { GREP_INPUT_SCHEMA, type GrepInput, MAX_CONTEXT_LINES, MAX_HEAD_LIMIT } from "./schema";
-
-const MAX_RAW_OUTPUT_BYTES = 16 * 1024 * 1024;
 
 export const grepTool = defineTool<GrepInput, GrepOutput>({
   id: toolId("workspace.grep"),
@@ -29,7 +28,7 @@ export const grepTool = defineTool<GrepInput, GrepOutput>({
     concurrentSafe: true,
     sideEffectScope: "none",
     timeoutMs: 30_000,
-    maxOutputBytes: MAX_RAW_OUTPUT_BYTES,
+    maxOutputBytes: GREP_MAX_RAW_OUTPUT_BYTES,
     resultBudget: {
       strategy: "truncate",
       maxModelChars: GREP_MAX_OUTPUT_BYTES,
@@ -76,6 +75,12 @@ export async function executeGrep(context: ToolContext, input: GrepInput): Promi
     throw new ToolExecutionError(
       "handler-failed",
       result.stderr.trim() || `ripgrep 退出码 ${result.code}`,
+    );
+  }
+  if (result.overflow) {
+    throw new ToolExecutionError(
+      "output-too-large",
+      `搜索结果超过 ${GREP_MAX_RAW_OUTPUT_BYTES} 字节上限，已中止；请用 path、glob 或 head_limit 缩小范围。`,
     );
   }
 

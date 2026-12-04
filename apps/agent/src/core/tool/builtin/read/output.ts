@@ -32,7 +32,7 @@ export class ReadOutputTooLargeError extends Error {
     readonly filePath: string,
   ) {
     super(
-      `文件内容约 ${tokenCount} tokens，超过单次读取上限 ${READ_MAX_OUTPUT_TOKENS}。请使用 offset 和 limit 读取指定范围，或使用 Grep 定位。`,
+      `文件内容约 ${tokenCount} tokens，超过单次读取上限 ${READ_MAX_OUTPUT_TOKENS}。请使用 offset 和 limit 读取指定范围，或改用文本搜索定位。`,
     );
     this.name = "ReadOutputTooLargeError";
   }
@@ -140,7 +140,7 @@ function createTokenCapPartialView(input: {
       partialViewNotice: [
         `文件内容约 ${input.tokenCount} tokens，超过单次读取上限 ${READ_MAX_OUTPUT_TOKENS}。`,
         `仅显示第 ${input.startLine}-${endLine} 行（共 ${input.totalLines} 行）。`,
-        `继续读取请使用 offset=${endLine + 1} 和 limit=${READ_DEFAULT_MAX_LINES}，或使用 Grep 定位。`,
+        `继续读取请使用 offset=${endLine + 1} 和 limit=${READ_DEFAULT_MAX_LINES}，或改用文本搜索定位。`,
       ].join(" "),
     };
   }
@@ -157,7 +157,7 @@ function createTokenCapPartialView(input: {
     partialViewNotice: [
       `文件内容约 ${input.tokenCount} tokens，超过单次读取上限 ${READ_MAX_OUTPUT_TOKENS}。`,
       "第一行本身超过预算，已截断。",
-      "请缩小读取范围，或使用 Grep 定位。",
+      "请缩小读取范围，或改用文本搜索定位。",
     ].join(" "),
   };
 }

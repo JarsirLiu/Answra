@@ -1,4 +1,5 @@
 /** Single entry point: canonical tool name to a host-agnostic presentation. */
+import { toolFailureText } from "./failure";
 import { type CanonicalToolName, canonicalToolName } from "./registry";
 import { presentEdit } from "./tools/edit";
 import { presentFallback } from "./tools/fallback";
@@ -24,6 +25,10 @@ const PRESENTERS: Readonly<Record<CanonicalToolName, Presenter>> = {
 
 export function presentToolCall(input: ToolPresentationInput): ToolPresentation {
   const canonical = canonicalToolName(input.toolName);
-  if (canonical === undefined) return presentFallback(input);
-  return PRESENTERS[canonical]({ ...input, canonicalName: canonical });
+  const normalized: ToolPresentationInput = {
+    ...input,
+    errorText: toolFailureText(input.errorText),
+  };
+  if (canonical === undefined) return presentFallback(normalized);
+  return PRESENTERS[canonical]({ ...normalized, canonicalName: canonical });
 }

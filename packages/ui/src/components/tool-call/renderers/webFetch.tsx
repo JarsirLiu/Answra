@@ -3,7 +3,7 @@ import { presentToolCall } from "../../../tool-presentation";
 import { ToolCallCard } from "../ToolCallCard";
 import { ToolDetailSection, ToolErrorBlock, ToolOutputBlock } from "../ToolCallDetails";
 import type { ToolCallRendererProps } from "../toolCallPart";
-import { clipText, MAX_TOOL_VALUE_CHARS } from "../toolCallPresentation";
+import { clipText, MAX_TOOL_VALUE_CHARS, toolFailureText } from "../toolCallPresentation";
 
 /**
  * WebFetch：摘要行是 URL + 抓取结果，展开后显示正文。
@@ -18,7 +18,8 @@ export function WebFetchToolCall({ part }: ToolCallRendererProps) {
     errorText: part.errorText,
     title: part.title,
   });
-  const error = part.errorText ? clipText(part.errorText, MAX_TOOL_VALUE_CHARS) : undefined;
+  const failure = toolFailureText(part.errorText);
+  const error = failure ? clipText(failure, MAX_TOOL_VALUE_CHARS) : undefined;
   const body = presentation.details.find((detail) => detail.kind === "text");
 
   return (

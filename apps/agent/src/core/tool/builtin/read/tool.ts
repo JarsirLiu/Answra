@@ -7,7 +7,9 @@ import { defineTool, type ToolContext, toolId } from "../../contracts";
 import { assertNotAborted } from "../../executor/abort";
 import { ToolExecutionError } from "../../executor/result";
 import { READ_TOOL_NAME } from "../../names";
+import { BINARY_TEXT_UNSUPPORTED_MESSAGE, BinaryTextUnsupportedError } from "../../text/encoding";
 import {
+  isLikelyBinaryFile,
   READ_FILE_MAX_BYTES,
   READ_SCAN_MAX_BYTES,
   readToolTextFile,
@@ -27,16 +29,30 @@ interface ReadInput {
   limit?: number;
 }
 
+const BINARY_READ_MESSAGE = `${BINARY_TEXT_UNSUPPORTED_MESSAGE} Read 只支持纯文本（UTF-8/UTF-16）、PDF、DOC、DOCX；重复用 offset/limit 读取不会成功。若要定位其中的字符串，请改用支持文本搜索且在二进制文件上开启 text 模式的工具，不要用 shell 直接读取或打印原始字节；若要查看结构，请让生成该文件的软件导出为 CSV/XML 后再读取。`;
+
 const READ_TOOL_DESCRIPTION = [
-  "Reads a text file or extracts text from a PDF, DOC, or DOCX document.",
+  "Reads text content from a file. This is not a search tool: it returns whole-file or range content, not matches.",
+  "",
+  "Supported inputs:",
+  "- Plain text: UTF-8, or UTF-16 with a BOM; any file extension.",
+  "- Documents: PDF (text layer only), DOC, DOCX (body text only; headers, footers, comments, and images are excluded).",
+  "",
+  "Not supported (the call fails immediately; retrying with `offset`/`limit` will also fail):",
+  "- Binary or private formats such as .opf, .xlsx, .db, .zip, .psd, .exe, archives, and media files.",
+  "- Scanned PDFs without a text layer.",
+  "",
+  "When a file is not supported:",
+  "- To locate strings inside it, use text search in binary mode; do not dump raw bytes or hex through shell commands.",
+  "- To inspect its structure, export it to CSV/XML/text with the application that created it.",
   "",
   "- `file_path` should be an absolute path; a path relative to the workspace root is also accepted.",
+  "- If you do not already know which file or line contains the target, search first; use Read only for content you have already located.",
   "- Reads the whole file by default; long files return a partial view with continuation information.",
   "- Use `offset` and `limit` to read a specific line range of the extracted text.",
   "- Results use cat -n format, with line numbers starting at 1.",
   "- PDF text is returned page by page with page markers; scanned pages without a text layer are reported as empty.",
-  "- DOC/DOCX extraction covers body text only; headers, footers, comments, and images are not included.",
-  "- Reading a directory, a missing file, or an unsupported binary file returns an error instead of content.",
+  "- Reading a directory or a missing file returns an error instead of content.",
   "- Do not re-read a file you just edited to verify.",
 ].join("\n");
 
@@ -109,6 +125,10 @@ export async function executeRead(context: ToolContext, input: ReadInput): Promi
     }
 
     const maxBytes = limit === undefined ? READ_FILE_MAX_BYTES : READ_SCAN_MAX_BYTES;
+    // 大文件先判二进制，避免把 .opf 这类二进制误报成“超过单次读取上限”。
+    if (stat.sizeBytes > READ_FILE_MAX_BYTES && (await isLikelyBinaryFile(stat.target))) {
+      throw new ToolExecutionError("invalid-input", BINARY_READ_MESSAGE);
+    }
     if (stat.sizeBytes > maxBytes) {
       throw new ToolExecutionError(
         "output-too-large",
@@ -138,6 +158,9 @@ export async function executeRead(context: ToolContext, input: ReadInput): Promi
         "invalid-input",
         await createMissingReadFileMessage(root, input.file_path),
       );
+    }
+    if (error instanceof BinaryTextUnsupportedError) {
+      throw new ToolExecutionError("invalid-input", BINARY_READ_MESSAGE);
     }
     if (error instanceof Error) throw new ToolExecutionError("handler-failed", error.message);
     throw error;

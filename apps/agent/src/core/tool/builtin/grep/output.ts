@@ -1,5 +1,7 @@
 /** Grep 的结构化输出、ripgrep JSON 解析与模型可见投影；不执行搜索。 */
 
+import { decodeBomText, sanitizeControlCharacters } from "../../text/encoding";
+
 export const GREP_DEFAULT_HEAD_LIMIT = 250;
 export const GREP_MAX_OUTPUT_BYTES = 20_000;
 export const GREP_MAX_LINE_CHARS = 500;
@@ -66,10 +68,10 @@ interface RipgrepJsonEvent {
   readonly type: string;
   readonly data?: {
     readonly line_number?: number;
-    readonly lines?: { readonly text?: string };
+    readonly lines?: { readonly text?: string; readonly bytes?: string };
     readonly path?: { readonly text?: string };
     readonly submatches?: readonly {
-      readonly match?: { readonly text?: string };
+      readonly match?: { readonly text?: string; readonly bytes?: string };
     }[];
   };
 }
@@ -88,7 +90,7 @@ export function parseGrepOutput(stdout: string, options: ParseGrepOutputOptions)
     }
     if (event.type !== "match" && event.type !== "context") continue;
     const filePath = normalizePath(event.data?.path?.text);
-    const lineText = event.data?.lines?.text;
+    const lineText = readEventText(event.data?.lines);
     if (!filePath || lineText === undefined) continue;
     const lineNumber = normalizeLineNumber(event.data?.line_number);
     const textLines = splitEventLines(lineText);
@@ -100,7 +102,7 @@ export function parseGrepOutput(stdout: string, options: ParseGrepOutputOptions)
     }
 
     const submatches = (event.data?.submatches ?? [])
-      .map((submatch) => submatch.match?.text)
+      .map((submatch) => readEventText(submatch.match))
       .filter((text): text is string => text !== undefined);
     const match: GrepMatchRecord = {
       path: filePath,
@@ -279,4 +281,26 @@ function splitEventLines(value: string): string[] {
 
 function truncateLine(value: string): string {
   return value.length > GREP_MAX_LINE_CHARS ? `${value.slice(0, GREP_MAX_LINE_CHARS)}…` : value;
+}
+
+/** ripgrep 对非 UTF-8 行给 `bytes`（base64）而非 `text`；两者都要能投影成可读文本。 */
+function readEventText(
+  fields: { readonly text?: string; readonly bytes?: string } | undefined,
+): string | undefined {
+  if (!fields) return undefined;
+  if (fields.text !== undefined) return sanitizeControlCharacters(fields.text);
+  if (fields.bytes === undefined) return undefined;
+  return decodeBytesText(fields.bytes);
+}
+
+/**
+ * 有 BOM 时按 BOM 解码；无 BOM 的未知编码只做 UTF-8 lossy。
+ * 不猜 UTF-16：任意偶数长度二进制都会“干净地”解成看似正常的中文乱码，
+ * 反而破坏原本可读的 ASCII 片段。替换符保留“无法解码”的事实。
+ */
+function decodeBytesText(base64: string): string {
+  const bytes = Buffer.from(base64, "base64");
+  const bomText = decodeBomText(bytes);
+  const text = bomText ?? new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  return sanitizeControlCharacters(text);
 }

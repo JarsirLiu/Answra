@@ -503,4 +503,15 @@ describe("tool presentation", () => {
       }),
     ).toMatchObject({ resultLine: "Fetching…" });
   });
+
+  it("strips the model-facing failure prefix from every presentation", () => {
+    const presentation = presentToolCall({
+      toolName: "Read",
+      state: "failed",
+      input: { file_path: "a.opf" },
+      errorText: "工具调用失败（invalid-input）：检测到二进制内容。",
+    });
+
+    expect(presentation.errorText).toBe("检测到二进制内容。");
+  });
 });

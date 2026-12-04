@@ -79,6 +79,13 @@ describe("tool lines", () => {
         durationMs: 2,
       }),
     ).toBe("Read failed 2ms: nope");
+    expect(
+      toolFinishLine({
+        toolName: "workspace.read",
+        outcome: "error",
+        errorText: "工具调用失败（invalid-input）：检测到二进制内容。",
+      }),
+    ).toBe("Read failed: 检测到二进制内容。");
     expect(toolFinishLine({ toolName: "workspace.read", outcome: "denied" })).toBe("Read failed");
   });
 });

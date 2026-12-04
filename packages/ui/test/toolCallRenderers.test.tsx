@@ -79,16 +79,26 @@ describe("tool call renderers", () => {
     expect(container.textContent).not.toContain("1\tone");
   });
 
-  it("shows a Read failure without details", () => {
-    const { container } = render(
+  it("shows a Read failure with its reason when expanded", () => {
+    render(
       <ReadToolCall
-        part={toolPart("Read", { file_path: "missing.ts" }, undefined, "failed", "文件不存在")}
+        part={toolPart(
+          "Read",
+          { file_path: "missing.opf" },
+          undefined,
+          "failed",
+          "工具调用失败（invalid-input）：检测到二进制内容，无法按纯文本解码。",
+        )}
       />,
     );
 
     expect(screen.getByText("失败")).toBeInTheDocument();
-    expect(screen.queryByText("文件不存在")).toBeNull();
-    expect(container.querySelector("[aria-expanded]")).toBeNull();
+    expect(screen.queryByText(/检测到二进制内容/)).toBeNull();
+
+    expand(/Read/);
+    expect(screen.getByText("错误")).toBeInTheDocument();
+    expect(screen.getByText("检测到二进制内容，无法按纯文本解码。")).toBeInTheDocument();
+    expect(screen.queryByText(/工具调用失败/)).toBeNull();
   });
 
   it("maps the Edit tool name to its renderer", () => {

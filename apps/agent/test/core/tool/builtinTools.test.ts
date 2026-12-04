@@ -11,7 +11,7 @@ import {
 import { formatGrepOutput } from "../../../src/core/tool/builtin/grep/output";
 import { executeGrep } from "../../../src/core/tool/builtin/grep/tool";
 import { formatReadOutput } from "../../../src/core/tool/builtin/read/output";
-import { executeRead } from "../../../src/core/tool/builtin/read/tool";
+import { executeRead, readTool } from "../../../src/core/tool/builtin/read/tool";
 import {
   EDIT_TOOL_NAME,
   GREP_TOOL_NAME,
@@ -39,6 +39,15 @@ function sessionContext(
   signal: AbortSignal = new AbortController().signal,
 ): ToolSessionContext {
   return { signal, workspaceRoot, runId: "run-1", sessionId: "session-1" };
+}
+
+async function captureError(action: () => Promise<unknown>): Promise<Error> {
+  try {
+    await action();
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error("expected the action to reject");
 }
 
 describe("builtin workspace tools", () => {
@@ -202,6 +211,54 @@ describe("builtin workspace tools", () => {
 
     expect(modelContent).toContain("Hello");
     expect(modelContent).toContain("中文");
+  });
+
+  it("reports large binary files as binary instead of too large", async () => {
+    const root = await createRoot();
+    await fs.writeFile(path.join(root, "project.opf"), Buffer.alloc(300 * 1024, 0));
+
+    const whole = await captureError(() =>
+      executeRead(context(root), { file_path: "project.opf" }),
+    );
+    expect(whole.message).toContain("二进制内容");
+    expect(whole.message).not.toContain("超过单次读取上限");
+    expect(whole.message).not.toContain("Grep");
+    expect(whole.message).toContain("只支持纯文本");
+    expect(whole.message).toContain("offset/limit");
+
+    const ranged = await captureError(() =>
+      executeRead(context(root), { file_path: "project.opf", offset: 1, limit: 10 }),
+    );
+    expect(ranged.message).toContain("二进制内容");
+  });
+
+  it("states the supported input whitelist and that retrying is futile", () => {
+    const description = readTool.metadata.description;
+    expect(description).toContain("Supported inputs");
+    expect(description).toContain("Not supported");
+    expect(description).toContain(".opf");
+    expect(description).toContain("do not dump raw bytes");
+  });
+
+  it("rejects a small UTF-8 BOM file whose body is binary", async () => {
+    const root = await createRoot();
+    await fs.writeFile(
+      path.join(root, "bom.bin"),
+      Buffer.from([0xef, 0xbb, 0xbf, 0x41, 0x00, 0x42]),
+    );
+
+    await expect(executeRead(context(root), { file_path: "bom.bin" })).rejects.toThrow(
+      "二进制内容",
+    );
+  });
+
+  it("still reports large text files as too large", async () => {
+    const root = await createRoot();
+    await fs.writeFile(path.join(root, "large.txt"), "line\n".repeat(80_000));
+
+    await expect(executeRead(context(root), { file_path: "large.txt" })).rejects.toThrow(
+      "超过单次读取上限",
+    );
   });
 
   it("allows reads and searches outside the workspace while keeping VCS and binary guards", async () => {
