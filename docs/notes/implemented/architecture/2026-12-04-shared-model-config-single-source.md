@@ -97,6 +97,7 @@
   - 不得在 `updateClientConfig` 之外做共享配置的读-改-写。
   - 不得把读取失败降级为默认云端。
   - 不得让自动刷新覆盖用户未保存的表单。
+- 已知限制：残留锁的接管是「读内容 → 判定持有进程已死 → 删除」三步，两个进程同时对同一把崩溃残留锁执行接管时，后者的删除可能落在前者刚创建的新锁上。Node 没有 `flock`，`proper-lockfile` 一类实现同样依赖 mtime 探测，存在同一窗口。触发条件是「已有残留锁」+「两端同一毫秒级窗口内写入」，当前接受；真发生竞态时锁仍会在 3s 超时后显式失败，不会永久卡死。
 
 ## 验证
 
@@ -106,6 +107,7 @@
   - 新增用例覆盖：外部写入后 `snapshot()` 立即看到；损坏文件抛错且不重新迁移旧文件；桌面保存基于 CLI 最新写入合并并保留 `saved`/`tts`；Key 按磁盘上的 provider 读取；`getView`/`resolve` 每次读最新。
   - `pnpm --filter @answra/ui exec vitest run test/FloatingBarApp.settings.test.tsx`：16 个用例通过，含读取失败显示错误与「推理强度」标签。
   - `pnpm --filter @answra/config typecheck`、`pnpm --filter @answra/ui typecheck` 通过。
+  - 全量门禁 `pnpm verify` 通过：lint、Note 提示、全包 typecheck、`db:check`、全部测试（desktop 63 文件 / 472 用例、CLI 80 文件 / 554 用例等）、`profiles:check`、架构检查、设计令牌检查；`pnpm notes:check` 严格模式通过。
 - 需要的实机验证：
   - 桌面开着设置页时，在 CLI 执行 `/provider` 切换厂商，重新打开设置确认读到新配置。
   - 桌面与 CLI 几乎同时保存不同设置段，确认 `config.json` 中两段都在。
