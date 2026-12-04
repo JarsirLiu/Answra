@@ -22,12 +22,21 @@ describe("shared config file lock", () => {
   it("serializes overlapping tasks on the same file", async () => {
     const target = await lockTarget();
     const events: string[] = [];
+    // `withFileLock` 只保证互斥，不保证「先调用者先拿到锁」：抢锁前都要先
+    // `await mkdir`，完成顺序由 IO 调度决定。这里用显式同步点把顺序定下来，
+    // 让 `second` 确定性地去等待一把已被持有的锁，而不是赛跑去断言调用顺序。
+    let markFirstEntered: () => void = () => undefined;
+    const firstEntered = new Promise<void>((resolve) => {
+      markFirstEntered = resolve;
+    });
 
     const first = withFileLock(target, async () => {
       events.push("first:start");
+      markFirstEntered();
       await new Promise((resolve) => setTimeout(resolve, 40));
       events.push("first:end");
     });
+    await firstEntered;
     const second = withFileLock(target, async () => {
       events.push("second:start");
       events.push("second:end");
