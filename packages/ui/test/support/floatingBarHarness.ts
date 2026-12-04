@@ -145,8 +145,10 @@ function toStream(chunk: UIMessageChunk): AgentStreamEvent | undefined {
   }
 }
 
-export function createConversationBridge() {
-  const snapshots = new Map<string, ConversationSnapshot>();
+export function createConversationBridge(seed: readonly ConversationSnapshot[] = []) {
+  const snapshots = new Map<string, ConversationSnapshot>(
+    seed.map((snapshot) => [snapshot.conversationId, snapshot]),
+  );
   const frameLog = new Map<string, SessionFrame[]>();
   const snapshotFor = (id: string) => snapshots.get(id) ?? emptySnapshot(id);
   const saveSnapshot = (snapshot: ConversationSnapshot) => {
@@ -458,9 +460,15 @@ export function createConversationBridge() {
         },
       ),
     getInterviewRehearsalSnapshot: vi.fn(async () => snapshotFor(ActiveInterviewConversationId)),
-    openInterviewRehearsal: vi.fn(async () => {
+    // 打开只读取已有事实：新会话是空的，开场由 beginInterviewRehearsal 显式触发。
+    openInterviewRehearsal: vi.fn(async () => ({
+      snapshot: snapshotFor(ActiveInterviewConversationId),
+    })),
+    beginInterviewRehearsal: vi.fn(async (conversationId: string) => {
+      const prior = snapshotFor(conversationId);
+      if (prior.messages.length > 0) return { snapshot: prior };
       const snapshot = saveSnapshot({
-        conversationId: ActiveInterviewConversationId,
+        conversationId,
         lastSeq: 0,
         messages: [
           {
@@ -472,25 +480,13 @@ export function createConversationBridge() {
           },
         ],
       });
-      return { snapshot };
+      return { turnId: "turn-1", snapshot };
     }),
     getInterviewAssistSnapshot: vi.fn(async () => snapshotFor(ActiveInterviewAssistConversationId)),
-    openInterviewAssist: vi.fn(async () => {
-      const snapshot = saveSnapshot({
-        conversationId: ActiveInterviewAssistConversationId,
-        lastSeq: 0,
-        messages: [
-          {
-            id: "assist-opening",
-            role: "assistant",
-            text: "说出面试官的问题，我会给你回答建议。",
-            images: [],
-            status: "complete",
-          },
-        ],
-      });
-      return { snapshot };
-    }),
+    // 辅助不自动开场：进入只返回当前会话，空会话保持空。
+    openInterviewAssist: vi.fn(async () => ({
+      snapshot: snapshotFor(ActiveInterviewAssistConversationId),
+    })),
     sendInterviewAssistMessage: vi.fn(async (text: string) => {
       const prior = snapshotFor(ActiveInterviewAssistConversationId);
       const snapshot = saveSnapshot({

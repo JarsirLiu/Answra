@@ -22,6 +22,8 @@ interface ChatRenderOptions {
   sessions?: readonly ConversationSessionSummary[];
   onClear?: () => void;
   onNewConversation?: () => void;
+  streaming?: boolean;
+  sending?: boolean;
 }
 
 function renderChat(messages: ConversationViewMessage[], options: ChatRenderOptions = {}): void {
@@ -38,7 +40,8 @@ function renderChat(messages: ConversationViewMessage[], options: ChatRenderOpti
       onDraftChange={vi.fn()}
       onSend={vi.fn()}
       stealth={false}
-      streaming={false}
+      streaming={options.streaming ?? false}
+      sending={options.sending ?? false}
       connection={options.connection}
       contextCompaction={options.contextCompaction}
       compactionBoundaries={options.compactionBoundaries}
@@ -56,6 +59,21 @@ describe("ChatPanel streaming caret", () => {
     renderChat([{ id: "run-1", role: "assistant", text: "正在输出", status: "streaming" }]);
 
     expect(document.querySelector("[data-caret]")).toBeNull();
+  });
+});
+
+describe("ChatPanel header controls", () => {
+  it("keeps history and new-conversation available while a reply is in flight", () => {
+    renderChat([{ id: "run-1", role: "assistant", text: "输出中", status: "streaming" }], {
+      streaming: true,
+      sending: true,
+      sessions: [],
+      onClear: vi.fn(),
+      onNewConversation: vi.fn(),
+    });
+
+    expect(screen.getByRole("button", { name: "查看会话历史" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "新建对话" })).toBeEnabled();
   });
 });
 
@@ -252,7 +270,7 @@ describe("ChatPanel tool calls", () => {
       error: "模型请求失败",
     });
 
-    expect(screen.getByText("本地 AI 服务暂不可用，请稍后重试")).toBeInTheDocument();
+    expect(screen.getByText("本地 Agent 进程未运行，请重试")).toBeInTheDocument();
     expect(screen.queryByText(/正在重试 2\/5/)).toBeNull();
     expect(screen.queryByText("模型请求失败")).toBeNull();
   });
@@ -271,6 +289,6 @@ describe("ChatPanel tool calls", () => {
       },
     });
 
-    expect(screen.getByText("本地 AI 服务未连接，正在重连 3/5")).toBeInTheDocument();
+    expect(screen.getByText("本地 Agent 进程未运行，正在重启 3/5")).toBeInTheDocument();
   });
 });

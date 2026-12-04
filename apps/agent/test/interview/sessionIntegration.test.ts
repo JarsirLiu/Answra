@@ -106,7 +106,8 @@ describe("InterviewApplication session recovery", () => {
           sessionFrames,
           runner: { run: async () => ({ outcome: "aborted" }) },
         });
-        const snapshot = await app.getSnapshot(conversationId);
+        // 恢复只由会话所属领域触发：open 走 createConversation → 恢复事实并写回收口条目。
+        const { snapshot } = await app.open(conversationId);
 
         expect(snapshot.activeMessageId).toBeUndefined();
         expect(snapshot.messages.map((message) => message.status)).toEqual([

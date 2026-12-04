@@ -13,6 +13,7 @@ import type {
   TurnRunContext,
   TurnStart,
 } from "../../../src/core/session/contracts";
+import type { SessionInboxStore } from "../../../src/core/session/inboxStore";
 import { SessionItemRecorder } from "../../../src/core/session/itemRecorder";
 import { SessionFrameBus } from "../../../src/core/session/sessionFrameBus";
 import { SessionRuntime } from "../../../src/core/session/sessionRuntime";
@@ -432,5 +433,41 @@ describe("SessionRuntime", () => {
 
     expect(compactor.requests).toMatchObject([{ operationId: "operation-1" }]);
     expect((await runtime.snapshot(TEST_SESSION_ID)).turns).toEqual([]);
+  });
+
+  it("propagates scheduler creation failure without leaving a rejected background promise", async () => {
+    const { store, items } = await createSessionFixture();
+    const recorder = new SessionItemRecorder({ items, store, frames: new SessionFrameBus() });
+    const executor = new SessionTurnExecutor({
+      recorder,
+      stepExecutor: new SessionStepExecutor({ recorder, runner: new StopRunner() }),
+      createMessageId: sequentialMessageIds(),
+    });
+    // 收件箱 fail-closed：scheduler 创建失败只能让本次提交失败，不能变成进程级未处理拒绝。
+    const failingInbox = {
+      create: async () => {
+        throw new Error("inbox create failed");
+      },
+    } as unknown as SessionInboxStore;
+    const runtime = new SessionRuntime({
+      items,
+      inbox: failingInbox,
+      store,
+      recorder,
+      executor,
+      defaults: { agentId: "general", source: "user" },
+      createTurnId: () => TEST_TURN_ID_2,
+      createMessageId: () => "assistant-message",
+    });
+
+    try {
+      await expect(submitUser(runtime, "turn-failure")).rejects.toThrow("inbox create failed");
+      // 失败必须清掉缓存：下一次提交重新尝试，而不是复用已拒绝的 Promise。
+      await expect(submitUser(runtime, "turn-failure")).rejects.toThrow("inbox create failed");
+    } finally {
+      runtime.dispose();
+    }
+    // 排空派生 Promise；若存在未处理 rejection，vitest 会把本用例记为失败。
+    await new Promise<void>((resolve) => setImmediate(resolve));
   });
 });

@@ -91,7 +91,7 @@ describe("ReplyActivityTicker", () => {
     );
 
     expect(screen.getByLabelText("当前事件：连接")).toBeInTheDocument();
-    expect(screen.getByText("本地 AI 服务未连接，正在重连 2/5")).toBeInTheDocument();
+    expect(screen.getByText("本地 Agent 进程未运行，正在重启 2/5")).toBeInTheDocument();
     expect(screen.queryByText("模型请求失败")).toBeNull();
   });
 

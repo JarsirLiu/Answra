@@ -198,7 +198,12 @@ export class SessionRuntime {
   async cancelSession(sessionId: SessionId): Promise<void> {
     const pending = this.schedulers.get(sessionId);
     if (pending === undefined) return;
-    (await pending).dispose();
+    // Scheduler 创建失败过的会话没有可取消的运行；清空不应被创建失败连带击穿。
+    const scheduler = await pending.catch(() => undefined);
+    if (scheduler === undefined) return;
+    scheduler.dispose();
+    // 必须等 abort 收口再清 transcript：活动消息未结算时 store.clear 会安全地 no-op。
+    await scheduler.waitForIdle();
   }
 
   /**
@@ -212,7 +217,8 @@ export class SessionRuntime {
     this.schedulers.delete(sessionId);
     this.readySchedulers.delete(sessionId);
     if (pending === undefined) return;
-    (await pending).dispose();
+    const scheduler = await pending.catch(() => undefined);
+    scheduler?.dispose();
   }
 
   /** 清空会话的 durable 条目；调用方负责同时清空 transcript 视图与恢复标记。 */
@@ -235,8 +241,12 @@ export class SessionRuntime {
   }
 
   dispose(): void {
+    // 失败已被创建方的调用点收口；这里只负责关闭已就绪的 Scheduler，不能再制造未处理拒绝。
     for (const pending of this.schedulers.values())
-      void pending.then((scheduler) => scheduler.dispose());
+      void pending.then(
+        (scheduler) => scheduler.dispose(),
+        () => undefined,
+      );
     this.schedulers.clear();
     this.readySchedulers.clear();
   }
@@ -246,7 +256,10 @@ export class SessionRuntime {
     const pending = [...this.schedulers.values()];
     this.schedulers.clear();
     this.readySchedulers.clear();
-    const schedulers = await Promise.all(pending);
+    const settled = await Promise.allSettled(pending);
+    const schedulers = settled.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
     for (const scheduler of schedulers) scheduler.dispose();
     await Promise.all(schedulers.map((scheduler) => scheduler.waitForIdle()));
   }
@@ -293,11 +306,17 @@ export class SessionRuntime {
         now: this.now,
       }),
     );
-    void created.then((scheduler) => this.readySchedulers.set(sessionId, scheduler));
     this.schedulers.set(sessionId, created);
-    created.catch(() => {
-      if (this.schedulers.get(sessionId) === created) this.schedulers.delete(sessionId);
-    });
+    // 后台登记必须自己接住 rejection：派生 Promise 裸奔会让单会话失败变成进程退出。
+    void created.then(
+      (scheduler) => {
+        this.readySchedulers.set(sessionId, scheduler);
+      },
+      () => {
+        this.readySchedulers.delete(sessionId);
+        if (this.schedulers.get(sessionId) === created) this.schedulers.delete(sessionId);
+      },
+    );
     return created;
   }
 }

@@ -6,7 +6,6 @@ import "./ChatHistoryPanel.css";
 export interface ChatHistoryPanelProps {
   sessions: readonly ConversationSessionSummary[];
   activeConversationId: string;
-  disabledReason?: string;
   error?: string;
   hasMore?: boolean;
   loading?: boolean;
@@ -19,7 +18,6 @@ export interface ChatHistoryPanelProps {
 export function ChatHistoryPanel({
   sessions,
   activeConversationId,
-  disabledReason,
   error,
   hasMore = false,
   loading = false,
@@ -60,7 +58,7 @@ export function ChatHistoryPanel({
               <div className="chat-history-actions">
                 <SurfaceButton
                   aria-label={`继续会话 ${session.conversationId}`}
-                  disabled={Boolean(disabledReason) || active}
+                  disabled={active}
                   onClick={() => onResume(session.conversationId)}
                   size="sm"
                   variant="quiet"
@@ -69,7 +67,6 @@ export function ChatHistoryPanel({
                 </SurfaceButton>
                 <SurfaceButton
                   aria-label={`${confirming ? "确认删除" : "删除"}会话 ${session.conversationId}`}
-                  disabled={Boolean(disabledReason)}
                   onClick={() => {
                     if (!confirming) {
                       setConfirmId(session.conversationId);

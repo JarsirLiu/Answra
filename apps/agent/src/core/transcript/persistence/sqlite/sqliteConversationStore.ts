@@ -39,6 +39,7 @@ import {
   deleteSessionItemRows,
   listSessionItemRows,
   readSessionItemState,
+  writeSessionItemState,
 } from "./sessionItemRows";
 import {
   deleteSessionRow,
@@ -116,11 +117,6 @@ export class SqliteConversationStore
       }
     }
     const snapshot = await super.create(conversationId, seed, metadata);
-    // 清空会删掉 sessions 行但保留内存会话；下一次 create 必须补回行，
-    // 否则 items.create 读不到游标，新 Turn 会在写第一条事实前失败。
-    if (this.readSession(conversationId) === undefined) {
-      this.persist(this.requireSession(conversationId));
-    }
     await this.items.create(conversationId);
     return snapshot;
   }
@@ -138,6 +134,11 @@ export class SqliteConversationStore
   override async scopeOf(conversationId: string): Promise<ConversationSessionScope | undefined> {
     if (this.sessions.has(conversationId)) return super.scopeOf(conversationId);
     return this.readSession(conversationId)?.scope;
+  }
+
+  /** 磁盘行也算事实：旧会话可能没有 scope 列，但它仍然可以被恢复。 */
+  override async exists(conversationId: string): Promise<boolean> {
+    return this.sessions.has(conversationId) || this.readSession(conversationId) !== undefined;
   }
 
   /** 用条目重建消息视图；恢复收口后调用，内存里有半截消息时以条目为准。 */
@@ -278,7 +279,14 @@ export class SqliteConversationStore
     const session = this.sessions.get(conversationId);
     if (session === undefined || session.metadata?.scope === "answer") return;
     if (mutation.kind === "cleared") {
-      this.removeSessionRows(conversationId);
+      // 清空 ≠ 删除：保留 sessions 行承载会话身份（scope / mode / created_at），
+      // 只重置内容与游标，下一次 create/send 不需要再靠补写行恢复。
+      withImmediateTransaction(this.db, () => {
+        deleteSessionInboxRows(this.db, conversationId);
+        deleteSessionItemRows(this.db, conversationId);
+        this.writeSession(session);
+        writeSessionItemState(this.db, conversationId, { nextSeq: 1, messageCount: 0 });
+      });
       return;
     }
     this.persist(session);
@@ -289,10 +297,17 @@ export class SqliteConversationStore
   }
 
   private persist(session: ConversationSessionRecord): void {
+    withImmediateTransaction(this.db, () => {
+      this.writeSession(session);
+    });
+  }
+
+  /** 调用方必须已开启事务；只写会话元数据与 state_json，不碰条目游标。 */
+  private writeSession(session: ConversationSessionRecord): void {
     if (session.metadata === undefined) throw new Error("会话缺少 metadata，拒绝持久化");
     const { state, messages } = splitSessionRecord(session);
     const summary = summarizeSessionState(messages, session.metadata.title);
-    const input = {
+    writeSessionRow(this.db, {
       state,
       scope: session.metadata.scope,
       ...(session.metadata.mode === undefined ? {} : { mode: session.metadata.mode }),
@@ -303,9 +318,6 @@ export class SqliteConversationStore
       messageCount: summary.messageCount,
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
-    };
-    withImmediateTransaction(this.db, () => {
-      writeSessionRow(this.db, input);
     });
   }
 

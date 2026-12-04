@@ -237,28 +237,51 @@ export class InterviewApplication {
   }
 
   /**
-   * 打开会话：已有消息或活动 run 时只恢复页面；空会话启动一次 opening Turn。
-   * 存在交接任务时，即使已有历史也起一个 opening Turn，不再写假的 user 消息。
+   * 打开会话只恢复事实：辅助永不主动开场，演练只在宿主要求交接时开场，
+   * 资料整理是引导阶段，保留一次主动开场。
    */
   async open(conversationId: string): Promise<{ snapshot: ConversationSnapshot; turnId?: string }> {
     const snapshot = await this.createConversation(conversationId);
+    if (this.mode === "assist") return { snapshot };
+    if (this.mode === "rehearsal" && !this.pendingHandoffs.has(conversationId)) return { snapshot };
+    return this.maybeOpen(conversationId, snapshot);
+  }
+
+  /**
+   * 显式开始一次会话：演练麦克风启动与「开始面试演练」走这里。
+   * 只有演练与资料整理允许对空会话发起开场；辅助只确保会话存在。
+   */
+  async beginSession(
+    conversationId: string,
+  ): Promise<{ snapshot: ConversationSnapshot; turnId?: string }> {
+    const snapshot = await this.createConversation(conversationId);
+    if (this.mode === "assist") return { snapshot };
+    return this.maybeOpen(conversationId, snapshot);
+  }
+
+  /**
+   * 开场是唯一的模型自启动点：空会话、无活动 Turn、端点可用且画像就绪时才提交。
+   * 交接是内部阶段切换，绕过画像门禁，并且只消费一次。
+   */
+  private async maybeOpen(
+    conversationId: string,
+    snapshot: ConversationSnapshot,
+  ): Promise<{ snapshot: ConversationSnapshot; turnId?: string }> {
     const hasHandoff = this.pendingHandoffs.has(conversationId);
     // 打开不是模型调用：没有端点时只恢复空会话，等用户发送时再按统一门禁处理。
-    // 这样未登录/未配置模型不会在打开阶段抛「云端模型服务尚未就绪」。
-    if (snapshot.activeTurnId || !this.agentRuntime.hasChatEndpoint()) {
-      return { snapshot };
-    }
-    if (snapshot.messages.length > 0 && !hasHandoff) {
-      return { snapshot };
-    }
-    // 引导未完成时打开不自动请求：让用户输入后再走发送路径调用模型。
-    // 交接是内部阶段切换，即使画像尚未标记就绪也必须开场。
-    if (!hasHandoff && !this.profileReady) {
-      return { snapshot };
-    }
+    if (snapshot.activeTurnId || !this.agentRuntime.hasChatEndpoint()) return { snapshot };
+    if (snapshot.messages.length > 0 && !hasHandoff) return { snapshot };
+    // 引导未完成时不自动请求；交接是内部阶段切换，即使画像未就绪也必须开场。
+    if (!hasHandoff && !this.profileReady) return { snapshot };
     // 先标记这一轮 opening 消费交接，再提交：opening 可能在任何 await 之后立刻开始准备。
     if (hasHandoff) this.handoffTurns.add(conversationId);
     const started = await this.startReply(conversationId, "opening");
+    // 开场也是「当前回复」：用户开口时 reply loop 必须先中断它，再把语音写成 user 消息。
+    this.replyLoop.track(
+      conversationId,
+      started.turnId,
+      this.waitForTurn(conversationId, started.turnId),
+    );
     return { snapshot: started.snapshot, turnId: started.turnId };
   }
 
@@ -307,8 +330,14 @@ export class InterviewApplication {
     await this.sessionRuntime.shutdown();
   }
 
-  getSnapshot(conversationId: string): Promise<ConversationSnapshot> {
-    return this.loadRecoveredSnapshot(conversationId);
+  /**
+   * 纯读：只返回已有事实，不触发恢复、不创建 Scheduler。
+   * 恢复只由 open / beginSession / send 与所属领域的显式入口触发。
+   */
+  async getSnapshot(conversationId: string): Promise<ConversationSnapshot> {
+    if (!(await this.store.exists(conversationId)))
+      return { conversationId, lastSeq: 0, messages: [] };
+    return this.loadRecoverySnapshot(conversationId);
   }
 
   async createConversation(conversationId: string): Promise<ConversationSnapshot> {
@@ -323,17 +352,19 @@ export class InterviewApplication {
 
   /**
    * 清空本领域的会话：先取消活动 Turn、丢掉恢复标记，再清条目与 Scheduler。
-   * 不能委托 conversation runtime，否则面试自己的恢复游标会残留。
+   * 清空不是删除：持久化层保留会话身份，因此这里不经过恢复链，也不重建会话。
    */
   async clearConversation(conversationId: string): Promise<ConversationSnapshot> {
-    const session = await this.ensureRecovered(conversationId);
+    // 没有事实时补齐会话身份，保证清空后仍可继续发送，而不是让下一次发送撞上「会话不存在」。
+    if (!(await this.store.exists(conversationId))) return this.createConversation(conversationId);
+    const session = asSessionId(conversationId);
     await this.sessionRuntime.cancelSession(session);
     this.pendingHandoffs.delete(conversationId);
     this.handoffTurns.delete(conversationId);
     this.recovery.forget(session);
     await this.store.clear(conversationId);
     await this.sessionRuntime.clear(session);
-    return this.loadRecoveredSnapshot(conversationId);
+    return this.loadRecoverySnapshot(conversationId);
   }
 
   cancel(conversationId: string, turnId: string): void {

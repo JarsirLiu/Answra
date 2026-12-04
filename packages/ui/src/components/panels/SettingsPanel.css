@@ -124,6 +124,8 @@
 .setting-model-actions {
   display: flex;
   gap: 6px;
+  /* 动作永远靠右：有状态文字时状态留在左侧，没有状态文字时也不与左边缘贴齐。 */
+  margin-left: auto;
 }
 /* 模型来源切换：分段控件——外框是浅色轨道，两段贴合，
    选中段用控件亮面 + 细描边抬起一档，避免灰底叠灰底；
@@ -153,22 +155,6 @@
   color: var(--ink);
   background: var(--control-face);
   box-shadow: inset 0 0 0 1px var(--edge-line);
-}
-/* 已保存的厂商配置：只做切换，不提供删除；切走后条目仍留在这里。 */
-.setting-saved-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  justify-content: flex-end;
-}
-.setting-saved-list .setting-saved-option {
-  color: var(--muted);
-  background: transparent;
-  box-shadow: none;
-}
-.setting-saved-list .setting-saved-option:hover {
-  color: var(--ink);
-  background: var(--hover);
 }
 
 /* 远程控制：连接码与状态；只做最小展示，手动录入 CLI。 */

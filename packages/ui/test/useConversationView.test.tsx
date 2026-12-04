@@ -325,6 +325,51 @@ describe("useConversationView recovery", () => {
     await expect(outcome).resolves.toBe("aborted");
   });
 
+  it("resolves in-flight turn waiters as aborted when switching conversations", async () => {
+    const bridge = {
+      getConversationSnapshot: vi.fn(async (id: string) => ({
+        conversationId: id,
+        lastSeq: 0,
+        messages: [],
+      })),
+      readSessionFrames: vi.fn(async () => []),
+    } as unknown as DesktopBridge;
+    const { result } = renderHook(() => useConversationView(bridge, "conversation-1"));
+
+    const outcome = result.current.waitForOutcome("turn-1");
+    act(() => result.current.selectConversation("conversation-2"));
+
+    await expect(outcome).resolves.toBe("aborted");
+  });
+
+  it("aborts in-flight turn waiters on disconnect without clearing the message view", async () => {
+    const listeners = new Set<(frame: SessionFrame) => void>();
+    const bridge = {
+      getConversationSnapshot: vi.fn(async () => ({
+        conversationId: "conversation-1",
+        lastSeq: 0,
+        messages: [],
+      })),
+      readSessionFrames: vi.fn(async () => []),
+      onSessionFrame: subscribeFrames(listeners),
+      onLiveFrame: vi.fn(() => () => undefined),
+    } as unknown as DesktopBridge;
+    const { result } = renderHook(() => useConversationView(bridge, "conversation-1"));
+    await waitFor(() => expect(listeners.size).toBe(1));
+
+    act(() => {
+      for (const listener of listeners) listener(frame(1, toolCallItem(), { turnId: "turn-1" }));
+    });
+    await waitFor(() => expect(result.current.view.lastSeq).toBe(1));
+
+    const outcome = result.current.waitForOutcome("turn-1");
+    act(() => result.current.abortPendingWaits());
+
+    await expect(outcome).resolves.toBe("aborted");
+    // 发送态收口不能以清空消息为代价：历史仍必须可见。
+    expect(result.current.view.lastSeq).toBe(1);
+  });
+
   it("resets the frame cursor when cleared so a restarted worker's frames apply again", async () => {
     const listeners = new Set<(frame: SessionFrame) => void>();
     const bridge = {

@@ -13,38 +13,23 @@
   overflow-x: hidden;
 }
 
-.jumpButton {
+/* 浮层入口直接复用 IconButton（md = 26px 命中区）；这里只覆盖定位与玻璃外观。
+   双类名用于稳定压过 .surface-control 的基础样式，不依赖 CSS 注入顺序。 */
+.jumpButton.jumpButton {
   position: absolute;
   bottom: 12px;
   left: 50%;
   translate: -50% 0;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 12px;
-  border: 1px solid var(--edge-line);
-  border-radius: 999px;
-  background: var(--glass);
-  color: var(--ink);
-  font-size: 12px;
-  line-height: 1;
-  box-shadow: var(--shadow-ctl);
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  transition:
-    background 120ms ease,
-    transform 120ms ease;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--glass) 45%, transparent);
+  backdrop-filter: blur(6px);
   animation: ms-jump-in 160ms ease;
 }
-.jumpButton:hover {
-  background: var(--hover);
+.jumpButton.jumpButton:hover {
+  background: color-mix(in srgb, var(--glass) 78%, transparent);
 }
-.jumpButton:active {
+.jumpButton.jumpButton:active {
   transform: scale(0.96);
-}
-.jumpButton:focus-visible {
-  outline: 2px solid var(--mint);
-  outline-offset: 1px;
 }
 
 @keyframes ms-jump-in {

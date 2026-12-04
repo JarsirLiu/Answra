@@ -86,7 +86,7 @@ export function InterviewTextChatPanel({
     [platform, stopPlayback],
   );
   const chat = useInterviewTextChat(platform, mode, conversationId, stopSpeech);
-  const microphone = useInterviewMicrophone(platform, conversationId, mode === "rehearsal", mode);
+  const microphone = useInterviewMicrophone(platform, conversationId, mode);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [actionError, setActionError] = useState<string>();
 
@@ -167,10 +167,13 @@ export function InterviewTextChatPanel({
     ? microphone.needsModelSetup
     : chat.needsModelSetup;
 
-  // 演练底部输入框位置只有一条常驻波形和右侧中断按钮：进入即监听，48 槽位不足时左侧补静默。
+  // 演练底部输入框位置只有一条常驻波形和右侧中断按钮：麦克风是唯一的开始动作。
   const voiceComposer =
     mode === "rehearsal" ? (
       <div className="interview-voice-composer input-surface">
+        {chat.messages.length === 0 && !chat.opening && !microphone.active ? (
+          <span className="interview-voice-hint">点击麦克风开始演练</span>
+        ) : null}
         <div aria-label="麦克风实时音量" className="interview-audio-wave" role="img">
           {Array.from({ length: INTERVIEW_INPUT_LEVEL_WINDOW }, (_, index) => {
             const offset = INTERVIEW_INPUT_LEVEL_WINDOW - microphone.levels.length;
@@ -260,7 +263,6 @@ export function InterviewTextChatPanel({
             ? "暂无可清空的对话"
             : undefined
       }
-      historyDisabledReason={chat.activeTurnId ? "回复完成后才能切换会话" : undefined}
       historyError={historyError}
       historyHasMore={historyHasMore}
       historyLoading={historyLoading}

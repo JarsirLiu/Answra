@@ -74,6 +74,11 @@ export interface ConversationStore {
   /** 会话所属产品面；不存在时返回 undefined。跨领域 replay 不允许在错误领域执行恢复。 */
   scopeOf(conversationId: string): Promise<ConversationSessionScope | undefined>;
   /**
+   * 会话是否已有事实（内存视图或持久化行）。
+   * 用来区分「未知会话」与「缺 metadata.scope 的旧会话」：前者不允许恢复，后者按对话处理。
+   */
+  exists(conversationId: string): Promise<boolean>;
+  /**
    * 仅空闲清理：会话没有活动 run 时才清空消息；仍有活动 run 时 no-op。
    * 清空即重置：调用方负责同时清空条目。
    */

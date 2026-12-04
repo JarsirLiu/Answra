@@ -88,8 +88,6 @@ type MicrophonePatch = Partial<
 export function useInterviewMicrophone(
   platform: DesktopBridge | undefined,
   conversationId: string,
-  /** 演练是持续语音模式：进入即开麦；辅助保留手动点击。 */
-  autoStart = false,
   /** 面试子模式；语音结算靠它落回正确 Application，制作分身不传。 */
   role?: InterviewChatRole,
 ): InterviewMicrophoneHandle {
@@ -423,11 +421,6 @@ export function useInterviewMicrophone(
     if (runRef.current) void stop();
     else void start();
   }, [start, stop]);
-
-  // 演练是持续语音模式：进入即开麦，不等用户点按钮；门禁失败走 error 呈现。
-  useEffect(() => {
-    if (autoStart && !runRef.current) void start();
-  }, [autoStart, start]);
 
   return {
     active,

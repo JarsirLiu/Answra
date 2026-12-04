@@ -49,6 +49,14 @@ export class InterviewReplyLoop {
     this.sessionEpoch += 1;
   }
 
+  /**
+   * 采纳一个由宿主显式启动的 Turn（例如开场）：它同样是「当前回复」，
+   * 用户开口时必须先被中断，再写入 user 消息，否则 append 会撞上活动 Turn。
+   */
+  track(conversationId: string, turnId: string, done: Promise<void>): void {
+    this.adopt({ conversationId, turnId, done });
+  }
+
   /** 一轮语音结算：确认后排队写入 user 消息，再启动回复。 */
   turnSettled(
     conversationId: string,
@@ -96,21 +104,26 @@ export class InterviewReplyLoop {
         turnId,
         done: this.ports.waitForReply(conversationId, turnId),
       };
-      this.active = active;
+      this.adopt(active);
       // startReply 可能等待令牌；会话停止或切换期间得到的迟到 Turn 仍需取消。
       if (this.stopped || sessionEpoch !== this.sessionEpoch)
         this.ports.cancelReply(conversationId, turnId);
-      void active.done
-        .then(() => {
-          if (this.active === active) this.active = undefined;
-        })
-        .catch((error: unknown) => {
-          if (this.active === active) this.active = undefined;
-          this.ports.onError("reply", error);
-        });
     } catch (error) {
       this.ports.onError("reply", error);
     }
+  }
+
+  /** 当前回复的唯一入口：登记后由完成信号自动清空，失败只报告一次。 */
+  private adopt(active: ActiveReply): void {
+    this.active = active;
+    void active.done
+      .then(() => {
+        if (this.active === active) this.active = undefined;
+      })
+      .catch((error: unknown) => {
+        if (this.active === active) this.active = undefined;
+        this.ports.onError("reply", error);
+      });
   }
 
   private async interruptActive(): Promise<void> {

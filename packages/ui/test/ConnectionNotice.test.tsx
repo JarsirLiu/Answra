@@ -27,7 +27,7 @@ describe("ConnectionNotice", () => {
       />,
     );
 
-    expect(screen.getByText("本地 AI 服务未连接，正在重连 3/5")).toBeInTheDocument();
+    expect(screen.getByText("本地 Agent 进程未运行，正在重启 3/5")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveAttribute("data-status", "reconnecting");
   });
 
@@ -38,7 +38,7 @@ describe("ConnectionNotice", () => {
       />,
     );
 
-    expect(screen.getByText("本地 AI 服务暂不可用，请稍后重试")).toBeInTheDocument();
+    expect(screen.getByText("本地 Agent 进程未运行，请重试")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveAttribute("data-status", "unavailable");
     expect(screen.queryByRole("button")).toBeNull();
   });

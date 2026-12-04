@@ -212,7 +212,7 @@ describe("ReplyBarWindowApp live conversation popover", () => {
       connectionListener?.(unavailableState());
     });
 
-    expect(screen.getByText("本地 AI 服务暂不可用，请稍后重试")).toBeInTheDocument();
+    expect(screen.getByText("本地 Agent 进程未运行，请重试")).toBeInTheDocument();
     expect(screen.queryByText("模型请求失败")).toBeNull();
   });
 
@@ -225,7 +225,7 @@ describe("ReplyBarWindowApp live conversation popover", () => {
       connectionListener?.(reconnectingState());
     });
 
-    expect(screen.getByText("本地 AI 服务未连接，正在重连 2/5")).toBeInTheDocument();
+    expect(screen.getByText("本地 Agent 进程未运行，正在重启 2/5")).toBeInTheDocument();
   });
 
   it("mirrors stealth state to the document root for body portals", async () => {
@@ -495,6 +495,8 @@ describe("ReplyBarWindowApp live conversation popover", () => {
     await waitFor(() => expect(screen.getByText(/新答案/)).toBeInTheDocument());
     expect(scrollTop).toBe(100);
     expect(screen.getByRole("button", { name: "定位到最新回复" })).toBeInTheDocument();
+    // 图标按钮不再带文字标签，避免浮层文字压住正文。
+    expect(screen.queryByText("最新回复")).not.toBeInTheDocument();
   });
 
   it("shows user screenshots as compact previews without filenames", async () => {

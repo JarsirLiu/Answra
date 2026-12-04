@@ -445,7 +445,7 @@ describe("SQLite conversation store", () => {
     expect(() => new SqliteConversationStore(root)).toThrow("pnpm db:reset");
   });
 
-  it("hides an empty session from the list and drops it when cleared", async () => {
+  it("hides a cleared session from the list but keeps its identity row", async () => {
     const root = await createRoot();
     const store = storeFor(root);
     await store.create("coding-empty", undefined, { scope: "coding" });
@@ -455,28 +455,40 @@ describe("SQLite conversation store", () => {
 
     await appendUser(store, "coding-empty", { id: "user-1", text: "第一条消息" });
     expect((await store.list({ scope: "coding" })).items).toHaveLength(1);
+    const created = (await store.getSession("coding-empty"))?.createdAt;
 
     await store.clear("coding-empty");
     expect((await store.list({ scope: "coding" })).items).toEqual([]);
+    // 清空 ≠ 删除：会话身份与 scope 必须保留，下一次发送才能直接续写。
+    expect(await store.exists("coding-empty")).toBe(true);
+    expect(await store.scopeOf("coding-empty")).toBe("coding");
     const verification = new DatabaseSync(path.join(root, "sessions.sqlite"));
     expect(verification.prepare("SELECT COUNT(*) AS count FROM sessions").get()).toEqual({
-      count: 0,
+      count: 1,
     });
+    expect(
+      verification
+        .prepare("SELECT message_count, next_seq FROM sessions WHERE conversation_id = ?")
+        .get("coding-empty"),
+    ).toEqual({ message_count: 0, next_seq: 1 });
     verification.close();
 
-    expect((await store.load("coding-empty")).messages).toEqual([]);
+    const cleared = await store.load("coding-empty");
+    expect(cleared.messages).toEqual([]);
+    expect(cleared.lastSeq).toBe(0);
+    expect((await store.getSession("coding-empty"))?.createdAt).toBe(created);
     await appendUser(store, "coding-empty", { id: "user-2", text: "清空后重写" });
     expect((await store.list({ scope: "coding" })).items).toHaveLength(1);
   });
 
-  it("recreates the session row so the next send can initialize items after clear", async () => {
+  it("keeps the session row after clear so the next send can reuse it without create", async () => {
     const root = await createRoot();
     const store = storeFor(root);
     await store.create("chat-clear-send", undefined, { scope: "conversation" });
     await appendUser(store, "chat-clear-send", { id: "user-1", text: "第一条消息" });
 
     await store.clear("chat-clear-send");
-    await store.create("chat-clear-send", undefined, { scope: "conversation" });
+    // 清空后不再需要 create 补行：条目游标仍能从同一行读取。
     await expect(store.items.create("chat-clear-send")).resolves.toBeUndefined();
     await appendUser(store, "chat-clear-send", { id: "user-2", text: "清空后重写" });
 

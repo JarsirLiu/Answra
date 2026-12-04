@@ -1,4 +1,8 @@
-import { ActiveInterviewAssistConversationId, type InterviewOnboardingState } from "@answra/shared";
+import {
+  ActiveInterviewAssistConversationId,
+  ActiveInterviewConversationId,
+  type InterviewOnboardingState,
+} from "@answra/shared";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FloatingBarApp } from "../src/app/FloatingBarApp";
@@ -41,6 +45,8 @@ describe("interview rehearsal and assist modes", () => {
 
     expect(await screen.findByText("面试演练")).toBeInTheDocument();
     await waitFor(() => expect(bridge.openInterviewRehearsal).toHaveBeenCalledOnce());
+    // 进入演练只恢复事实，开场必须由用户显式触发。
+    expect(bridge.beginInterviewRehearsal).not.toHaveBeenCalled();
     expect(bridge.openInterviewAssist).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "面试官模式：面试演练" })).toHaveAttribute(
       "aria-pressed",
@@ -86,6 +92,8 @@ describe("interview rehearsal and assist modes", () => {
 
   it("keeps rehearsal and assist transcripts separate when switching back", async () => {
     const bridge = createDualModeBridge();
+    // 已开始的演练带着上一轮开场；进入面板只恢复事实，不再请求模型。
+    await bridge.beginInterviewRehearsal(ActiveInterviewConversationId);
     render(<FloatingBarApp bridge={bridge} />);
     openInterview();
 
@@ -93,6 +101,7 @@ describe("interview rehearsal and assist modes", () => {
     expect(
       await screen.findByText("我们先从自我介绍开始，请讲讲你最近负责的项目。"),
     ).toBeInTheDocument();
+    expect(bridge.beginInterviewRehearsal).toHaveBeenCalledOnce();
 
     fireEvent.click(screen.getByRole("button", { name: "候选者模式：面试辅助" }));
     expect(await screen.findByText("面试辅助")).toBeInTheDocument();
@@ -169,7 +178,6 @@ describe("interview rehearsal and assist modes", () => {
         model: "",
         answerModel: "",
         configured: false,
-        saved: [],
       })),
     };
     vi.mocked(bridge.sendInterviewAssistMessage).mockRejectedValueOnce(

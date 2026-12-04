@@ -1,4 +1,4 @@
-import type { ConversationSnapshot } from "@answra/shared";
+import type { ConversationSnapshot, InterviewSessionMode } from "@answra/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentExecutor, AgentModelRequest } from "../../src/core/agent/definition";
 import type {
@@ -43,9 +43,11 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 function createHarness({
   hold,
   withoutEndpoint,
+  mode = "rehearsal",
 }: {
   hold?: boolean;
   withoutEndpoint?: boolean;
+  mode?: InterviewSessionMode;
 } = {}) {
   const store = new MemoryConversationStore();
   const snapshots: ConversationSnapshot[] = [];
@@ -77,7 +79,7 @@ function createHarness({
     store,
     executor,
     authorAgentId: INTERVIEW_REHEARSAL_AGENT_ID,
-    mode: "rehearsal",
+    mode,
     requestAccessToken: vi.fn(async () => "token"),
     stepRunner,
     onSnapshot: async (snapshot) => {
@@ -167,10 +169,10 @@ describe("InterviewApplication", () => {
     ).rejects.toThrow("图片格式仅支持 PNG、JPEG、WebP 或 GIF");
   });
 
-  it("clears the session back to an empty snapshot and reopens with a fresh opening", async () => {
+  it("clears the session back to an empty snapshot and begins a fresh rehearsal", async () => {
     const { app, steps } = createHarness();
 
-    const first = await app.open("conversation-1");
+    const first = await app.beginSession("conversation-1");
     await app.waitForTurn("conversation-1", first.turnId as string);
     expect((await app.getSnapshot("conversation-1")).messages).toHaveLength(1);
 
@@ -178,17 +180,27 @@ describe("InterviewApplication", () => {
     expect(cleared.messages).toEqual([]);
     expect(cleared.lastSeq).toBe(0);
 
-    const second = await app.open("conversation-1");
+    const second = await app.beginSession("conversation-1");
     expect(second.turnId).toBeDefined();
     await app.waitForTurn("conversation-1", second.turnId as string);
     expect(steps).toHaveLength(2);
     expect(steps[1]).toEqual(expect.objectContaining({ source: "opening", index: 0 }));
   });
 
-  it("opens with an assistant placeholder and no user message", async () => {
-    const { app, steps, release } = createHarness({ hold: true });
+  it("opens a rehearsal session without starting the model", async () => {
+    const { app, steps } = createHarness();
 
     const result = await app.open("conversation-1");
+
+    expect(result.turnId).toBeUndefined();
+    expect(result.snapshot.messages).toEqual([]);
+    expect(steps).toHaveLength(0);
+  });
+
+  it("starts the opening only when the session is explicitly begun", async () => {
+    const { app, steps, release } = createHarness({ hold: true });
+
+    const result = await app.beginSession("conversation-1");
 
     expect(result.turnId).toBeDefined();
     expect(result.snapshot.messages).toEqual([
@@ -202,11 +214,34 @@ describe("InterviewApplication", () => {
     ]);
   });
 
+  it("never starts an assist opening on open or begin", async () => {
+    const { app, steps } = createHarness({ mode: "assist" });
+
+    const opened = await app.open("conversation-1");
+    const begun = await app.beginSession("conversation-1");
+
+    expect(opened.turnId).toBeUndefined();
+    expect(begun.turnId).toBeUndefined();
+    expect(begun.snapshot.messages).toEqual([]);
+    expect(steps).toHaveLength(0);
+  });
+
+  it("keeps the intake guided opening", async () => {
+    const { app, steps } = createHarness({ mode: "intake" });
+
+    const result = await app.open("conversation-1");
+
+    expect(result.turnId).toBeDefined();
+    await app.waitForTurn("conversation-1", result.turnId as string);
+    expect(steps[0]).toEqual(expect.objectContaining({ source: "opening" }));
+  });
+
   it("does not start a second opening when the session already has messages", async () => {
     const { app, steps } = createHarness();
 
-    await app.open("conversation-1");
-    const result = await app.open("conversation-1");
+    const first = await app.beginSession("conversation-1");
+    await app.waitForTurn("conversation-1", first.turnId as string);
+    const result = await app.beginSession("conversation-1");
 
     expect(result.turnId).toBeUndefined();
     expect(steps).toHaveLength(1);
@@ -215,9 +250,11 @@ describe("InterviewApplication", () => {
   it("opens a handoff turn even when history exists and consumes it once", async () => {
     const { app, steps } = createHarness();
 
-    const first = await app.open("conversation-1");
+    const first = await app.beginSession("conversation-1");
     if (first.turnId === undefined) throw new Error("first opening should start");
     await app.waitForTurn("conversation-1", first.turnId);
+    // 交接属于内部阶段切换：即使引导就绪标志为假也必须开场。
+    app.setProfileReady(false);
     app.setHandoffTask("conversation-1", "补充项目指标，保留未知字段");
 
     const result = await app.open("conversation-1");
@@ -246,7 +283,7 @@ describe("InterviewApplication", () => {
   it("opens an empty session without an opening turn when no model endpoint is configured", async () => {
     const { app, steps } = createHarness({ withoutEndpoint: true });
 
-    const result = await app.open("conversation-1");
+    const result = await app.beginSession("conversation-1");
 
     expect(result.turnId).toBeUndefined();
     expect(result.snapshot.messages).toEqual([]);
@@ -257,7 +294,7 @@ describe("InterviewApplication", () => {
     const { app, steps } = createHarness();
     app.setProfileReady(false);
 
-    const result = await app.open("conversation-1");
+    const result = await app.beginSession("conversation-1");
 
     expect(result.turnId).toBeUndefined();
     expect(result.snapshot.messages).toEqual([]);

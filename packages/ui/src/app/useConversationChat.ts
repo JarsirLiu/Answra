@@ -10,10 +10,17 @@ function useAiConversation(
   conversationId: string,
   operation: "chat.send" | "answer.send" = "chat.send",
 ) {
-  const { view, selectConversation, reconcileSnapshot, waitForOutcome, getView, clear } =
-    useConversationView(platform, conversationId, {
-      trackActivities: operation === "answer.send",
-    });
+  const {
+    view,
+    selectConversation,
+    reconcileSnapshot,
+    waitForOutcome,
+    abortPendingWaits,
+    getView,
+    clear,
+  } = useConversationView(platform, conversationId, {
+    trackActivities: operation === "answer.send",
+  });
   const [sendPending, setSendPending] = useState(false);
   const [sendError, setSendError] = useState<string>();
   const [hideActivities, setHideActivities] = useState(false);
@@ -71,8 +78,7 @@ function useAiConversation(
       targetConversationId = conversationId,
       onAccepted?: () => void,
     ) => {
-      if (!platform?.sendConversationMessage)
-        throw new Error("本地 AI 服务未连接，请重启应用后重试");
+      if (!platform?.sendConversationMessage) throw new Error("本地 Agent 进程未运行，请重试");
       setSendError(undefined);
       setSendPending(true);
       thinkingSetRef.current = false;
@@ -168,6 +174,7 @@ function useAiConversation(
   return {
     activeTurnId: view.activeTurnId,
     activeMessageId: view.activeMessageId,
+    abortPendingWaits,
     cancel,
     clearMessages,
     contextCompaction: view.contextCompaction,

@@ -30,9 +30,11 @@
 }
 
 .conversation-composer textarea {
+  /* 三行可见高度由行高推导；紧凑变体只覆盖行高，不再重复写一套像素值。 */
+  --composer-line-height: 18px;
   display: block;
   width: 100%;
-  min-height: 22px;
+  min-height: calc(3 * var(--composer-line-height));
   max-height: 96px;
   padding: 0 4px;
   border: 0;
@@ -41,7 +43,7 @@
   caret-color: var(--ink);
   background: transparent;
   font-size: 12.5px;
-  line-height: 18px;
+  line-height: var(--composer-line-height);
   overflow-y: auto;
 }
 
@@ -158,10 +160,10 @@
   border-radius: 16px;
 }
 .conversation-composer.is-compact textarea {
-  min-height: 18px;
+  --composer-line-height: 17px;
   max-height: 72px;
   font-size: 12px;
-  line-height: 17px;
+  line-height: var(--composer-line-height);
 }
 .conversation-composer.is-compact .conversation-composer-footer {
   min-height: 24px;

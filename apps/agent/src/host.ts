@@ -599,7 +599,6 @@ export function startAgentHost({
         // 制作分身本身就是引导阶段，不受 profileReady 影响，仍会主动开场。
         interviewCoach.setInterviewDataRoot(command.root);
         interviewCoach.setProfileSeed(command.seed);
-        interviewCoach.setProfileReady(command.profileReady);
         return undefined;
       case "interview-message":
         interviewRoles.set(command.conversationId, "rehearsal");
@@ -610,6 +609,10 @@ export function startAgentHost({
       case "interview-rehearsal-open":
         interviewRoles.set(command.conversationId, "rehearsal");
         return interview.open(command.conversationId);
+      case "interview-rehearsal-begin":
+        // 用户显式「开始面试演练」：只有这里和麦克风启动会触发演练开场。
+        interviewRoles.set(command.conversationId, "rehearsal");
+        return interview.beginSession(command.conversationId);
       case "interview-assist-open":
         interviewRoles.set(command.conversationId, "assist");
         return interviewCoach.open(command.conversationId);
@@ -623,10 +626,8 @@ export function startAgentHost({
         // 角色来自命令本身；不使用会话 ID 前缀或默认回落猜领域。
         interviewRoles.set(command.conversationId, command.role);
         const app = command.role === "assist" ? interviewCoach : interview;
-        // 演练空会话会由 open 自动开场；辅助新建保持空白，等用户输入。
-        return command.role === "assist"
-          ? { snapshot: await app.createConversation(command.conversationId) }
-          : app.open(command.conversationId);
+        // 新建只建立空会话：演练等麦克风/「开始」显式开场，辅助等用户输入。
+        return { snapshot: await app.createConversation(command.conversationId) };
       }
       case "interview-clear-conversation": {
         interviewRoles.set(command.conversationId, command.role);

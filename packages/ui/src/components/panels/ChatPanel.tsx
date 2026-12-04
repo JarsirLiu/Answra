@@ -100,7 +100,6 @@ interface ChatPanelProps {
   sessions?: readonly ConversationSessionSummary[];
   activeConversationId?: string;
   historyError?: string;
-  historyDisabledReason?: string;
   historyHasMore?: boolean;
   historyLoading?: boolean;
   /** 打开历史列表时刷新一次；列表本身由调用方的会话 owner 持有。 */
@@ -152,7 +151,6 @@ export function ChatPanel({
   sessions,
   activeConversationId,
   historyError,
-  historyDisabledReason,
   historyHasMore = false,
   historyLoading = false,
   onHistoryOpen,
@@ -194,7 +192,6 @@ export function ChatPanel({
         {sessions !== undefined && (
           <SurfaceButton
             aria-label={historyOpen ? "返回对话" : "查看会话历史"}
-            disabled={Boolean(historyDisabledReason) && !historyOpen}
             onClick={() => {
               if (!historyOpen) onHistoryOpen?.();
               setHistoryOpen((open) => !open);
@@ -207,7 +204,6 @@ export function ChatPanel({
         {onNewConversation && (
           <SurfaceButton
             aria-label="新建对话"
-            disabled={Boolean(historyDisabledReason)}
             onClick={() => {
               setHistoryOpen(false);
               onNewConversation();
@@ -240,7 +236,6 @@ export function ChatPanel({
       {historyOpen ? (
         <ChatHistoryPanel
           activeConversationId={activeConversationId ?? ""}
-          disabledReason={historyDisabledReason}
           error={historyError}
           hasMore={historyHasMore}
           loading={historyLoading}

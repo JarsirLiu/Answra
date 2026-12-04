@@ -221,15 +221,18 @@ describe("useInterviewMicrophone", () => {
     expect(result.current.level).toBe(0.75);
   });
 
-  it("starts listening automatically when autoStart is set", async () => {
+  it("never starts listening until the user toggles the microphone", async () => {
     const bridge = createBridge();
     const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId, true),
+      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId, "rehearsal"),
     );
 
-    await waitFor(() => expect(result.current.active).toBe(true));
-    expect(bridge.startInterview).toHaveBeenCalledWith(ActiveInterviewIntakeConversationId);
-    expect(worklets).toHaveLength(1);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.active).toBe(false);
+    expect(bridge.startInterview).not.toHaveBeenCalled();
+    expect(worklets).toHaveLength(0);
   });
 
   it("keeps a bounded rolling window of input levels for the wave", async () => {

@@ -829,9 +829,15 @@ describe("agent worker host", () => {
       conversationId,
       role: "rehearsal",
     });
+    // 新会话保持空白；开场只由显式 begin 触发。
+    harness.dispatch({
+      id: "begin-rehearsal",
+      type: "interview-rehearsal-begin",
+      conversationId,
+    });
     await vi.waitFor(async () => {
       await answerPendingTokens();
-      expect(responseFor("new-rehearsal")).toMatchObject({ ok: true });
+      expect(responseFor("begin-rehearsal")).toMatchObject({ ok: true });
       expect(harness.frames.some((frame) => frame.type === "tts-speak" && frame.final)).toBe(true);
     });
 
@@ -900,6 +906,11 @@ describe("agent worker host", () => {
       type: "interview-new-conversation",
       conversationId,
       role: "rehearsal",
+    });
+    harness.dispatch({
+      id: "begin-interrupted",
+      type: "interview-rehearsal-begin",
+      conversationId,
     });
     // 等到回复确实已经在朗读（有增量帧），再打断：这才是用户遇到的「读了一半被打断」。
     await vi.waitFor(async () => {
@@ -1318,7 +1329,8 @@ describe("agent worker host", () => {
         await new Promise<void>((resolve) => setImmediate(resolve));
         const response = responseFor(id);
         expect(response).toMatchObject({ ok: true });
-        expect(response).toMatchObject({ value: { activeTurnId: undefined } });
+        // 快照只投影存在的事实：没有活动 Turn 时该字段整体缺席，不能断言 undefined。
+        expect(response).toMatchObject({ value: { messages: [] } });
       });
     };
 
@@ -1334,7 +1346,7 @@ describe("agent worker host", () => {
       value: {
         snapshot: {
           conversationId: "interview-assist",
-          activeAgentId: "interview.coach",
+          messages: [],
         },
       },
     });

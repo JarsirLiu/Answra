@@ -109,6 +109,8 @@ recoverFacts(sessionId)         补写崩溃遗留的收口条目
 
 顺序颠倒会让 Scheduler 早于视图重建读 transcript，用户消息整条丢失。恢复只由会话所属领域懒触发，不做全局扫描。
 
+读取快照不是恢复入口：`ConversationApplication.getSnapshot` 只读，不创建 Scheduler、不写 inbox；恢复只能由显式打开（`createConversation`）、发送/续跑等写入型入口触发。否则一次界面刷新就会启动后台 Turn，并让未知会话进入恢复。
+
 ## 配置与凭据
 
 | 内容 | 位置 | 约束 |

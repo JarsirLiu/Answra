@@ -7,6 +7,8 @@ export const InterviewChannels = {
   Message: "answra:interview:message",
   Snapshot: "answra:interview:snapshot",
   RehearsalOpen: "answra:interview:rehearsal-open",
+  /** 用户显式开始演练：建立会话并启动开场，只由麦克风或「开始面试演练」触发。 */
+  RehearsalBegin: "answra:interview:rehearsal-begin",
   AssistOpen: "answra:interview:assist-open",
   AssistMessage: "answra:interview:assist-message",
   AssistSnapshot: "answra:interview:assist-snapshot",
@@ -221,6 +223,10 @@ export interface InterviewChannelMap {
     response: ConversationSnapshot;
   };
   [InterviewChannels.RehearsalOpen]: {
+    request: { conversationId?: string };
+    response: InterviewChatOpenResult;
+  };
+  [InterviewChannels.RehearsalBegin]: {
     request: { conversationId?: string };
     response: InterviewChatOpenResult;
   };

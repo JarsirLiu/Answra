@@ -32,7 +32,6 @@ interface ChatProviderFormProps {
   hasSavedKey: boolean;
   busy: boolean;
   revealed: boolean;
-  notice: string;
   onChange: (next: ModelProviderFormState) => void;
   onSave: () => void;
   onClear: () => void;
@@ -46,7 +45,6 @@ export function ChatProviderForm({
   hasSavedKey,
   busy,
   revealed,
-  notice,
   onChange,
   onSave,
   onClear,
@@ -215,9 +213,6 @@ export function ChatProviderForm({
         </span>
       </div>
       <div className="setting-model-footer">
-        <span className={notice ? "setting-status setting-status--saved" : "setting-status"}>
-          {notice || (configured ? "已配置" : "尚未配置")}
-        </span>
         <span className="setting-model-actions">
           <SurfaceButton
             className="setting-action"

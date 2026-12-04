@@ -61,6 +61,16 @@ describe("floating bar conversation", () => {
     expect(await screen.findByText("你好，小明。")).toBeInTheDocument();
   });
 
+  it("starts the composer with three visible rows", () => {
+    render(<FloatingBarApp bridge={createConversationBridge()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
+    const input = screen.getByRole("textbox", { name: "补充问题" });
+
+    // 三行高度同时由 rows 与 CSS 行高推导保证；单行会把上面的草稿滚出可视区。
+    expect(input).toHaveAttribute("rows", "3");
+  });
+
   it("clears the failed-round error when the chat conversation is cleared", async () => {
     const bridge = createConversationBridge();
     render(<FloatingBarApp bridge={bridge} />);
@@ -332,7 +342,6 @@ describe("floating bar conversation", () => {
         model: "",
         answerModel: "",
         configured: false,
-        saved: [],
       }),
       sendConversationMessage: vi
         .fn()
@@ -372,7 +381,7 @@ describe("floating bar conversation", () => {
 
     const stream = screen.getByRole("log", { name: "对话消息" });
     expect(await within(stream).findByRole("alert")).toHaveTextContent(
-      "本地 AI 服务暂不可用，请稍后重试",
+      "本地 Agent 进程未运行，请重试",
     );
     expect(screen.queryByRole("button", { name: "去登录" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "补充问题" })).toHaveValue("你好");

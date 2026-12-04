@@ -24,8 +24,7 @@ export function toUserFacingFailure(error: unknown, fallback: string): UserFacin
     return { message: AUTH_REQUIRED_NOTICE, needsSignIn: true, needsModelSetup: false };
   if (isModelRequiredError(error))
     return { message: MODEL_REQUIRED_NOTICE, needsSignIn: false, needsModelSetup: true };
-  const raw =
-    error instanceof Error ? error.message : typeof error === "string" ? error : String(error);
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   const message = raw.replace(IPC_ERROR_PREFIX, "").trim();
   return {
     message: message === "" ? fallback : message,

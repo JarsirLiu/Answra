@@ -64,6 +64,10 @@ export class MemoryConversationStore implements ConversationStore {
     return this.sessions.get(conversationId)?.metadata?.scope;
   }
 
+  async exists(conversationId: string): Promise<boolean> {
+    return this.sessions.has(conversationId);
+  }
+
   async load(conversationId: string): Promise<ConversationSnapshot> {
     return snapshotOf(this.requireSession(conversationId));
   }

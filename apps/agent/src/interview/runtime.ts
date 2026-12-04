@@ -119,6 +119,7 @@ export class InterviewRuntime {
     transcription?: CloudTranscriptionConfig,
   ): Promise<void> {
     const application = this.resolveApplication(conversationId);
+    // 开麦只确保会话存在并开始采集：开场由显式 begin 触发，不能与用户第一句话抢同一个 Turn。
     await application.createConversation(conversationId);
     application.start();
     this.startedApplications.add(conversationId);

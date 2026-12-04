@@ -81,7 +81,6 @@ export function MessageTimeline({
           {renderSegments(view.model.processSegments, {
             thinking: false,
             thinkingMs,
-            expandReasoning: true,
           })}
         </MessageProcess>
         <TextResponse text={view.model.finalText.text} />
@@ -132,11 +131,7 @@ export function groupMessageParts(
 
 function renderSegments(
   segments: readonly MessageTimelineSegment[],
-  {
-    thinking,
-    thinkingMs,
-    expandReasoning = false,
-  }: { thinking: boolean; thinkingMs?: number; expandReasoning?: boolean },
+  { thinking, thinkingMs }: { thinking: boolean; thinkingMs?: number },
 ): ReactNode[] {
   const lastReasoningIndex = lastIndexOfKind(segments, "reasoning");
 
@@ -150,7 +145,6 @@ function renderSegments(
       if (!segment.text && !active) return null;
       return (
         <ThinkingReasoning
-          defaultOpen={expandReasoning}
           durationMs={index === lastReasoningIndex ? thinkingMs : undefined}
           key={segment.key}
           reasoning={segment.text}

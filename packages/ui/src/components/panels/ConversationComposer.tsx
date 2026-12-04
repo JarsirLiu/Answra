@@ -77,7 +77,7 @@ export function ConversationComposer({
             }}
             placeholder={placeholder}
             ref={inputRef}
-            rows={1}
+            rows={3}
             value={value}
           />
         )}

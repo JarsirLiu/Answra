@@ -380,6 +380,7 @@ describe("interview IPC", () => {
       newInterviewConversation: harness.newInterviewConversation,
       clearInterviewConversation: harness.clearInterviewConversation,
       openInterviewRehearsal: vi.fn(async () => ({ snapshot: {} })),
+      beginInterviewRehearsal: vi.fn(async () => ({ snapshot: {} })),
       openInterviewAssist: vi.fn(async () => ({ snapshot: {} })),
       sendInterviewAssistMessage: vi.fn(async () => ({ turnId: "turn", snapshot: {} })),
       getInterviewRehearsalSnapshot: vi.fn(async () => ({})),
@@ -407,6 +408,11 @@ describe("interview IPC", () => {
     await expect(clear(senderEvent, { conversationId, role: "assist" })).rejects.toThrow(
       "清空面试会话无效",
     );
+
+    const begin = harness.handlers.get(InterviewChannels.RehearsalBegin);
+    if (!begin) throw new Error("rehearsal-begin handler not registered");
+    await begin(senderEvent, { conversationId });
+    expect(agent.beginInterviewRehearsal).toHaveBeenCalledWith(conversationId);
 
     ipc.dispose();
   });

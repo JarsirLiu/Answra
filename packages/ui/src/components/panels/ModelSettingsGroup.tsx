@@ -3,17 +3,10 @@
  *
  * 读取、保存与已存 Key 回填都走 DesktopBridge；本组件只做视图状态。
  */
-import type {
-  DesktopBridge,
-  ModelSettingsView,
-  ModelSource,
-  SavedModelSummary,
-} from "@answra/shared";
-import { findChatProviderPreset } from "@answra/shared";
+import type { DesktopBridge, ModelSettingsView, ModelSource } from "@answra/shared";
 import { useEffect, useState } from "react";
 import {
   blankForm,
-  CUSTOM_PROVIDER_LABEL,
   draftOfForm,
   formOfView,
   type ModelProviderFormState,
@@ -28,7 +21,6 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
   const [revealed, setRevealed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const getModelSettings = bridge?.getModelSettings;
   const revealModelApiKey = bridge?.revealModelApiKey;
@@ -46,7 +38,7 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
             const result = await revealModelApiKey();
             if (result.apiKey !== null) nextForm = { ...nextForm, apiKey: result.apiKey };
           } catch {
-            if (!cancelled) setNotice("无法读取已保存的 API Key，如需更换请重新填写");
+            if (!cancelled) setError("无法读取系统中的 API Key，如需更换请重新填写");
           }
         }
         if (cancelled) return;
@@ -76,7 +68,6 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
     }
     setBusy(true);
     setError("");
-    setNotice("");
     try {
       const saved = await saveSettings(draftOfForm(state, next));
       setView(saved);
@@ -104,48 +95,20 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
   async function save(): Promise<void> {
     if (!(await apply(source, form))) return;
     setRevealed(false);
-    setNotice("已保存");
   }
 
   async function clear(): Promise<void> {
     if (!bridge?.clearModelSettings) return;
     setBusy(true);
     setError("");
-    setNotice("");
     try {
       const saved = await bridge.clearModelSettings();
       setView(saved);
       setSource(saved.source);
       setForm({ ...formOfView(saved), apiKey: "" });
       setRevealed(false);
-      setNotice("已清除本地配置");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "清除失败");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /** 切换已保存的厂商：只提交身份，主进程按 account 取各自的 Key。 */
-  async function activateSaved(target: SavedModelSummary): Promise<void> {
-    const activate = bridge?.activateModelSaved;
-    if (!activate) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      const next = await activate({
-        providerId: target.providerId,
-        baseUrl: target.baseUrl,
-      });
-      setView(next);
-      setSource(next.source);
-      // 切换后 Key 输入框留空：点开明文会读新厂商自己的 account。
-      setForm({ ...formOfView(next), apiKey: "" });
-      setRevealed(false);
-      setNotice("已切换");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "切换模型配置失败");
     } finally {
       setBusy(false);
     }
@@ -156,7 +119,7 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
       setRevealed(false);
       return;
     }
-    // 已保存的 Key 属于旧 provider：换了厂商就不能拿它的明文去填新表单。
+    // 存储的 Key 属于旧 provider：换了厂商就不能拿它的明文去填新表单。
     if (form.apiKey !== "" || !savedProviderMatches || !revealModelApiKey) {
       setRevealed(form.apiKey !== "");
       return;
@@ -165,13 +128,13 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
     try {
       const key = (await revealModelApiKey()).apiKey;
       if (key === null) {
-        setError("没有已保存的 API Key");
+        setError("尚未存储 API Key");
         return;
       }
       setForm((value) => ({ ...value, apiKey: key }));
       setRevealed(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法读取已保存的 API Key");
+      setError(reason instanceof Error ? reason.message : "无法读取系统中的 API Key");
     }
   }
 
@@ -209,7 +172,6 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
           configured={current.configured && savedProviderMatches}
           form={form}
           hasSavedKey={savedProviderMatches}
-          notice={notice}
           onChange={setForm}
           onClear={() => void clear()}
           onOpenApiKey={
@@ -222,27 +184,6 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
           revealed={revealed}
         />
       )}
-      {source === "local" && current.saved.length > 0 && (
-        <div className="setting-row setting-saved-models">
-          <span>
-            <strong>已保存</strong>
-          </span>
-          <span className="setting-saved-list">
-            {current.saved.map((item) => (
-              <SurfaceButton
-                className="setting-saved-option"
-                disabled={busy}
-                key={`${item.providerId}:${item.baseUrl}`}
-                onClick={() => void activateSaved(item)}
-                size="sm"
-                title={item.baseUrl}
-              >
-                {providerLabel(item.providerId)} · {item.model}
-              </SurfaceButton>
-            ))}
-          </span>
-        </div>
-      )}
       {error && (
         <p className="setting-error" role="alert">
           {error}
@@ -250,9 +191,4 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
       )}
     </section>
   );
-}
-
-/** 列表里只显示厂商名与模型：端点放在 title，避免长地址撑破布局。 */
-function providerLabel(providerId: string): string {
-  return findChatProviderPreset(providerId)?.label ?? CUSTOM_PROVIDER_LABEL;
 }

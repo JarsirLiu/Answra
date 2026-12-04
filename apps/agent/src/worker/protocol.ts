@@ -175,6 +175,7 @@ export type AgentCommand =
   | { id: string; type: "interview-message"; conversationId: string; text: string }
   | { id: string; type: "interview-snapshot"; conversationId: string }
   | { id: string; type: "interview-rehearsal-open"; conversationId: string }
+  | { id: string; type: "interview-rehearsal-begin"; conversationId: string }
   | { id: string; type: "interview-assist-open"; conversationId: string }
   | { id: string; type: "interview-assist-message"; conversationId: string; text: string }
   | { id: string; type: "interview-assist-snapshot"; conversationId: string }

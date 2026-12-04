@@ -33,6 +33,7 @@ class FakeWorker extends EventEmitter {
       command.type === "snapshot" ||
       command.type === "create-conversation" ||
       command.type === "interview-rehearsal-open" ||
+      command.type === "interview-rehearsal-begin" ||
       command.type === "interview-assist-open" ||
       command.type === "interview-intake-open"
     ) {
@@ -118,7 +119,7 @@ describe("AgentService connection lifecycle", () => {
     shared.workers.length = 0;
   });
 
-  it("connects through the readiness ping and restarts after an unexpected exit", async () => {
+  it("connects through the readiness ping and does not restart on its own after an exit", async () => {
     const service = createService();
     await service.start();
 
@@ -133,16 +134,25 @@ describe("AgentService connection lifecycle", () => {
 
     lastWorker().emit("exit", 7);
 
+    // 退出只迁移状态，不在后台自转重连：idle 时不该有任何自动重启。
     await vi.waitFor(() => {
-      expect(service.getConnectionState().status).toBe("connected");
+      expect(service.getConnectionState()).toMatchObject({
+        status: "unavailable",
+        reason: "worker-exit",
+      });
     });
+    expect(shared.workers).toHaveLength(1);
+
+    // 下一次显式操作才拉起新 worker。
+    await service.start();
+    expect(service.getConnectionState().status).toBe("connected");
     expect(shared.workers).toHaveLength(2);
     const active = lastWorker();
     await service.stop();
     expect(active.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "shutdown" }));
   });
 
-  it("refreshes known conversation snapshots after a worker restart", async () => {
+  it("does not read snapshots in the background after a worker exit", async () => {
     const service = createService();
     await service.start();
     await service.createConversation("conversation-1");
@@ -152,8 +162,10 @@ describe("AgentService connection lifecycle", () => {
     lastWorker().emit("exit", 1);
 
     await vi.waitFor(() => {
-      expect(snapshots).toContainEqual(emptySnapshot("conversation-1"));
+      expect(service.getConnectionState().status).toBe("unavailable");
     });
+    expect(snapshots).toEqual([]);
+    expect(shared.workers).toHaveLength(1);
     await service.stop();
   });
 
@@ -191,15 +203,18 @@ describe("AgentService connection lifecycle", () => {
     );
 
     lastWorker().emit("exit", 1);
-    await vi.waitFor(() => expect(service.getConnectionState().status).toBe("connected"));
-    const replacement = lastWorker();
+    await vi.waitFor(() => expect(service.getConnectionState().status).toBe("unavailable"));
+    expect(shared.workers).toHaveLength(1);
 
+    // 新 worker 由下一次发送按需拉起，并拿到同一份模型配置。
     await service.send({
       operation: "chat.send",
       profileId: "general-chat",
       conversationId: "conversation-2",
       request: { text: "again", images: [] },
     });
+    expect(shared.workers).toHaveLength(2);
+    const replacement = lastWorker();
     expect(replacement.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ type: "configure" }),
     );
@@ -263,12 +278,36 @@ describe("AgentService connection lifecycle", () => {
     await service.stop();
   });
 
-  it("configures a ready model when opening an interview session so the opening turn can run", async () => {
+  it("configures a ready model when opening an interview session", async () => {
     const service = createService();
     await service.openInterviewRehearsal();
 
     expect(lastWorker().postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ type: "configure" }),
+    );
+    await service.stop();
+  });
+
+  it("sends the explicit begin command only when the user starts rehearsal", async () => {
+    const service = createService();
+
+    await service.openInterviewRehearsal();
+    expect(lastWorker().postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "interview-rehearsal-open",
+        conversationId: ActiveInterviewConversationId,
+      }),
+    );
+    expect(lastWorker().postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "interview-rehearsal-begin" }),
+    );
+
+    await service.beginInterviewRehearsal();
+    expect(lastWorker().postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "interview-rehearsal-begin",
+        conversationId: ActiveInterviewConversationId,
+      }),
     );
     await service.stop();
   });

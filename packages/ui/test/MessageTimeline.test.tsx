@@ -151,12 +151,17 @@ describe("MessageTimeline", () => {
     );
   });
 
-  it("opens the folded reasoning block together with the process", () => {
+  it("keeps reasoning collapsed when the work process is opened", () => {
     render(<MessageTimeline parts={COMPLETED_WITH_PROCESS} thinking={false} />);
 
-    expect(screen.queryByText("先看看文件")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /工作过程/ }));
 
+    // 展开工作过程只还原过程顺序，思考内容仍由用户单独点开。
+    expect(screen.queryByText("先看看文件")).toBeNull();
+    const reasoning = screen.getByRole("button", { name: "切换思考过程" });
+    expect(reasoning).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(reasoning);
     expect(screen.getByText("先看看文件")).toBeInTheDocument();
   });
 

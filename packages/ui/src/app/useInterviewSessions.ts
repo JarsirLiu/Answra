@@ -123,6 +123,15 @@ export function useInterviewSessions(platform: DesktopBridge | undefined) {
     [platform, refreshHistory, select],
   );
 
+  /**
+   * 显式开始演练：只由「开始面试演练」调用；进入面板或新建会话都不触发模型。
+   * 已有历史时只确保会话存在，空会话才由 Agent 决定是否开场。
+   */
+  const beginRehearsal = useCallback(async (): Promise<void> => {
+    if (!platform?.beginInterviewRehearsal) throw new Error("当前宿主不支持开始面试演练");
+    await platform.beginInterviewRehearsal(rehearsalId);
+  }, [platform, rehearsalId]);
+
   const clearConversation = useCallback(
     async (role: InterviewChatRole, conversationId: string): Promise<void> => {
       if (!platform?.clearInterviewConversation) throw new Error("当前宿主不支持清空面试会话");
@@ -157,6 +166,7 @@ export function useInterviewSessions(platform: DesktopBridge | undefined) {
 
   return {
     activeId: (role: InterviewChatRole) => (role === "rehearsal" ? rehearsalId : assistId),
+    beginRehearsal,
     clearConversation,
     deleteConversation,
     history: (role: InterviewChatRole) => histories[role],

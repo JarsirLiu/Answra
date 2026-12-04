@@ -59,10 +59,10 @@ export function ChatFeaturePanel({
   }, [signedIn]);
   useEffect(() => {
     if (connection?.status !== "reconnecting" && connection?.status !== "unavailable") return;
-    // 链路已断：旧模型的错误不能再压在连接提示下面，清空本地失败与发送错误。
+    // 链路断开只清理已过期的失败原因；消息视图保留，发送态由等待者收口结束。
     setFailure(undefined);
-    conversation.clearMessages();
-  }, [connection?.status, conversation.clearMessages]);
+    conversation.abortPendingWaits();
+  }, [connection?.status, conversation.abortPendingWaits]);
 
   function signIn(): void {
     const pending = bridge?.loginAccount?.();
@@ -117,7 +117,6 @@ export function ChatFeaturePanel({
   }
 
   async function startNewConversation(): Promise<void> {
-    if (conversation.replyPending) return;
     setFailure(undefined);
     try {
       await sessions.newConversation();
@@ -131,14 +130,20 @@ export function ChatFeaturePanel({
   }
 
   function resumeConversation(conversationId: string): void {
-    if (conversation.replyPending) return;
     setFailure(undefined);
     conversation.clearMessages();
     sessions.resumeConversation(conversationId);
   }
 
   async function deleteConversation(conversationId: string): Promise<void> {
-    if (conversation.replyPending) return;
+    // 删除正在回复的当前会话会让活动 Turn 失去落账目标；其它会话不受影响。
+    if (
+      conversationId === sessions.activeConversationId &&
+      conversation.activeTurnId !== undefined
+    ) {
+      setFailure({ message: "回复完成后才能删除当前会话", needsSignIn: false });
+      return;
+    }
     setFailure(undefined);
     const wasActive = conversationId === sessions.activeConversationId;
     try {
@@ -183,7 +188,7 @@ export function ChatFeaturePanel({
       onSend={send}
       onClear={bridge?.clearConversationMessages ? () => void clearConversation() : undefined}
       clearDisabledReason={
-        conversation.replyPending
+        conversation.activeTurnId !== undefined
           ? "回复完成后才能清空"
           : conversation.messages.length === 0
             ? "暂无可清空的对话"
@@ -192,7 +197,6 @@ export function ChatFeaturePanel({
       sessions={sessions.sessions}
       activeConversationId={sessions.activeConversationId}
       historyError={sessions.error}
-      historyDisabledReason={conversation.replyPending ? "回复完成后才能切换会话" : undefined}
       historyHasMore={sessions.hasMore}
       historyLoading={sessions.loadingMore}
       onLoadMoreHistory={() => void sessions.loadMore()}

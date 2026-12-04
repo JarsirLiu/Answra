@@ -8,6 +8,7 @@ import { ConversationApplication } from "../../src/conversation/application";
 import { createConversationBot } from "../../src/conversation/bots";
 import { AgentRuntime } from "../../src/core/agent/runtime";
 import { createBotCatalog } from "../../src/core/bot/catalog";
+import type { SessionInboxStore } from "../../src/core/session/inboxStore";
 import { SessionFrameBus } from "../../src/core/session/sessionFrameBus";
 import { createBuiltinToolRegistry } from "../../src/core/tool";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
@@ -18,11 +19,13 @@ function createTestRuntime({
   liveFrames = [],
   store = new MemoryConversationStore(),
   tokenProvider,
+  sessionInbox,
 }: {
   frames: SessionFrame[];
   liveFrames?: LiveFrame[];
   store?: ConversationStore;
   tokenProvider?: (options: { forceRefresh: boolean }) => Promise<string>;
+  sessionInbox?: SessionInboxStore;
 }): ConversationApplication & {
   runAnswer: AnswerApplication["run"];
   cancelAnswer: AnswerApplication["cancel"];
@@ -43,6 +46,7 @@ function createTestRuntime({
     agentRuntime,
     store,
     catalog: createBotCatalog([conversationBot]),
+    ...(sessionInbox === undefined ? {} : { sessionInbox }),
   });
   const answer = new AnswerApplication({
     agentRuntime,
@@ -668,6 +672,10 @@ describe("ephemeral conversation runtime", () => {
         await tick();
         return inner.scopeOf(conversationId);
       },
+      exists: async (conversationId) => {
+        await tick();
+        return inner.exists(conversationId);
+      },
       clear: async (conversationId) => {
         await tick();
         await inner.clear(conversationId);
@@ -780,6 +788,49 @@ describe("ephemeral conversation runtime", () => {
     } finally {
       racing.dispose();
     }
+  });
+
+  it("returns an empty snapshot for unknown conversations without running recovery", async () => {
+    const throwingInbox = {
+      create: async () => {
+        throw new Error("recovery must not run for a read");
+      },
+    } as unknown as SessionInboxStore;
+    const isolated = createTestRuntime({ frames: [], sessionInbox: throwingInbox });
+    try {
+      // 读路径不得创建 Scheduler：若误入恢复，这里会因为 inbox 抛错而失败。
+      await expect(isolated.getSnapshot("unknown-conversation")).resolves.toEqual({
+        conversationId: "unknown-conversation",
+        lastSeq: 0,
+        messages: [],
+      });
+    } finally {
+      isolated.dispose();
+    }
+  });
+
+  it("keeps conversation recovery out of other domains", async () => {
+    const store = new MemoryConversationStore();
+    await store.create("interview-conversation", undefined, { scope: "interview" });
+    const isolated = createTestRuntime({ frames: [], store });
+    try {
+      await expect(isolated.getSnapshot("interview-conversation")).resolves.toEqual({
+        conversationId: "interview-conversation",
+        lastSeq: 0,
+        messages: [],
+      });
+      await expect(isolated.clearConversation("interview-conversation")).rejects.toThrow(
+        "不属于对话领域",
+      );
+    } finally {
+      isolated.dispose();
+    }
+  });
+
+  it("rejects recovery for a conversation that has no facts", async () => {
+    await expect(runtime.appendUserMessage("missing-conversation", "hi")).rejects.toThrow(
+      "会话不存在，无法恢复",
+    );
   });
 
   async function waitForTerminal(turnId: string, source: SessionFrame[] = frames): Promise<void> {

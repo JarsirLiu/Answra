@@ -127,21 +127,24 @@ describe("AgentConnectionSupervisor", () => {
     expect(harness.startCalls).toBe(4);
   });
 
-  it("auto reconnects when a connected worker exits", async () => {
+  it("reports unavailable when a connected worker exits and starts only on the next request", async () => {
     const harness = createHarness();
     const supervisor = createSupervisor(harness);
     await supervisor.ensureStarted();
 
     harness.exit(7);
     expect(supervisor.getState()).toMatchObject({
-      status: "reconnecting",
-      attempt: 1,
+      status: "unavailable",
       reason: "worker-exit",
       detail: "worker exited (7)",
     });
 
     await vi.runAllTimersAsync();
-    expect(supervisor.getState()).toMatchObject({ status: "connected", attempt: 1 });
+    // 退出不再自动开新 episode：idle 时不允许后台自转。
+    expect(harness.startCalls).toBe(1);
+
+    await supervisor.ensureStarted();
+    expect(supervisor.getState()).toMatchObject({ status: "connected" });
     expect(harness.startCalls).toBe(2);
   });
 

@@ -2,11 +2,7 @@
 import { agentId } from "../../core/agent/definition";
 import { createInterviewAgent } from "../agentFactory";
 import type { InterviewAgentInput } from "../contracts";
-import {
-  INTERVIEW_COACH_OPENING_PROMPT,
-  INTERVIEW_COACH_SYSTEM_PROMPT,
-  INTERVIEW_COACH_TOOLS,
-} from "./profile";
+import { INTERVIEW_COACH_SYSTEM_PROMPT, INTERVIEW_COACH_TOOLS } from "./profile";
 
 export type InterviewCoachInput = InterviewAgentInput;
 
@@ -22,5 +18,4 @@ export const createInterviewCoachAgent = createInterviewAgent({
   },
   systemPrompt: INTERVIEW_COACH_SYSTEM_PROMPT,
   tools: INTERVIEW_COACH_TOOLS,
-  openingPrompt: INTERVIEW_COACH_OPENING_PROMPT,
 });

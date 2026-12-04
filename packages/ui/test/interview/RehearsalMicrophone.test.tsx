@@ -1,4 +1,4 @@
-import type { ConversationSessionSummary } from "@answra/shared";
+import type { ConversationMessage, ConversationSessionSummary } from "@answra/shared";
 import {
   ActiveInterviewAssistConversationId,
   ActiveInterviewConversationId,
@@ -57,11 +57,17 @@ vi.mock("../../src/interview/voice/useInterviewMicrophone", () => ({
 function renderPanel(
   mode: "rehearsal" | "assist" = "rehearsal",
   overrides: Partial<ReturnType<typeof historyProps>> = {},
+  /** 演练面板只在「已开始」后出现：默认预置开场白；空会话用例显式传 empty。 */
+  options: { empty?: boolean; messages?: ConversationMessage[] } = {},
 ) {
   const activeId =
     mode === "rehearsal" ? ActiveInterviewConversationId : ActiveInterviewAssistConversationId;
   const bridge = {
-    ...createConversationBridge(),
+    ...createConversationBridge(
+      options.messages
+        ? [{ conversationId: activeId, lastSeq: 0, messages: options.messages }]
+        : [],
+    ),
     stopTts: vi.fn(),
     speakTts: vi.fn(async () => ({ accepted: true })),
     loginAccount: vi.fn(async () => ({ opened: true })),
@@ -74,6 +80,7 @@ function renderPanel(
       messages: [],
     })),
   };
+  if (mode === "rehearsal" && !options.empty) void bridge.beginInterviewRehearsal(activeId);
   const onConfigureModel = vi.fn();
   const onNewConversation = vi.fn(async () => undefined);
   const history = { ...historyProps(), ...overrides };
@@ -122,15 +129,21 @@ describe("rehearsal microphone", () => {
     mic.stop.mockReset().mockResolvedValue(undefined);
   });
 
-  it("shows only a full level wave with an interrupt mic, no narration text", async () => {
-    renderPanel();
+  it("shows the empty-session hint without starting the model on open", async () => {
+    const { bridge } = renderPanel("rehearsal", {}, { empty: true });
 
+    expect(await screen.findByText("点击麦克风开始演练")).toBeInTheDocument();
     expect(await screen.findByRole("img", { name: "麦克风实时音量" })).toBeInTheDocument();
     expect(screen.queryByText(/正在聆听/u)).not.toBeInTheDocument();
     expect(screen.queryByText(/语音输入未启动/u)).not.toBeInTheDocument();
     const wave = screen.getByRole("img", { name: "麦克风实时音量" });
     expect(wave.children).toHaveLength(INTERVIEW_INPUT_LEVEL_WINDOW);
     expect(screen.getByRole("button", { name: "开始监听" })).toBeInTheDocument();
+    // 进入面板只是读取空会话，不触发开场，也不加载任何消息。
+    expect(bridge.beginInterviewRehearsal).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText("我们先从自我介绍开始，请讲讲你最近负责的项目。"),
+    ).not.toBeInTheDocument();
   });
 
   it("amplifies raw RMS so the wave visibly moves while listening", async () => {
@@ -243,7 +256,21 @@ describe("rehearsal microphone", () => {
   });
 
   it("does not offer narration in assist", async () => {
-    renderPanel("assist");
+    renderPanel(
+      "assist",
+      {},
+      {
+        messages: [
+          {
+            id: "assist-reply",
+            role: "assistant",
+            text: "说出面试官的问题，我会给你回答建议。",
+            images: [],
+            status: "complete",
+          },
+        ],
+      },
+    );
     await screen.findByText("说出面试官的问题，我会给你回答建议。");
     fireEvent.click(screen.getAllByRole("button", { name: "更多操作" })[0] as HTMLElement);
     expect(screen.queryByRole("menuitem", { name: "朗读" })).not.toBeInTheDocument();

@@ -1,5 +1,6 @@
-import { ArrowDown } from "lucide-react";
+import { ChevronsDown } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { IconButton } from "../controls/IconButton";
 import styles from "./MessageStream.module.css";
 
 /** 判定视口是否停留在底部附近（40px 容差）。 */
@@ -99,15 +100,13 @@ export function MessageStream({
         {children}
       </div>
       {showJump && (
-        <button
-          aria-label="定位到最新回复"
+        <IconButton
           className={styles.jumpButton}
+          icon={ChevronsDown}
+          label="定位到最新回复"
           onClick={scrollToLatest}
-          type="button"
-        >
-          <ArrowDown aria-hidden="true" size={14} />
-          最新回复
-        </button>
+          variant="quiet"
+        />
       )}
     </div>
   );

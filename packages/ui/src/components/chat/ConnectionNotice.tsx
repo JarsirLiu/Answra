@@ -3,7 +3,7 @@ import { Wifi } from "lucide-react";
 import { ICON_SM } from "../../tokens";
 import styles from "./ConnectionNotice.module.css";
 
-export const AGENT_SERVICE_UNAVAILABLE_NOTICE = "本地 AI 服务暂不可用，请稍后重试";
+export const AGENT_SERVICE_UNAVAILABLE_NOTICE = "本地 Agent 进程未运行，请重试";
 
 interface ConnectionNoticeProps {
   state?: AgentConnectionState;
@@ -35,7 +35,7 @@ export function formatConnectionNotice(
   state: AgentConnectionState | undefined,
 ): string | undefined {
   if (state?.status === "reconnecting") {
-    return `本地 AI 服务未连接，正在重连 ${state.attempt}/${state.maxAttempts}`;
+    return `本地 Agent 进程未运行，正在重启 ${state.attempt}/${state.maxAttempts}`;
   }
   if (state?.status === "unavailable") return AGENT_SERVICE_UNAVAILABLE_NOTICE;
   return undefined;

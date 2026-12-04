@@ -104,14 +104,17 @@
 ### 3. 会话生命周期
 
 - **新建**：`answra:interview:new-conversation { conversationId, role }`
-  - 演练：`open(newId)`，空会话自动重新开场。
-  - 辅助：`createConversation(newId)`，写入 `mode: "assist"`，保持空白。
+  - 演练、辅助都只 `createConversation(newId)` 建空会话，写入对应 `mode`，不自动开场。
+  - 演练的第一条 assistant 消息由显式 begin（麦克风或「开始面试演练」）触发；辅助等用户说话。
   - 所有入口必须显式带角色；不允许 renderer 只传 ID 让主进程猜。
 - **继续**：`openInterviewRehearsal(id)` / `openInterviewAssist(id)`。
-  - 有消息的会话只恢复快照，不重新开场；打开时主进程重新登记角色。
+  - 只恢复快照，不重新开场；打开时主进程重新登记角色。
+- **开场**：`answra:interview:rehearsal-begin { conversationId }`
+  - 演练的显式开始入口；空会话才开场，已有消息只确保会话存在。
+  - 辅助没有 begin 语义，始终等待用户输入。
 - **清空**：`answra:interview:clear-conversation { conversationId, role }`
-  - 顺序：取消活动 Turn → `recovery.forget` → `store.clear` → `sessionRuntime.clear`。
-  - 保留 ID、scope、mode；`seq` 归零；不弹二次确认；不影响另一模式。
+  - 顺序：取消活动 Turn → 等待 Scheduler 收口 → `recovery.forget` → `store.clear` → `sessionRuntime.clear`。
+  - 保留 ID、scope、mode、`created_at` 与 `sessions` 行；条目、inbox、`message_count`、`next_seq` 归零；不弹二次确认；不影响另一模式。
 - **删除**：`answra:interview:delete-session { conversationId, role }`
   - 先读摘要，校验 `scope = "interview"` 且 `mode = role` 才删。
   - 活动回复中的会话由 store 拒绝；删除当前会话后 UI 立即新建同角色会话。
@@ -190,7 +193,8 @@
 - `mode = NULL` 的旧行不会显示，属于有意接受的代价；它们只在带模式显式打开时补齐。若用户需要批量捞回，需另立清理/修复入口。
 - 更早的 JSON 会话导入（`legacySessionImport`）发生在 migration 之后，不在回填范围内；这些会话同样靠首次带模式打开补齐，导入路径不复刻作者推断。
 - 删除是物理删除，只有 `ChatHistoryPanel` 的二次点击确认；没有回收站。
-- 历史列表依赖 `message_count > 0`；新建未发消息、清空后尚未重建的会话暂时不可见，这是既有列表语义。
+- 历史列表依赖 `message_count > 0`；新建未发消息、清空后的会话暂时不可见，这是既有列表语义。清空保留 `sessions` 行，不再需要「重建」。
+- 打开与新建都只恢复事实；开场只能由显式 begin 触发，任何在 open/new 里调用 `startReply` 的改动都会让进入面板重新变成自动请求。
 - 角色仍由 renderer 发起并显式传递；Agent 只校验会话归属，不能证明用户本意。权限边界依赖 sender 校验与 role/scope/mode 校验，不依赖 UI。
 - 新增面试历史入口不得再读 `state_json` 或 `activeAgentId` 判断模式；模式只能来自 `sessions.mode`。
 
@@ -202,4 +206,4 @@
 - `apps/agent/test/worker/host.test.ts`：新辅助会话的语音按显式角色走教练 Bot，不触发演练 TTS。
 - `apps/desktop/test/interviewIpc.test.ts`、`packages/ui/test/interview/useInterviewSessions.test.tsx`、`packages/ui/test/InterviewDualMode.test.tsx`：频道参数校验、按角色历史刷新/翻页/继续/删除当前会话。
 - `pnpm db:generate`、`pnpm db:check`、`pnpm typecheck`、`pnpm notes:check`、`pnpm verify` 全部通过（结果见提交记录）。
-- Windows 真机仍待验收：历史切回旧会话、删除当前会话后新建、清空后继续发送、旧会话语音输入、演练新会话重新开场、辅助新会话空白。
+- Windows 真机仍待验收：历史切回旧会话、删除当前会话后新建、清空后继续发送、旧会话语音输入、演练新会话点麦克风后才开场、辅助新会话空白。

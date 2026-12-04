@@ -27,6 +27,8 @@ export function InterviewFeaturePanel({
 }: InterviewFeaturePanelProps) {
   const onboarding = useInterviewOnboarding(platform);
   const [mode, setMode] = useState<InterviewTextChatMode>("rehearsal");
+  /** 阶段事实已写入、会话尚未开始时仍停在制作分身，避免聊天面板先挂载读到空快照。 */
+  const [startingRehearsal, setStartingRehearsal] = useState(false);
   const sessions = useInterviewSessions(platform);
   const refreshHistory = sessions.refreshHistory;
   // 引导阶段还没有演练面板，不为了历史列表提前拉起 Agent worker。
@@ -38,6 +40,21 @@ export function InterviewFeaturePanel({
   }, [historyActive, mode, refreshHistory]);
 
   const history = sessions.history(mode);
+
+  /**
+   * 引导（制作分身）到演练的唯一接通点：先记录阶段事实，再显式开始演练会话。
+   * 聊天面板要等 begin 完成后才挂载，否则 open 可能读到空快照而丢掉开场。
+   */
+  async function startRehearsal(): Promise<void> {
+    setStartingRehearsal(true);
+    try {
+      await onboarding.startRehearsal();
+      // 开场失败不回退阶段：演练面板仍可打开，用户可用麦克风重试。
+      await sessions.beginRehearsal().catch(() => undefined);
+    } finally {
+      setStartingRehearsal(false);
+    }
+  }
 
   if (onboarding.loading) {
     return <InterviewNotice message="正在读取面试引导…" onClose={onClose} />;
@@ -65,7 +82,7 @@ export function InterviewFeaturePanel({
     );
   }
 
-  if (onboarding.state?.rehearsalStartedAt) {
+  if (onboarding.state?.rehearsalStartedAt && !startingRehearsal) {
     return (
       <InterviewTextChatPanel
         key={`${mode}:${sessions.activeId(mode)}`}
@@ -97,7 +114,7 @@ export function InterviewFeaturePanel({
         onClose={onClose}
         onConfigureModel={onConfigureModel}
         onReopenOnboarding={onboarding.reopen}
-        onStartRehearsal={onboarding.startRehearsal}
+        onStartRehearsal={startRehearsal}
         platform={platform}
       />
     );

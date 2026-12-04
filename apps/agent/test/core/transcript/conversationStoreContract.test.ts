@@ -45,6 +45,8 @@ describe.each(harnesses)("$name ConversationStore contract", ({ open }) => {
       });
 
       expect(await harness.store.scopeOf("contract-session")).toBe("conversation");
+      expect(await harness.store.exists("contract-session")).toBe(true);
+      expect(await harness.store.exists("missing-session")).toBe(false);
       await expect(harness.store.load("contract-session")).resolves.toMatchObject({
         conversationId: "contract-session",
         messages: [],
@@ -114,6 +116,25 @@ describe.each(harnesses)("$name ConversationStore contract", ({ open }) => {
       await harness.store.clear("contract-clear");
 
       await expect(harness.store.load("contract-clear")).resolves.toMatchObject({ messages: [] });
+      // 清空 ≠ 删除：两个 adapter 都必须保留会话身份，后续发送才能复用。
+      expect(await harness.store.exists("contract-clear")).toBe(true);
+      expect(await harness.store.scopeOf("contract-clear")).toBe("conversation");
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it("reuses a cleared session without recreating its identity", async () => {
+    const harness = await open();
+    try {
+      await harness.store.create("contract-reuse", undefined, { scope: "conversation" });
+      await harness.store.clear("contract-reuse");
+      expect(await harness.store.exists("contract-reuse")).toBe(true);
+
+      await harness.store.appendUserMessage("contract-reuse", userMessage("user-1", "After clear"));
+      await expect(harness.store.load("contract-reuse")).resolves.toMatchObject({
+        messages: [{ id: "user-1", role: "user", text: "After clear" }],
+      });
     } finally {
       await harness.close();
     }

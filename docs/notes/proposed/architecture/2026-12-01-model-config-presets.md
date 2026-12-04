@@ -51,7 +51,7 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
 3. 新配置身份相同的条目从 `saved` 移除；
 4. `saved` 为空时省略该字段。
 
-桌面表单保存、列表点选切换、CLI `config set` 全部走这一个函数，两端的「切走保留」语义不会分叉。
+桌面表单保存与 CLI `config set` 都走这一个函数，两端的「切走保留」语义不会分叉。
 
 ### 自定义端点只保留一条
 
@@ -68,10 +68,9 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
 
 ### 桌面 IPC / UI
 
-- `ModelSettingsView` 增加 `saved` 摘要（`providerId` / 厂商 label / `baseUrl` / `model`），不含 Key 与 `answerModel`。
-- 切换复用现有 `model:save`：提交目标条目的 `providerId` / `baseUrl` / `model`，不带 `apiKey`（Key 已在对应 account）。
-- 设置页在厂商表单下方增加「已保存」列表，列为厂商名 + 模型 ID，点击即切换；**不提供删除按钮**。
-- 修改某家配置：先切到该条，再改表单并保存；保存会把改动写回同一身份。
+- 桌面设置页只保留厂商表单与保存/清除；不展示已保存列表，也不显示保存状态文字。
+- 保存仍复用 `model:save`：提交当前表单的 `providerId` / `baseUrl` / `model`，不带 `apiKey`（Key 已在对应 account）。
+- 曾实现的「已保存」列表、`ModelSettingsView.saved` 与 `answra:model:activate-saved` 已于 2026-12-04 移除，原因见 [桌面模型设置移除已保存列表与状态文字](../../implemented/simplification/2026-12-04-remove-desktop-saved-model-list.md)。
 
 ### CLI
 
@@ -90,7 +89,7 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
 - `config` 拥有 `saved` 的解析、去重与 `activateLocalModel` 纯函数；不读凭据。
 - `credentials` 只按 provider 标识拼 account，不认识「有几个配置」。
 - desktop main 组合「配置 + keychain」，CLI 复用同一纯函数，二者互不 import。
-- `ui` 只渲染列表与提交选中条目，不推断身份、不读盘。
+- `ui` 桌面设置只渲染当前配置表单，不推断身份、不读盘；`saved` 列表由 CLI `/provider` 渲染。
 
 ## 曾考虑的替代方案
 
@@ -104,20 +103,20 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
 ## 验收标准
 
 - 可观察结果：
-  - 桌面依次配置 DeepSeek、通义千问，厂商列表出现两条；点 DeepSeek 直接切回，模型 ID 已填好；
+  - CLI 依次配置 DeepSeek、通义千问，`/provider` 出现两条；切回 DeepSeek 时模型 ID 已填好；
   - 切换后发消息，使用对应厂商的 Key，不出现 401；
-  - CLI `config set` 换到另一家后，桌面列表里仍能看到上一家；
+  - CLI `config set` 换到另一家后，`model.saved` 仍保留上一家；
   - `saved` 不含当前生效条目，重复保存同一家不产生重复条目。
 - 自动化验证：
   - `config`：`activateLocalModel` 的 upsert / 去重 / 空配置不保存 / 身份变化 / 自定义端点收敛为一条；`parseClientConfig` 丢弃与 `local` 同身份的条目、重复的自定义条目与非法条目；
   - `cli`：`config set` 换端点后旧配置进入 `saved`；
-  - `desktop`：保存、切换后 `tts` / `asr` / `answer` 不变；
-  - `ui`：列表渲染与点选切换的提交载荷。
+  - `desktop`：保存、清除后 `tts` / `asr` / `answer` 不变，设置页不渲染已保存列表；
+  - `ui`：设置页只保留表单，不出现「已保存」文字。
 - 实机验证：两家各配 Key，来回切换各发一条消息；自定义端点换地址后旧条目被替换，切回目录厂商仍可用。
 
 ## 风险
 
 - 旧版本读到新配置会丢掉 `saved`（Key 仍在 account 里，切回时只需重新填模型 ID）。这是不升版本换来的兼容代价。
-- 没有删除入口，录错的条目会一直留在列表里；用户已确认接受，靠切换后修改配置来纠正。
+- CLI `/provider` 没有删除入口，录错的条目会一直留在列表里；用户已确认接受，靠切换后修改配置来纠正。
 - `custom` 只能保存一条：第二个自定义端点的模型名会被替换（它的 Key 本来也被共用覆盖，保留下来切过去也是错的凭据）。
 - `saved` 的写入依赖 `activateLocalModel` 单一入口；任何绕过它、直接构造 `model` 的代码都会丢列表，测试需要覆盖桌面与 CLI 两条路径。

@@ -87,8 +87,9 @@ interface AgentConnectionSupervisorOptions {
  * Agent worker 连接状态机。唯一 writer；平台层只提供 worker host 和状态出口。
  *
  * 一次 episode：`connecting` →（失败退避）`reconnecting` → `connected` 或
- * `unavailable`。`unavailable` 不自动循环；下一次 `ensureStarted` 开启新 episode。
- * worker 在 `connected` 时退出会自动开启一次 `reconnecting` episode。
+ * `unavailable`。任何来源的 `unavailable` 都不自动循环；下一次显式
+ * `ensureStarted`（用户操作）才开启新 episode。已连接 worker 退出只迁移到
+ * `unavailable`，不自动重连：崩溃—重连自循环会把错误放大成永不停歇的闪烁。
  */
 export class AgentConnectionSupervisor implements AgentConnectionClient {
   private readonly listeners = new Set<(state: AgentConnectionState) => void>();
@@ -141,7 +142,7 @@ export class AgentConnectionSupervisor implements AgentConnectionClient {
     if (this.disposed) throw agentServiceDisconnectedError("连接管理器已关闭");
     if (this.state.status === "connected") return;
     if (this.startPromise) return this.startPromise;
-    const promise = this.startEpisode("initial").finally(() => {
+    const promise = this.startEpisode().finally(() => {
       if (this.startPromise === promise) this.startPromise = undefined;
     });
     this.startPromise = promise;
@@ -164,39 +165,29 @@ export class AgentConnectionSupervisor implements AgentConnectionClient {
 
   private handleExit(exit: AgentWorkerExit): void {
     if (this.disposed) return;
+    // 启动中的退出由 startEpisode 的失败路径收口，这里只处理已连接后的退出。
     if (this.state.status !== "connected" || this.startPromise) return;
     const detail = exit.code === null ? "worker exited" : `worker exited (${exit.code})`;
-    const promise = this.startEpisode("reconnect", detail).finally(() => {
-      if (this.startPromise === promise) this.startPromise = undefined;
+    // 只迁移状态，不自动重启：下一次用户操作会通过 ensureStarted 按需拉起。
+    this.emit({
+      status: "unavailable",
+      attempt: this.state.attempt,
+      maxAttempts: this.state.maxAttempts,
+      reason: "worker-exit",
+      detail,
     });
-    this.startPromise = promise;
-    void promise.catch(() => undefined);
   }
 
-  private async startEpisode(
-    mode: "initial" | "reconnect",
-    reconnectDetail?: string,
-  ): Promise<void> {
+  private async startEpisode(): Promise<void> {
     let lastFailure: { reason: AgentConnectionReason; detail: string } | undefined;
     for (let attempt = 1; attempt <= this.policy.maxAttempts; attempt += 1) {
       if (this.disposed) throw agentServiceDisconnectedError("连接管理器已关闭");
       if (attempt === 1) {
-        this.emit(
-          mode === "reconnect"
-            ? {
-                status: "reconnecting",
-                attempt,
-                maxAttempts: this.policy.maxAttempts,
-                nextRetryAt: this.now(),
-                reason: "worker-exit",
-                ...(reconnectDetail === undefined ? {} : { detail: reconnectDetail }),
-              }
-            : {
-                status: "connecting",
-                attempt,
-                maxAttempts: this.policy.maxAttempts,
-              },
-        );
+        this.emit({
+          status: "connecting",
+          attempt,
+          maxAttempts: this.policy.maxAttempts,
+        });
       }
       try {
         await this.host.start();

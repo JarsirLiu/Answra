@@ -61,6 +61,12 @@ export function registerInterviewIpc(agent: AgentService) {
     return agent.openInterviewRehearsal(conversationId);
   });
 
+  ipcMain.handle(InterviewChannels.RehearsalBegin, async (event, payload: unknown) => {
+    if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
+    const conversationId = readOptionalConversationId(payload) ?? ActiveInterviewConversationId;
+    return agent.beginInterviewRehearsal(conversationId);
+  });
+
   ipcMain.handle(InterviewChannels.AssistOpen, async (event, payload: unknown) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
     const conversationId =
@@ -246,6 +252,7 @@ export function registerInterviewIpc(agent: AgentService) {
       ipcMain.removeHandler(InterviewChannels.Message);
       ipcMain.removeHandler(InterviewChannels.Snapshot);
       ipcMain.removeHandler(InterviewChannels.RehearsalOpen);
+      ipcMain.removeHandler(InterviewChannels.RehearsalBegin);
       ipcMain.removeHandler(InterviewChannels.AssistOpen);
       ipcMain.removeHandler(InterviewChannels.AssistMessage);
       ipcMain.removeHandler(InterviewChannels.AssistSnapshot);

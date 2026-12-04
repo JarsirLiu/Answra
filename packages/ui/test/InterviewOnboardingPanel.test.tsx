@@ -1,4 +1,5 @@
 import type { InterviewOnboardingState } from "@answra/shared";
+import { ActiveInterviewConversationId } from "@answra/shared";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FloatingBarApp } from "../src/app/FloatingBarApp";
@@ -215,6 +216,10 @@ describe("interview onboarding panel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "开始面试演练" }));
     await waitFor(() => expect(bridge.startInterviewRehearsal).toHaveBeenCalledOnce());
+    // 阶段切换后由 begin 显式开场；聊天面板要等开场会话就绪才挂载。
+    await waitFor(() =>
+      expect(bridge.beginInterviewRehearsal).toHaveBeenCalledWith(ActiveInterviewConversationId),
+    );
     expect(await screen.findByRole("heading", { name: "面试演练" })).toBeInTheDocument();
     expect(screen.getByText("我们先从自我介绍开始，请讲讲你最近负责的项目。")).toBeInTheDocument();
   });

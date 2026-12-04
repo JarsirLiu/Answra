@@ -19,7 +19,7 @@
 
 - `packages/ui/src/components/panels/ChatPanel.tsx`：新增 `showComposer`，纯语音模式不渲染输入框；新增 `voiceComposer` 插槽承接底部音频输入框。
 - `packages/ui/src/interview/chat/InterviewTextChatPanel.tsx`：麦克风按会话 ID 路由；演练隐藏文字输入框、在底部渲染波形音频输入框，并在 header 提供停止；`onAloud` 只在演练传入；提示文案更新为口述场景。
-- `packages/ui/src/interview/voice/useInterviewMicrophone.ts`：新增 `levels` 滚动窗口、`INTERVIEW_INPUT_LEVEL_WINDOW` 与 `INTERVIEW_INPUT_LEVEL_GAIN` 常量以及 `autoStart`。
+- `packages/ui/src/interview/voice/useInterviewMicrophone.ts`：新增 `levels` 滚动窗口、`INTERVIEW_INPUT_LEVEL_WINDOW` 与 `INTERVIEW_INPUT_LEVEL_GAIN` 常量；初版的 `autoStart` 已于 2026-12-04 移除。
 - `apps/desktop/src/main/interview/interviewIpc.ts`：`Start` 白名单加入 `ActiveInterviewAssistConversationId`。
 - `apps/agent/src/host.ts`：`InterviewRuntime.resolveApplication` 把辅助会话映射到 `interviewCoach`。
 - 测试：`RehearsalMicrophone.test.tsx`（输入框显隐、辅助开麦、朗读菜单只在演练）、`interviewIpc.test.ts`（辅助会话允许采集）、`host.test.ts`（辅助语音落到 coach 而非演练 Bot）。
@@ -34,7 +34,7 @@
 5. **复用同一采集管线**：辅助不另建 VAD/ASR/turn 链路，只放宽 IPC 白名单并改路由；单活动采集约束保留。
 6. **音频输入框占底部位置**：`ChatPanel` 新增 `voiceComposer` 插槽，演练把唯一的 48 槽位波形放进这个插槽，和辅助的文字输入框出现在同一位置；波形右边放麦克风中断键。header 只留停止回复与模式切换，不再放演练麦克风。
 7. **恢复被删掉的波形**：`6f721a3` 的全宽电平波形在 `3f9e8a2` 重做引导时被连带删除，只剩瞬时 `level`。现在 `useInterviewMicrophone` 按唯一常量 `INTERVIEW_INPUT_LEVEL_WINDOW` 维护滚动窗口，底部波形按同一常量铺满，不足时左侧补静默槽位。
-8. **演练自动开麦**：hook 的 `autoStart` 在演练挂载时直接 `start()`，语音模式是持续监听而不是「点一下开始」；门禁失败由 error 提示呈现，辅助仍走手动点击。
+8. **演练开场不自动开麦**（2026-12-04 修订）：进入演练、切模式、恢复历史会话都只恢复事实，不申请麦克风；用户点麦克风或「开始面试演练」才显式开始监听与开场。初版曾在挂载时自动 `start()`，因用户要求「进入面试模式不得自动思考/监听」而撤销，见[面试演练改为显式开场，清空保留会话身份](../bug-fix/2026-12-04-interview-explicit-rehearsal-begin-and-clear-identity.md)。
 9. **底部只有一条波形、无解说文案**：删掉「正在聆听，说完自动发送给面试官…」以及麦克风图标/准备文案，波形本身就是监听状态的全部反馈；文字说明不属于音频输入框。
 10. **波形右边是中断键**：持续监听中点击麦克风停止采集并调用 `chat.cancel()` 收掉当前回复，随时可以中断对话；辅助的 header 麦克风语义不变。
 11. **显示增益让波形真的动**：worklet 给的是原始 RMS，日常说话只有零点零几，直接画高度几乎是一条虚线。用唯一常量 `INTERVIEW_INPUT_LEVEL_GAIN` 放大到槽位高度（原始电平数据不改写），说话时才有可见起伏。

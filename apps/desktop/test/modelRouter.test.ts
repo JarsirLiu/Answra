@@ -45,7 +45,6 @@ function createFakeStore(
     current: () => current,
     init: vi.fn(async () => undefined),
     read: vi.fn(() => current),
-    readSaved: vi.fn(() => []),
     save: vi.fn(async (settings: ModelSettings) => {
       current = {
         source: settings.source,
@@ -54,7 +53,6 @@ function createFakeStore(
         answerModel: settings.answerModel,
       };
     }),
-    activateSaved: vi.fn(async () => undefined),
     clear: vi.fn(async () => {
       current = defaultModelSettings();
     }),
@@ -375,7 +373,6 @@ describe("model settings view", () => {
   it("folds the local source into cloud when local is unavailable", () => {
     const view = toView(
       { source: "local", baseUrl: "http://127.0.0.1:1234/v1", model: "m" },
-      [],
       false,
     );
     expect(view.source).toBe("cloud");
@@ -383,11 +380,7 @@ describe("model settings view", () => {
   });
 
   it("keeps the local source in development", () => {
-    const view = toView(
-      { source: "local", baseUrl: "http://127.0.0.1:1234/v1", model: "m" },
-      [],
-      true,
-    );
+    const view = toView({ source: "local", baseUrl: "http://127.0.0.1:1234/v1", model: "m" }, true);
     expect(view.source).toBe("local");
     expect(view.configured).toBe(true);
   });
@@ -401,13 +394,11 @@ describe("model settings view", () => {
           baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
           model: "qwen-max",
         },
-        [],
         true,
       ).providerId,
     ).toBe("qwen");
     expect(
-      toView({ source: "local", baseUrl: "http://127.0.0.1:1234/v1", model: "m" }, [], true)
-        .providerId,
+      toView({ source: "local", baseUrl: "http://127.0.0.1:1234/v1", model: "m" }, true).providerId,
     ).toBe("custom");
   });
 });

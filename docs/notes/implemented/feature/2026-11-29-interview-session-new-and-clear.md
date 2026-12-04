@@ -9,9 +9,9 @@
 ## 影响表面
 
 - 演练、辅助两个子模式各自新增 header 动作「历史」「新对话」和「清空」；制作分身对话不受影响，也没有这些入口。
-- 「新对话」生成新的会话 ID：演练新会话由面试官 Bot 自动重新开场；辅助新会话是空白，等用户说话或输入。旧会话留在 `scope: "interview"` 的 SQLite 里，并可从历史列表切回。
+- 「新对话」生成新的会话 ID：演练与辅助的新会话都是空白，进入后显示「点击麦克风开始演练」；只有用户点麦克风或显式「开始面试演练」才开场。旧会话留在 `scope: "interview"` 的 SQLite 里，并可从历史列表切回。
 - 「历史」按当前子模式列出该角色过去的会话（标题、更新时间、消息数），支持继续与删除；删除当前会话后自动新建一条同角色会话。两个模式各自分页，不混列。
-- 「清空」直接清掉当前会话消息并把 `seq` 归零，不弹二次确认（沿用既有面试清空约束）；不清空另一个模式的 transcript。
+- 「清空」直接清掉当前会话消息并把 `seq` 归零，不弹二次确认（沿用既有面试清空约束）；保留会话 ID、scope 与 mode，演示与辅助各自独立。
 - 活动回复进行中禁用历史/新建/删除，避免在运行中换会话/清零导致 Turn 与游标错乱；取消仍走既有 `cancelTurn`，不新增取消路径。
 
 ## 涉及范围
@@ -33,8 +33,8 @@
 1. **领域归属必须显式传**：新会话 ID 不携带可推断领域的语义；新建/清空/发送命令都带 `role: "rehearsal" | "assist"`，worker 按命令类型与角色选 Application，不使用前缀或 `activeAgentId` 猜测。这与[面试演练与辅助模式](./2026-11-27-interview-rehearsal-and-assist-modes.md)和[CLI/桌面会话历史](../architecture/2026-11-14-cli-desktop-session-history.md)的红线一致。
 2. **不复用 conversation 频道的创建/清空**：`create-conversation` 写 `scope: "conversation"`，`clear-conversation` 会把 interview 误路由到 `ConversationApplication.clearConversation`，不会清掉面试自己的 `SessionRuntime`/恢复标记。面试必须走自己的命令。
 3. **活动 ID 存 renderer，事实存 SQLite**：`useInterviewSessions` 只保存「当前用哪条会话」和本地存储；消息与 `seq` 仍由 `core/session` 与 `SqliteSessionItemStore` 拥有。重启后先打开该 ID，再由 IPC 注册角色。
-4. **清空语义**：保留会话 ID 与 scope，只清条目并把游标归零（SQLite 行随 `cleared` 删除，下一条消息再重建）；不弹确认、不影响制作分身。取消仍走 `cancelTurn`，禁用入口期间不需要新取消机制。
-5. **新对话语义**：演练调 `open(newId)`，空会话触发一次 opening；辅助只调 `createConversation(newId)`，且主进程记住该 ID 的首次 `open` 只读快照，保持空白。切模式不重置另一模式的活动 ID。
+4. **清空语义**：保留会话 ID、scope 与 mode，只清条目、inbox、游标与计数（SQLite 保留 `sessions` 行，`message_count`/`next_seq` 归零，不再删除后重建）；不弹确认、不影响制作分身。取消仍走 `cancelTurn`，禁用入口期间不需要新取消机制。
+5. **新对话语义**：两个角色都只 `createConversation(newId)` 建空会话，不自动开场；演练开场由显式 begin（麦克风或「开始面试演练」）触发，辅助等用户说话。切模式不重置另一模式的活动 ID。
 6. **停止回复也显式传角色**：`cancelTurn` 可选带 `role`，Agent 侧按角色选演练/辅助 Application；不再靠 `activeAgentId` 猜，避免新辅助会话被演练运行时取消。
 7. **历史列表按角色分页**：`ListSessions` 必须带 `role`，Agent 侧用持久化的 `sessions.mode` 过滤 `scope: "interview"`，UI 只拿一个模式的结果；不复用只允许 `conversation` scope 的通用历史频道，也不给 renderer 放开删除任意 interview 会话的权限。
 8. **删除前在 Agent 侧校验归属**：`DeleteSession` 先读摘要，`scope` 与 `mode` 都和 `role` 匹配才删；删掉当前会话时 UI 立即新建同角色会话，不把界面留在已删除 ID 上。
@@ -57,6 +57,8 @@
 - 新增面试会话 ID 必须先经过 `open/new` 命令在主进程登记角色，否则 `Start`、消息和快照会被 IPC 拒绝；这是防止 renderer 伪造任意会话的边界。
 - `snapshotCommandFor` 对未登记的面试 ID 会回落到 conversation 快照；后续新增面试会话入口必须同时登记角色，否则 worker 重启后恢复错领域。
 - 历史列表只展示 `message_count > 0` 的会话；刚新建但还没消息的会话不会出现，清空后也会暂时从列表消失，直到产生新消息。这是既有列表语义，不在面试域另写过滤。
+- 清空不等删除：会话身份必须保留，下一次发送直接复用同一行；任何「清空时删行、发送前补 create」的改法都会重新引入身份字段推断与并发恢复竞争，见[面试演练改为显式开场，清空保留会话身份](../bug-fix/2026-12-04-interview-explicit-rehearsal-begin-and-clear-identity.md)。
+- 新建会话不得自动开场：打开与新建都只恢复/创建空会话，开场只能由显式 begin 触发。
 - 历史过滤依赖持久化的 `sessions.mode`；任何绕过 `InterviewApplication.createConversation` 直接造会话行的路径都可能让会话在列表里“消失”。新增面试会话入口必须走 `InterviewApplication`，不能直接写 SQLite。
 - 删除是物理删除，不做回收站；`ChatHistoryPanel` 的二次点击确认是唯一保护。
 - 重启后历史列表需要 worker 启动并读取 SQLite；worker 未就绪时列表可能短暂为空，重试由打开历史触发。

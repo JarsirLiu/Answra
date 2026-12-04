@@ -30,6 +30,11 @@ export interface ConversationViewHandle {
   reconcileSnapshot: (snapshot: ConversationSnapshot) => Promise<void>;
   /** 等待一次活动结束：只用 Turn id，终态只认 `turn-finished`。 */
   waitForOutcome: (turnId: string) => Promise<TurnOutcome>;
+  /**
+   * 结束所有在途等待者（resolved as `aborted`），但保留消息视图。
+   * 断链时调用：旧 Turn 的终态不会再到达，发送态必须收口，历史内容仍要可见。
+   */
+  abortPendingWaits: () => void;
   getView: () => ConversationView;
   clear: () => void;
 }
@@ -61,6 +66,16 @@ export function useConversationView(
       return;
     }
     finishedRef.current.set(turnId, outcome);
+  }, []);
+
+  /**
+   * 结束所有等待者。切换会话或断链后，旧 Turn 的终态帧不会再被折叠，
+   * 必须在这里显式收口，否则发送方会永远停在等待完成的状态。
+   */
+  const settlePendingWaits = useCallback(() => {
+    for (const resolve of waitersRef.current.values()) resolve("aborted");
+    waitersRef.current.clear();
+    finishedRef.current.clear();
   }, []);
 
   /** 折叠一条本会话帧；返回 false 表示游标有缺口，调用方必须整段重读。 */
@@ -192,15 +207,19 @@ export function useConversationView(
     [reconcileSnapshot],
   );
 
-  const selectConversation = useCallback((id: string | undefined) => {
-    activeIdRef.current = id;
-    generationRef.current += 1;
-    resyncRef.current = false;
-    initializingRef.current = false;
-    viewRef.current = EMPTY_CONVERSATION_VIEW;
-    setView(EMPTY_CONVERSATION_VIEW);
-    setActiveId(id);
-  }, []);
+  const selectConversation = useCallback(
+    (id: string | undefined) => {
+      settlePendingWaits();
+      activeIdRef.current = id;
+      generationRef.current += 1;
+      resyncRef.current = false;
+      initializingRef.current = false;
+      viewRef.current = EMPTY_CONVERSATION_VIEW;
+      setView(EMPTY_CONVERSATION_VIEW);
+      setActiveId(id);
+    },
+    [settlePendingWaits],
+  );
 
   useEffect(() => {
     if (activeIdRef.current === conversationId) return;
@@ -272,14 +291,12 @@ export function useConversationView(
     generationRef.current += 1;
     initializingRef.current = false;
     resyncRef.current = false;
-    for (const resolve of waitersRef.current.values()) resolve("aborted");
-    waitersRef.current.clear();
-    finishedRef.current.clear();
+    settlePendingWaits();
     // 新 worker 的 transcript 与序号都从头开始，旧游标必须归零，
     // 否则重连后的空快照和第一批事实都会被当成过期而丢弃。
     viewRef.current = EMPTY_CONVERSATION_VIEW;
     setView(EMPTY_CONVERSATION_VIEW);
-  }, []);
+  }, [settlePendingWaits]);
 
   return {
     view,
@@ -287,6 +304,7 @@ export function useConversationView(
     applySnapshot,
     reconcileSnapshot,
     waitForOutcome,
+    abortPendingWaits: settlePendingWaits,
     getView: () => viewRef.current,
     clear,
   };

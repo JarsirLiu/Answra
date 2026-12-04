@@ -32,6 +32,8 @@ recoverFacts(sessionId)     只写回崩溃遗留的收口条目
 
 `recoverFacts` 由纯函数 `planSessionRecovery` 给出计划：有内容无 `turn-end` 的补 `tool-result{error}` + `turn-end{interrupted, process-exit}`；只有 `user` 条目的重新入队。顺序颠倒会让 Scheduler 早于视图重建读 transcript，用户消息整条丢失。恢复只由会话所属领域懒触发，不做全局扫描。
 
+快照读取（`getSnapshot`）是纯读，不得触发恢复：恢复入口只允许是显式打开、发送或续跑。未知会话返回空快照，不按「旧版 conversation」恢复。
+
 ## 反面清单
 
 - 不要从 UI 反推「正在运行/已完成」；以 `turn-end` 条目为准。

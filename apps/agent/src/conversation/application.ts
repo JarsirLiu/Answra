@@ -240,6 +240,15 @@ export class ConversationApplication {
    */
   private async ensureRecovered(conversationId: string): Promise<SessionId> {
     const id = asSessionId(conversationId);
+    const scope = await this.store.scopeOf(conversationId);
+    if (scope !== undefined && scope !== "conversation") {
+      throw new Error(`会话不属于对话领域：${conversationId}`);
+    }
+    // 「未知」不等于「缺 scope 的旧会话」：没有事实的会话不允许恢复，
+    // 否则会为不存在的会话创建 Scheduler 并写 inbox。
+    if (!(await this.store.exists(conversationId))) {
+      throw new Error(`会话不存在，无法恢复：${conversationId}`);
+    }
     await this.recovery.ensure(id, { getAccessToken: this.tokenProvider(conversationId) });
     return id;
   }
@@ -248,11 +257,15 @@ export class ConversationApplication {
     return this.catalog.list();
   }
 
+  /**
+   * 纯读：只返回已有事实，不启动恢复、不创建 Scheduler。
+   * 恢复必须由所属领域的显式入口（create / 续跑 / 发送）触发；
+   * 读取触发执行会让一次界面刷新变成后台 Turn 的启动点。
+   */
   async getSnapshot(conversationId: string): Promise<ConversationSnapshot> {
-    // Interview/Answer 等其他产品面共用 transcript 与事件游标；恢复必须由所属领域执行。
-    // 旧会话可能没有 metadata.scope，按 conversation 处理，避免跳过既有恢复。
-    const scope = await this.store.scopeOf(conversationId);
-    if (scope === undefined || scope === "conversation") await this.ensureRecovered(conversationId);
+    // 只读且跨领域安全：任何已有事实都按存储返回，但恢复绝不在这里触发。
+    if (!(await this.store.exists(conversationId)))
+      return emptyConversationSnapshot(conversationId);
     return this.loadRecoverySnapshot(conversationId);
   }
 
@@ -670,4 +683,9 @@ function sameParticipants(left: readonly string[], right: readonly string[]): bo
   if (left.length !== right.length) return false;
   const ids = new Set(left);
   return right.every((id) => ids.has(id));
+}
+
+/** 读不到事实时的空视图；与 `readFramesAfter` 对未知会话返回空数组保持同一语义。 */
+function emptyConversationSnapshot(conversationId: string): ConversationSnapshot {
+  return { conversationId, lastSeq: 0, messages: [] };
 }

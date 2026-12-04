@@ -90,6 +90,14 @@
   background: currentColor;
 }
 
+/* 空演练会话没有开场时，告诉用户麦克风才是开始动作；不发送任何模型请求。 */
+.interview-voice-hint {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
 /* 语音合成失败：不阻塞文字回复，只给一条可关闭的窄提示。 */
 .interview-tts-notice {
   display: flex;
@@ -99,4 +107,15 @@
   margin: 0 var(--space-3) var(--space-2);
   color: var(--muted);
   font-size: var(--font-xs);
+}
+
+/* 长错误文本换行，按钮保持横排；否则窄面板会把「知道了」压成竖排。 */
+.interview-tts-notice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.interview-tts-notice > button {
+  flex: none;
+  white-space: nowrap;
 }

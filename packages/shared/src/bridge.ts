@@ -41,7 +41,7 @@ import type {
   WorkspaceFileContent,
   WorkspaceNode,
 } from "./channels";
-import type { ModelSettings, ModelSettingsView, SavedModelTarget } from "./model/contracts";
+import type { ModelSettings, ModelSettingsView } from "./model/contracts";
 import type {
   BotSummary,
   BrowserTabId,
@@ -222,8 +222,6 @@ export interface DesktopBridge {
   getModelSettings?: () => Promise<ModelSettingsView>;
   /** 切换模型来源并保存本地端点；`apiKey` 留空表示沿用已保存的值。 */
   saveModelSettings?: (settings: ModelSettings) => Promise<ModelSettingsView>;
-  /** 切换到已保存的厂商配置；只按身份激活，不提交端点或 Key。 */
-  activateModelSaved?: (target: SavedModelTarget) => Promise<ModelSettingsView>;
   /** 仅在渲染层需要明文时读取本机保存的 API Key。 */
   revealModelApiKey?: () => Promise<{ apiKey: string | null }>;
   /** 清除本地端点与 Key，恢复云端订阅。 */
@@ -240,6 +238,8 @@ export interface DesktopBridge {
   getInterviewRehearsalSnapshot?: (conversationId?: string) => Promise<ConversationSnapshot>;
   /** 打开演练会话；空会话由面试官 Bot 先问一个问题。 */
   openInterviewRehearsal?: (conversationId?: string) => Promise<InterviewChatOpenResult>;
+  /** 显式开始演练：建立/恢复会话，并由面试官发起开场；进入面板本身不会调用。 */
+  beginInterviewRehearsal?: (conversationId: string) => Promise<InterviewChatOpenResult>;
   /** 打开辅助会话；空会话由教练 Bot 先给出使用说明。 */
   openInterviewAssist?: (conversationId?: string) => Promise<InterviewChatOpenResult>;
   /** 发送辅助模式的面试官问题，由教练 Bot 给出回答建议。 */
