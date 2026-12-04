@@ -78,11 +78,16 @@ describe("browser JS tool", () => {
     expect(tool.formatModelContent?.(output as never)).toContain("ran:return 42");
   });
 
-  it("registers exactly one tool named BrowserJS", async () => {
+  it("registers exactly one tool named BrowserUse", async () => {
     const { port } = await setup();
     const tool = createBrowserJsTool(port);
-    expect(tool.metadata.name).toBe("BrowserJS");
+    expect(tool.metadata.name).toBe("BrowserUse");
     expect(tool.inputSchema.required).toEqual(["code"]);
+    // 三套能力的分工必须由描述说清：内置浏览器、信息搜索、用户真实浏览器。
+    expect(tool.metadata.description).toContain("built-in browser");
+    expect(tool.metadata.description).toContain("does not share the user's own login state");
+    expect(tool.metadata.description).toContain("WebSearch");
+    expect(tool.metadata.description).toContain("browser-skill");
   });
 });
 

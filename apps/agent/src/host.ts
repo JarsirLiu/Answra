@@ -84,7 +84,7 @@ export interface AgentHostOptions {
   turnSettler?: import("./interview/turns/settler").CandidateTurnSettlerOptions;
   /** 宿主注入的 Grep WASI worker 脚本路径；缺省时在 Agent 进程内执行。 */
   grepWorkerPath?: string;
-  /** 宿主注入的 BrowserJS Worker 脚本路径；缺省时浏览器工具不可用。 */
+  /** 宿主注入的 BrowserUse Worker 脚本路径；缺省时浏览器工具不可用。 */
   browserWorkerPath?: string;
   /** 用户级 AGENTS.md 绝对路径；缺省只加载工作区。 */
   globalInstructionFile?: string | null;
@@ -182,6 +182,8 @@ export function startAgentHost({
         }
       : {}),
     ...(skills ? { skills } : {}),
+    // 桌面端在本 registry 之外注册 BrowserUse，搜索/抓取描述要能指向它。
+    hasBrowserTool: true,
   });
   // 浏览器工具在 agent 进程执行语义；desktop 只经窄帧提供 CDP 平台原语。
   const browser = createBrowserPortBridge(transport);

@@ -11,7 +11,7 @@ const TOOL_NAME_TOKENS = [
   "RunCommand",
   "WebSearch",
   "WebFetch",
-  "BrowserJS",
+  "BrowserUse",
   "browser.",
   "bsk",
 ];

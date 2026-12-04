@@ -23,6 +23,8 @@ export const CHAT_PROFILES = {
       toolId("workspace.grep"),
       toolId("workspace.edit"),
       toolId("workspace.run-command"),
+      toolId("web.search"),
+      toolId("web.fetch"),
       MCP_TOOL_GROUP_ID,
     ],
     optionalGroups: [MCP_TOOL_GROUP_ID],

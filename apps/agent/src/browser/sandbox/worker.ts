@@ -1,5 +1,5 @@
 /**
- * BrowserJS 的一次性 Worker 入口：模型代码只在一个 `vm` 上下文里运行，
+ * BrowserUse 的一次性 Worker 入口：模型代码只在一个 `vm` 上下文里运行，
  * 唯一可用的外部能力是注入的 `browser` helper，经消息转发给 agent 主线程的端口。
  *
  * 不注入 require / process / fetch / Buffer；禁用 Function / eval 逃逸。
@@ -27,11 +27,11 @@ const MAX_TIMER_MS = 10_000;
 
 export function runBrowserJsWorker(): void {
   const parent = parentPort;
-  if (parent === null) throw new Error("BrowserJS worker 必须运行在 worker_threads 中");
+  if (parent === null) throw new Error("BrowserUse worker 必须运行在 worker_threads 中");
   const port = parent;
   const data = workerData as BrowserJsWorkerData | null;
   if (data === null || typeof data.code !== "string")
-    throw new Error("BrowserJS worker 缺少代码载荷");
+    throw new Error("BrowserUse worker 缺少代码载荷");
 
   let sequence = 0;
   /** 模型写脚本片段常常不写 return；记录最后一次 helper 结果作为隐式输出。 */

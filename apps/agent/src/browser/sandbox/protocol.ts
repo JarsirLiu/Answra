@@ -1,5 +1,5 @@
 /**
- * BrowserJS Worker 的线协议。只承载「沙盒请求平台原语」与「平台原语回包」两类消息，
+ * BrowserUse Worker 的线协议。只承载「沙盒请求平台原语」与「平台原语回包」两类消息，
  * 不传 CDP 方法名，也不把 Node 能力暴露给沙盒。
  */
 export type BrowserJsWorkerCall = {

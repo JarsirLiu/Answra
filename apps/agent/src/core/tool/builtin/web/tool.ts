@@ -80,6 +80,8 @@ export interface WebToolsOptions {
   readonly searchProviders?: readonly SearchProvider[];
   /** 仅用于测试注入；缩短以验证挂起 provider 的故障转移。 */
   readonly searchProviderTimeoutMs?: number;
+  /** 宿主是否同时注册 BrowserUse；只影响描述里的路由提示，不改变工具行为。 */
+  readonly hasBrowserTool?: boolean;
 }
 
 /**
@@ -110,26 +112,36 @@ interface WebRuntime {
   /** WebSearch provider 用；超时为 WEB_PROVIDER_TIMEOUT_MS，与工具级兜底分开。 */
   readonly searchHttpOptions: WebHttpOptions;
   readonly searchProviders: readonly SearchProvider[];
+  readonly hasBrowserTool: boolean;
 }
 
-const WEB_SEARCH_DESCRIPTION = [
-  "联网搜索公开网页，返回标题、链接和摘要，用于获取训练数据截止后的最新信息；无需 API Key。",
-  `当前年份是 ${new Date().getFullYear()}，搜索最新信息时带上年份。`,
-  "`limit` 控制返回条数，默认 5，最多 10。",
-  "用「岗位名 + 招聘」这类短关键词；不要堆砌品牌名、年份或多个限定词，也别用 site: 语法。",
-  "结果带正文摘要与发布时间；需要完整正文时，用 WebFetch 抓取结果里的链接。",
-  "不访问需要登录的页面；搜索失败时换关键词重试，不要编造结果。",
-  "需要登录、点击或填写的站点不在本工具范围：用 Skill 工具加载 browser-skill。",
-].join("\n");
+/** 搜索/抓取只负责取信息；是否提内置浏览器决定描述里能否点名 BrowserUse。 */
+function webSearchDescription(hasBrowserTool: boolean): string {
+  return [
+    "联网搜索公开网页信息，返回标题、链接和摘要，用于获取训练数据截止后的最新信息；无需 API Key。本工具只搜索信息，不打开或操作页面。",
+    `当前年份是 ${new Date().getFullYear()}，搜索最新信息时带上年份。`,
+    "`limit` 控制返回条数，默认 5，最多 10。",
+    "用「岗位名 + 招聘」这类短关键词；不要堆砌品牌名、年份或多个限定词，也别用 site: 语法。",
+    "结果带正文摘要与发布时间；需要完整正文时，用 WebFetch 抓取结果里的链接。",
+    "不访问需要登录的页面；搜索失败时换关键词重试，不要编造结果。",
+    hasBrowserTool
+      ? "需要打开页面、执行 JavaScript、点击或填写时用 BrowserUse；需要操作用户真实、已登录的 Chrome/Edge 时，用 Skill 工具加载 browser-skill。"
+      : "需要打开页面、点击或填写时，用 Skill 工具加载 browser-skill（真实浏览器）。",
+  ].join("\n");
+}
 
-const WEB_FETCH_DESCRIPTION = [
-  "抓取公开网页并提取 Markdown 正文，输入必须是 http(s) URL，无需 API Key。",
-  `\`max_chars\` 控制返回正文长度，默认 ${WEB_FETCH_DEFAULT_MAX_CHARS} 字符，最多 ${WEB_FETCH_MAX_CHARS}；连续抓取多个页面时用较小值，避免占满上下文预算。`,
-  "URL 来自 WebSearch 结果或用户明确提供的地址；不访问本机、内网或需要登录的页面。",
-  "保留标题、链接、列表、代码块与表格结构；脚本、样式和隐藏内容会被丢弃，不执行页面脚本。",
-  "返回内容可能被截断；非 UTF-8 页面按 charset 或 meta charset 解码，UTF-8 失败时回退 GBK。",
-  "只适合公开静态正文；需要登录或交互的站点用 Skill 工具加载 browser-skill。",
-].join("\n");
+function webFetchDescription(hasBrowserTool: boolean): string {
+  return [
+    "抓取公开网页并提取 Markdown 正文，输入必须是 http(s) URL，无需 API Key。本工具只读取公开静态正文，不执行页面脚本。",
+    `\`max_chars\` 控制返回正文长度，默认 ${WEB_FETCH_DEFAULT_MAX_CHARS} 字符，最多 ${WEB_FETCH_MAX_CHARS}；连续抓取多个页面时用较小值，避免占满上下文预算。`,
+    "URL 来自 WebSearch 结果或用户明确提供的地址；不访问本机、内网或需要登录的页面。",
+    "保留标题、链接、列表、代码块与表格结构；脚本、样式和隐藏内容会被丢弃。",
+    "返回内容可能被截断；非 UTF-8 页面按 charset 或 meta charset 解码，UTF-8 失败时回退 GBK。",
+    hasBrowserTool
+      ? "动态页面、需要点击/填写或要截图时用 BrowserUse；需要操作用户真实、已登录的 Chrome/Edge 时，用 Skill 工具加载 browser-skill。"
+      : "需要登录或交互的站点用 Skill 工具加载 browser-skill。",
+  ].join("\n");
+}
 
 const WEB_SEARCH_INPUT_SCHEMA: JSONSchema7 = {
   type: "object",
@@ -318,7 +330,7 @@ function createWebSearchTool(runtime: WebRuntime): ToolEntry<WebSearchInput, str
     id: WEB_SEARCH_TOOL_ID,
     metadata: {
       name: WEB_SEARCH_TOOL_NAME,
-      description: WEB_SEARCH_DESCRIPTION,
+      description: webSearchDescription(runtime.hasBrowserTool),
       readOnly: true,
       destructive: false,
       concurrentSafe: true,
@@ -344,7 +356,7 @@ function createWebFetchTool(runtime: WebRuntime): ToolEntry<WebFetchInput, WebFe
     id: WEB_FETCH_TOOL_ID,
     metadata: {
       name: WEB_FETCH_TOOL_NAME,
-      description: WEB_FETCH_DESCRIPTION,
+      description: webFetchDescription(runtime.hasBrowserTool),
       readOnly: true,
       destructive: false,
       concurrentSafe: true,
@@ -381,6 +393,7 @@ export function createWebTools(options: WebToolsOptions = {}): WebTools {
       timeoutMs: options.searchProviderTimeoutMs ?? WEB_PROVIDER_TIMEOUT_MS,
     },
     searchProviders: options.searchProviders ?? SEARCH_PROVIDERS,
+    hasBrowserTool: options.hasBrowserTool ?? false,
   };
   return {
     webSearch: createWebSearchTool(runtime),

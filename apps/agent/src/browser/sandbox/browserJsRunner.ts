@@ -1,5 +1,5 @@
 /**
- * BrowserJS 的父线程运行器：启动一次性 Worker，把沙盒请求映射到 BrowserExecutionPort，
+ * BrowserUse 的父线程运行器：启动一次性 Worker，把沙盒请求映射到 BrowserExecutionPort，
  * 硬超时或取消时 terminate。截图在父线程收集，不写入 transcript。
  */
 

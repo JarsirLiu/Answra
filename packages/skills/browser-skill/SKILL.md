@@ -1,6 +1,6 @@
 ---
 name: browser-skill
-description: 当用户要求操作浏览器、打开或浏览网页、在网站里查看/填写/提交内容，或要求用自己已登录的 Chrome/Edge / 真实浏览器完成任务、安装或接入浏览器自动化扩展时使用。通过 bsk CLI + 浏览器扩展操作真实浏览器并复用现有登录态。只是查一条公开资料时用 WebFetch/WebSearch；但只要涉及浏览器操作、登录态或交互，就用本 skill。本 skill 含 bsk 的安装与连接指引，未安装时按指引安装，不要假设环境不存在而拒绝。
+description: 仅在需要操作用户自己的真实、已登录的 Chrome/Edge 时使用：操作浏览器、打开或接管用户的浏览器、复用登录态、在网站里查看/填写/提交，或安装/接入浏览器自动化扩展。通过 bsk CLI + 浏览器扩展操作真实浏览器。只是搜索公开信息时用 WebSearch/WebFetch；操作 Answra 内置浏览器时用 BrowserUse；这两种情况都不要加载本 skill。本 skill 含 bsk 的安装与连接指引，未安装时按指引安装，不要假设环境不存在而拒绝。
 ---
 
 # 用真实浏览器完成任务（BrowserSkill）
@@ -9,13 +9,16 @@ description: 当用户要求操作浏览器、打开或浏览网页、在网站�
 
 ## 何时用、何时不用
 
-- **用本 skill**：用户要求「操作浏览器 / 打开网页 / 在网站里查看、填写、提交」，明确要求「用我的浏览器 / 已登录的 Chrome / Edge / 真实浏览器」，或要求安装浏览器扩展、接入 BrowserSkill。只要有浏览器操作意图，先加载本 skill 并按规程判断下一步，不要凭印象判断环境是否具备。
-- **不用本 skill**：用户只想查一条公开资料、读一篇公开网页时，直接用宿主的 `WebFetch` / `WebSearch`；桌面端默认浏览器任务用内置 `BrowserJS`。涉及登录态、人机交互或需要点击/填写的站点一律用本 skill，两套浏览器能力不要混用。
+- **用本 skill**：只在要操作用户**自己真实、已登录的** Chrome / Edge 时。典型触发是「用我的浏览器 / 我的 Chrome / 已登录的浏览器」，或任务必须复用用户的 Cookie、登录态、扩展。打开网页、点击、填写、提交只要落在用户自己的浏览器里，就先用本 skill。
+- **不用本 skill**：
+  - 只是搜索公开信息、拿标题/链接/摘要：用 `WebSearch`；需要读一篇公开网页正文：用 `WebFetch`。
+  - 操作 Answra 内置浏览器（独立 profile、不复用用户登录态）：用 `BrowserUse`。
+  - 这两条都不需要 `bsk`，不要为了普通搜索或内置浏览器去安装/加载本 skill。
 - 本 skill 依赖 shell 工具 `workspace.run-command`，无需额外工具注册；环境未就绪时按 [install.md](./references/install.md) 引导安装，不要因为假设 `bsk` 不存在就直接拒绝用户。
 
 ## 必须先取得同意
 
-真实浏览器的 Agent Window 复用用户当前浏览器 profile 的 Cookie 和站点登录态。这意味着 AI 将拥有该 profile 已登录网站的会话权限（不是账号隔离，也不是安全沙箱）。**每次会话首次启用前都必须明确告诉用户这一点并取得同意**，不要静默开始、也不要假设上次会话的同意还有效（本 skill 没有跨会话记录同意的机制）。用户不同意就停在宿主已有的网页能力：桌面端用内置浏览器的 `BrowserJS`，CLI 用 `WebFetch` / `WebSearch`。
+真实浏览器的 Agent Window 复用用户当前浏览器 profile 的 Cookie 和站点登录态。这意味着 AI 将拥有该 profile 已登录网站的会话权限（不是账号隔离，也不是安全沙箱）。**每次会话首次启用前都必须明确告诉用户这一点并取得同意**，不要静默开始、也不要假设上次会话的同意还有效（本 skill 没有跨会话记录同意的机制）。用户不同意就停在宿主已有的网页能力：桌面端用内置浏览器的 `BrowserUse`，CLI 用 `WebFetch` / `WebSearch`。
 
 ## 核心工作流
 
@@ -27,7 +30,7 @@ description: 当用户要求操作浏览器、打开或浏览网页、在网站�
 3. **列出浏览器**：`<bsk> browsers --json`，拿到目标实例的 ID 或唯一 label。不要省略 `--browser` 让系统猜。
 4. **开任务窗口**：`<bsk> open <url> --browser <id> --scope <任务名> --json`，记下返回的 `session_id`。默认后台创建独立 Agent Window，不打断用户当前操作。
 5. **先观察再动作**：`<bsk> observe` / `<bsk> snapshot` 拿带 `@eN` 引用的语义观察；再 `<bsk> click @e3`、`<bsk> fill @e3 --value ...`、`<bsk> select`、`<bsk> press`。需要留存画面用 `<bsk> screenshot --session <id> --out <path>`（查看限制见第 6 步）。
-6. **截图回看**：`<bsk> screenshot` 写的是本地文件，用 shell 确认文件已写入且非空（如 `Get-Item` / `ls -l`）；不要假定“命令成功=图片正确”。**Answra 当前没有图片查看工具**，`workspace.read` 会拒绝 PNG，不要声称“看过图”；需要视觉信息时优先用 `observe` / `snapshot` / `read` 的文本观察（内置 BrowserJS 的截图注入不适用于本 skill）。
+6. **截图回看**：`<bsk> screenshot` 写的是本地文件，用 shell 确认文件已写入且非空（如 `Get-Item` / `ls -l`）；不要假定“命令成功=图片正确”。**Answra 当前没有图片查看工具**，`workspace.read` 会拒绝 PNG，不要声称“看过图”；需要视觉信息时优先用 `observe` / `snapshot` / `read` 的文本观察（内置 BrowserUse 的截图注入不适用于本 skill）。
 7. **收尾清理**：`<bsk> close <session_id>`。成功失败都要清理自己创建的 session；不要用 `<bsk> close --all`。
 
 完整命令见 [commands.md](./references/commands.md)。

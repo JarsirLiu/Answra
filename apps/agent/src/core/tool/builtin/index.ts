@@ -10,13 +10,20 @@ import { createSkillTool } from "./skill/tool";
 import { createWebTools } from "./web/tool";
 
 export function createBuiltinToolRegistry(
-  options: { readonly workerPaths?: ToolWorkerPaths; readonly skills?: SkillCatalog } = {},
+  options: {
+    readonly workerPaths?: ToolWorkerPaths;
+    readonly skills?: SkillCatalog;
+    /** 宿主在此 registry 之外还会注册 BrowserUse；用于让 WebSearch/WebFetch 描述指向它。 */
+    readonly hasBrowserTool?: boolean;
+  } = {},
 ): ToolRegistry {
   const registry = new ToolRegistry({
     ...(options.workerPaths ? { workerPaths: options.workerPaths } : {}),
   });
   const shell = createShellTools();
-  const web = createWebTools();
+  const web = createWebTools(
+    options.hasBrowserTool === undefined ? {} : { hasBrowserTool: options.hasBrowserTool },
+  );
   registry.register(readTool);
   registry.register(grepTool);
   registry.register(editTool);

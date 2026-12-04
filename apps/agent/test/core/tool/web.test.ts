@@ -254,4 +254,15 @@ describe("web tools", () => {
     expect(WEB_FETCH_TOOL_NAME).toBe("WebFetch");
     expect(WEB_SEARCH_TOOL_NAME).toBe("WebSearch");
   });
+
+  it("routes page interaction to BrowserUse only when the host provides it", () => {
+    const desktop = createWebTools({ hasBrowserTool: true });
+    expect(desktop.webSearch.metadata.description).toContain("BrowserUse");
+    expect(desktop.webFetch.metadata.description).toContain("BrowserUse");
+
+    const cli = createWebTools();
+    expect(cli.webSearch.metadata.description).not.toContain("BrowserUse");
+    expect(cli.webFetch.metadata.description).not.toContain("BrowserUse");
+    expect(cli.webSearch.metadata.description).toContain("browser-skill");
+  });
 });

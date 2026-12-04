@@ -32,6 +32,9 @@ describe("built-in browser-skill", () => {
     const skill = catalog.catalog.find("browser-skill");
     if (!skill) throw new Error("browser-skill not found");
     expect(skill.description).toContain("操作浏览器");
+    expect(skill.description).toContain("用户自己的真实");
+    expect(skill.description).toContain("WebSearch");
+    expect(skill.description).toContain("BrowserUse");
     expect(skill.description).toContain("安装");
     expect(skill.description).not.toContain("CLI 公开网页用 WebFetch/WebSearch，不走本 skill");
     catalog.dispose();

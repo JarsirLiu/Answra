@@ -7,4 +7,4 @@ export const RUN_COMMAND_TOOL_NAME = "RunCommand";
 export const SKILL_TOOL_NAME = "Skill";
 export const WEB_SEARCH_TOOL_NAME = "WebSearch";
 export const WEB_FETCH_TOOL_NAME = "WebFetch";
-export const BROWSER_JS_TOOL_NAME = "BrowserJS";
+export const BROWSER_USE_TOOL_NAME = "BrowserUse";
