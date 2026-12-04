@@ -2,6 +2,7 @@
 import type { AgentStreamEvent } from "@answra/shared/schema";
 import type { ModelMessage, ToolSet } from "ai";
 import type { StepEventSink } from "../session/contracts";
+import { isModelToolExecution, type ModelToolExecution } from "../tool";
 
 export interface ModelToolCall {
   toolCallId: string;
@@ -55,7 +56,7 @@ export async function executeModelToolCalls({
 
     await flushOutput();
     await appendToolFinish(events, call, {
-      output,
+      execution: toModelExecution(output),
       durationMs: Date.now() - startedAt,
     });
   }
@@ -63,10 +64,16 @@ export async function executeModelToolCalls({
   return "completed";
 }
 
+function toModelExecution(value: unknown): ModelToolExecution {
+  // ToolSet 也可能由宿主或测试直接构造；注册表之外按裸输出视为成功。
+  if (isModelToolExecution(value)) return value;
+  return { success: true, output: value, modelContent: "" };
+}
+
 async function appendToolFinish(
   events: StepEventSink,
   call: ModelToolCall,
-  result: { output: unknown; durationMs: number },
+  result: { execution: ModelToolExecution; durationMs: number },
 ): Promise<void> {
   const common = {
     type: "tool-execution-finished" as const,
@@ -75,9 +82,19 @@ async function appendToolFinish(
     input: call.input,
     durationMs: Math.max(0, Math.round(result.durationMs)),
   };
-  const event: AgentStreamEvent = {
-    ...common,
-    result: { success: true, output: result.output },
-  };
+  const event: AgentStreamEvent = result.execution.success
+    ? { ...common, result: { success: true, output: result.execution.output } }
+    : {
+        ...common,
+        result: {
+          success: false,
+          // 有输出时错误原因是简短的退出码说明；没有输出时用完整失败文本，保留失败码与上下文。
+          errorText:
+            result.execution.output === undefined
+              ? result.execution.modelContent || result.execution.error.message
+              : result.execution.error.message,
+          ...(result.execution.output === undefined ? {} : { output: result.execution.output }),
+        },
+      };
   await events.append(event);
 }

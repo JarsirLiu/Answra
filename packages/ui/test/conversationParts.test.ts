@@ -159,6 +159,33 @@ describe("conversation part projection", () => {
     expect(denied[0]).toMatchObject({ state: "denied", input: { command: "pwd" } });
   });
 
+  it("keeps a failed execution's model-visible output", () => {
+    const called = apply([], {
+      type: "tool-call",
+      toolCallId: "tool-1",
+      toolName: "RunCommand",
+      input: { command: "rg needle ." },
+    });
+    const failed = apply(called, {
+      type: "tool-execution-finished",
+      toolCallId: "tool-1",
+      toolName: "RunCommand",
+      input: { command: "rg needle ." },
+      result: {
+        success: false,
+        errorText: "命令退出码 1",
+        output: "Exit code: 1\nrg: not found",
+      },
+      durationMs: 8,
+    });
+
+    expect(failed[0]).toMatchObject({
+      state: "failed",
+      errorText: "命令退出码 1",
+      output: "Exit code: 1\nrg: not found",
+    });
+  });
+
   it("ignores events that do not describe rendered content", () => {
     expect(
       applyConversationPartEvent([], { type: "finish", finishReason: "stop" }),

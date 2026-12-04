@@ -23,7 +23,7 @@
 
 ## 工具展示
 
-`@answra/ui/tool-presentation` 是唯一适配层，CLI 与 desktop 共用，不各自解析工具输出；连续 read/search/list 折叠也在该层。联网工具用独立 `web` 折叠类别（动作仍是 `fetch` / `search`），不与本地 Grep/Read 的 `search` / `read` 折叠组混在一起，也不参与 `grouped_tool_use`。工具 part 的 `durationMs` 来自 `tool-execution-finished`，WebFetch 的状态与字节数来自工具的结构化输出；没有来源时不显示时长，不估算。
+`@answra/ui/tool-presentation` 是唯一适配层，CLI 与 desktop 共用，不各自解析工具输出；连续 read/search/list 折叠也在该层。联网工具用独立 `web` 折叠类别（动作仍是 `fetch` / `search`），不与本地 Grep/Read 的 `search` / `read` 折叠组混在一起，也不参与 `grouped_tool_use`。工具 part 的 `durationMs` 来自 `tool-execution-finished`，WebFetch 的状态与字节数来自工具的结构化输出；没有来源时不显示时长，不估算。失败 part 保留 `output`：UI 用它展示命令输出与退出码，模型投影对同一 part 使用 `error-text`。
 
 ## 反面清单
 

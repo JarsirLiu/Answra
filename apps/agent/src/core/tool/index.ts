@@ -14,8 +14,10 @@ export { createWebTools } from "./builtin/web/tool";
 export {
   type AnyToolEntry,
   defineTool,
+  isModelToolExecution,
   isToolHandlerFailure,
   MODEL_TOOL_NAME_PATTERN,
+  type ModelToolExecution,
   type ToolContext,
   type ToolEntry,
   type ToolFailure,
@@ -25,6 +27,7 @@ export {
   type ToolMetadata,
   type ToolResult,
   type ToolResultBudget,
+  type ToolResultFailure,
   type ToolSideEffectScope,
   type ToolSuccess,
   type ToolWorkerPaths,

@@ -69,12 +69,22 @@ export type ToolFailureCode =
   | "timeout"
   | "aborted"
   | "handler-failed"
+  | "operation-failed"
   | "output-too-large"
   | "unsupported-budget";
 
 /** handler 或 validateInput 主动报告的业务失败；基础设施错误仍向上抛。 */
 export interface ToolHandlerFailure {
   readonly ok: false;
+  readonly code: ToolFailureCode;
+  readonly message: string;
+}
+
+/**
+ * handler 正常返回、但结果本身代表失败（例如命令退出码非零）。
+ * 与 `ToolHandlerFailure` 的区别：输出仍然有效，模型需要看到完整输出再判断下一步。
+ */
+export interface ToolResultFailure {
   readonly code: ToolFailureCode;
   readonly message: string;
 }
@@ -89,13 +99,36 @@ export interface ToolSuccess<Output = unknown> {
 
 export interface ToolFailure {
   readonly success: false;
-  readonly error: { readonly code: ToolFailureCode; readonly message: string };
+  readonly error: ToolResultFailure;
   /** 返回给模型的工具结果文本；工具业务失败不是 AI SDK 执行异常。 */
   readonly modelContent: string;
+  /** 结果失败时保留模型可见文本，供事件、持久化与 UI 展示；参数/基础设施失败没有。 */
+  readonly output?: string;
   readonly durationMs: number;
 }
 
 export type ToolResult<Output = unknown> = ToolSuccess<Output> | ToolFailure;
+
+/**
+ * 注册表 `execute` 返回给 Agent 执行循环的结果。
+ * 成功时 `output` 与事件一致；业务失败时 `output` 是模型可见文本，`error` 说明失败原因。
+ */
+export type ModelToolExecution =
+  | { readonly success: true; readonly output: unknown; readonly modelContent: string }
+  | {
+      readonly success: false;
+      readonly output?: string;
+      readonly modelContent: string;
+      readonly error: ToolResultFailure;
+    };
+
+export function isModelToolExecution(value: unknown): value is ModelToolExecution {
+  if (typeof value !== "object" || value === null) return false;
+  if (!("success" in value) || typeof value.success !== "boolean") return false;
+  if (!("modelContent" in value) || typeof value.modelContent !== "string") return false;
+  if (value.success) return true;
+  return "error" in value && typeof value.error === "object" && value.error !== null;
+}
 
 export interface ToolEntry<Input = unknown, Output = unknown> {
   readonly id: ToolId;
@@ -103,6 +136,11 @@ export interface ToolEntry<Input = unknown, Output = unknown> {
   readonly inputSchema: JSONSchema7;
   handler(input: Input, context: ToolContext): Promise<Output | ToolHandlerFailure>;
   validateInput?(input: unknown): ToolHandlerFailure | undefined;
+  /**
+   * handler 正常返回后判断结果是否代表业务失败；失败仍保留 `formatModelContent` 的输出。
+   * 只用于「执行成功但结果失败」的工具（如命令非零退出），参数与基础设施失败走既有通道。
+   */
+  failureOf?(output: Output, input: Input): ToolResultFailure | undefined;
   resolveInput?(input: Input, context: ToolContext): Input | Promise<Input>;
   formatModelContent?(output: Output): string;
   /**

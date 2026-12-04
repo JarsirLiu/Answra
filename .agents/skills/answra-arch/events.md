@@ -37,7 +37,7 @@
 | `text-end` | `text`（正文取结算后的内存 part；`status` 由 part.state 映射） |
 | `reasoning-end` | `reasoning` |
 | `tool-call` | `tool-call`（行状态恒 `complete`） |
-| `tool-result` / `tool-error` / `tool-output-denied` / `tool-execution-finished` | `tool-result`（`outcome` = `output` / `error` / `denied`；必须先有 `tool-call`） |
+| `tool-result` / `tool-error` / `tool-output-denied` / `tool-execution-finished` | `tool-result`（`outcome` = `output` / `error` / `denied`；必须先有 `tool-call`；失败可带 `output`，不得丢弃） |
 | `turn-finished` | `turn-end`（`status` + `finishReason` / `reason` / `errorText`） |
 | `turn-handoff` | `text`（作者是来源 Bot，接收方是目标 Bot） |
 | 点停止 / 崩溃 | 未结算 part 补 `text` / `reasoning{interrupted}`；已有 `tool-call` 补 `tool-result{error}` |
@@ -71,5 +71,6 @@ Turn/Step/压缩事实本身不再各写一行：Turn 的终态由 `turn-end` �
 - 会话级状态（活动 Turn、用量、压缩）只走 `ConversationSnapshot`，不另发 durable 状态帧。
 - 旧 wire envelope（`agentEventEnvelopeSchema`，含派生的 `run-state-changed`）不是事实目录，不进条目、不进帧。
 - 新增条目种类或事件映射必须同时更新 `item.ts`、折叠函数与本文件。
+- `tool-execution-finished` 的 `success: false` 是真实失败：可带 `output`，条目与 fold 必须保留；模型投影统一用 `error-text`。不得把失败改回成功结果。
 
 相关：`state.md`（谁消费这些事实）、`projection.md`（怎么折叠）。

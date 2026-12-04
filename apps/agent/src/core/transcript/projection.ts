@@ -131,11 +131,16 @@ function assistantModelMessages(message: ConversationMessage): ModelMessage[] {
         toolName: part.toolName,
         input: part.input,
       });
+      // 失败必须走 provider 的 error 通道；只把错误文本塞进 text 结果，模型会当成成功。
+      const output: ToolResultPart["output"] =
+        part.state === "failed"
+          ? { type: "error-text", value: toolResultText(part) }
+          : { type: "text", value: toolResultText(part) };
       results.push({
         type: "tool-result",
         toolCallId: part.toolCallId,
         toolName: part.toolName,
-        output: { type: "text", value: toolResultText(part) },
+        output,
       });
     }
   }
@@ -149,7 +154,9 @@ function toolResultText(part: ToolPart): string {
     case "completed":
       return stringifyToolOutput(part.output);
     case "failed":
-      return part.errorText ?? "工具执行失败。";
+      return part.output === undefined
+        ? (part.errorText ?? "工具执行失败。")
+        : stringifyToolOutput(part.output);
     case "denied":
       return "工具调用被拒绝，没有返回结果。";
     case "interrupted":

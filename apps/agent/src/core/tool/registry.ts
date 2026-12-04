@@ -1,6 +1,13 @@
 /** 工具启动期静态注册表：注册、查询、按授权 id 生成 AI SDK ToolSet。 */
 import { jsonSchema, type ToolSet, tool } from "ai";
-import type { AnyToolEntry, ToolEntry, ToolId, ToolWorkerPaths } from "./contracts";
+import {
+  type AnyToolEntry,
+  isModelToolExecution,
+  type ModelToolExecution,
+  type ToolEntry,
+  type ToolId,
+  type ToolWorkerPaths,
+} from "./contracts";
 import { executeToolCall } from "./executor/executeToolCall";
 
 export interface ToolSessionContext {
@@ -98,7 +105,7 @@ function createModelTool(
   return tool({
     description: entry.metadata.description,
     inputSchema: jsonSchema(entry.inputSchema),
-    execute: async (input: unknown, options): Promise<unknown> => {
+    execute: async (input: unknown, options): Promise<ModelToolExecution> => {
       const result = await executeToolCall(entry, input, {
         toolCallId: options.toolCallId,
         signal: options.abortSignal
@@ -116,9 +123,24 @@ function createModelTool(
             }
           : {}),
       });
-      return result.success && entry.exposeOutput ? result.output : result.modelContent;
+      if (result.success) {
+        return {
+          success: true,
+          output: entry.exposeOutput ? result.output : result.modelContent,
+          modelContent: result.modelContent,
+        };
+      }
+      return {
+        success: false,
+        ...(result.output === undefined ? {} : { output: result.output }),
+        modelContent: result.modelContent,
+        error: result.error,
+      };
     },
-    toModelOutput: ({ output }) => ({ type: "text", value: modelOutput(entry, output) }),
+    toModelOutput: ({ output }) => ({
+      type: "text",
+      value: isModelToolExecution(output) ? output.modelContent : modelOutput(entry, output),
+    }),
   });
 }
 

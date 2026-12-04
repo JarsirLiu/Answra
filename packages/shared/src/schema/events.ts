@@ -155,7 +155,12 @@ const durableCandidateStreamEventOptions = [
     input: z.unknown(),
     result: z.discriminatedUnion("success", [
       z.strictObject({ success: z.literal(true), output: z.unknown() }),
-      z.strictObject({ success: z.literal(false), errorText: z.string() }),
+      /** 业务失败保留模型可见文本；参数/基础设施失败没有 `output`。 */
+      z.strictObject({
+        success: z.literal(false),
+        errorText: z.string(),
+        output: z.unknown().optional(),
+      }),
     ]),
     durationMs: z.number().nonnegative(),
     stepNumber: z.number().int().nonnegative().optional(),

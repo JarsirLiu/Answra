@@ -239,6 +239,41 @@ describe("foldSessionItems", () => {
     ).toThrow(/tool-result 没有对应的 tool-call/);
   });
 
+  it("keeps the output of a failed tool result when folding", () => {
+    const messages = foldSessionItems([
+      item({
+        seq: 1,
+        itemId: "call-1",
+        payload: {
+          kind: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "RunCommand",
+          input: { command: "rg needle ." },
+        },
+      }),
+      item({
+        seq: 2,
+        itemId: toolResultItemId("tool-1"),
+        payload: {
+          kind: "tool-result",
+          toolCallId: "tool-1",
+          outcome: "error",
+          errorText: "命令退出码 1",
+          output: "Exit code: 1\nrg: not found",
+        },
+      }),
+      turnEnd(3, "complete"),
+    ]);
+
+    expect(messages[0]?.parts?.[0]).toMatchObject({
+      kind: "tool",
+      toolCallId: "tool-1",
+      state: "failed",
+      errorText: "命令退出码 1",
+      output: "Exit code: 1\nrg: not found",
+    });
+  });
+
   it("drops a turn that only produced a turn-end", () => {
     expect(foldSessionItems([turnEnd(1, "complete")])).toEqual([]);
   });

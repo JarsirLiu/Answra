@@ -171,7 +171,7 @@ function applyItem(draft: AssistantDraft, item: SessionItem): void {
       draft.parts[index] = {
         ...part,
         state: toolStateOf(payload.outcome),
-        ...(payload.outcome === "output" ? { output: payload.output } : {}),
+        ...(payload.output === undefined ? {} : { output: payload.output }),
         ...(payload.outcome === "error" ? { errorText: payload.errorText } : {}),
         ...(payload.durationMs === undefined ? {} : { durationMs: payload.durationMs }),
       };

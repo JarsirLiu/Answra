@@ -78,9 +78,35 @@ describe("tool registry", () => {
       ?.execute;
     if (!execute) throw new Error("test tool must be executable");
 
-    await expect(execute({}, { toolCallId: "call-1", messages: [] })).resolves.toBe(
-      "工具调用失败（handler-failed）：nope",
+    await expect(execute({}, { toolCallId: "call-1", messages: [] })).resolves.toEqual({
+      success: false,
+      modelContent: "工具调用失败（handler-failed）：nope",
+      error: { code: "handler-failed", message: "nope" },
+    });
+  });
+
+  it("keeps the model text when the handler result is a business failure", async () => {
+    const registry = new ToolRegistry();
+    registry.register(
+      defineTool<string, string>({
+        id: toolId("test.result-failure"),
+        metadata: { ...BASE_METADATA, name: "ResultFailure" },
+        inputSchema: { type: "object", properties: {}, additionalProperties: false },
+        handler: async () => "Exit code: 7\nboom",
+        failureOf: () => ({ code: "operation-failed", message: "命令退出码 7" }),
+      }),
     );
+
+    const execute = registry.authorize({ tools: [toolId("test.result-failure")] }, sessionContext())
+      .ResultFailure?.execute;
+    if (!execute) throw new Error("test tool must be executable");
+
+    await expect(execute({}, { toolCallId: "call-1", messages: [] })).resolves.toEqual({
+      success: false,
+      output: "Exit code: 7\nboom",
+      modelContent: "Exit code: 7\nboom",
+      error: { code: "operation-failed", message: "命令退出码 7" },
+    });
   });
 
   it("exposes structured output only when requested and keeps the model text", async () => {
@@ -104,14 +130,18 @@ describe("tool registry", () => {
     }
 
     const output = await exposed.execute({}, { toolCallId: "call-1", messages: [] });
-    expect(output).toEqual({ value: "structured" });
+    expect(output).toEqual({
+      success: true,
+      output: { value: "structured" },
+      modelContent: "model:structured",
+    });
     expect(exposed.toModelOutput({ toolCallId: "call-1", input: {}, output })).toEqual({
       type: "text",
       value: "model:structured",
     });
 
     const plainOutput = await plain.execute({}, { toolCallId: "call-2", messages: [] });
-    expect(plainOutput).toBe("ok");
+    expect(plainOutput).toEqual({ success: true, output: "ok", modelContent: "ok" });
     expect(plain.toModelOutput({ toolCallId: "call-2", input: {}, output: plainOutput })).toEqual({
       type: "text",
       value: "ok",
@@ -164,18 +194,24 @@ describe("tool registry", () => {
     ).Worker?.execute;
     if (!overridden) throw new Error("test tool must be executable");
 
-    await expect(execute({}, { toolCallId: "call-1", messages: [] })).resolves.toBe(
-      "registry-worker",
-    );
-    await expect(overridden({}, { toolCallId: "call-1", messages: [] })).resolves.toBe(
-      "session-worker",
-    );
+    await expect(execute({}, { toolCallId: "call-1", messages: [] })).resolves.toMatchObject({
+      success: true,
+      modelContent: "registry-worker",
+    });
+    await expect(overridden({}, { toolCallId: "call-1", messages: [] })).resolves.toMatchObject({
+      success: true,
+      modelContent: "session-worker",
+    });
 
     const controller = new AbortController();
     controller.abort();
     await expect(
       execute({}, { toolCallId: "call-1", messages: [], abortSignal: controller.signal }),
-    ).resolves.toBe("工具调用失败（aborted）：工具调用已取消");
+    ).resolves.toEqual({
+      success: false,
+      modelContent: "工具调用失败（aborted）：工具调用已取消",
+      error: { code: "aborted", message: "工具调用已取消" },
+    });
   });
 
   it("disposes registered tool resources and clears the registry", async () => {

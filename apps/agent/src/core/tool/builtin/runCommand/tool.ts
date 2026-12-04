@@ -9,6 +9,7 @@ import {
   type ToolContext,
   type ToolEntry,
   type ToolHandlerFailure,
+  type ToolResultFailure,
   toolId,
 } from "../../contracts";
 import { ToolExecutionError } from "../../executor/result";
@@ -21,6 +22,7 @@ import {
   type ShellSessionSnapshot,
   type ShellYieldTimePolicy,
 } from "./process/sessions";
+import { shellResultFailure, shellSessionFailure } from "./semantics";
 import { resolveShellRuntime } from "./shell/runtime";
 import { resolveShellWorkdir } from "./shell/workdir";
 
@@ -142,6 +144,7 @@ export function createShellTools(options: ShellToolsOptions = {}): ShellTools {
       exposeOutput: true,
       handler: (input, context) => executeRunCommand(input, context, shell, sessions),
       validateInput: validateRunCommandInput,
+      failureOf: runCommandFailure,
       formatModelContent: formatRunCommandOutput,
       dispose: () => sessions.cleanup(),
     }),
@@ -278,6 +281,17 @@ function formatRunCommandOutput(output: RunCommandOutput): string {
   return output.kind === "session"
     ? JSON.stringify(output.snapshot)
     : formatShellResult(output.result);
+}
+
+/** 执行完成但语义失败（非零退出码、超时、被终止）；续接会话拿不到原始命令，按默认语义处理。 */
+function runCommandFailure(
+  output: RunCommandOutput,
+  input: RunCommandInput,
+): ToolResultFailure | undefined {
+  const command = input.command;
+  return output.kind === "session"
+    ? shellSessionFailure(output.snapshot, command)
+    : shellResultFailure(output.result, command);
 }
 
 function formatShellResult(result: ShellOutputResult): string {

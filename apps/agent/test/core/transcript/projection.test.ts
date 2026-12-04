@@ -94,6 +94,60 @@ describe("conversation projection", () => {
     expect(projected[3]).toEqual({ role: "assistant", content: "请接管整理" });
   });
 
+  it("projects a failed tool result as an error but keeps its output text", () => {
+    const failed: ConversationMessage[] = [
+      {
+        id: "run-2",
+        role: "assistant",
+        authorAgentId: "coding.engineer",
+        audience: { kind: "user" },
+        text: "",
+        images: [],
+        status: "complete",
+        parts: [
+          {
+            id: "tool-2",
+            kind: "tool",
+            toolCallId: "tool-2",
+            toolName: "RunCommand",
+            state: "failed",
+            input: { command: "rg needle ." },
+            output: "Exit code: 1\nrg: command not found",
+            errorText: "命令退出码 1",
+          },
+        ],
+      },
+    ];
+
+    const projected = projectConversationMessages({
+      messages: failed,
+      viewerAgentId: "coding.engineer",
+    });
+
+    expect(projected[0]).toEqual({
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "tool-2",
+          toolName: "RunCommand",
+          input: { command: "rg needle ." },
+        },
+      ],
+    });
+    expect(projected[1]).toEqual({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "tool-2",
+          toolName: "RunCommand",
+          output: { type: "error-text", value: "Exit code: 1\nrg: command not found" },
+        },
+      ],
+    });
+  });
+
   it("hides a handoff from unrelated Bots but keeps user-visible replies as text", () => {
     const projected = projectConversationMessages({
       messages,

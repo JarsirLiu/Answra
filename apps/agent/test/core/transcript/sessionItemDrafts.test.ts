@@ -242,6 +242,31 @@ describe("streamItemDrafts", () => {
     });
   });
 
+  it("keeps the model-visible output of a failed command result", () => {
+    const drafts = streamItemDrafts(
+      assistant([toolPart()]),
+      {
+        type: "tool-execution-finished",
+        toolCallId: "call-1",
+        toolName: "RunCommand",
+        input: {},
+        result: { success: false, errorText: "命令退出码 7", output: "Exit code: 7\nboom" },
+        durationMs: 12,
+      },
+      context,
+      existing("call-1"),
+    );
+
+    expect(payloadOf(drafts[0] as SessionItemDraft)).toEqual({
+      kind: "tool-result",
+      toolCallId: "call-1",
+      outcome: "error",
+      errorText: "命令退出码 7",
+      output: "Exit code: 7\nboom",
+      durationMs: 12,
+    });
+  });
+
   it("rounds fractional provider durations before the item contract sees them", () => {
     const drafts = streamItemDrafts(
       assistant([toolPart()]),

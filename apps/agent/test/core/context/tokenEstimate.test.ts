@@ -43,6 +43,27 @@ describe("context token estimate", () => {
     ).toBe(2_000);
   });
 
+  it("counts the output a failed tool part keeps for the model", () => {
+    const part = {
+      id: "p1",
+      kind: "tool" as const,
+      toolCallId: "call-1",
+      toolName: "RunCommand",
+      state: "failed" as const,
+      input: {},
+      errorText: "命令退出码 1",
+    };
+    const withOutput = estimateMessageTokens(
+      message({ parts: [{ ...part, output: "x".repeat(400) }] }),
+    );
+
+    expect(withOutput).toBe(
+      estimateTextTokens("RunCommand") +
+        estimateTextTokens("{}") +
+        estimateTextTokens("x".repeat(400)),
+    );
+  });
+
   it("estimates the final model request including system and tool results", () => {
     expect(
       estimateContextRequestTokens({

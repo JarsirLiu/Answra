@@ -45,6 +45,16 @@ export async function executeToolCall(
       );
 
     const budgeted = applyResultBudget(modelContent, entry.metadata.resultBudget);
+    const failure = entry.failureOf?.(output, input);
+    if (failure !== undefined) {
+      return {
+        success: false,
+        error: failure,
+        output: budgeted.modelContent,
+        modelContent: budgeted.modelContent,
+        durationMs: Date.now() - startedAt,
+      };
+    }
     return {
       success: true,
       output,

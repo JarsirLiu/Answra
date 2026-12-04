@@ -157,7 +157,7 @@ describe("conversation model messages", () => {
           type: "tool-result",
           toolCallId: "tool-1",
           toolName: "Read",
-          output: { type: "text", value: "文件不存在" },
+          output: { type: "error-text", value: "文件不存在" },
         },
         {
           type: "tool-result",

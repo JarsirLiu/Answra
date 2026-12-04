@@ -82,6 +82,37 @@ describe("session item frames", () => {
     expect(withResult.messages[1]?.parts).toHaveLength(2);
   });
 
+  it("keeps the output of a failed tool result", () => {
+    const withCall = foldConversationFrame(
+      viewWithHalf(),
+      itemFrame(4, toolCallItem("c-1", "m-a1", "RunCommand")),
+    );
+    const next = foldConversationFrame(
+      withCall,
+      itemFrame(5, {
+        itemId: "c-1:result",
+        status: "complete",
+        createdAt: AT,
+        turnId: TURN,
+        messageId: "m-a1",
+        payload: {
+          kind: "tool-result",
+          toolCallId: "c-1",
+          outcome: "error",
+          errorText: "命令退出码 1",
+          output: "Exit code: 1\nrg: not found",
+        },
+      }),
+    );
+
+    expect(next.messages[1]?.parts?.[1]).toMatchObject({
+      toolCallId: "c-1",
+      state: "failed",
+      errorText: "命令退出码 1",
+      output: "Exit code: 1\nrg: not found",
+    });
+  });
+
   it("settles the turn and its unresolved tools on turn-end", () => {
     const withCall = foldConversationFrame(
       viewWithHalf(),

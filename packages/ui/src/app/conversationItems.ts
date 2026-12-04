@@ -114,7 +114,7 @@ function upsertToolResult(view: ConversationView, item: SessionItem): Conversati
     const settled: ConversationMessagePart = {
       ...part,
       state: toolStateOf(payload.outcome),
-      ...(payload.outcome === "output" ? { output: payload.output } : {}),
+      ...(payload.output === undefined ? {} : { output: payload.output }),
       ...(payload.outcome === "error" ? { errorText: payload.errorText } : {}),
     };
     return { ...message, parts: replaceAt(parts, index, settled) };

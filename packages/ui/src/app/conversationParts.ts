@@ -127,7 +127,12 @@ export function applyConversationPartEvent(
               output: event.result.output,
               ...(event.durationMs === undefined ? {} : { durationMs: event.durationMs }),
             }
-          : { ...current, state: "failed", errorText: event.result.errorText },
+          : {
+              ...current,
+              state: "failed",
+              errorText: event.result.errorText,
+              ...(event.result.output === undefined ? {} : { output: event.result.output }),
+            },
       );
     }
     case "tool-result": {

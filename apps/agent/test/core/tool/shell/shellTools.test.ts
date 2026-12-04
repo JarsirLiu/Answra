@@ -200,13 +200,16 @@ describe("RunCommand", { timeout: 30_000 }, () => {
     expect(modelText(result)).toContain("Length: 10");
   });
 
-  it("returns the non-zero exit code of a failed command", async () => {
+  it("reports a non-zero exit code as a failed tool result", async () => {
     const root = await createRoot();
     const tools = createTools();
     const command = process.platform === "win32" ? "cmd /c exit 7" : "sh -c 'exit 7'";
     const result = await execute(tools, { command }, root);
 
-    expect(modelText(result)).toContain("Exit code: 7");
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("expected a failed tool result");
+    expect(result.error).toEqual({ code: "operation-failed", message: "命令退出码 7" });
+    expect(result.output).toContain("Exit code: 7");
   });
 
   it("returns UTF-8 output", async () => {
@@ -471,7 +474,10 @@ describe("RunCommand", { timeout: 30_000 }, () => {
     await waitForPath(started, timeoutMs);
     const result = await pending;
 
-    expect(modelText(result)).toContain("Command timed out");
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("expected a failed tool result");
+    expect(result.error).toEqual({ code: "operation-failed", message: "命令超时，没有正常退出码" });
+    expect(result.output).toContain("Command timed out");
     expect(await releaseProcessTree(childPid, release)).toBe(true);
     expect(await pathExists(marker)).toBe(false);
   }, 30_000);
@@ -496,7 +502,9 @@ describe("RunCommand", { timeout: 30_000 }, () => {
     const root = await createRoot();
     const tools = createTools();
     const result = await execute(tools, { command: 'Write-Error "中文错误"' }, root);
-    const text = modelText(result);
+    expect(result.success).toBe(false);
+    if (result.success) throw new Error("expected a failed tool result");
+    const text = result.output ?? result.modelContent;
 
     expect(text).toContain("中文错误");
     expect(text).not.toContain("\uFFFD");

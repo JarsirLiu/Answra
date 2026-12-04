@@ -78,13 +78,22 @@ export function streamItemDrafts(
         },
       ];
     }
-    case "tool-execution-finished":
+    case "tool-execution-finished": {
+      const result = event.result;
+      if (result.success) {
+        return toolResultDrafts(event.toolCallId, context, hasItem, {
+          outcome: "output",
+          output: result.output,
+          durationMs: event.durationMs,
+        });
+      }
       return toolResultDrafts(event.toolCallId, context, hasItem, {
-        outcome: event.result.success ? "output" : "error",
-        ...(event.result.success ? { output: event.result.output } : {}),
-        ...(event.result.success ? {} : { errorText: event.result.errorText }),
+        outcome: "error",
+        errorText: result.errorText,
+        ...(result.output === undefined ? {} : { output: result.output }),
         durationMs: event.durationMs,
       });
+    }
     case "tool-result":
       return toolResultDrafts(event.toolCallId, context, hasItem, {
         outcome: "output",

@@ -195,7 +195,11 @@ function estimateToolResultTokens(
     case "completed":
       return estimateTextTokens(stringifyValue(part.output));
     case "failed":
-      return estimateTextTokens(part.errorText ?? "工具执行失败。");
+      return estimateTextTokens(
+        part.output === undefined
+          ? (part.errorText ?? "工具执行失败。")
+          : stringifyValue(part.output),
+      );
     case "denied":
       return estimateTextTokens("工具调用被拒绝，没有返回结果。");
     case "interrupted":

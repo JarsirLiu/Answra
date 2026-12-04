@@ -102,6 +102,24 @@ describe("executeToolCall", () => {
     expect(result).toMatchObject({ success: true, modelContent: "value=1" });
   });
 
+  it("returns a failure that still carries the model-visible output", async () => {
+    const result = await executeToolCall(
+      testTool(async () => ({ stdout: "boom" }), {
+        formatModelContent: (output: { stdout: string }) => `Exit code: 7\n${output.stdout}`,
+        failureOf: () => ({ code: "operation-failed", message: "命令退出码 7" }),
+      }),
+      {},
+      context(),
+    );
+
+    expect(result).toMatchObject({
+      success: false,
+      error: { code: "operation-failed", message: "命令退出码 7" },
+      output: "Exit code: 7\nboom",
+      modelContent: "Exit code: 7\nboom",
+    });
+  });
+
   it("returns a structured failure when validateInput rejects the call", async () => {
     const result = await executeToolCall(
       testTool(async () => "hello", {
