@@ -35,15 +35,14 @@ describe("resolveShellWorkdir", () => {
     await expect(resolveShellWorkdir(root, outside)).resolves.toBe(outside);
   });
 
-  it("requires a workspace or an absolute workdir when the workspace is null", async () => {
-    await expect(resolveShellWorkdir(null, undefined)).rejects.toMatchObject({
-      code: "invalid-input",
-      message: "执行命令前请先选择工作区目录，或提供绝对 workdir",
-    });
-    await expect(resolveShellWorkdir(null, "relative")).rejects.toMatchObject({
-      code: "invalid-input",
-      message: "使用相对 workdir 前请先选择工作区目录，或提供绝对 workdir",
-    });
+  it("falls back to the user's home directory when the workspace is null", async () => {
+    const home = await fs.realpath(os.homedir());
+    const target = await createRoot();
+    const relative = path.relative(home, target);
+
+    await expect(resolveShellWorkdir(null, undefined)).resolves.toBe(home);
+    await expect(resolveShellWorkdir(null, "")).resolves.toBe(home);
+    await expect(resolveShellWorkdir(null, relative)).resolves.toBe(target);
   });
 
   it("rejects drive-relative workdirs", async () => {

@@ -79,7 +79,7 @@ const RUN_COMMAND_INPUT_SCHEMA: JSONSchema7 = {
       minLength: 1,
       maxLength: 1024,
       description:
-        "Working directory, relative to the workspace root or absolute. Only used when starting a command; ignored when sessionId is provided.",
+        "Working directory, relative to the workspace root (or the user's home directory when no workspace is selected) or absolute. Only used when starting a command; ignored when sessionId is provided.",
     },
     timeoutMs: {
       type: "integer",

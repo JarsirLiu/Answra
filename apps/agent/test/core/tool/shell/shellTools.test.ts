@@ -254,14 +254,14 @@ describe("RunCommand", { timeout: 30_000 }, () => {
     });
   });
 
-  it("requires a workspace or absolute workdir when no workspace is selected", async () => {
+  it("falls back to the user's home directory when no workspace is selected", async () => {
     const tools = createTools();
+    const command = process.platform === "win32" ? "(Get-Location).Path" : "pwd";
+    const home = await fs.realpath(os.homedir());
 
-    const result = await execute(tools, { command: "echo no" }, null);
-    expect(result).toMatchObject({
-      success: false,
-      error: { code: "invalid-input" },
-    });
+    const result = await execute(tools, { command }, null);
+    expect(result.success).toBe(true);
+    expect(modelText(result)).toContain(home);
   });
 
   it("starts a session and continues it through RunCommand", async () => {

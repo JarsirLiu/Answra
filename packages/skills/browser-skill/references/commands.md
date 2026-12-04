@@ -1,6 +1,6 @@
 # bsk 命令速查
 
-所有命令用安装时记下的**绝对路径**调用（`<bsk>`）。`--session <id>` 用 `bsk open` 返回的真实 session ID。
+所有命令用安装时记下的**绝对路径**调用（`<bsk>`）。找不到时先检查 Windows 的 `$env:LOCALAPPDATA\Answra\bsk` 或 macOS/Linux 的 `$HOME/.local/bin/bsk`；不要用裸 `bsk` 猜 PATH。`--session <id>` 用 `<bsk> open` 返回的真实 session ID。
 
 ## 环境诊断
 
@@ -58,7 +58,7 @@
 
 ## 明确不要用
 
-- `bsk recipe approve`：只能由人在终端执行，AI 不得代批。
-- `bsk close --all`：会关掉 daemon 上所有 session。
-- `bsk evaluate --unverified`：绕过保护，除非用户明确要求且知情。
-- 把 `bsk debug replay` 当只读诊断：它会发新请求，可能修改服务端数据。
+- `<bsk> recipe approve`：只能由人在终端执行，AI 不得代批。
+- `<bsk> close --all`：会关掉 daemon 上所有 session。
+- `<bsk> evaluate --unverified`：绕过保护，除非用户明确要求且知情。
+- 把 `<bsk> debug replay` 当只读诊断：它会发新请求，可能修改服务端数据。

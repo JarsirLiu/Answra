@@ -2,6 +2,24 @@
 
 原则：**真实浏览器，不引入 Docker、容器或任何虚拟化概念；用户不敲命令、不配 PATH、不需要知道 daemon 是什么。** 除了「点扩展的添加到浏览器」和「打开 Local connection 开关」必须由用户手动完成（浏览器安全限制），其余全部由 AI 用 shell 工具执行。
 
+## 0. 先检查是否已安装
+
+Windows（PowerShell 5.1）：
+
+```powershell
+$dir = Join-Path $env:LOCALAPPDATA "Answra\bsk"
+$bsk = Get-ChildItem -Path $dir -Recurse -Filter "bsk.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($bsk) { & $bsk.FullName --version }
+```
+
+macOS / Linux：
+
+```sh
+[ -x "$HOME/.local/bin/bsk" ] && "$HOME/.local/bin/bsk" --version
+```
+
+已经能输出版本就直接用这个绝对路径，不要重复下载/安装；只有找不到或版本命令失败时才进入第 1 步。
+
 ## 1. 下载并安装 bsk CLI
 
 国内镜像（腾讯云 COS，优先；GitHub Release 作为回退）：
@@ -90,7 +108,7 @@ AI 把**直达链接**给用户，用户点开就是扩展详情页，直接点�
 
 要求 Chrome / Edge 基于 Chromium 125 或更新版本。其他 Chromium 浏览器可能可用但不保证兼容。
 
-安装后请用户在扩展弹窗里**启用 Local connection**，等待显示 **Connected**。未配对也能用，但会显示身份警告；首次接入不要主动要求配对链接，避免增加用户心智负担。用户主动要求更强身份验证时再执行 `bsk daemon pair`。
+安装后请用户在扩展弹窗里**启用 Local connection**，等待显示 **Connected**。未配对也能用，但会显示身份警告；首次接入不要主动要求配对链接，避免增加用户心智负担。用户主动要求更强身份验证时再执行 `<bsk> daemon pair`。
 
 ## 3. 验证
 
@@ -111,4 +129,4 @@ AI 把**直达链接**给用户，用户点开就是扩展详情页，直接点�
 
 ## 4. 后续使用
 
-每次任务前检查 `bsk doctor`（无 fail）；任务结束 `bsk close <session_id>`。无需用户维护任何东西。
+每次任务前检查 `<bsk> doctor`（无 fail）；任务结束 `<bsk> close <session_id>`。无需用户维护任何东西。

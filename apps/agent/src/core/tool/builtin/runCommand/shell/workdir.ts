@@ -1,9 +1,11 @@
 /**
  * 解析 shell 的工作目录：工作区是默认根目录，不是访问边界。
- * 相对路径以工作区为基线，绝对路径直接使用；两者都经 realpath 后确认是目录。
+ * 未选择工作区时回退到用户主目录；相对路径以该默认根目录为基线，绝对路径直接使用；
+ * 两者都经 realpath 后确认是目录。
  */
 
 import { promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { ToolExecutionError } from "../../../executor/result";
 
@@ -32,24 +34,16 @@ export async function resolveShellWorkdir(
 }
 
 function resolveRequestedPath(workspaceRoot: string | null, input: string | undefined): string {
-  if (input === undefined || input === "") {
-    if (!workspaceRoot)
-      throw new ToolExecutionError(
-        "invalid-input",
-        "执行命令前请先选择工作区目录，或提供绝对 workdir",
-      );
-    return path.resolve(workspaceRoot);
-  }
+  // 工作区只是默认 cwd：桌面对话没有选择工作区时仍要能跑 browser-skill 等命令，
+  // 因此用用户主目录兜底；它同样不是访问边界。
+  const base = workspaceRoot ?? os.homedir();
+
+  if (input === undefined || input === "") return path.resolve(base);
 
   if (path.isAbsolute(input)) return path.resolve(input);
   if (/^[a-zA-Z]:/.test(input))
     throw new ToolExecutionError("invalid-input", "workdir 不能是盘符相对形式");
-  if (!workspaceRoot)
-    throw new ToolExecutionError(
-      "invalid-input",
-      "使用相对 workdir 前请先选择工作区目录，或提供绝对 workdir",
-    );
-  return path.resolve(workspaceRoot, input);
+  return path.resolve(base, input);
 }
 
 function isNotFoundError(error: unknown): boolean {

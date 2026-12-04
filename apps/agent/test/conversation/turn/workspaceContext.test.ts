@@ -13,10 +13,11 @@ describe("workspace system context", () => {
     expect(context).not.toMatch(/\b(Read|Grep)\b/);
   });
 
-  it("requires absolute paths without a workspace and does not narrate tool capabilities", () => {
+  it("defaults commands to home but still requires absolute file paths without a workspace", () => {
     const context = buildWorkspaceSystemContext(null);
 
     expect(context).toContain("尚未选择工作区目录");
+    expect(context).toContain("执行命令时默认在用户主目录运行");
     expect(context).toContain("必须使用绝对路径");
     expect(context).not.toMatch(/\b(Read|Grep)\b/);
   });

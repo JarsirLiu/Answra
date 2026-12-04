@@ -37,6 +37,17 @@ describe("built-in browser-skill", () => {
     catalog.dispose();
   });
 
+  it("checks the known install path before reinstalling bsk", async () => {
+    const catalog = createLazySkillCatalog(roots);
+    await catalog.ready();
+    const skill = catalog.catalog.find("browser-skill");
+    if (!skill) throw new Error("browser-skill not found");
+    expect(skill.content).toContain("LOCALAPPDATA");
+    expect(skill.content).toContain("$HOME/.local/bin/bsk");
+    expect(skill.content).toContain("不要用裸");
+    catalog.dispose();
+  });
+
   it("keeps its references inside the skill directory", async () => {
     const catalog = createLazySkillCatalog(roots);
     await catalog.ready();

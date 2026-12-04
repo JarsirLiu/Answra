@@ -39,6 +39,7 @@ export function buildRunCommandDescription(runtime: ShellRuntime): string {
     "- To continue that session, call RunCommand with `sessionId` instead of `command`; optional `chars` writes stdin.",
     "- When continuing a session, do not repeat `command`; blank `command`/`chars` and start-only `workdir`/`timeoutMs` are ignored.",
     "- `workdir` and `timeoutMs` apply only when starting a command.",
+    "- `workdir` defaults to the workspace root; without a workspace it defaults to the user's home directory.",
     "- Without `yieldTimeMs`, a one-shot command runs to completion or its process timeout.",
   ].join("\n");
 }

@@ -86,6 +86,11 @@
 - 详细取舍见 [把 WriteStdin 合并进 RunCommand](../architecture/2026-11-16-merge-write-stdin-into-run-command.md)。
 - 同日补齐跨平台 shell：Windows 检测 `pwsh` 后回退 `powershell.exe`，macOS 默认 zsh，提示词按实际 shell 生成；续接会话改为流式 UTF-8/GBK 解码。详见 [Agent 工具跨平台 Shell、流式输出与空文件编辑](./2026-11-16-agent-tool-cross-platform-shell-and-edit-state.md)。
 
+## 后续修订（2026-12-04）
+
+- 桌面 AI 对话没有选择工作区时，`RunCommand` 不再直接报「请先选择工作区」，而是回退到用户主目录作为默认 cwd；相对 `workdir` 也以主目录为基线。详见 [桌面无工作区时 shell 回退主目录，并修正 browser-skill 的 bsk 定位](../bug-fix/2026-12-04-desktop-chat-shell-default-and-bsk-discovery.md)。
+- 本文验证中的「无工作区失败」仅描述当时行为，现已被上述修订覆盖。
+
 ## 风险
 
 - Shell 没有审批或沙箱，模型可以执行破坏性命令；这是本轮有意接受的产品风险，必须在 UI/产品层继续评估是否增加确认。
