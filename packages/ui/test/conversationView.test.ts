@@ -322,10 +322,6 @@ describe("conversation projection", () => {
         contextWindow: 200_000,
         usedTokens: 15_000,
         source: "provider",
-        inputLimit: 180_000,
-        compactAt: 180_000,
-        pruneAt: 160_000,
-        pruneTarget: 140_000,
         updatedAt: "2026-11-19T12:00:00.000Z",
       },
     };
@@ -337,10 +333,6 @@ describe("conversation projection", () => {
         contextWindow: 200_000,
         usedTokens: 12_000,
         source: "estimate",
-        inputLimit: 180_000,
-        compactAt: 180_000,
-        pruneAt: 160_000,
-        pruneTarget: 140_000,
         updatedAt: "2026-11-19T12:00:00.000Z",
       },
     });
@@ -359,10 +351,6 @@ describe("conversation projection", () => {
         contextWindow: 200_000,
         usedTokens: 12_000,
         source: "estimate",
-        inputLimit: 180_000,
-        compactAt: 180_000,
-        pruneAt: 160_000,
-        pruneTarget: 140_000,
         updatedAt: "2026-11-19T12:00:00.000Z",
       },
     };
@@ -374,10 +362,6 @@ describe("conversation projection", () => {
         contextWindow: 200_000,
         usedTokens: 15_000,
         source: "provider",
-        inputLimit: 180_000,
-        compactAt: 180_000,
-        pruneAt: 160_000,
-        pruneTarget: 140_000,
         updatedAt: "2026-11-19T12:00:00.000Z",
       },
     });
@@ -396,10 +380,6 @@ describe("conversation projection", () => {
         contextWindow: 200_000,
         usedTokens: 212_300,
         source: "provider",
-        inputLimit: 180_000,
-        compactAt: 180_000,
-        pruneAt: 160_000,
-        pruneTarget: 140_000,
         updatedAt: "2026-11-20T12:00:00.000Z",
       },
     };
@@ -411,10 +391,6 @@ describe("conversation projection", () => {
         contextWindow: 200_000,
         usedTokens: 50_000,
         source: "compaction",
-        inputLimit: 180_000,
-        compactAt: 180_000,
-        pruneAt: 160_000,
-        pruneTarget: 140_000,
         updatedAt: "2026-11-20T12:00:01.000Z",
       },
     });
@@ -433,10 +409,6 @@ describe("conversation projection", () => {
         contextWindow: 200_000,
         usedTokens: 45_000,
         source: "provider",
-        inputLimit: 180_000,
-        compactAt: 180_000,
-        pruneAt: 160_000,
-        pruneTarget: 140_000,
         updatedAt: "2026-11-20T12:00:01.000Z",
       },
     };
@@ -448,10 +420,6 @@ describe("conversation projection", () => {
         contextWindow: 200_000,
         usedTokens: 50_000,
         source: "compaction",
-        inputLimit: 180_000,
-        compactAt: 180_000,
-        pruneAt: 160_000,
-        pruneTarget: 140_000,
         updatedAt: "2026-11-20T12:00:00.000Z",
       },
     });
@@ -471,10 +439,6 @@ describe("conversation projection", () => {
         contextWindow: 200_000,
         usedTokens: 5_000,
         source: "estimate",
-        inputLimit: 180_000,
-        compactAt: 180_000,
-        pruneAt: 160_000,
-        pruneTarget: 140_000,
         updatedAt: "2026-11-19T12:00:00.000Z",
       },
     });
@@ -683,10 +647,6 @@ describe("conversation projection", () => {
         contextWindow: 256_000,
         usedTokens: 45_000,
         source: "provider",
-        inputLimit: 216_000,
-        compactAt: 216_000,
-        pruneAt: 172_000,
-        pruneTarget: 40_000,
         updatedAt: "2026-11-14T10:00:00.000Z",
       },
       contextPruning: {
@@ -697,7 +657,7 @@ describe("conversation projection", () => {
       },
     });
 
-    expect(view.contextUsage).toMatchObject({ usedTokens: 45_000, inputLimit: 216_000 });
+    expect(view.contextUsage).toMatchObject({ usedTokens: 45_000, contextWindow: 256_000 });
     expect(view.contextPruning).toMatchObject({ prunedCount: 2, savedTokens: 30_000 });
   });
 

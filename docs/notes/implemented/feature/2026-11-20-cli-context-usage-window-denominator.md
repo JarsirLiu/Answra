@@ -40,7 +40,7 @@ CLI 底部状态行显示 `ctx 212.3k/216k`，`/status` 面板也使用同一分
 
 - 所有面向用户的上下文用量都显示 `usedTokens / contextWindow`，分子是 provider 最近一次请求的真实输入 token，或压缩成功后重建请求的估算；分母是模型端点声明的实际上下文窗口。
 - `contextUsagePercent()` 改为 `usedTokens / contextWindow`，与显示分母保持一致。
-- `inputLimit`、`compactAt`、`pruneAt` 等内部预算字段继续保留在 `ContextUsage` 中供诊断和压缩逻辑使用，但不再冒充“上下文上限”展示。
+- `inputLimit`、`compactAt`、`pruneAt` 等内部预算字段不进入 `ContextUsage`；它们由 `ContextBudgetPolicy` 持有，不冒充“上下文上限”展示。2026-12-04 起 `ContextUsage` 只保留 `contextWindow / usedTokens / source / updatedAt`，见[模型调用 usage 的事实来源与模块边界](../architecture/2026-12-04-model-usage-fact-source.md)。
 - 不改压缩阈值、清理阈值、工具清理策略或 provider usage 语义。
 
 ## 曾考虑的替代方案

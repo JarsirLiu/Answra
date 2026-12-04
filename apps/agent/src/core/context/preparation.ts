@@ -165,15 +165,26 @@ export class ContextPreparation {
     }
 
     const decisionEstimate = resolveContextTokenEstimate(initial.request, anchor);
+    // 判定只读 usage 锚点：每步结束立即提交，本 Turn 的下一步就能读到上一步实报。
+    // 清理过工具结果时从实报里扣掉本轮节省量，仍是当前请求的保守下界，不能整个丢弃。
+    const stepMeasured = this.contextState.latestMeasuredInputTokens(conversationId);
+    const measuredFloor =
+      stepMeasured === undefined ? undefined : Math.max(0, stepMeasured - initial.savedTokens);
+    const decisionTokens =
+      measuredFloor === undefined
+        ? decisionEstimate.tokens
+        : Math.max(decisionEstimate.tokens, measuredFloor);
+    const measuredTokens =
+      measuredFloor === undefined
+        ? decisionEstimate.measuredTokens
+        : Math.max(decisionEstimate.measuredTokens ?? 0, measuredFloor);
     const compaction = await this.compactor.prepare({
       conversationId,
       getAccessToken,
       triggerTokens: budget.compactAt,
-      finalRequestTokens: decisionEstimate.tokens,
+      finalRequestTokens: decisionTokens,
       estimatedTokens: decisionEstimate.tokens,
-      ...(decisionEstimate.measuredTokens === undefined
-        ? {}
-        : { measuredTokens: decisionEstimate.measuredTokens }),
+      ...(measuredTokens === undefined ? {} : { measuredTokens }),
       prunedToolCallIds,
       summaryMaxTokens: budget.summaryMaxTokens,
       ...(signal === undefined ? {} : { signal }),
@@ -232,10 +243,6 @@ export class ContextPreparation {
       contextWindow: budget.contextWindow,
       usedTokens: rawFinalTokens,
       source: "estimate",
-      inputLimit: budget.inputLimit,
-      compactAt: budget.compactAt,
-      pruneAt: budget.pruneAt,
-      pruneTarget: budget.pruneTarget,
       updatedAt: this.now().toISOString(),
     };
     const pruning: ContextPruningStatus | undefined =
@@ -293,9 +300,9 @@ export class ContextPreparation {
     return prepared.compaction.status === "compacted" ? prepared.request : undefined;
   }
 
-  /** 每次 provider 响应后立即刷新展示用量；不改变 Turn 校准锚点。 */
-  async recordRequestUsage(conversationId: string, inputTokens: number): Promise<void> {
-    await this.contextState.recordRequestUsage(conversationId, inputTokens);
+  /** 每次 provider 响应后立即刷新展示用量；只接收已归一化的上下文输入量，不改变 Turn 校准锚点。 */
+  async recordRequestUsage(conversationId: string, contextInputTokens: number): Promise<void> {
+    await this.contextState.recordRequestUsage(conversationId, contextInputTokens);
   }
 
   /** step 结算：记录该 step 首个请求的实报值；由 StepExecutor 显式调用。 */

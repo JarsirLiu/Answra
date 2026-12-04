@@ -115,10 +115,6 @@ describe("TuiViewStore", () => {
         contextWindow: 256_000,
         usedTokens: 2_400,
         source: "estimate",
-        inputLimit: 216_000,
-        compactAt: 216_000,
-        pruneAt: 172_000,
-        pruneTarget: 40_000,
         updatedAt: "2026-11-14T10:00:00.000Z",
       },
     });
@@ -128,7 +124,7 @@ describe("TuiViewStore", () => {
     expect(store.getSnapshot().view.contextUsage).toMatchObject({
       usedTokens: 2_400,
       source: "estimate",
-      inputLimit: 216_000,
+      contextWindow: 256_000,
     });
     expect(store.getSnapshot().view.lastSeq).toBe(1);
     store.dispose();

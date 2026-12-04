@@ -90,13 +90,22 @@ UI 在压缩中显示“上下文超限，正在压缩”或“本地估算 / �
 - `LocalModelConfig` 增加可选 `contextWindow`，`/provider` 表单增加“上下文窗口”字段；未填时保持 256k 默认并在 UI 标注“未声明，按 256k”。
 - 桌面云端 `context_window` 透传逻辑不变。
 - 端点 `/models` 不返回上下文长度（已实测），因此不自动猜测；只允许用户显式设置或云端目录声明。
-- 本次不改默认 256k 行为，该条留待独立变更。
+- 本次不改默认 256k 行为，该条留待独立变更；窗口始终取当前配置，不按模型名或端点自行放大。
+
+### 5. 每一步都提交实报，判定不依赖 Turn 收口
+
+- 状态行展示的是每次 provider 请求的实报；锚点如果只在 Turn 成功收口时提交，长 Turn 内的后续 step 读不到本 Turn 的实报，只能退回字符估算。
+- `recordStepFinished` 现在每一步成功即写盘锚点（`commitLatest`），同一 Turn 的下一步 `prepare` 直接读到最新实报；Turn 结束时再提交一次，失败只丢弃未提交的待定值。
+- `prepare` 的判定只读 usage 锚点：`finalRequestTokens = max(估算, 锚点实报 - 本轮清理节省量)`。
+- 本轮清理过工具结果时不再整个丢弃下界，而是从实报里扣掉 `savedTokens`；展示用 `ContextUsage` 不参与判定，压缩后的 `source === "compaction"` 估算也不充作实报。
+- 下界只修正“判定数字”，不改变窗口与阈值：仍是配置的 256k、216k。
 
 明确不做：
 
 - 不修改 256k / 216k / 172k / 40k 预算数值。
 - 不把 provider 报错当作唯一触发条件；本地阈值继续保留。
 - 不引入本地 tokenizer 依赖。
+- 不按模型名、端点目录或“更大的窗口”调整上下文窗口。
 
 ## 根因
 
@@ -109,11 +118,12 @@ UI 在压缩中显示“上下文超限，正在压缩”或“本地估算 / �
 ## 修复
 
 1. `tokenEstimate.ts` 删除 `calibrateContextTokens` 的全局乘法，改为 `resolveContextTokenEstimate`：前缀一致时 `measured + tail`，失效时 `raw + 固定偏移`。
-2. `usageAnchor.ts` 锚点形状改为 `{ inputTokens, estimatedTokens, coveredMessages, createdAt }`；`recordStepFinished` 记录**最近一次成功请求**，Turn 成功收口时提交。
+2. `usageAnchor.ts` 锚点形状改为 `{ inputTokens, estimatedTokens, coveredMessages, createdAt }`；`recordStepFinished` 记录每个 step 的实报并立即提交，同一 Turn 的下一步即可复用，Turn 成功收口时再确认。
 3. `preparation.ts` 用锚点感知估算替换所有比例校准调用；压缩后重建路径仍用原始估算，下一次成功请求重新建立锚点。
 4. `compactor.prepare` 的入参增加 `reason`、`estimatedTokens`、`measuredTokens`，写入 `ContextCompactionStatus`。
 5. UI 展示压缩原因与估算/实报/阈值。
 6. `sessionRecord.ts` / `restore.ts`：旧锚点缺 `coveredMessages` 时按失效丢弃，不需要 SQLite 迁移。
+7. `preparation.ts` 用每步提交的锚点实报作为判定下界；清理工具结果时扣减本轮 `savedTokens`，不读取展示用 `ContextUsage`。
 
 ## 曾考虑的替代方案
 
@@ -121,15 +131,17 @@ UI 在压缩中显示“上下文超限，正在压缩”或“本地估算 / �
 - **引入本地 tokenizer（tiktoken / jina 等）：** 舍弃。无法确认这个中转端点实际使用的分词器，且实测存在隐藏固定开销和跨请求不一致；本地 tokenizer 仍会算错，还引入原生/WASM 依赖。实报锚点对同一端点天然更准。
 - **只在 provider 报超限后压缩：** 舍弃。每次都要先失败一次，增加延迟和费用；opencode 也保留本地阈值 + overflow 兜底，而不是二选一。
 - **只把阈值从 216k 调高（例如 240k）：** 舍弃。没有修正估算放大，只是把误触发点后移；真实请求仍可能远低于阈值，或反过来超过真实窗口。
-- **不暴露窗口配置，继续固定 256k：** 舍弃。用户明确知道 256k，但 1M 模型用户会被迫更早压缩、增加成本；更小窗口模型则可能直接失败。显式字段不改变默认行为，只消除“用户不知道”的代价。
+- **按模型名或端点推断窗口：** 舍弃。窗口取当前配置（默认 256k），不按模型名、端点目录或请求是否成功自行放大。
+- **只改窗口数值来消除这次压缩：** 舍弃。本次真实请求已超过 216k 触发点，问题在判定数字与展示数字口径不一致，不在 256k 配置本身。
 
 ## 后果与防回退
 
 已实施的行为：
 
 - `tokenEstimate.ts`：`resolveContextTokenEstimate` 用实报基数 + 增量；前缀失效时 `raw + 固定偏移`；`calibrateContextTokens` 已删除。
-- `usageAnchor.ts` / `usageState.ts`：锚点记录最近一次成功请求的 `{ inputTokens, estimatedTokens, coveredMessages }`，Turn 成功收口时提交；失败只丢弃本轮待定值，不再清空持久化锚点。
+- `usageAnchor.ts` / `usageState.ts`：锚点记录每个 step 的 `{ inputTokens, estimatedTokens, coveredMessages }`，每一步成功即写盘（`commitLatest`），同一 Turn 的下一步直接复用；Turn 失败只丢弃未提交的待定值。
 - `preparation.ts` / `trim.ts`：阈值、清理触发与硬上限裁剪统一使用锚点感知估算。
+- `preparation.ts`：判定只读 usage 锚点；清理工具结果时扣减本轮 `savedTokens`。展示用 `ContextUsage` 不参与判定。
 - `status.ts` / `lifecycle.ts` / `compactor.ts`：压缩状态写入 `reason`、`estimatedTokens`、`measuredTokens`、`triggerTokens`。
 - CLI：压缩中展示原因与三个数字（`contextCompactionLabel`），`/status` 面板新增压缩行。
 
@@ -143,6 +155,9 @@ UI 在压缩中显示“上下文超限，正在压缩”或“本地估算 / �
 - 不得重新引入“整份估算 × 比例”的乘法；前缀一致性是复用实报值的唯一依据。
 - 旧 `state_json` 锚点缺少 `coveredMessages` 时按失效处理，不能假设字段存在，也不需要 SQLite 迁移。
 - 压缩成功后删除持久化锚点、由下一次成功请求重建，不得在压缩后继续沿用旧的实报基数。
+- 不得把锚点提交重新收回 Turn 收口：长 Turn 内每一步都必须能读到上一步实报，否则判定会退回纯字符估算。
+- 剪枝后不得直接丢弃实报下界，必须扣减本轮 `savedTokens` 后继续参与判定。
+- 展示字段 `usage.usedTokens` 不得参与判定；判定只读 `usageAnchor`（实报 + 增量）。
 
 风险与代价：
 
@@ -150,17 +165,19 @@ UI 在压缩中显示“上下文超限，正在压缩”或“本地估算 / �
 - 锚点在 system/tools/模型变化时失效，会有一轮回退到全量估算，可能偏保守。
 - 端点 usage 若持续不稳定，锚点本身可能偏差；闸门只能降低概率，不能证明绝对准确。
 - 浏览器截图在 `prepare` 之后追加，不计入本轮登记估算（约 2k 保守偏差，当前接受）。
-- 1M 窗口下 `summaryMaxTokens`、`pruneAt` 等按比例缩放的常量需要一并验证，避免只放大窗口而保留 256k 的保留量。
+- 窗口配置变化时，锚点的前缀校验会失效并回退一次全量估算；这属于预期的一轮保守，不是重复校准。
 
 ## 验证
 
 - 自动化验证（本次实跑）：
-  - `pnpm --filter @answra/agent exec vitest run test/core/context test/core/transcript/persistence/restore.test.ts`：13 个文件、133 个用例通过。
+  - `pnpm --filter @answra/agent exec vitest run test/core/context test/core/transcript/persistence/restore.test.ts`：13 个文件、137 个用例通过。
+  - `preparation.test.ts` 43 个用例通过，新增“同一 Turn 的下一步复用上一步实报触发压缩”和“Turn 中止后保留已提交的 step 实报”两条回归。
   - 其中包含“实报 91k + 75k 旧工具结果不触发压缩”和“原始估算越过阈值但实报 + 增量未越过时不压缩”两条回归用例。
   - `tokenEstimate` 覆盖：实报基数 + 增量、前缀变化回退到固定偏移、system 变化失效、消息数变少失效、非法锚点不采用。
   - `plan` 覆盖阈值边界（215,999 不压、216,000 压）。
   - `pnpm --filter @answra/ui exec vitest run test/contextCompaction.test.ts test/contextUsage.test.ts`：6 个用例通过，覆盖压缩文案展示原因与三个数字。
-  - `@answra/shared`、`@answra/ui`、`@answra/cli` typecheck 通过；`node scripts/docs/check-notes.mjs` 通过。
+  - `pnpm typecheck`（15 个包）、`pnpm db:check`、`pnpm test`、profiles/architecture/tokens 检查通过；biome 对本次 21 个改动文件通过。
 - 待实机验证：
-  - 用当前 CLI 恢复该会话，继续发消息，确认 `ctx` 约 91k 且不压缩；再构造接近 216k 的上下文，确认按预期压缩。
-  - 用 1M 窗口模型显式配置（需先落地第 4 项），确认预算按比例放大且不会沿用 216k。
+  - 用当前 CLI 恢复该会话，继续发消息，确认 `ctx` 约 91k 且不压缩。
+  - 构造一个超过 216k 的多 step Turn，确认第二个及后续 step 在 `prepare` 时读取上一步实报并触发压缩，而不是等到 provider 报超限。
+  - 确认剪枝后的 step 仍使用扣减 `savedTokens` 的下界，不再因为 `prunedCount > 0` 整个跳过。

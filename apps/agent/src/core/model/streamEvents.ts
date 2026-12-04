@@ -6,9 +6,9 @@
  */
 import type { AgentFinishReason, AgentStreamEvent } from "@answra/shared/schema";
 import type { CallWarning, TextStreamPart, ToolSet } from "ai";
+import { normalizeModelUsage, toAgentUsage } from "./usage";
 
 type FinishPart = Extract<TextStreamPart<ToolSet>, { type: "finish" }>;
-type FinishStepPart = Extract<TextStreamPart<ToolSet>, { type: "finish-step" }>;
 type SourcePart = Extract<TextStreamPart<ToolSet>, { type: "source" }>;
 
 export interface StreamNormalizationContext {
@@ -80,12 +80,14 @@ export function normalizeStreamPart(
   switch (part.type) {
     case "start":
       return { type: "start" };
-    case "finish":
+    case "finish": {
+      const usage = normalizeModelUsage(part.totalUsage);
       return {
         type: "finish",
         finishReason: normalizeFinishReason(part.finishReason),
-        usage: normalizeUsage(part.totalUsage),
+        ...(usage === undefined ? {} : { usage: toAgentUsage(usage) }),
       };
+    }
     case "abort":
       return { type: "abort", ...(part.reason === undefined ? {} : { reason: part.reason }) };
     case "text-start":
@@ -178,47 +180,6 @@ function normalizeSource(source: SourcePart): AgentStreamEvent {
 
 function normalizeFinishReason(reason: FinishPart["finishReason"]): AgentFinishReason {
   return reason;
-}
-
-function normalizeUsage(usage: FinishPart["totalUsage"] | FinishStepPart["usage"]) {
-  const inputTokens = usage.inputTokens;
-  const outputTokens = usage.outputTokens;
-  const inputTokenDetails = usage.inputTokenDetails;
-  const outputTokenDetails = usage.outputTokenDetails;
-  return {
-    ...(inputTokens === undefined ? {} : { inputTokens }),
-    ...(outputTokens === undefined ? {} : { outputTokens }),
-    ...(inputTokens === undefined || outputTokens === undefined
-      ? {}
-      : { totalTokens: inputTokens + outputTokens }),
-    ...(inputTokenDetails === undefined
-      ? {}
-      : {
-          inputTokenDetails: {
-            ...(inputTokenDetails.noCacheTokens === undefined
-              ? {}
-              : { noCacheTokens: inputTokenDetails.noCacheTokens }),
-            ...(inputTokenDetails.cacheReadTokens === undefined
-              ? {}
-              : { cacheReadTokens: inputTokenDetails.cacheReadTokens }),
-            ...(inputTokenDetails.cacheWriteTokens === undefined
-              ? {}
-              : { cacheWriteTokens: inputTokenDetails.cacheWriteTokens }),
-          },
-        }),
-    ...(outputTokenDetails === undefined
-      ? {}
-      : {
-          outputTokenDetails: {
-            ...(outputTokenDetails.textTokens === undefined
-              ? {}
-              : { textTokens: outputTokenDetails.textTokens }),
-            ...(outputTokenDetails.reasoningTokens === undefined
-              ? {}
-              : { reasoningTokens: outputTokenDetails.reasoningTokens }),
-          },
-        }),
-  };
 }
 
 export function modelErrorText(error: unknown): string {

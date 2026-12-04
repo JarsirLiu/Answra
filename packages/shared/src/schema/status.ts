@@ -128,15 +128,16 @@ export const contextCompactionBoundarySchema = z.strictObject({
   /** 本次手动压缩附带的一次性摘要指令；自动压缩不产生。 */
   instructions: z.string().optional(),
 });
-/** 最近一次模型 step 的 provider 输入用量与关键预算阈值；只用于 UI，不参与压缩决策。 */
+/**
+ * 上下文占用的展示快照；只用于 UI，不参与压缩判定。
+ *
+ * `contextWindow` 是展示所需的当前配置值；压缩阈值与裁剪目标属于预算策略，
+ * 由 `core/context` 持有，不再持久化进 usage。判定只读 `usageAnchor`。
+ */
 export const contextUsageSchema = z.strictObject({
   contextWindow: z.number().int().positive(),
   usedTokens: z.number().int().nonnegative(),
   source: z.enum(["estimate", "compaction", "provider"]).optional(),
-  inputLimit: z.number().int().positive(),
-  compactAt: z.number().int().positive(),
-  pruneAt: z.number().int().nonnegative(),
-  pruneTarget: z.number().int().nonnegative(),
   updatedAt: z.string().datetime(),
 });
 

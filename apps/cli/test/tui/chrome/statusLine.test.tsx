@@ -8,10 +8,6 @@ const USAGE = {
   contextWindow: 256_000,
   usedTokens: 45_000,
   source: "provider" as const,
-  inputLimit: 216_000,
-  compactAt: 216_000,
-  pruneAt: 172_000,
-  pruneTarget: 172_000,
   updatedAt: "2026-11-16T00:00:00.000Z",
 };
 

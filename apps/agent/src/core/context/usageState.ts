@@ -47,10 +47,11 @@ export class ContextStateCoordinator {
   /**
    * 每次 provider 请求结算：把这次请求的输入量写成当前上下文占用。
    *
+   * 只接收数字：usage 的收集与归一化在 `core/model/usage.ts`，上下文模块不 import 模型事实类型。
    * 展示必须跟每次请求走：一个 step 内可能有 20 多轮工具循环，只在 step 结算时写
    * 会让状态行整段停滞，甚至直到 Turn 收口前都没有 `ctx`。
    */
-  async recordRequestUsage(conversationId: string, inputTokens: number): Promise<void> {
+  async recordRequestUsage(conversationId: string, contextInputTokens: number): Promise<void> {
     try {
       const state = await this.store.loadContextState(conversationId);
       if (!state?.usage) return;
@@ -58,7 +59,7 @@ export class ContextStateCoordinator {
         ...state,
         usage: {
           ...state.usage,
-          usedTokens: inputTokens,
+          usedTokens: contextInputTokens,
           source: "provider",
           updatedAt: this.now().toISOString(),
         },
@@ -71,7 +72,7 @@ export class ContextStateCoordinator {
     }
   }
 
-  /** step 结算：记录该 step 首个请求的实报值，Turn 成功收口时提交为最近一次锚点。 */
+  /** step 结算：记录该 step 实报并立即提交，同一 Turn 的下一步即可复用。 */
   async recordStepFinished(
     conversationId: string,
     input: { index: number; anchorInputTokens?: number },
@@ -79,6 +80,12 @@ export class ContextStateCoordinator {
     this.anchors.recordStepFinished(conversationId, {
       ...(input.anchorInputTokens === undefined ? {} : { inputTokens: input.anchorInputTokens }),
     });
+    await this.anchors.commitLatest(conversationId);
+  }
+
+  /** 本 Turn 内最近一步的实报输入量；未收口前也能被下一步判定使用。 */
+  latestMeasuredInputTokens(conversationId: string): number | undefined {
+    return this.anchors.latestMeasured(conversationId);
   }
 
   /** Turn 终态：成功提交最近一次实报锚点，失败或中断只丢弃本轮待定值。 */

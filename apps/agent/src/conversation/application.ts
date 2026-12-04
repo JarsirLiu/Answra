@@ -175,8 +175,8 @@ export class ConversationApplication {
         prepare: binding.prepare,
         contextManager: new PreparationStepContextManager(this.contextPreparation),
         resolveHandoff: binding.resolveHandoff,
-        onRequestFinished: async ({ sessionId, inputTokens }) => {
-          await this.contextPreparation.recordRequestUsage(sessionId, inputTokens);
+        onRequestFinished: async ({ sessionId, contextInputTokens }) => {
+          await this.contextPreparation.recordRequestUsage(sessionId, contextInputTokens);
           await this.pushSnapshot(sessionId);
         },
         tokenProvider: this.agentRuntime.modelTokenProvider?.(),

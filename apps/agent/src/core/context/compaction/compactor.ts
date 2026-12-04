@@ -49,11 +49,11 @@ export interface ContextCompactionRequest {
   operationId?: string;
   /** 摘要压缩触发点；由 ContextPreparation 按真实模型请求预算传入。 */
   triggerTokens: number;
-  /** 清理后的最终模型请求 token；摘要触发与摘要渲染共享同一视图。 */
+  /** 清理后的最终模型请求 token；有 provider 实报下界时取估算与实报的较大值。 */
   finalRequestTokens: number;
-  /** 触发判定的本地估算；与 `finalRequestTokens` 同源，写入状态供 UI 解释。 */
+  /** 触发判定的本地估算；与 `finalRequestTokens` 可能被 provider 实报下界抬高。 */
   estimatedTokens: number;
-  /** 该估算采用的 provider 实报基数；锚点失效时缺省。 */
+  /** 触发判定采用的 provider 实报（锚点或最近一次请求）；缺省表示没有可用实报。 */
   measuredTokens?: number;
   /** 最终模型请求已清理的 toolCallId；摘要渲染必须应用同一水印。 */
   prunedToolCallIds: readonly string[];

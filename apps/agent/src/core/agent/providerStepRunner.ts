@@ -11,6 +11,7 @@ import {
 } from "../model/modelTransport";
 import type { RetryAttempt } from "../model/retryFetch";
 import { createStreamPartIdScope } from "../model/streamEvents";
+import { contextInputTokens, type ModelUsage, normalizeModelUsage } from "../model/usage";
 import type {
   StepRunContext,
   StepRunner,
@@ -46,9 +47,14 @@ export interface ProviderStepRunnerOptions {
   tokenProvider?: (options: { forceRefresh: boolean }) => Promise<string>;
   stream?: StepModelStream;
   /**
-   * 每次 provider 请求结束时报告这次请求的输入量。
+   * 每次 provider 请求结束时报告这次请求的用量事实与上下文输入量。
+   * 上下文模块只消费数字；明细留在 step 结果与事件里供展示。
    */
-  onRequestFinished?: (event: { sessionId: string; inputTokens: number }) => void | Promise<void>;
+  onRequestFinished?: (event: {
+    sessionId: string;
+    usage: ModelUsage;
+    contextInputTokens: number;
+  }) => void | Promise<void>;
 }
 
 /** 单次模型请求；工具执行由项目在模型响应后完成。 */
@@ -168,10 +174,16 @@ export class ProviderStepRunner implements StepRunner {
             tools: modelToolSet(modelRequest.tools),
             prepareStep: undefined,
             onStepFinish: async (event) => {
-              const inputTokens = event.usage?.inputTokens;
+              const usage = normalizeModelUsage(event.usage);
+              if (usage === undefined) return;
+              const inputTokens = contextInputTokens(usage);
               if (inputTokens === undefined) return;
               requestTokens.firstInputTokens ??= inputTokens;
-              await this.onRequestFinished?.({ sessionId: step.sessionId, inputTokens });
+              await this.onRequestFinished?.({
+                sessionId: step.sessionId,
+                usage,
+                contextInputTokens: inputTokens,
+              });
             },
           },
         }),

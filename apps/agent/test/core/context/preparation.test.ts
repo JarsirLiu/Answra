@@ -594,7 +594,7 @@ describe("ContextPreparation", () => {
     });
   });
 
-  it("discards a pending anchor when a durable turn is aborted", async () => {
+  it("keeps a step measurement committed before a durable turn is aborted", async () => {
     const store = await preparedStore();
     const preparationInstance = preparation(store, { budget: PRUNE_ONLY_BUDGET });
     await preparationInstance.prepareRequest({
@@ -612,7 +612,9 @@ describe("ContextPreparation", () => {
 
     await preparationInstance.recordTurnFinished("conversation-1", "aborted");
 
-    expect((await store.loadContextState("conversation-1"))?.usageAnchor).toBeUndefined();
+    expect(await store.loadContextState("conversation-1")).toMatchObject({
+      usageAnchor: { inputTokens: 321 },
+    });
   });
 
   it("persists provider usage as soon as a request finishes", async () => {
@@ -635,7 +637,7 @@ describe("ContextPreparation", () => {
 
   it("keeps the latest successful request as the anchor and the display on the last request", async () => {
     const store = await preparedStore();
-    const preparationInstance = preparation(store, { budget: PRUNE_ONLY_BUDGET });
+    const preparationInstance = preparation(store, { budget: REAL_CONTEXT_BUDGET });
     const request = { system: "", messages: [{ role: "user" as const, content: "hi" }] };
     await preparationInstance.prepareRequest({
       conversationId: "conversation-1",
@@ -745,6 +747,98 @@ describe("ContextPreparation", () => {
     expect(rebuild).not.toHaveBeenCalled();
     expect(result.messages).toEqual([covered, tail]);
     expect((await store.loadContextState("conversation-1"))?.compaction).toBeUndefined();
+  });
+
+  it("does not treat the display-only provider usage as the judgment anchor", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn(async () => "压缩后的摘要");
+    const instance = preparation(store, { budget: SMALL_BUDGET, generate });
+    const opening = { role: "user" as const, content: "hi" };
+
+    await instance.prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages: [opening] },
+      rebuild: async () => {
+        throw new Error("不应重建");
+      },
+    });
+    // 展示用 usage 只服务状态行；判定只认 step 结算提交的 usage 锚点。
+    await instance.recordRequestUsage("conversation-1", 900);
+
+    const result = await instance.prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages: [opening] },
+      rebuild: async () => {
+        throw new Error("不应重建");
+      },
+    });
+
+    expect(generate).not.toHaveBeenCalled();
+    expect(result.messages).toEqual([opening]);
+    expect((await store.loadContextState("conversation-1"))?.usage).toMatchObject({
+      usedTokens: 900,
+      source: "provider",
+    });
+  });
+
+  it("reuses a step measurement on the next step of the same turn", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn(async () => "压缩后的摘要");
+    const instance = preparation(store, { budget: SMALL_BUDGET, generate });
+    const opening = { role: "user" as const, content: "hi" };
+
+    await instance.prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages: [opening] },
+      rebuild: async () => {
+        throw new Error("不应重建");
+      },
+    });
+    // 只结算 step 实报，不写展示用量：下一步在同一 Turn 内也必须能读到。
+    await instance.recordStepFinished("conversation-1", {
+      index: 0,
+      anchorInputTokens: 900,
+    });
+
+    const rebuild = vi.fn(async () => ({ system: "small", messages: [] }));
+    const result = await instance.prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages: [opening] },
+      rebuild,
+    });
+
+    expect(generate).toHaveBeenCalledOnce();
+    expect(rebuild).toHaveBeenCalledOnce();
+    expect(result).toEqual({ system: "small", messages: [] });
+  });
+
+  it("does not treat a post-compaction rebuilt usage as a provider lower bound", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn(async () => "不应压缩");
+    await store.saveContextState("conversation-1", {
+      checkpoints: [],
+      usage: {
+        contextWindow: 1_050,
+        usedTokens: 900,
+        updatedAt: "2026-12-04T00:00:00.000Z",
+        source: "compaction",
+      },
+    });
+
+    await preparation(store, { budget: SMALL_BUDGET, generate }).prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages: [{ role: "user", content: "hi" }] },
+      rebuild: async () => {
+        throw new Error("不应重建");
+      },
+    });
+
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it("reuses the committed measurement instead of scaling the whole next request", async () => {
@@ -863,10 +957,7 @@ describe("ContextPreparation", () => {
     const state = await store.loadContextState("conversation-1");
     const snapshot = await store.load("conversation-1");
     expect(state?.usage).toMatchObject({
-      inputLimit: 800,
-      compactAt: 750,
-      pruneAt: 500,
-      pruneTarget: 100,
+      contextWindow: 1_050,
     });
     expect(state?.usage).toMatchObject({
       usedTokens: estimateContextRequestTokens(result),
@@ -885,10 +976,6 @@ describe("ContextPreparation", () => {
     const inputUsage = {
       contextWindow: 1_050,
       usedTokens: 417,
-      inputLimit: 800,
-      compactAt: 750,
-      pruneAt: 500,
-      pruneTarget: 100,
       updatedAt: "2026-11-19T10:00:00.000Z",
       source: "provider" as const,
     };
@@ -1053,10 +1140,6 @@ describe("ContextPreparation", () => {
     const previousUsage = {
       contextWindow: 1_050,
       usedTokens: 212_300,
-      inputLimit: 800,
-      compactAt: 750,
-      pruneAt: 500,
-      pruneTarget: 100,
       source: "provider" as const,
       updatedAt: "2026-11-19T10:00:00.000Z",
     };

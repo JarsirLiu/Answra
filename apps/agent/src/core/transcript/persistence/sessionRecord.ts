@@ -3,7 +3,6 @@ import type { ConversationMessage, ConversationSessionSummary } from "@answra/sh
 import {
   contextCompactionSchema,
   contextPruningSchema,
-  contextUsageSchema,
   conversationMessageSchema,
   conversationSessionScopeSchema,
   conversationSnapshotSchema,
@@ -41,11 +40,22 @@ const usageAnchorSchema = z.strictObject({
   createdAt: z.string().datetime(),
 });
 
+/**
+ * 持久化读取用的 usage 形状：旧记录还带 `inputLimit/compactAt/pruneAt/pruneTarget`，
+ * 这里丢弃未知字段；写入仍走 `contextUsageSchema`。
+ */
+const storedContextUsageSchema = z.object({
+  contextWindow: z.number().int().positive(),
+  usedTokens: z.number().int().nonnegative(),
+  source: z.enum(["estimate", "compaction", "provider"]).optional(),
+  updatedAt: z.string().datetime(),
+});
+
 const contextStateSchema = z.strictObject({
   checkpoints: z.array(checkpointSchema),
   compaction: contextCompactionSchema.optional(),
   usageAnchor: usageAnchorSchema.optional(),
-  usage: contextUsageSchema.optional(),
+  usage: storedContextUsageSchema.optional(),
   pruning: contextPruningSchema.optional(),
   prunedToolCallIds: z.array(z.string()).optional(),
   compactionFailureCount: z.number().int().nonnegative().optional(),
@@ -64,18 +74,23 @@ const seedSchema = z.strictObject({
   bots: z.array(botSchema).optional(),
 });
 
-const stateSnapshotSchema = conversationSnapshotSchema.omit({
-  messages: true,
-  activeTurnId: true,
-  activeMessageId: true,
-  lastSeq: true,
-});
+const stateSnapshotSchema = conversationSnapshotSchema
+  .omit({
+    messages: true,
+    activeTurnId: true,
+    activeMessageId: true,
+    lastSeq: true,
+  })
+  .extend({ contextUsage: storedContextUsageSchema.optional() });
 
 /** 旧 JSON 全量记录从没有 durable 游标；读取时按 0 恢复。 */
 const legacySnapshotSchema = conversationSnapshotSchema
   .omit({ lastSeq: true })
   /** 更早的记录把活动消息存成 `activeRunId`；只做读入兼容，恢复时丢弃。 */
-  .extend({ activeRunId: z.string().optional() });
+  .extend({
+    activeRunId: z.string().optional(),
+    contextUsage: storedContextUsageSchema.optional(),
+  });
 
 export const sessionStatePayloadSchema = z.strictObject({
   schemaVersion: z.literal(1),

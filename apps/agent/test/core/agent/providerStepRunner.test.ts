@@ -183,10 +183,12 @@ describe("ProviderStepRunner", () => {
 
     expect(result).toMatchObject({ outcome: "completed", finishReason: "tool-calls" });
     expect(model.doStreamCalls).toHaveLength(1);
-    expect(onRequestFinished).toHaveBeenCalledWith({
-      sessionId: stepStart().sessionId,
-      inputTokens: 10,
-    });
+    expect(onRequestFinished).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: stepStart().sessionId,
+        contextInputTokens: 10,
+      }),
+    );
     expect(sdkTools?.lookup?.execute).toBeUndefined();
     expect(execute).toHaveBeenCalledOnce();
     expect(events.map((event) => event.type)).toContain("tool-call");

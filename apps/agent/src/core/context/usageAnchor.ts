@@ -1,4 +1,4 @@
-/** usage 锚点生命周期：记录最近一次成功请求的实报输入量与消息边界，Turn 成功收口时提交。 */
+/** usage 锚点生命周期：记录最近一次成功请求的实报输入量与消息边界，每步成功即提交。 */
 import type { TurnOutcome } from "@answra/shared/schema";
 import type { ContextUsageAnchor } from "../transcript/contextState";
 import type { ConversationStore } from "../transcript/store";
@@ -13,11 +13,11 @@ interface StagedRequest {
 
 interface PendingUsageAnchor {
   staged?: StagedRequest;
-  /** 最近一次成功请求的实报值；Turn 成功收口时提交。 */
+  /** 最近一次成功请求的实报值；每步成功即提交。 */
   latest?: StagedRequest & { inputTokens: number };
 }
 
-/** 只保存内存中的待定锚点；成功后写入 ContextState，失败或中断时丢弃。 */
+/** 只保存内存中的待定锚点；每步成功即写入 ContextState，失败或中断时丢弃未提交的待定值。 */
 export class ContextUsageAnchorTracker {
   private readonly store: ContextStateStore;
   private readonly now: () => Date;
@@ -46,6 +46,28 @@ export class ContextUsageAnchorTracker {
     pending.staged = undefined;
     if (input.inputTokens === undefined || input.inputTokens <= 0) return;
     pending.latest = { ...staged, inputTokens: input.inputTokens };
+  }
+
+  /** 本 Turn 内最近一步的实报输入量；与已提交锚点同源，供同 Turn 下一步判定使用。 */
+  latestMeasured(conversationId: string): number | undefined {
+    const latest = this.pending.get(conversationId)?.latest;
+    if (latest === undefined || latest.inputTokens <= 0) return undefined;
+    return latest.inputTokens;
+  }
+
+  /**
+   * 每一步成功即提交，下一步在同一 Turn 内也能读到最新实报；Turn 结束时再确认一次。
+   * 保留 pending，Turn 失败时才丢弃待定值，已发出的真实请求测量仍保留。
+   */
+  async commitLatest(conversationId: string): Promise<void> {
+    const latest = this.pending.get(conversationId)?.latest;
+    if (latest === undefined) return;
+    await this.save(conversationId, {
+      inputTokens: latest.inputTokens,
+      estimatedTokens: latest.estimatedTokens,
+      coveredMessages: latest.coveredMessages,
+      createdAt: this.now().toISOString(),
+    });
   }
 
   async recordTurnFinished(conversationId: string, outcome: TurnOutcome): Promise<void> {
