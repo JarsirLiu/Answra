@@ -55,7 +55,20 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
   }, [getModelSettings, revealModelApiKey]);
 
   // 读取完成前不渲染标题：打包版 localAvailable=false 时整块不出现，避免空壳闪一下。
-  if (!getModelSettings || view === null || !view.localAvailable) return null;
+  if (!getModelSettings) return null;
+  if (view === null) {
+    // 读取失败时必须让用户看到原因；直接 return null 会让整个「模型」分组静默消失。
+    if (!error) return null;
+    return (
+      <section className="settings-group">
+        <h2>模型</h2>
+        <p className="setting-error" role="alert">
+          {error}
+        </p>
+      </section>
+    );
+  }
+  if (!view.localAvailable) return null;
 
   const saveSettings = bridge?.saveModelSettings;
   const current = view;

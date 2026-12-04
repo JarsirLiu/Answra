@@ -4,6 +4,7 @@
  */
 import { rm } from "node:fs/promises";
 import type { ClientConfig } from "./contracts";
+import { withFileLock } from "./fileLock";
 import { readClientConfig, writeClientConfig } from "./store";
 
 const queues = new Map<string, Promise<unknown>>();
@@ -27,12 +28,16 @@ async function applyUpdate(
   filePath: string,
   update: (current: ClientConfig | null) => ClientConfig | null,
 ): Promise<ClientConfig | null> {
-  const current = await readClientConfig(filePath);
-  const updated = update(current);
-  if (updated === null) {
-    await rm(filePath, { force: true });
-    return null;
-  }
-  await writeClientConfig(filePath, updated);
-  return updated;
+  // 进程内队列只排序本进程；桌面与 CLI 同时写时靠文件锁串行，
+  // 否则双方都基于旧快照回写，会丢掉对方刚写入的设置段。
+  return withFileLock(filePath, async () => {
+    const current = await readClientConfig(filePath);
+    const updated = update(current);
+    if (updated === null) {
+      await rm(filePath, { force: true });
+      return null;
+    }
+    await writeClientConfig(filePath, updated);
+    return updated;
+  });
 }

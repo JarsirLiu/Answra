@@ -128,7 +128,7 @@ describe("floating bar settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
     await screen.findByRole("heading", { name: "模型" });
 
-    const reasoning = screen.getByLabelText("答题推理");
+    const reasoning = screen.getByLabelText("推理强度");
     expect(reasoning).toHaveValue("");
     // DeepSeek 文档只有三档强度，不展示「中」。
     expect(screen.queryByRole("option", { name: "中" })).not.toBeInTheDocument();
@@ -247,6 +247,19 @@ describe("floating bar settings", () => {
       "http://127.0.0.1:1234/v1",
     );
     expect(screen.getByRole("alert")).toHaveTextContent(/无法读取系统中的 API Key/);
+  });
+
+  it("shows the read error instead of hiding the model group", async () => {
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockRejectedValue(new Error("共享配置不是合法 JSON")),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+
+    // 配置损坏时不能整块消失；用户至少要知道是读取失败，而不是「没有模型设置」。
+    expect(await screen.findByRole("heading", { name: "模型" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("共享配置不是合法 JSON");
   });
 
   it("renders only the provider form without saved-provider entries or status text", async () => {

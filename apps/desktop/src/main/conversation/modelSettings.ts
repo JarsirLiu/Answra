@@ -6,7 +6,6 @@ import {
   type ClientAnswerConfig,
   type ClientConfig,
   defaultClientConfig,
-  type LocalModelConfig,
   mergeLocalModel,
   parseClientConfig,
   readClientConfig,
@@ -128,7 +127,6 @@ export function toView(settings: StoredModelSettings, localAvailable: boolean): 
 }
 
 export class ModelSettingsStore {
-  private current: StoredModelSettings = defaultModelSettings();
   private ready?: Promise<void>;
   private readonly legacySecret: ModelSecretStore;
   private readonly credentials = new Map<string, ModelCredentialStore>();
@@ -145,16 +143,22 @@ export class ModelSettingsStore {
   }
 
   /**
-   * 首次调用时读盘。读盘依赖 app ready 后的 safeStorage 迁移能力，
-   * 因此把读盘延迟到 init，避免模块加载时误判为不可用。
+   * 首次调用时迁移旧版文件与 Key。迁移依赖 app ready 后的 safeStorage 能力，
+   * 因此延迟到 init；迁移失败只记录，不把 store 永久卡在 rejected 状态。
    */
   init(): Promise<void> {
     if (!this.ready) this.ready = this.load();
     return this.ready;
   }
 
-  read(): StoredModelSettings {
-    return this.current;
+  /**
+   * 读当前生效的配置。共享文件是唯一事实来源：每次都读盘，不保留权威缓存，
+   * 这样 CLI 或远程 host 改完配置后，桌面下一次读取/调用立即一致。
+   */
+  async snapshot(): Promise<StoredModelSettings> {
+    await this.init();
+    const config = await readClientConfig(this.paths.configPath);
+    return config === null ? defaultModelSettings() : storedSettings(config);
   }
 
   async save(settings: ModelSettings): Promise<void> {
@@ -165,13 +169,19 @@ export class ModelSettingsStore {
       // 被误用——读取永远只取当前 providerId 的 account。
       await this.credential(providerId).write(settings.apiKey);
     }
-    const local = this.resolveLocal(settings);
     // 展开磁盘上的配置，只替换 model 段：tts / asr 必须原样保留，answer 只替换
     // 推理档位并保留手工 providerOptions。三个设置域共用同一个文件，
     // 任何一个域都不能重建整份配置。
-    // 桌面不再展示已保存列表，但旧配置仍由 activateLocalModel 留在 `saved`。
-    const config = await updateClientConfig(this.paths.configPath, (current) => {
+    // 桌面的 `saved` 列表已不再展示，但旧配置仍由 activateLocalModel 留在 `saved`，
+    // 供 CLI / 远程切换；因此合并必须以磁盘上的最新 current 为基准，不能用表单打开时的旧值。
+    await updateClientConfig(this.paths.configPath, (current) => {
       const base = current ?? defaultClientConfig();
+      const local = mergeLocalModel(base.model.local, {
+        providerId: settings.providerId,
+        baseUrl: settings.baseUrl,
+        chatModel: settings.model,
+        ...(settings.answerModel === undefined ? {} : { answerModel: settings.answerModel }),
+      });
       const nextModel = activateLocalModel(base.model, settings.source, local);
       const nextAnswer = answerConfig(settings.answerReasoning, base.answer?.providerOptions);
       const { answer: _previousAnswer, ...rest } = base;
@@ -181,60 +191,42 @@ export class ModelSettingsStore {
         ...(nextAnswer === undefined ? {} : { answer: nextAnswer }),
       };
     });
-    this.applyConfig(config ?? defaultClientConfig());
   }
 
   async clear(): Promise<void> {
-    await this.init();
-    await this.clearCredential(chatProviderAccountId(this.current.providerId ?? ""));
+    // 先读最新快照：CLI 可能刚切过厂商，清错 account 会留下孤儿 Key。
+    const current = await this.snapshot();
+    await this.clearCredential(chatProviderAccountId(current.providerId ?? ""));
     await Promise.all([rm(this.paths.legacyPath, { force: true }), this.legacySecret.remove()]);
     // 有其它设置段时写回默认模型段而不是删文件，否则清除模型会把语音设置一起删掉。
-    await updateClientConfig(this.paths.configPath, (current) => {
-      if (current === null) return null;
-      if (current.tts === undefined && current.asr === undefined && current.answer === undefined) {
+    await updateClientConfig(this.paths.configPath, (latest) => {
+      if (latest === null) return null;
+      if (latest.tts === undefined && latest.asr === undefined && latest.answer === undefined) {
         return null;
       }
-      return { ...current, model: defaultClientConfig().model };
+      return { ...latest, model: defaultClientConfig().model };
     });
-    this.current = defaultModelSettings();
   }
 
-  private applyConfig(config: ClientConfig): void {
-    this.current = storedSettings(config);
-  }
-
-  /** 仅在渲染层点开明文时调用；读当前 provider 的 Key，没有时返回 null。 */
+  /** 仅在渲染层点开明文时调用；读最新快照里当前 provider 的 Key，没有时返回 null。 */
   async revealApiKey(): Promise<string | null> {
-    await this.init();
-    return this.credential(chatProviderAccountId(this.current.providerId ?? "")).read();
-  }
-
-  private resolveLocal(settings: ModelSettings): LocalModelConfig {
-    return mergeLocalModel(
-      {
-        ...(this.current.providerId === undefined ? {} : { providerId: this.current.providerId }),
-        baseUrl: this.current.baseUrl,
-        chatModel: this.current.model,
-        ...(this.current.answerModel ? { answerModel: this.current.answerModel } : {}),
-      },
-      {
-        providerId: settings.providerId,
-        baseUrl: settings.baseUrl,
-        chatModel: settings.model,
-        ...(settings.answerModel === undefined ? {} : { answerModel: settings.answerModel }),
-      },
-    );
+    const current = await this.snapshot();
+    return this.credential(chatProviderAccountId(current.providerId ?? "")).read();
   }
 
   private async load(): Promise<void> {
-    const shared = await readClientConfig(this.paths.configPath).catch((error: unknown) => {
-      this.log("[model-settings] 共享配置无法读取，按默认云端处理", error);
-      return null;
-    });
+    let shared: ClientConfig | null;
+    try {
+      shared = await readClientConfig(this.paths.configPath);
+    } catch (error) {
+      // 损坏的配置不能当作「没有配置」：那会把本地来源静默折回云端。
+      // 迁移也跳过，保留现场；后续 snapshot() 会把同一个错误交给调用方。
+      this.log("[model-settings] 共享配置无法读取，等待用户修复", error);
+      return;
+    }
     const legacy = await this.readLegacy();
     const config = await this.migrateLegacyConfig(shared, legacy);
-    this.applyConfig(config);
-    await this.migrateLegacySecrets(legacy);
+    await this.migrateLegacySecrets(legacy, config);
   }
 
   private async migrateLegacyConfig(
@@ -253,7 +245,10 @@ export class ModelSettingsStore {
   }
 
   /** 旧 Key 复制到当前 provider 的 account；任一环节失败都保留旧文件以便重试。 */
-  private async migrateLegacySecrets(legacy: LegacyStoredModelSettings | null): Promise<void> {
+  private async migrateLegacySecrets(
+    legacy: LegacyStoredModelSettings | null,
+    config: ClientConfig,
+  ): Promise<void> {
     let legacyKey: string | null = null;
     let secretReady = true;
     try {
@@ -264,7 +259,8 @@ export class ModelSettingsStore {
     }
     if (legacyKey !== null && secretReady) {
       try {
-        const target = this.credential(chatProviderAccountId(this.current.providerId ?? ""));
+        const providerId = chatProviderAccountId(storedSettings(config).providerId ?? "");
+        const target = this.credential(providerId);
         if ((await target.read()) === null) await target.write(legacyKey);
       } catch (error) {
         secretReady = false;

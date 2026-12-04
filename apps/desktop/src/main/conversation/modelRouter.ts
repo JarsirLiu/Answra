@@ -33,7 +33,8 @@ export function isLocalModelAvailable(
 /** 设置存储端口；`ModelSettingsStore` 是主进程实现，测试用内存假件替换。 */
 export interface ModelSettingsStorePort {
   init(): Promise<void>;
-  read(): StoredModelSettings;
+  /** 读取共享配置的最新快照；每次调用都应读盘。 */
+  snapshot(): Promise<StoredModelSettings>;
   save(settings: ModelSettings): Promise<void>;
   clear(): Promise<void>;
   revealApiKey(): Promise<string | null>;
@@ -58,8 +59,10 @@ export interface ResolvedModel {
 export class ModelRouter {
   constructor(private readonly deps: ModelRouterDeps) {}
 
-  getView(): ModelSettingsView {
-    return toView(this.deps.store.read(), this.deps.localAvailable);
+  /** 读取最新配置；每次读盘，CLI 或远程 host 的改动立即生效。 */
+  async getView(): Promise<ModelSettingsView> {
+    const settings = await this.deps.store.snapshot();
+    return toView(settings, this.deps.localAvailable);
   }
 
   /** 保存来源与本地端点；打包版拒绝本地来源。 */
@@ -82,8 +85,9 @@ export class ModelRouter {
   }
 
   /** 发送门禁：本地来源直接放行（未配置时由 resolve 给出配置提示），云端仍需登录。 */
-  canSend(): boolean {
-    return this.getView().source === "local" || this.deps.cloud.hasSession();
+  async canSend(): Promise<boolean> {
+    const view = await this.getView();
+    return view.source === "local" || this.deps.cloud.hasSession();
   }
 
   /**
@@ -91,8 +95,7 @@ export class ModelRouter {
    * 没有可用来源时返回 undefined，不抛出用户可见失败；真正的调用仍走 resolve()。
    */
   async resolveIfReady(): Promise<ResolvedModel | undefined> {
-    await this.deps.store.init();
-    const view = this.getView();
+    const view = await this.getView();
     if (!view.configured) return undefined;
     if (view.source === "cloud" && !this.deps.cloud.hasSession()) return undefined;
     return this.resolve();
@@ -100,9 +103,8 @@ export class ModelRouter {
 
   /** 解析本次调用要用的端点与凭据；未登录/未配置时抛错，由渲染层呈现。 */
   async resolve(options?: { forceRefresh?: boolean }): Promise<ResolvedModel> {
-    await this.deps.store.init();
-    const view = this.getView();
-    const settings = this.deps.store.read();
+    const settings = await this.deps.store.snapshot();
+    const view = toView(settings, this.deps.localAvailable);
     // 云端端点没有本地厂商身份；只按 OpenAI 兼容的默认字段发 low，不改词典。
     const answerProviderOptions = answerOptionsFor(
       view.source === "local" ? view.providerId : CUSTOM_CHAT_PROVIDER_ID,

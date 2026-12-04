@@ -22,8 +22,8 @@ import {
 } from "../window";
 
 export interface ConversationIpcDeps {
-  /** 发送门禁：本地来源直接放行，云端来源需要登录态。 */
-  canSend: () => boolean;
+  /** 发送门禁：本地来源直接放行，云端来源需要登录态。每次都读最新配置。 */
+  canSend: () => Promise<boolean>;
 }
 
 /**
@@ -32,7 +32,7 @@ export interface ConversationIpcDeps {
  * 模型设置的读写已拆到 `main/model/modelIpc.ts`，不在这里注册。
  */
 export function registerConversationIpc(service: AgentService, deps: ConversationIpcDeps): void {
-  ipcMain.handle(ConversationChannels.Send, (event, payload: ConversationSendCommand) => {
+  ipcMain.handle(ConversationChannels.Send, async (event, payload: ConversationSendCommand) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用方");
     if (
       payload?.operation !== "chat.send" &&
@@ -50,7 +50,7 @@ export function registerConversationIpc(service: AgentService, deps: Conversatio
       throw new Error("团队选择无效");
     // 云端来源需要登录：未登录返回统一失败码，由渲染层提示登录。
     // 本地来源不需要登录，未配置时由 service 给出配置提示。
-    if (!deps.canSend()) throw authRequiredError();
+    if (!(await deps.canSend())) throw authRequiredError();
     return service.send(payload);
   });
   ipcMain.handle(
@@ -122,7 +122,7 @@ export function registerConversationIpc(service: AgentService, deps: Conversatio
   );
   ipcMain.handle(
     ConversationChannels.Compact,
-    (event, payload: { conversationId: string; instructions?: string }) => {
+    async (event, payload: { conversationId: string; instructions?: string }) => {
       if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
       if (
         !isValidConversationId(payload?.conversationId) ||
@@ -137,7 +137,7 @@ export function registerConversationIpc(service: AgentService, deps: Conversatio
       ) {
         throw new Error("压缩指令无效或过长");
       }
-      if (!deps.canSend()) throw authRequiredError();
+      if (!(await deps.canSend())) throw authRequiredError();
       return service.compactConversation(payload.conversationId, payload.instructions);
     },
   );

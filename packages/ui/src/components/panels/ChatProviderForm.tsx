@@ -162,7 +162,7 @@ export function ChatProviderForm({
         />
       </label>
       <label className="setting-field">
-        <span>答题推理</span>
+        <span>推理强度</span>
         <select
           onChange={(event) =>
             update({ answerReasoning: event.target.value as typeof form.answerReasoning })

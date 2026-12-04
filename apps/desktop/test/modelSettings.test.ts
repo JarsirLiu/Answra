@@ -163,7 +163,7 @@ describe("ModelSettingsStore", () => {
 
     await expect(store.revealApiKey()).resolves.toBe("secret-key");
     expect(credentials.key("custom")).toBe("secret-key");
-    expect(store.read()).toMatchObject({
+    expect(await store.snapshot()).toMatchObject({
       source: "local",
       baseUrl: "http://127.0.0.1:1234/v1",
       model: "qwen",
@@ -198,7 +198,7 @@ describe("ModelSettingsStore", () => {
       apiKey: "deepseek-key",
     });
 
-    expect(store.read()).toMatchObject({ providerId: "deepseek" });
+    expect(await store.snapshot()).toMatchObject({ providerId: "deepseek" });
     expect(credentials.key("deepseek")).toBe("deepseek-key");
     const shared = JSON.parse(await readFile(paths.configPath, "utf8"));
     expect(shared.model.local.providerId).toBe("deepseek");
@@ -218,7 +218,7 @@ describe("ModelSettingsStore", () => {
     });
 
     // 显式 custom 会落盘：否则重新读盘时会按端点再反查一遍。
-    expect(store.read().providerId).toBe("custom");
+    expect((await store.snapshot()).providerId).toBe("custom");
     expect(credentials.key("custom")).toBe("k");
     const saved = JSON.parse(await readFile(paths.configPath, "utf8"));
     expect(saved.model.local.providerId).toBe("custom");
@@ -292,8 +292,10 @@ describe("ModelSettingsStore", () => {
 
     await store.init();
 
-    expect(store.read().answerReasoning).toBe("high");
-    expect(store.read().answerProviderOptions).toEqual({ thinking: { type: "enabled" } });
+    expect((await store.snapshot()).answerReasoning).toBe("high");
+    expect((await store.snapshot()).answerProviderOptions).toEqual({
+      thinking: { type: "enabled" },
+    });
     await store.save({
       source: "cloud",
       baseUrl: "",
@@ -326,7 +328,7 @@ describe("ModelSettingsStore", () => {
 
     await store.save({ source: "cloud", baseUrl: "", model: "" });
 
-    expect(store.read()).toMatchObject({
+    expect(await store.snapshot()).toMatchObject({
       source: "cloud",
       baseUrl: "http://127.0.0.1:1234/v1",
       model: "qwen",
@@ -372,7 +374,7 @@ describe("ModelSettingsStore", () => {
     // 两个自定义端点共用 `model-api-key:custom`，并存只会切过去用错 Key。
     const persisted = JSON.parse(await readFile(paths.configPath, "utf8"));
     expect(persisted.model.saved ?? []).toEqual([]);
-    expect(store.read()).toMatchObject({
+    expect(await store.snapshot()).toMatchObject({
       baseUrl: "http://127.0.0.1:11434/v1",
       model: "llama3",
     });
@@ -387,7 +389,7 @@ describe("ModelSettingsStore", () => {
 
     await store.init();
 
-    expect(store.read()).toMatchObject({
+    expect(await store.snapshot()).toMatchObject({
       source: "local",
       baseUrl: "http://127.0.0.1:1234/v1",
       model: "legacy-model",
@@ -525,6 +527,121 @@ describe("ModelSettingsStore", () => {
     expect(saved.model).toEqual({ source: "cloud", local: { baseUrl: "", chatModel: "" } });
   });
 
+  it("reads the shared file on every snapshot instead of caching the startup value", async () => {
+    // 桌面与 CLI 共用同一份 config.json：CLI 改完，桌面下一次读取必须看到。
+    const paths = await createPaths();
+    await writeSharedLocal(paths);
+    const store = createStore(paths, createCredentials());
+    await expect(store.snapshot()).resolves.toMatchObject({ model: "qwen" });
+
+    await writeConfig(paths, {
+      version: 1,
+      model: {
+        source: "local",
+        local: { baseUrl: "http://127.0.0.1:5678/v1", chatModel: "llama" },
+      },
+    });
+
+    await expect(store.snapshot()).resolves.toMatchObject({
+      baseUrl: "http://127.0.0.1:5678/v1",
+      model: "llama",
+    });
+  });
+
+  it("rejects a corrupt shared file instead of silently falling back to cloud", async () => {
+    const paths = await createPaths();
+    await mkdir(path.dirname(paths.configPath), { recursive: true });
+    await writeFile(paths.configPath, "{not-json");
+    // 旧配置也在：不能因为新文件损坏就把它当成「没有配置」而重新迁移覆盖。
+    await writeLegacy(paths);
+    const store = createStore(paths, createCredentials());
+
+    await expect(store.snapshot()).rejects.toThrow("不是合法 JSON");
+    await expect(readFile(paths.configPath, "utf8")).resolves.toBe("{not-json");
+    await expect(access(paths.legacyPath)).resolves.toBeUndefined();
+  });
+
+  it("merges a save onto the latest file written by another client", async () => {
+    const paths = await createPaths();
+    const deepseek = {
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    };
+    const qwen = {
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      chatModel: "qwen-max",
+    };
+    const moonshot = {
+      providerId: "moonshot",
+      baseUrl: "https://api.moonshot.cn/v1",
+      chatModel: "kimi-k2",
+    };
+    const tts = configWithEverySection().tts;
+    await writeConfig(paths, {
+      version: 1,
+      model: { source: "local", local: deepseek, saved: [qwen] },
+      tts,
+    });
+    const store = createStore(paths, createCredentials());
+    // 模拟桌面还停在旧表单时，CLI 又切到了 moonshot。
+    await writeConfig(paths, {
+      version: 1,
+      model: { source: "local", local: moonshot, saved: [deepseek, qwen] },
+      tts,
+    });
+
+    await store.save({
+      source: "local",
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:1234/v1",
+      model: "local-model",
+    });
+
+    const saved = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(saved.model.local).toMatchObject({
+      providerId: "custom",
+      baseUrl: "http://127.0.0.1:1234/v1",
+      chatModel: "local-model",
+    });
+    // 旧当前项（moonshot）也要进 saved，且不能丢掉 CLI 已写入的两条。
+    expect(saved.model.saved).toEqual(expect.arrayContaining([moonshot, deepseek, qwen]));
+    expect(saved.tts).toEqual(tts);
+  });
+
+  it("reveals the key of the provider currently on disk", async () => {
+    const paths = await createPaths();
+    await writeConfig(paths, {
+      version: 1,
+      model: {
+        source: "local",
+        local: {
+          providerId: "deepseek",
+          baseUrl: "https://api.deepseek.com/v1",
+          chatModel: "deepseek-chat",
+        },
+      },
+    });
+    const credentials = createCredentials({ deepseek: "deepseek-key", qwen: "qwen-key" });
+    const store = createStore(paths, credentials);
+    await expect(store.revealApiKey()).resolves.toBe("deepseek-key");
+
+    // CLI 切到 qwen 后，桌面不能继续读 deepseek 的 Key。
+    await writeConfig(paths, {
+      version: 1,
+      model: {
+        source: "local",
+        local: {
+          providerId: "qwen",
+          baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          chatModel: "qwen-max",
+        },
+      },
+    });
+    await expect(store.revealApiKey()).resolves.toBe("qwen-key");
+  });
+
   it("clears shared config, keychain, and legacy files", async () => {
     const paths = await createPaths();
     await writeLegacy(paths);
@@ -539,7 +656,7 @@ describe("ModelSettingsStore", () => {
 
     await store.clear();
 
-    expect(store.read()).toEqual({ source: "cloud", baseUrl: "", model: "" });
+    expect(await store.snapshot()).toEqual({ source: "cloud", baseUrl: "", model: "" });
     expect(credentials.key("custom")).toBeNull();
     await expect(access(paths.configPath)).rejects.toMatchObject({ code: "ENOENT" });
     await expect(access(paths.secretPath)).rejects.toMatchObject({ code: "ENOENT" });

@@ -4,7 +4,7 @@ import { getWindow, isWindowFromSender } from "../window";
 
 /** 模型设置侧的只读/写入面，由 `ModelRouter` 实现。 */
 export interface ModelSettingsPort {
-  getView(): ModelSettingsView;
+  getView(): Promise<ModelSettingsView>;
   save(input: unknown): Promise<ModelSettingsView>;
   clear(): Promise<ModelSettingsView>;
   revealApiKey(): Promise<string | null>;

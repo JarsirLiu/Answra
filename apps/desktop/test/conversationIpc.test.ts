@@ -75,7 +75,7 @@ const service = {
 };
 
 const modelSettings = {
-  getView: vi.fn().mockReturnValue({
+  getView: vi.fn(async () => ({
     source: shared.modelSource,
     localAvailable: true,
     providerId: "custom",
@@ -83,7 +83,7 @@ const modelSettings = {
     model: "local-model",
     answerModel: "",
     configured: true,
-  }),
+  })),
   save: vi.fn().mockResolvedValue({
     source: "local" as const,
     localAvailable: true,
@@ -105,7 +105,7 @@ const modelSettings = {
   revealApiKey: vi.fn().mockResolvedValue("secret-key"),
 };
 
-function canSend(): boolean {
+async function canSend(): Promise<boolean> {
   return shared.modelSource === "local" || shared.signedIn;
 }
 
@@ -159,7 +159,7 @@ describe("conversation IPC read access for reply renderer", () => {
       "保留迁移决定",
     );
 
-    await expect(() =>
+    await expect(
       compact(
         { sender: { id: "main" } },
         {
@@ -167,7 +167,7 @@ describe("conversation IPC read access for reply renderer", () => {
           instructions: "x".repeat(MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS + 1),
         },
       ),
-    ).toThrow("压缩指令无效或过长");
+    ).rejects.toThrow("压缩指令无效或过长");
   });
 
   it("allows the reply renderer to read only the active conversation", async () => {
@@ -262,18 +262,18 @@ describe("conversation IPC read access for reply renderer", () => {
   });
 
   it("keeps session creation and message sending restricted to the main renderer", async () => {
-    await expect(() =>
+    expect(() =>
       getHandler(ConversationChannels.Create)(
         { sender: { id: "reply" } },
         { conversationId: shared.replyConversationId },
       ),
     ).toThrow("非法调用方");
-    expect(() =>
+    await expect(
       getHandler(ConversationChannels.Send)(
         { sender: { id: "reply" } },
         { conversationId: shared.replyConversationId, request: { text: "x", images: [] } },
       ),
-    ).toThrow("非法调用方");
+    ).rejects.toThrow("非法调用方");
     expect(service.send).not.toHaveBeenCalled();
   });
 
@@ -297,7 +297,7 @@ describe("conversation IPC read access for reply renderer", () => {
     expect(shared.onSnapshot).toHaveBeenCalledWith(shared.sendSnapshot);
   });
 
-  it("rejects cloud model calls while signed out with the shared auth-required code", () => {
+  it("rejects cloud model calls while signed out with the shared auth-required code", async () => {
     shared.modelSource = "cloud";
     shared.signedIn = false;
     const send = getHandler(ConversationChannels.Send);
@@ -308,25 +308,25 @@ describe("conversation IPC read access for reply renderer", () => {
       request: { text: "x", images: [] },
     };
 
-    expect(() => send(event, answerRun)).toThrow(AUTH_REQUIRED_CODE);
-    expect(() =>
+    await expect(send(event, answerRun)).rejects.toThrow(AUTH_REQUIRED_CODE);
+    await expect(
       send(event, {
         operation: "chat.send",
         profileId: "general-chat",
         conversationId: "c-1",
         request: { text: "x", images: [] },
       }),
-    ).toThrow(AUTH_REQUIRED_CODE);
+    ).rejects.toThrow(AUTH_REQUIRED_CODE);
     // 未登录在门禁处就被拦下：不让请求落到云端服务。
     expect(service.send).not.toHaveBeenCalled();
   });
 
-  it("lets local model calls through without a login session", () => {
+  it("lets local model calls through without a login session", async () => {
     shared.modelSource = "local";
     shared.signedIn = false;
     service.send.mockResolvedValue({ turnId: "turn-1" });
 
-    expect(() =>
+    await expect(
       getHandler(ConversationChannels.Send)(
         { sender: { id: "main" } },
         {
@@ -335,7 +335,7 @@ describe("conversation IPC read access for reply renderer", () => {
           request: { text: "x", images: [] },
         },
       ),
-    ).not.toThrow();
+    ).resolves.toEqual({ turnId: "turn-1" });
     expect(service.send).toHaveBeenCalledTimes(1);
   });
 

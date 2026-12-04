@@ -44,7 +44,7 @@ function createFakeStore(
   return {
     current: () => current,
     init: vi.fn(async () => undefined),
-    read: vi.fn(() => current),
+    snapshot: vi.fn(async () => current),
     save: vi.fn(async (settings: ModelSettings) => {
       current = {
         source: settings.source,
@@ -107,7 +107,7 @@ describe("model router source selection", () => {
       },
       accessToken: "local-key",
     });
-    expect(router.canSend()).toBe(true);
+    await expect(router.canSend()).resolves.toBe(true);
   });
 
   it("falls back to the chat model for answer when answerModel is empty", async () => {
@@ -239,7 +239,7 @@ describe("model router source selection", () => {
     shared.hasSession = false;
     const router = createRouter(createFakeStore({ source: "cloud", baseUrl: "", model: "" }));
     await expect(router.resolve()).rejects.toThrow(AUTH_REQUIRED_CODE);
-    expect(router.canSend()).toBe(false);
+    await expect(router.canSend()).resolves.toBe(false);
   });
 
   it("ignores the local source when local is unavailable and uses the cloud", async () => {
@@ -252,7 +252,7 @@ describe("model router source selection", () => {
       "local-key",
     );
     const router = createRouter(store, false);
-    expect(router.getView().source).toBe("cloud");
+    expect((await router.getView()).source).toBe("cloud");
     await expect(router.resolve()).resolves.toMatchObject({ accessToken: "cloud-token" });
   });
 
@@ -279,6 +279,25 @@ describe("model router source selection", () => {
     });
     expect(store.save).toHaveBeenCalledWith(input);
     await expect(router.clear()).resolves.toMatchObject({ source: "cloud", configured: false });
+  });
+
+  it("re-reads the shared config for every view and model resolution", async () => {
+    const settings = {
+      source: "local" as const,
+      baseUrl: "http://127.0.0.1:1234/v1",
+      model: "first-model",
+    };
+    const store = createFakeStore(settings, "local-key");
+    const router = createRouter(store);
+
+    expect((await router.getView()).model).toBe("first-model");
+    // 模拟 CLI 在桌面打开后改了同一份 config.json。
+    settings.model = "second-model";
+
+    expect((await router.getView()).model).toBe("second-model");
+    await expect(router.resolve()).resolves.toMatchObject({
+      config: { chat: { model: "second-model" } },
+    });
   });
 });
 
