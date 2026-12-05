@@ -61,14 +61,15 @@ describe("floating bar conversation", () => {
     expect(await screen.findByText("你好，小明。")).toBeInTheDocument();
   });
 
-  it("starts the composer with three visible rows", () => {
+  it("starts the composer at one row", () => {
     render(<FloatingBarApp bridge={createConversationBridge()} />);
 
     fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
     const input = screen.getByRole("textbox", { name: "补充问题" });
 
-    // 三行高度同时由 rows 与 CSS 行高推导保证；单行会把上面的草稿滚出可视区。
-    expect(input).toHaveAttribute("rows", "3");
+    // 默认单行，不预占三行高度；随内容增高与三行封顶由 CSS `field-sizing`
+    // 与行高上限在真实排版中完成，jsdom 没有布局，只能锁住初始行数。
+    expect(input).toHaveAttribute("rows", "1");
   });
 
   it("clears the failed-round error when the chat conversation is cleared", async () => {
