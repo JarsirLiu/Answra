@@ -62,4 +62,4 @@
 
 - `pnpm --filter @answra/desktop exec vitest run test/interviewOnboardingStore.test.ts test/interviewOnboardingIpc.test.ts`
 - `pnpm --filter @answra/desktop typecheck`
-- 实机检查（待执行）：跳过引导进入面试页，首个读取 `profile.xml` 的工具调用成功；删除文件后重启应用会自动补回。
+- 实机检查（已验收）：跳过引导进入面试页，首个读取 `profile.xml` 的工具调用成功；删除文件后重启应用会自动补回。

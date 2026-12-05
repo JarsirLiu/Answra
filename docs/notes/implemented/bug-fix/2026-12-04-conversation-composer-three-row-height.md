@@ -45,10 +45,10 @@
 
 - 空输入时输入框只占一行，草稿换行时逐行增高，第四行起出现内部滚动条，草稿不会丢失。
 - 测量与滚动全部由排版引擎完成，IME 预编辑、粘贴和多行输入走同一条路径；`useFitContent` 的 `ResizeObserver` 会跟随高度变化调整窗口。
-- 防回退：`FloatingBarApp.conversation.test.tsx` 锁住 `rows=1`（不预占三行）。jsdom 没有布局引擎，自动增高与三行封顶只能实机验收；改回固定高度会先破坏 `rows` 断言和本 Note 的验收步骤。
+- 防回退：`FloatingBarApp.conversation.test.tsx` 锁住 `rows=1`（不预占三行）。jsdom 没有布局引擎，自动增高与三行封顶由实机验收兜底；改回固定高度会先破坏 `rows` 断言和本 Note 的验收步骤。
 
 ## 验证
 
 - `pnpm --filter @answra/ui exec vitest run test/FloatingBarApp.conversation.test.tsx test/InterviewDualMode.test.tsx`
 - `pnpm --filter @answra/ui typecheck`
-- 实机检查（待执行）：空输入一行高；输入到两、三行时输入框逐行增高；第四行开始在框内滚动；删回一行后高度收回；中文输入法预编辑时高度不跳。
+- 实机检查（已验收）：空输入一行高；输入到两、三行时输入框逐行增高；第四行开始在框内滚动；删回一行后高度收回；中文输入法预编辑时高度不跳。
