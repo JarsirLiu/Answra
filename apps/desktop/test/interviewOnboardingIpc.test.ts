@@ -46,6 +46,7 @@ function store(overrides: Partial<InterviewOnboardingStore> = {}): InterviewOnbo
     addProject: vi.fn(async () => state()),
     complete: vi.fn(async () => ({ ...state(), status: "completed" as const })),
     skip: vi.fn(async () => ({ ...state(), status: "skipped" as const })),
+    ensureProfile: vi.fn(async () => undefined),
     reopen: vi.fn(async () => state()),
     startRehearsal: vi.fn(async () => ({
       ...state(),

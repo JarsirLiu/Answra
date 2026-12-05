@@ -9,15 +9,15 @@ import {
 } from "@answra/shared";
 
 /**
- * 引导完成时创建首份画像；已存在时不再写入。
- * 画像创建后由 AI 独占维护，引导不会覆盖用户或 AI 后续补充的记忆。
+ * 引导完成或跳过时创建首份画像；已存在时不再写入。
+ * 没有资料也写一份合法空画像：画像文件是 AI 的固定读取目标，
+ * 缺失会让首轮读取直接报「文件不存在」。创建后由 AI 独占维护。
  */
 export async function writeInitialProfileDocument(
   dataRoot: string,
   state: InterviewOnboardingState,
 ): Promise<void> {
   const document = renderProfileDocument(state);
-  if (!document) return;
   const profilePath = path.join(dataRoot, INTERVIEW_PROFILE_FILE);
   await mkdir(dataRoot, { recursive: true });
   try {
@@ -34,12 +34,11 @@ export async function writeInitialProfileDocument(
   }
 }
 
-export function renderProfileDocument(state: InterviewOnboardingState): string | null {
+export function renderProfileDocument(state: InterviewOnboardingState): string {
   const projects = state.projects.filter((project) =>
     state.selectedProjectIds.includes(project.id),
   );
   const targetRole = state.targetRole.trim();
-  if (!targetRole && !state.resume && projects.length === 0) return null;
   const updated = escapeXml(state.updatedAt);
   const lines = [
     `<profile version="${INTERVIEW_PROFILE_VERSION}" updated="${updated}">`,
@@ -66,7 +65,7 @@ export function renderProfileDocument(state: InterviewOnboardingState): string |
     "  <memory>",
     "  </memory>",
     "  <history>",
-    `    <change at="${updated}" source="onboarding">引导完成时创建画像</change>`,
+    `    <change at="${updated}" source="onboarding">引导阶段创建画像</change>`,
     "  </history>",
     "</profile>",
     "",

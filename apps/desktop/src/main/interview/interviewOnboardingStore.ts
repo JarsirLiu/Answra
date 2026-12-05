@@ -42,6 +42,8 @@ export interface InterviewOnboardingStore {
   complete(): Promise<InterviewOnboardingState>;
   skip(): Promise<InterviewOnboardingState>;
   reopen(): Promise<InterviewOnboardingState>;
+  /** 补齐缺失的画像文件；用于旧版本在无资料时完成/跳过、升级后首次启动。 */
+  ensureProfile(): Promise<void>;
   /** 记录用户显式点击「开始面试演练」；只对已完成/已跳过的状态生效。 */
   startRehearsal(): Promise<InterviewOnboardingState>;
   /**
@@ -53,7 +55,7 @@ export interface InterviewOnboardingStore {
 
 /**
  * 面试首次引导的唯一写入方：只保存简历路径、手动录入的项目与目标岗位。
- * 状态文件只是向导进度；完成时若画像不存在，创建首份 profile.xml，之后由 AI 维护。
+ * 状态文件只是向导进度；完成或跳过时若画像不存在，创建首份 profile.xml，之后由 AI 维护。
  */
 export function createInterviewOnboardingStore({
   dataRoot,
@@ -195,8 +197,8 @@ export function createInterviewOnboardingStore({
       step: "ready",
       updatedAt: now().toISOString(),
     };
-    await writeInitialProfileDocument(dataRoot, next);
     await writeState(next);
+    await writeInitialProfileBestEffort(next);
     return next;
   }
 
@@ -209,7 +211,26 @@ export function createInterviewOnboardingStore({
       updatedAt: now().toISOString(),
     };
     await writeState(next);
+    await writeInitialProfileBestEffort(next);
     return next;
+  }
+
+  /**
+   * 画像是引导状态的派生产物：写入失败只记录普通文件错误，
+   * 不推翻用户已经完成的完成/跳过选择；下次启动由 ensureProfile 补齐。
+   */
+  async function writeInitialProfileBestEffort(state: InterviewOnboardingState): Promise<void> {
+    try {
+      await writeInitialProfileDocument(dataRoot, state);
+    } catch (error) {
+      console.warn("[interview-onboarding] 画像文件创建失败", error);
+    }
+  }
+
+  async function ensureProfile(): Promise<void> {
+    const state = await read();
+    if (state.status === "pending") return;
+    await writeInitialProfileDocument(dataRoot, state);
   }
 
   async function reopen(): Promise<InterviewOnboardingState> {
@@ -270,6 +291,7 @@ export function createInterviewOnboardingStore({
     addProject,
     complete,
     skip,
+    ensureProfile,
     reopen,
     startRehearsal,
     endRehearsal,

@@ -246,6 +246,10 @@ if (!app.requestSingleInstanceLock()) {
       const { pickInterviewResume } = await import("./interview/pickResumeFile");
       const interview = registerInterviewIpc(agentService);
       const onboardingStore = createInterviewOnboardingStore({ dataRoot: interviewDataRoot });
+      // 旧版本在无资料完成/跳过时不会创建画像；启动时补齐，避免首轮读取报文件不存在。
+      void onboardingStore.ensureProfile().catch((error: unknown) => {
+        console.warn("[interview-onboarding] 画像文件补齐失败", error);
+      });
       readInterviewProfileSeed = () => onboardingStore.readSeed();
       isInterviewProfileReady = async () => {
         const state = await onboardingStore.read();

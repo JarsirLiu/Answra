@@ -198,19 +198,66 @@ describe("interview onboarding store", () => {
     expect(profile).toContain('<change at="2026-11-11T08:00:00.000Z" source="onboarding">');
   });
 
-  it("keeps the wizard pending when the initial profile cannot be created", async () => {
+  it("creates a valid empty profile when the guide completes without any material", async () => {
     const { root, store } = await setup();
-    await store.addProject({ name: "项目 A" });
-    await mkdir(path.join(root, "profile.xml"));
 
-    await expect(store.complete()).rejects.toThrow();
-    await expect(store.read()).resolves.toMatchObject({ status: "pending" });
+    await store.complete();
 
-    await rm(path.join(root, "profile.xml"), { recursive: true, force: true });
-    await expect(store.complete()).resolves.toMatchObject({ status: "completed" });
+    const profile = await readFile(path.join(root, "profile.xml"), "utf8");
+    expect(profile).toContain('<profile version="1"');
+    expect(profile).toContain("<target-role></target-role>");
+    expect(profile).toContain("<resume />");
+    expect(profile).toContain("<projects />");
+    expect(profile).toContain("<memory>");
+    expect(profile).toContain('source="onboarding"');
+  });
+
+  it("creates the profile when the guide is skipped", async () => {
+    const { root, store } = await setup();
+
+    await store.skip();
+
+    const profile = await readFile(path.join(root, "profile.xml"), "utf8");
+    expect(profile).toContain('<profile version="1"');
+    expect(profile).toContain("<target-role></target-role>");
+  });
+
+  it("backfills a missing profile for a guide finished by an older version", async () => {
+    const { root, store } = await setup();
+    await store.skip();
+    await rm(path.join(root, "profile.xml"));
+
+    await store.ensureProfile();
+
     await expect(readFile(path.join(root, "profile.xml"), "utf8")).resolves.toContain(
       '<profile version="1"',
     );
+  });
+
+  it("completes the guide even when the initial profile cannot be created", async () => {
+    const { root, store } = await setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await store.addProject({ name: "项目 A" });
+    await mkdir(path.join(root, "profile.xml"));
+
+    await expect(store.complete()).resolves.toMatchObject({ status: "completed" });
+    expect(warn).toHaveBeenCalled();
+
+    await rm(path.join(root, "profile.xml"), { recursive: true, force: true });
+    await store.ensureProfile();
+    await expect(readFile(path.join(root, "profile.xml"), "utf8")).resolves.toContain(
+      '<profile version="1"',
+    );
+  });
+
+  it("skips the guide even when the profile cannot be created", async () => {
+    const { root, store } = await setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await mkdir(path.join(root, "profile.xml"));
+
+    await expect(store.skip()).resolves.toMatchObject({ status: "skipped" });
+    expect(warn).toHaveBeenCalled();
+    await expect(readFile(path.join(root, "profile.xml"), "utf8")).rejects.toThrow();
   });
 
   it("does not overwrite an existing profile document", async () => {
