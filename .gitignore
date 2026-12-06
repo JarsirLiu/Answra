@@ -4,6 +4,8 @@ out/
 .release-audit/
 release/
 coverage/
+# Vitest browser-mode failure attachments (screenshots) are local debugging output.
+.vitest/
 *.log
 *.txt
 .DS_Store

@@ -46,6 +46,16 @@ jobs:
       - name: Prepare local ASR resources
         run: pnpm --filter @answra/desktop asr:prepare
 
+      - name: Ensure layout browser
+        shell: powershell
+        run: |
+          $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          if (-not (Test-Path $edge)) {
+            Write-Host "System Edge not found; installing Chromium for the layout project"
+            pnpm --filter @answra/ui exec playwright install chromium
+            "ANSWRA_LAYOUT_BROWSER_CHANNEL=bundled" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+
       - name: Test
         run: pnpm test
 

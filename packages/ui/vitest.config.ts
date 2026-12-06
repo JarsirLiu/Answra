@@ -1,24 +1,34 @@
-import featureIds from "@answra/shared/release-features.json";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-const UI_TEST_TIMEOUT_MS = 15_000;
+import { uiFeatureDefines } from "./vitest.shared";
 
-// UI 测试按「功能全开」运行，功能裁剪只由构建期 Profile 决定。
-const featureDefines = Object.fromEntries(
-  featureIds.map((feature) => [
-    `__ANSWRA_FEATURE_${feature.toUpperCase().replaceAll("-", "_")}__`,
-    "true",
-  ]),
-);
+const UI_TEST_TIMEOUT_MS = 15_000;
 
 export default defineConfig({
   plugins: [react()],
-  define: featureDefines,
+  define: {
+    // @testing-library/dom 仍引用 Node 的 global；浏览器里没有这个标识符。
+    global: "globalThis",
+    ...uiFeatureDefines,
+  },
   test: {
-    environment: "jsdom",
-    globals: true,
-    setupFiles: ["./test/setup.ts"],
-    testTimeout: UI_TEST_TIMEOUT_MS,
+    projects: [
+      {
+        // jsdom：状态、事件、ARIA 与键盘行为。没有排版引擎，不做任何尺寸结论。
+        extends: true,
+        test: {
+          name: "unit",
+          environment: "jsdom",
+          globals: true,
+          setupFiles: ["./test/setup.ts"],
+          include: ["test/**/*.test.{ts,tsx}"],
+          exclude: ["test/browser/**"],
+          testTimeout: UI_TEST_TIMEOUT_MS,
+        },
+      },
+      // 真实 Chromium：排版与几何。单独成文件以隔离浏览器类型，原因见该文件头注释。
+      "./vitest.layout.config.ts",
+    ],
   },
 });

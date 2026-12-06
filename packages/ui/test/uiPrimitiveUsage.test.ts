@@ -66,4 +66,11 @@ describe("UI primitive usage", () => {
   it("keeps the unreferenced message-actions variant isolated", () => {
     expect(owners(/from "\.{1,2}\/message-actions/)).toEqual([]);
   });
+
+  it("sizes the window only through the shell measurement hooks", () => {
+    // 组件内部读尺寸（Tooltip 定位、滚动跟随、预览适配）是正当用途；
+    // 这里锁定的是窗口尺寸与面板宽度的唯一写者。
+    expect(owners(/\.fitContent\(/)).toEqual(["hooks/useFitContent.ts"]);
+    expect(owners(/setProperty\("--surface-w"/)).toEqual(["hooks/useSurfaceWidth.ts"]);
+  });
 });
