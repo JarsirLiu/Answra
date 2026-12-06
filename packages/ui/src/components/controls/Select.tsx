@@ -16,7 +16,7 @@ import {
   useState,
 } from "react";
 
-import { type DismissReason, useDismissableOpen } from "../../hooks/useDismissableOpen";
+import { useDismissableOpen } from "../../hooks/useDismissableOpen";
 import "./Select.css";
 
 export interface SelectOption<T extends string> {
@@ -55,12 +55,9 @@ export function Select<T extends string>({
   const selectedIndex = options.findIndex((option) => option.value === value);
   const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 
-  const close = useCallback((reason: DismissReason) => {
-    setOpen(false);
-    if (reason === "escape") triggerRef.current?.focus();
-  }, []);
+  const close = useCallback(() => setOpen(false), []);
 
-  useDismissableOpen(rootRef, open, close);
+  useDismissableOpen(rootRef, open, close, { returnFocusRef: triggerRef });
 
   useEffect(() => {
     if (!open) return;

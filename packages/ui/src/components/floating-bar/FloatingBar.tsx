@@ -47,7 +47,10 @@ export function FloatingBar({
   featureSlot,
 }: FloatingBarProps) {
   const stackRef = useRef<HTMLDivElement>(null);
-  useDismissableOpen(stackRef, modeMenuOpen, onDismissModeMenu);
+  const modeTriggerRef = useRef<HTMLButtonElement>(null);
+  useDismissableOpen(stackRef, modeMenuOpen, onDismissModeMenu, {
+    returnFocusRef: modeTriggerRef,
+  });
 
   const activeMode = modes.find((item) => item.id === mode) ?? modes[0];
   if (!activeMode) return null;
@@ -59,7 +62,13 @@ export function FloatingBar({
     >
       <section aria-label="悬浮导航" className="floating-bar floating-surface">
         <div className="nav-segment mode-segment">
-          <ModePicker mode={mode} modes={modes} onToggle={onToggleModeMenu} open={modeMenuOpen} />
+          <ModePicker
+            mode={mode}
+            modes={modes}
+            onToggle={onToggleModeMenu}
+            open={modeMenuOpen}
+            triggerRef={modeTriggerRef}
+          />
         </div>
         <span aria-hidden="true" className="segment-divider" />
         {featureSlot ? (
@@ -88,6 +97,7 @@ export function FloatingBar({
           onModeChange={(next) => {
             onModeChange(next);
             onDismissModeMenu();
+            modeTriggerRef.current?.focus();
           }}
         />
       )}

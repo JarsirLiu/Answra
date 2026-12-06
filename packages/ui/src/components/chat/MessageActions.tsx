@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useDismissableOpen } from "../../hooks/useDismissableOpen";
+import { Menu, MenuItem, MenuRule } from "../controls/Menu";
 import styles from "./MessageActions.module.css";
 import { type MessageActionIcons, messageActionIcons } from "./messageActionIcons";
 
@@ -354,12 +355,13 @@ export function MessageActions({
   const Fork = icon.fork;
   const Report = icon.report;
   const rootRef = useRef<HTMLDivElement>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const [postedAt] = useState(() => sentAt ?? new Date());
   const [now, setNow] = useState(() => Date.now());
   const closeMenu = useCallback(() => setMenu(false), []);
 
-  useDismissableOpen(rootRef, menu, closeMenu);
+  useDismissableOpen(rootRef, menu, closeMenu, { returnFocusRef: moreRef });
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -393,6 +395,7 @@ export function MessageActions({
   const reply = () => {
     setReplyN((n) => n + 1);
     setMenu(false);
+    moreRef.current?.focus();
     onReply?.();
   };
 
@@ -400,6 +403,7 @@ export function MessageActions({
     if (action === "aloud") onAloud?.();
     if (action === "fork") onFork?.();
     setMenu(false);
+    moreRef.current?.focus();
   };
 
   return (
@@ -474,43 +478,26 @@ export function MessageActions({
               aria-haspopup="menu"
               aria-label="更多操作"
               onClick={() => setMenu((value) => !value)}
+              ref={moreRef}
             >
               <More className={styles.glyph} size={12} />
             </button>
           </Cue>
           {menu ? (
-            <div id={menuId} className={styles.menu} role="menu">
+            <Menu ariaLabel="更多操作" className={styles.menu} id={menuId}>
               {onAloud ? (
-                <button
-                  type="button"
-                  className={styles.item}
-                  role="menuitem"
-                  onClick={() => act("aloud")}
-                >
-                  <Aloud size={12} />
+                <MenuItem icon={<Aloud size={12} />} onSelect={() => act("aloud")}>
                   朗读
-                </button>
+                </MenuItem>
               ) : null}
-              <button
-                type="button"
-                className={styles.item}
-                role="menuitem"
-                onClick={() => act("fork")}
-              >
-                <Fork size={12} />
+              <MenuItem icon={<Fork size={12} />} onSelect={() => act("fork")}>
                 分叉对话
-              </button>
-              <hr className={styles.rule} />
-              <button
-                type="button"
-                className={`${styles.item} ${styles.danger}`}
-                role="menuitem"
-                onClick={() => act("report")}
-              >
-                <Report size={12} />
+              </MenuItem>
+              <MenuRule />
+              <MenuItem icon={<Report size={12} />} onSelect={() => act("report")} tone="danger">
                 举报
-              </button>
-            </div>
+              </MenuItem>
+            </Menu>
           ) : null}
         </span>
 

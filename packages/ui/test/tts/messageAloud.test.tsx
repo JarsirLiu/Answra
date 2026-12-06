@@ -41,6 +41,7 @@ describe("message read-aloud action", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "朗读" }));
 
     expect(onAloud).toHaveBeenCalledWith("message-9", "你好，请先自我介绍。");
+    expect(screen.getByRole("button", { name: "更多操作" })).toHaveFocus();
   });
 
   it("does not offer read-aloud when the host has no speech support", () => {

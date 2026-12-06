@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { IconButton } from "../src/components/controls/IconButton";
+import { Menu, MenuItem, MenuRule } from "../src/components/controls/Menu";
 import { Select } from "../src/components/controls/Select";
 import { SurfaceButton } from "../src/components/controls/SurfaceButton";
 
@@ -19,6 +20,27 @@ function SelectHarness() {
       ]}
       value={value}
     />
+  );
+}
+
+function MenuHarness() {
+  const [mode, setMode] = useState("b");
+  return (
+    <>
+      <Menu ariaLabel="工作模式" initialFocus="selected">
+        {[
+          { id: "a", label: "甲" },
+          { id: "b", label: "乙" },
+          { id: "c", label: "丙" },
+        ].map((item) => (
+          <MenuItem checked={mode === item.id} key={item.id} onSelect={() => setMode(item.id)}>
+            {item.label}
+          </MenuItem>
+        ))}
+        <MenuRule />
+      </Menu>
+      <output data-testid="mode">{mode}</output>
+    </>
   );
 }
 
@@ -122,5 +144,45 @@ describe("control primitives", () => {
 
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(trigger).toHaveTextContent("低");
+  });
+
+  it("opens a menu on the selected item and wraps with arrow keys", () => {
+    render(<MenuHarness />);
+
+    const selected = screen.getByRole("menuitemradio", { name: "乙" });
+    expect(selected).toHaveAttribute("aria-checked", "true");
+    expect(selected).toHaveFocus();
+
+    fireEvent.keyDown(selected, { key: "ArrowDown" });
+    expect(screen.getByRole("menuitemradio", { name: "丙" })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole("menuitemradio", { name: "丙" }), { key: "ArrowDown" });
+    expect(screen.getByRole("menuitemradio", { name: "甲" })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole("menuitemradio", { name: "甲" }), { key: "ArrowUp" });
+    expect(screen.getByRole("menuitemradio", { name: "丙" })).toHaveFocus();
+  });
+
+  it("moves to the first and last menu item with Home and End", () => {
+    render(<MenuHarness />);
+
+    fireEvent.keyDown(screen.getByRole("menuitemradio", { name: "乙" }), { key: "End" });
+    expect(screen.getByRole("menuitemradio", { name: "丙" })).toHaveFocus();
+
+    fireEvent.keyDown(screen.getByRole("menuitemradio", { name: "丙" }), { key: "Home" });
+    expect(screen.getByRole("menuitemradio", { name: "甲" })).toHaveFocus();
+  });
+
+  it("commits the picked menu item and marks it checked", () => {
+    render(<MenuHarness />);
+
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "丙" }));
+
+    expect(screen.getByTestId("mode")).toHaveTextContent("c");
+    expect(screen.getByRole("menuitemradio", { name: "丙" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("separator")).toBeInTheDocument();
   });
 });

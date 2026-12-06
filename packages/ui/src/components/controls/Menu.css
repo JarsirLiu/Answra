@@ -1,0 +1,58 @@
+/* 菜单外壳与菜单项：与 Select 的展开层共用同一组面板令牌。
+   业务菜单只负责定位（顶部/底部锚定、宽度、动画），不重写间距与选中态。 */
+.menu {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  padding: var(--space-1);
+  border: 1px solid var(--glass-line);
+  border-radius: calc(var(--ctl-radius) + var(--space-1) / 2);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+}
+
+.menu-item {
+  height: var(--menu-item-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--ctl-pad-x);
+  border: 0;
+  border-radius: var(--ctl-radius);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.menu-item svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--hover);
+}
+
+.menu-item[aria-checked="true"] {
+  background: var(--field-strong);
+}
+
+.menu-item[data-tone="danger"],
+.menu-item[data-tone="danger"] svg {
+  color: var(--danger);
+}
+
+.menu-item-label {
+  min-width: 0;
+}
+
+.menu-rule {
+  height: 0;
+  margin: var(--space-1) 0;
+  border: 0;
+  border-top: 1px solid var(--glass-line);
+}

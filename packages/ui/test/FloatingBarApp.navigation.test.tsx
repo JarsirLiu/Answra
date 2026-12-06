@@ -19,6 +19,7 @@ describe("floating bar navigation and shell", () => {
     expect(screen.getByRole("menuitemradio", { name: "面试" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitemradio", { name: "会议" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("menuitemradio", { name: "答题" }));
+    expect(screen.getByRole("button", { name: "答题" })).toHaveFocus();
     expect(screen.getByRole("button", { name: "截图提问" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "打开对话" })).not.toBeInTheDocument();
 
