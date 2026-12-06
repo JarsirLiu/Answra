@@ -94,7 +94,7 @@
 .interview-voice-hint {
   flex: none;
   color: var(--muted);
-  font-size: var(--font-xs);
+  font-size: var(--chat-font-meta);
   white-space: nowrap;
 }
 
@@ -106,7 +106,7 @@
   gap: var(--space-2);
   margin: 0 var(--space-3) var(--space-2);
   color: var(--muted);
-  font-size: var(--font-xs);
+  font-size: var(--chat-font-meta);
 }
 
 /* 长错误文本换行，按钮保持横排；否则窄面板会把「知道了」压成竖排。 */

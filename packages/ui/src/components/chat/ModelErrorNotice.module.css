@@ -3,8 +3,8 @@
   align-items: flex-start;
   gap: 7px;
   color: var(--danger);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: var(--chat-font-meta);
+  line-height: var(--chat-line-meta);
 }
 /* 图标与文案首行对齐，多行文案不会把图标推到中间。 */
 .notice svg {
@@ -28,8 +28,8 @@
   border-radius: 6px;
   color: var(--mint-text);
   background: var(--mint-wash);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: var(--chat-font-meta);
+  line-height: var(--chat-line-meta);
   cursor: pointer;
 }
 .action:hover {

@@ -34,7 +34,7 @@
      紧凑变体只覆盖行高，不再重复写一套像素值。
      Electron 35 的 Chromium 134 支持 field-sizing，交给排版引擎按内容增高，
      不再由 JS 测量 scrollHeight，避免 IME 预编辑与粘贴时的高度抖动。 */
-  --composer-line-height: 18px;
+  --composer-line-height: var(--chat-line-body);
   display: block;
   width: 100%;
   min-height: var(--composer-line-height);
@@ -46,7 +46,7 @@
   color: var(--ink);
   caret-color: var(--ink);
   background: transparent;
-  font-size: 12.5px;
+  font-size: var(--chat-font-body);
   line-height: var(--composer-line-height);
   overflow-y: auto;
 }
@@ -92,7 +92,7 @@
   justify-content: space-between;
   min-height: 28px;
   color: var(--faint);
-  font-size: var(--font-xs);
+  font-size: var(--chat-font-meta);
 }
 
 .conversation-composer-leading,
@@ -165,7 +165,7 @@
 }
 .conversation-composer.is-compact textarea {
   --composer-line-height: 17px;
-  font-size: 12px;
+  font-size: var(--chat-font-body);
   line-height: var(--composer-line-height);
 }
 .conversation-composer.is-compact .conversation-composer-footer {

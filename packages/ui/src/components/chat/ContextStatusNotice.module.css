@@ -3,8 +3,8 @@
   align-items: center;
   gap: var(--space-1);
   color: var(--chat-meta);
-  font-size: var(--font-xs);
-  line-height: 1.4;
+  font-size: var(--chat-font-meta);
+  line-height: var(--chat-line-meta);
 }
 
 .notice svg {

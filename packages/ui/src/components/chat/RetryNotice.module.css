@@ -4,8 +4,8 @@
   gap: 6px;
   padding: 2px 0;
   color: var(--muted);
-  font-size: 11px;
-  line-height: 16px;
+  font-size: var(--chat-font-meta);
+  line-height: var(--chat-line-meta);
 }
 
 .icon {

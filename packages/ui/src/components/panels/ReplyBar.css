@@ -203,7 +203,7 @@
   flex: none;
   max-width: none;
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--chat-font-meta);
   line-height: 20px;
   white-space: nowrap;
 }

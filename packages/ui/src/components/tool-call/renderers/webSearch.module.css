@@ -18,20 +18,20 @@
 
 .hitTitle {
   color: var(--ink);
-  font-size: var(--font-md);
-  line-height: 1.5;
+  font-size: var(--chat-font-body);
+  line-height: var(--chat-line-body);
 }
 
 .hitUrl {
   color: var(--muted);
   font-family: var(--app-mono-font-family);
-  font-size: var(--font-sm);
+  font-size: var(--chat-font-code);
   overflow-wrap: anywhere;
 }
 
 .hitSnippet {
   margin: 0;
   color: var(--chat-meta);
-  font-size: var(--font-sm);
-  line-height: 1.6;
+  font-size: var(--chat-font-meta);
+  line-height: var(--chat-line-meta);
 }

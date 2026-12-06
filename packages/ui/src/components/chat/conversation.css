@@ -56,8 +56,8 @@
   border-radius: 4px 11px 11px;
   color: var(--ink-soft);
   background: var(--field);
-  font-size: 12px;
-  line-height: 1.65;
+  font-size: var(--chat-font-body);
+  line-height: var(--chat-line-body);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

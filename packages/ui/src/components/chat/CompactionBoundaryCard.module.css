@@ -7,8 +7,8 @@
   border-radius: 8px;
   color: var(--chat-meta);
   background: var(--chat-card-bg);
-  font-size: var(--font-xs);
-  line-height: 1.5;
+  font-size: var(--chat-font-meta);
+  line-height: var(--chat-line-meta);
 }
 
 .header {

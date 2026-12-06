@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TextResponse } from "../src/components/chat/TextResponse";
@@ -40,6 +42,25 @@ describe("TextResponse markdown", () => {
     expect(screen.getByText("张三")).toBeInTheDocument();
     expect(screen.getByText("ts")).toBeInTheDocument();
     expect(container.querySelector("pre code")?.textContent).toBe("const answer = 42;");
+  });
+});
+
+describe("TextResponse table layout", () => {
+  it("lets wide tables scroll horizontally instead of squeezing their columns", () => {
+    // jsdom 没有布局，测不出 scrollWidth；这里守的是让真实布局可以滚动的 CSS 契约：
+    // 外层负责横向滚动，表格按内容展开并保留 100% 下限，单元格有宽度上限。
+    const css = readFileSync(
+      resolve(process.cwd(), "src/components/chat/TextResponse.module.css"),
+      "utf8",
+    );
+    const scrollRule = css.match(/\.tableScroll\s*\{([^}]*)\}/)?.[1] ?? "";
+    const tableRule = css.match(/\.prose table\s*\{([^}]*)\}/)?.[1] ?? "";
+    const cellRule = css.match(/\.prose th,\s*\.prose td\s*\{([^}]*)\}/)?.[1] ?? "";
+
+    expect(scrollRule).toContain("overflow-x: auto");
+    expect(tableRule).toMatch(/width:\s*max-content/);
+    expect(tableRule).toMatch(/min-width:\s*100%/);
+    expect(cellRule).toMatch(/max-width:\s*\d+(?:\.\d+)?em/);
   });
 });
 

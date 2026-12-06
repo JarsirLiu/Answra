@@ -41,7 +41,7 @@
 .label {
   flex: none;
   color: var(--chat-meta);
-  font-size: var(--font-md);
+  font-size: var(--chat-font-body);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -58,7 +58,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: var(--font-sm);
+  font-size: var(--chat-font-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -66,7 +66,7 @@
 .failed,
 .interrupted {
   flex: none;
-  font-size: var(--font-sm);
+  font-size: var(--chat-font-meta);
   white-space: nowrap;
 }
 

@@ -41,8 +41,8 @@
 .trLabel {
   flex: none;
   white-space: nowrap;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--chat-font-body);
+  line-height: var(--chat-line-body);
   font-weight: 500;
   color: var(--chat-meta);
   letter-spacing: -0.005em;
@@ -65,8 +65,8 @@
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--chat-font-body);
+  line-height: var(--chat-line-body);
   letter-spacing: -0.005em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -123,8 +123,8 @@
 
 .trSentence {
   margin: 0;
-  line-height: 20px;
-  font-size: 13px;
+  line-height: var(--chat-line-body);
+  font-size: var(--chat-font-body);
   font-weight: 425;
   color: var(--chat-meta);
   letter-spacing: -0.005em;

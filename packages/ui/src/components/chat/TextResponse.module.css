@@ -3,8 +3,8 @@
    不再自带一套 --tr-* 明暗调色板（那会与外壳主题分叉）。 */
 .prose {
   max-width: 100%;
-  font-size: 13px;
-  line-height: 19px;
+  font-size: var(--chat-font-body);
+  line-height: var(--chat-line-body);
   color: var(--ink);
   overflow-wrap: anywhere;
 }
@@ -25,15 +25,16 @@
   line-height: 1.35;
   font-weight: 650;
 }
+/* 标题跟随正文缩放，保持 1.25 / 1.125 / 1.04 的比例，不再各自写死 px。 */
 .prose h1 {
-  font-size: 16px;
+  font-size: 1.25em;
 }
 .prose h2 {
-  font-size: 14.5px;
+  font-size: 1.125em;
 }
 .prose h3,
 .prose h4 {
-  font-size: 13.5px;
+  font-size: 1.04em;
 }
 .prose ul,
 .prose ol {
@@ -59,7 +60,7 @@
 }
 .prose code {
   font-family: var(--app-mono-font-family);
-  font-size: 11.5px;
+  font-size: var(--chat-font-code);
   color: inherit;
   background: var(--field);
   padding: 3px 5px 1px;
@@ -67,7 +68,7 @@
 }
 .inlineCode {
   font-family: var(--app-mono-font-family);
-  font-size: 11.5px;
+  font-size: var(--chat-font-code);
   color: inherit;
   background: var(--field);
   padding: 3px 5px 1px;
@@ -77,8 +78,8 @@
   margin: 0;
   padding: 10px 12px;
   overflow-x: auto;
-  font-size: 11.5px;
-  line-height: 17px;
+  font-size: var(--chat-font-code);
+  line-height: var(--chat-line-code);
 }
 .prose pre code {
   background: none;
@@ -101,7 +102,7 @@
 }
 .codeLang {
   padding: 0;
-  font-size: 11px;
+  font-size: var(--chat-font-meta);
   color: var(--muted);
   text-transform: lowercase;
 }
@@ -115,7 +116,7 @@
   color: var(--muted);
   background: transparent;
   font: inherit;
-  font-size: 11px;
+  font-size: var(--chat-font-meta);
   line-height: 1;
   cursor: pointer;
   transition:
@@ -134,14 +135,22 @@
   margin: 0 0 10px;
   overflow-x: auto;
 }
+/* 列宽由内容决定（max-content），窄表用 100% 下限继续通栏；
+   总宽超过面板时由 .tableScroll 横向滚动，而不是把列压到按字母断行。 */
 .prose table {
   border-collapse: collapse;
-  font-size: 12.5px;
+  width: max-content;
+  min-width: 100%;
+  font-size: var(--chat-font-table);
 }
+/* 单列上限：没有上限时 max-content 会把整段排成一行，把表格拉到上千 px；
+   到 13em 后正常换行，其余列仍按各自内容分配宽度。 */
 .prose th,
 .prose td {
+  max-width: 13em;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--glass-line-soft);
-  padding: 5px 10px;
+  line-height: var(--chat-line-table);
   text-align: left;
   vertical-align: top;
 }

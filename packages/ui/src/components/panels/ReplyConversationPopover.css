@@ -39,14 +39,14 @@
 .reply-conversation-header h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--chat-font-body);
   font-weight: 650;
 }
 
 .reply-conversation-live {
   margin-left: auto;
   color: var(--mint-text);
-  font-size: var(--font-xs);
+  font-size: var(--chat-font-meta);
 }
 
 .reply-conversation-scroll {
@@ -82,8 +82,8 @@
   border-radius: 10px 4px 10px 10px;
   color: var(--mint-text);
   background: var(--user-wash);
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: var(--chat-font-body);
+  line-height: var(--chat-line-body);
   white-space: pre-wrap;
 }
 
@@ -115,8 +115,8 @@
   border-radius: 0 5px 5px 0;
   color: var(--muted);
   background: var(--field);
-  font-size: 11px;
-  line-height: 1.55;
+  font-size: var(--chat-font-meta);
+  line-height: var(--chat-line-meta);
 }
 .reply-conversation-activity > svg {
   flex: none;
@@ -147,7 +147,7 @@
 }
 .reply-conversation-empty {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--chat-font-meta);
 }
 .reply-conversation-message-actions {
   margin-top: 2px;
