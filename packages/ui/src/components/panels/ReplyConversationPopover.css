@@ -138,7 +138,7 @@
   color: var(--danger);
 }
 .reply-conversation-activity--source {
-  border-color: var(--mint);
+  border-color: var(--mint-line);
   color: var(--mint-text);
 }
 

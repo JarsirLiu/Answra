@@ -8,7 +8,7 @@
   font-weight: var(--label-weight);
 }
 .sources-title svg {
-  color: var(--mint);
+  color: var(--mint-text);
 }
 .sources-panel > p {
   margin: 7px 0 12px;
@@ -63,5 +63,5 @@
 }
 .source-list li svg {
   flex: 0 0 auto;
-  color: var(--mint);
+  color: var(--mint-text);
 }

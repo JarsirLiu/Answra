@@ -6,6 +6,7 @@
  * - literal colors (#hex, rgb(), hsl())
  * - direct raw-token references (--*-tint / --*-base)
  * - Tailwind opacity modifiers on surface utilities (bg-panel/80)
+ * - the brand mint token used as a foreground (text, icon, border color)
  *
  * tokens.css is the only allowed color source. The unreferenced
  * panels/message-actions variant is explicitly isolated until it is connected;
@@ -32,25 +33,20 @@ const SURFACE_ALPHA = /\b(?:bg|border|text|ring|outline|shadow)-(?:glass|panel|p
 /** 控件尺寸必须走 --control-* / --space-* / --font-*，不能回到 px 字面量。 */
 const CONTROL_SIZE_LITERAL =
   /\b(?:font-size|height|min-height|padding(?:-[a-z]+)?|gap|row-gap|column-gap)\s*:\s*[^;{}]*\b\d+(?:\.\d+)?px\b/gi;
-/** 品牌薄荷只允许做面；这里拦前景色（图标/文字/描边色）。 */
+/**
+ * 品牌薄荷只允许做面（实底、进度、开关、滑杆、选中填充），不得用作文字、图标或
+ * 描边前景色；文字用 `--mint-text`，描边用 `--mint-line`。
+ *
+ * 只匹配完整的前景色属性名：`background-color` / `accent-color` 是面，必须放行；
+ * `border` 简写算描边；`(?<![\w-])` 阻止从 `background-color` 里截出 `color`。
+ */
 const ACCENT_FOREGROUND =
-  /\b(?:color|fill|stroke|border-color)\s*:\s*[^;{}]*var\(--mint(?:-text|-deep)?\)/gi;
+  /(?<![\w-])(?:border(?:-(?:top|right|bottom|left))?(?:-color)?|color|fill|stroke)\s*:\s*[^;{}]*var\(--mint\)/gi;
 
 const CONTROL_SIZE_ROOTS = [
   path.join(UI_SRC, "components", "controls"),
   path.join(UI_SRC, "components", "floating-bar"),
 ];
-const ACTION_CHROME_FILES = new Set(
-  [
-    ["components", "panels", "PanelShell.css"],
-    ["components", "panels", "ReplyBar.css"],
-    ["components", "panels", "SettingsPanel.css"],
-    ["components", "panels", "AnnouncementList.css"],
-    ["components", "panels", "AccountPanel.css"],
-    ["components", "panels", "InterviewCapturePanel.css"],
-    ["components", "panels", "UpdateSettingsGroup.css"],
-  ].map((parts) => path.join(UI_SRC, ...parts)),
-);
 
 const errors = [];
 
@@ -111,13 +107,11 @@ function checkFile(file) {
       }
     }
 
-    if (sizeGuarded || ACTION_CHROME_FILES.has(file)) {
-      const accentHits = locate(css, ACCENT_FOREGROUND);
-      if (accentHits.length > 0) {
-        errors.push(
-          `${relative}: 薄荷绿只能做实底/填充，不得用作图标或文字前景色\n  ${accentHits.join("\n  ")}`,
-        );
-      }
+    const accentHits = locate(css, ACCENT_FOREGROUND);
+    if (accentHits.length > 0) {
+      errors.push(
+        `${relative}: 薄荷绿只能做实底/填充，不得用作文字、图标或描边前景色（文字用 --mint-text，描边用 --mint-line）\n  ${accentHits.join("\n  ")}`,
+      );
     }
     return;
   }
