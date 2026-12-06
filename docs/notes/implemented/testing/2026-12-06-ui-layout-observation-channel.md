@@ -25,7 +25,7 @@
 ## 涉及范围
 
 - 测试配置：`packages/ui/vitest.config.ts` 改为双 project；新增 `packages/ui/vitest.layout.config.ts` 与 `packages/ui/vitest.shared.ts`。
-- 新增夹具：`packages/ui/test/browser/setup.ts`、`harness.ts`、`shellLayout.browser.test.tsx`。
+- 新增夹具：`packages/ui/test/browser/setup.ts`、`harness.tsx`、`shellLayout.browser.test.tsx`。
 - 工程入口：`packages/ui/package.json` 增加 `test:layout` 与测试依赖；`.github/workflows/ci.yml` 增加浏览器准备。
 - 结构守卫：`packages/ui/test/uiPrimitiveUsage.test.ts` 增加窗口尺寸唯一写者断言。
 - 类型边界：`packages/ui/tsconfig.json` 不再包含两个 Vitest 配置文件，显式声明 `@types/node`。

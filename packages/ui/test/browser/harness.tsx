@@ -1,11 +1,16 @@
 /**
- * 布局夹具的平台桥。
+ * 布局夹具的平台桥与外壳渲染入口。
  *
  * `FloatingBarApp` 在未显式传入 `bridge` 时读取 `globalThis.answra`；这里提供一个
  * 最小的可断言实现：`fitContent` 记录真实入参，其余成员只保证外壳渲染不需要额外分支。
+ *
+ * 排版与可访问性两组用例共用这一套渲染入口，避免各写一份「等字体就绪」的等待逻辑：
+ * 字体未就绪时文本宽度与换行还会变，扫描与几何测量都会读到中间态。
  */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Mock } from "vitest";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
+import { FloatingBarApp } from "../../src/app/FloatingBarApp";
 
 export interface LayoutBridge {
   /** 外壳尺寸上报：断言它的入参与 `.overlay-root` 的真实尺寸一致。 */
@@ -42,4 +47,17 @@ export function lastReportedSize(
   bridge: LayoutBridge,
 ): { width: number; height: number } | undefined {
   return bridge.fitContent.mock.calls.at(-1)?.[0];
+}
+
+/** 渲染外壳并等排版定型：字体未就绪时文本宽度与换行还会变。 */
+export async function renderShell(): Promise<void> {
+  render(<FloatingBarApp />);
+  await document.fonts.ready;
+  await waitFor(() => expect(shellElement().offsetHeight).toBeGreaterThan(0));
+}
+
+/** 打开设置面板并等它落到 DOM。 */
+export async function openSettingsPanel(): Promise<void> {
+  fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+  await screen.findByRole("tab", { name: "设置" });
 }

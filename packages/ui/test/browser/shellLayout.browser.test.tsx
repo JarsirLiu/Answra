@@ -5,28 +5,22 @@
  * 换字体、换 DPI、换浏览器小版本都不应让这些结论失效。
  * 对应 docs/notes/implemented/testing/2026-12-06-ui-layout-observation-channel.md。
  */
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FloatingBarApp } from "../../src/app/FloatingBarApp";
-import { installLayoutBridge, type LayoutBridge, lastReportedSize, shellElement } from "./harness";
+import {
+  installLayoutBridge,
+  type LayoutBridge,
+  lastReportedSize,
+  openSettingsPanel,
+  renderShell,
+  shellElement,
+} from "./harness";
 
 let bridge: LayoutBridge;
 
 beforeEach(() => {
   bridge = installLayoutBridge();
 });
-
-/** 渲染外壳并等排版定型：字体未就绪时文本宽度与换行还会变。 */
-async function renderShell(): Promise<void> {
-  render(<FloatingBarApp />);
-  await document.fonts.ready;
-  await waitFor(() => expect(shellElement().offsetHeight).toBeGreaterThan(0));
-}
-
-async function openSettingsPanel(): Promise<void> {
-  fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
-  await screen.findByRole("tab", { name: "设置" });
-}
 
 describe("shell layout", () => {
   it("keeps the collapsed shell inside the viewport without horizontal overflow", async () => {

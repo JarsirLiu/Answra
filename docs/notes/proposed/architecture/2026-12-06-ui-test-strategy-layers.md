@@ -25,7 +25,7 @@
 - 不修改：组件 API、生产运行时代码行为、IPC 载荷、持久化、发布 Profile。
 - 不做：领域目录分层、组件目录重排、组件文档站。
 
-本 Note 只定义分层与阶段归属，不描述任何单层实现细节。L2 的首个实现方案与实施结果单独记录在 [UI 排版缺陷的浏览器观测通道](../../implemented/testing/2026-12-06-ui-layout-observation-channel.md)。
+本 Note 只定义分层与阶段归属，不描述任何单层实现细节。L2 的首个实现方案与实施结果单独记录在 [UI 排版缺陷的浏览器观测通道](../../implemented/testing/2026-12-06-ui-layout-observation-channel.md)，L4 记录在 [UI 可访问性的 axe 机检层](../../implemented/testing/2026-12-06-ui-a11y-axe-layer.md)。
 
 ## 提案
 
@@ -48,7 +48,7 @@
 | --- | --- | --- | --- |
 | P1 | L2 夹具 + 5 个关系型不变量 + 布局测量边界守卫 | 无 | 已实施 |
 | P2 | L3 关键外壳的截图基线 | P1 的夹具、固定版本 Chromium | 未启动 |
-| P3 | L4 axe-core 扫描接入 L2 | P1 的夹具 | 未启动 |
+| P3 | L4 axe-core 扫描接入 L2 | P1 的夹具 | 已实施 |
 | P4 | L5 Electron 真窗口冒烟（3–5 个场景） | 构建产物、独立 CI job | 未启动 |
 | P5 | 静态护栏收口：尺寸字面量扩到全包、样式体系规则、重复组件处置 | 无 | 未启动 |
 
