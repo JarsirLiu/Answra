@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { useDismissableOpen } from "../../hooks/useDismissableOpen";
 import styles from "./MessageActions.module.css";
 import { type MessageActionIcons, messageActionIcons } from "./messageActionIcons";
 
@@ -356,6 +357,9 @@ export function MessageActions({
   const menuId = useId();
   const [postedAt] = useState(() => sentAt ?? new Date());
   const [now, setNow] = useState(() => Date.now());
+  const closeMenu = useCallback(() => setMenu(false), []);
+
+  useDismissableOpen(rootRef, menu, closeMenu);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -367,23 +371,6 @@ export function MessageActions({
     const timer = window.setTimeout(() => setCopied(false), 900);
     return () => window.clearTimeout(timer);
   }, [copied]);
-
-  useEffect(() => {
-    if (!menu) return;
-    const onPointer = (event: PointerEvent) => {
-      if (rootRef.current?.contains(event.target as Node)) return;
-      setMenu(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenu(false);
-    };
-    document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menu]);
 
   const choose = (next: Vote) => {
     const value = vote === next ? null : next;

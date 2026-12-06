@@ -11,8 +11,7 @@ import {
   CUSTOM_CHAT_PROVIDER_ID,
   findChatProviderPreset,
 } from "@answra/shared";
-import { ChevronDown, Eye, EyeOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import {
   applyPreset,
   CUSTOM_PROVIDER_LABEL,
@@ -21,6 +20,7 @@ import {
 } from "../../model/providerDraft";
 import { ProviderVendorIcon } from "../../providerIcons";
 import { IconButton } from "../controls/IconButton";
+import { Select, type SelectOption } from "../controls/Select";
 import { SurfaceButton } from "../controls/SurfaceButton";
 import { Tooltip } from "../controls/Tooltip";
 
@@ -55,32 +55,12 @@ export function ChatProviderForm({
     form.providerId === CUSTOM_CHAT_PROVIDER_ID
       ? undefined
       : findChatProviderPreset(form.providerId);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const pickerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const closeOnPointerDown = (event: PointerEvent) => {
-      if (pickerRef.current?.contains(event.target as Node)) return;
-      setMenuOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOnPointerDown);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnPointerDown);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [menuOpen]);
 
   function update(patch: Partial<ModelProviderFormState>): void {
     onChange({ ...form, ...patch });
   }
 
   function selectVendor(value: string): void {
-    setMenuOpen(false);
     if (value === CUSTOM_CHAT_PROVIDER_ID) {
       onChange(selectCustom(form));
       return;
@@ -90,54 +70,34 @@ export function ChatProviderForm({
     onChange(applyPreset(selected, form));
   }
 
-  const vendorLabel = preset?.label ?? CUSTOM_PROVIDER_LABEL;
+  const vendorOptions: SelectOption<string>[] = [
+    ...CHAT_PROVIDER_CATALOG.map((item) => ({
+      value: item.id,
+      label: item.label,
+      icon: <ProviderVendorIcon presetId={item.id} />,
+    })),
+    {
+      value: CUSTOM_CHAT_PROVIDER_ID,
+      label: CUSTOM_PROVIDER_LABEL,
+      icon: <ProviderVendorIcon presetId={null} />,
+    },
+  ];
+  // 旧配置可能指向已下线的目录 id；这种情况按「自定义」展示，避免触发器空标签。
+  const currentVendorId = vendorOptions.some((option) => option.value === form.providerId)
+    ? form.providerId
+    : CUSTOM_CHAT_PROVIDER_ID;
 
   return (
     <div className="setting-provider-form">
       <div className="setting-field">
         <span>供应商</span>
-        <div className="setting-vendor" ref={pickerRef}>
-          <button
-            aria-expanded={menuOpen}
-            aria-haspopup="listbox"
-            aria-label="模型供应商"
-            className="setting-vendor-trigger"
-            disabled={busy}
-            onClick={() => setMenuOpen((open) => !open)}
-            type="button"
-          >
-            <ProviderVendorIcon presetId={preset?.id ?? null} />
-            <span>{vendorLabel}</span>
-            <ChevronDown aria-hidden="true" className="setting-vendor-chevron" size={14} />
-          </button>
-          {menuOpen && (
-            <div aria-label="模型供应商" className="setting-vendor-menu" role="listbox">
-              {CHAT_PROVIDER_CATALOG.map((item) => (
-                <button
-                  aria-selected={form.providerId === item.id}
-                  className="setting-vendor-option"
-                  key={item.id}
-                  onClick={() => selectVendor(item.id)}
-                  role="option"
-                  type="button"
-                >
-                  <ProviderVendorIcon presetId={item.id} />
-                  <span>{item.label}</span>
-                </button>
-              ))}
-              <button
-                aria-selected={form.providerId === CUSTOM_CHAT_PROVIDER_ID}
-                className="setting-vendor-option"
-                onClick={() => selectVendor(CUSTOM_CHAT_PROVIDER_ID)}
-                role="option"
-                type="button"
-              >
-                <ProviderVendorIcon presetId={null} />
-                <span>{CUSTOM_PROVIDER_LABEL}</span>
-              </button>
-            </div>
-          )}
-        </div>
+        <Select
+          ariaLabel="模型供应商"
+          disabled={busy}
+          onChange={selectVendor}
+          options={vendorOptions}
+          value={currentVendorId}
+        />
       </div>
       {preset === undefined && (
         <label className="setting-field">
@@ -161,22 +121,21 @@ export function ChatProviderForm({
           value={form.model}
         />
       </label>
-      <label className="setting-field">
+      <div className="setting-field">
         <span>推理强度</span>
-        <select
-          onChange={(event) =>
-            update({ answerReasoning: event.target.value as typeof form.answerReasoning })
-          }
+        <Select
+          ariaLabel="推理强度"
+          onChange={(value) => update({ answerReasoning: value })}
+          options={[
+            { value: "", label: "默认（低）" },
+            ...answerReasoningOptions(form.providerId).map((option) => ({
+              value: option.level,
+              label: option.label,
+            })),
+          ]}
           value={form.answerReasoning}
-        >
-          <option value="">默认（低）</option>
-          {answerReasoningOptions(form.providerId).map((option) => (
-            <option key={option.level} value={option.level}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </label>
+        />
+      </div>
       <div className="setting-field">
         <span className="setting-field-head">
           <label htmlFor="model-api-key">API Key</label>

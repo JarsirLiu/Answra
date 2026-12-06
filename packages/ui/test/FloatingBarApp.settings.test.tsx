@@ -128,13 +128,17 @@ describe("floating bar settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
     await screen.findByRole("heading", { name: "模型" });
 
-    const reasoning = screen.getByLabelText("推理强度");
-    expect(reasoning).toHaveValue("");
+    const reasoning = screen.getByRole("button", { name: "推理强度" });
+    expect(reasoning).toHaveTextContent("默认（低）");
+
+    fireEvent.click(reasoning);
     // DeepSeek 文档只有三档强度，不展示「中」。
     expect(screen.queryByRole("option", { name: "中" })).not.toBeInTheDocument();
+    expect(screen.getByRole("listbox", { name: "推理强度" })).toBeInTheDocument();
 
-    fireEvent.change(reasoning, { target: { value: "off" } });
-    expect(await screen.findByRole("option", { name: "关闭思考" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "关闭思考" }));
+    expect(reasoning).toHaveTextContent("关闭思考");
+    expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() =>

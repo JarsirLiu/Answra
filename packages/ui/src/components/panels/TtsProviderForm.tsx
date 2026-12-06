@@ -11,8 +11,7 @@ import {
   TTS_PROVIDER_CATALOG,
   type TtsProviderConfig,
 } from "@answra/shared";
-import { ChevronDown, Eye, EyeOff } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { ProviderVendorIcon } from "../../providerIcons";
 import { TTS_PROTOCOL_LABELS } from "../../tts/labels";
 import {
@@ -23,6 +22,7 @@ import {
   type TtsProviderFormState,
 } from "../../tts/providerDraft";
 import { IconButton } from "../controls/IconButton";
+import { Select, type SelectOption } from "../controls/Select";
 import { SurfaceButton } from "../controls/SurfaceButton";
 import { Tooltip } from "../controls/Tooltip";
 
@@ -54,26 +54,6 @@ export function TtsProviderForm({
   onOpenApiKey,
 }: TtsProviderFormProps) {
   const preset = form.presetId === null ? undefined : findTtsProviderPreset(form.presetId);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const pickerRef = useRef<HTMLDivElement | null>(null);
-
-  // 菜单是表单内的轻量浮层：点外部或按 Esc 收回，不引入全局浮层协调器。
-  useEffect(() => {
-    if (!menuOpen) return;
-    const closeOnPointerDown = (event: PointerEvent) => {
-      if (pickerRef.current?.contains(event.target as Node)) return;
-      setMenuOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOnPointerDown);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnPointerDown);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [menuOpen]);
 
   function update(patch: Partial<TtsProviderFormState>): void {
     onChange({ ...form, ...patch });
@@ -81,7 +61,6 @@ export function TtsProviderForm({
 
   /** 选厂商 = 明确套用预设（覆盖字段、清空 Key）；选「自定义」才保留手填。 */
   function selectVendor(value: string): void {
-    setMenuOpen(false);
     if (value === CUSTOM_PRESET_VALUE) {
       onChange(selectCustom(form));
       return;
@@ -91,54 +70,35 @@ export function TtsProviderForm({
     onChange(applyPreset(selected, form));
   }
 
-  const vendorLabel = preset?.label ?? "自定义";
+  const vendorOptions: SelectOption<string>[] = [
+    ...TTS_PROVIDER_CATALOG.map((item) => ({
+      value: item.id,
+      label: item.label,
+      icon: <ProviderVendorIcon presetId={item.id} />,
+    })),
+    {
+      value: CUSTOM_PRESET_VALUE,
+      label: "自定义",
+      icon: <ProviderVendorIcon presetId={null} />,
+    },
+  ];
+  // 旧配置可能指向已下线的目录 id；这种情况按「自定义」展示，避免触发器空标签。
+  const currentVendorId =
+    form.presetId !== null && vendorOptions.some((option) => option.value === form.presetId)
+      ? form.presetId
+      : CUSTOM_PRESET_VALUE;
 
   return (
     <div className="setting-provider-form">
       <div className="setting-field">
         <span>供应商</span>
-        <div className="setting-vendor" ref={pickerRef}>
-          <button
-            aria-expanded={menuOpen}
-            aria-haspopup="listbox"
-            aria-label="供应商"
-            className="setting-vendor-trigger"
-            disabled={busy}
-            onClick={() => setMenuOpen((open) => !open)}
-            type="button"
-          >
-            <ProviderVendorIcon presetId={form.presetId} />
-            <span>{vendorLabel}</span>
-            <ChevronDown aria-hidden="true" className="setting-vendor-chevron" size={14} />
-          </button>
-          {menuOpen && (
-            <div aria-label="供应商" className="setting-vendor-menu" role="listbox">
-              {TTS_PROVIDER_CATALOG.map((item) => (
-                <button
-                  aria-selected={form.presetId === item.id}
-                  className="setting-vendor-option"
-                  key={item.id}
-                  onClick={() => selectVendor(item.id)}
-                  role="option"
-                  type="button"
-                >
-                  <ProviderVendorIcon presetId={item.id} />
-                  <span>{item.label}</span>
-                </button>
-              ))}
-              <button
-                aria-selected={form.presetId === null}
-                className="setting-vendor-option"
-                onClick={() => selectVendor(CUSTOM_PRESET_VALUE)}
-                role="option"
-                type="button"
-              >
-                <ProviderVendorIcon presetId={null} />
-                <span>自定义</span>
-              </button>
-            </div>
-          )}
-        </div>
+        <Select
+          ariaLabel="供应商"
+          disabled={busy}
+          onChange={selectVendor}
+          options={vendorOptions}
+          value={currentVendorId}
+        />
       </div>
       {form.presetId === null && (
         <div className="setting-row">

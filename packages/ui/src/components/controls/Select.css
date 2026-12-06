@@ -1,0 +1,70 @@
+/* 表单选择器：触发器与输入框同高，菜单与供应商/模式菜单同一套层级语言。
+   展开层必须是产品自绘的 listbox，原生 <select> 会退回 OS 蓝色高亮。 */
+.select {
+  position: relative;
+}
+.select-trigger {
+  width: 100%;
+  height: var(--ctl-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--ctl-pad-x);
+  border: 1px solid var(--edge-line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--field);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.select-trigger:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.select-trigger-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-chevron {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--muted);
+}
+.select-menu {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  padding: var(--space-1);
+  border: 1px solid var(--glass-line);
+  border-radius: calc(var(--ctl-radius) + var(--space-1) / 2);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+}
+.select-option {
+  height: var(--menu-item-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--ctl-pad-x);
+  border: 0;
+  border-radius: var(--ctl-radius);
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.select-option:hover,
+.select-option.is-active {
+  background: var(--hover);
+}
+.select-option[aria-selected="true"] {
+  background: var(--field-strong);
+}

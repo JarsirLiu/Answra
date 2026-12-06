@@ -163,6 +163,7 @@
 ## UI 原语与比例
 
 - 动作按钮只用 `SurfaceButton`（文字）或 `IconButton`（纯图标，`label` 必填）；菜单项、列表行、Tab 用各自的 row/tab 样式，不复制按钮原语。
+- 共享 DOM UI 只落在 `@answra/ui`：值选择统一用 `controls/Select`，弹层关闭/外部点击统一用 `useDismissableOpen`；业务组件不得复制 listbox/menu 结构或各自监听 `document`。
 - 控件尺寸成对取 `--control-*` 的 `xs/sm/md/lg` 档，间距取 `--space-*`，字号取 `--font-*`；控件与悬浮条 CSS 禁止 `font-size/height/min-height/padding/gap` 的 px 字面量。
 - 图标默认 `--icon`，文字默认 `--ink`；`--mint` 只做面（主操作实底、进度、开关、滑杆、选中填充），不得用作图标、文字或描边前景色。
 - 厂商品牌标用 `--brand-*`（定义在 `tokens.css`，按 `--fade` 衰减）区分服务商，单色品牌跟随 `--ink`；品牌色只表达「这是哪家」，不当强调色或状态色。

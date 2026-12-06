@@ -87,8 +87,7 @@
   color: var(--ink-soft);
   font-size: var(--font-sm);
 }
-.setting-field input,
-.setting-field select {
+.setting-field input {
   min-width: 0;
   padding: 8px 9px;
   border: 1px solid var(--edge-line);
@@ -183,26 +182,8 @@
   font-size: var(--font-xs);
 }
 
-/* TTS / ASR / 模型共用：供应商下拉。触发器与输入框同高；菜单覆盖在表单之上，选中态只抬起控件面。 */
-.setting-vendor {
-  position: relative;
-}
-.setting-vendor-trigger {
-  width: 100%;
-  height: var(--ctl-h);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--ctl-pad-x);
-  border: 1px solid var(--edge-line);
-  border-radius: 6px;
-  color: var(--ink);
-  background: var(--field);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-/* 供应商下拉的品牌图标：默认中性灰，已收录厂商按品牌色渲染。 */
+/* TTS / ASR / 模型共用：供应商品牌图标。下拉的触发器与菜单结构统一由 controls/Select 提供，
+   这里只保留品牌色；默认中性灰，已收录厂商按品牌色渲染。 */
 .setting-vendor-icon {
   flex: 0 0 auto;
   color: var(--icon);
@@ -227,45 +208,6 @@
 .setting-vendor-icon[data-vendor-icon="openai"],
 .setting-vendor-icon[data-vendor-icon="moonshot"] {
   color: var(--ink);
-}
-.setting-vendor-chevron {
-  flex: 0 0 auto;
-  margin-left: auto;
-  color: var(--muted);
-}
-.setting-vendor-menu {
-  position: absolute;
-  z-index: 4;
-  top: calc(100% + var(--space-1));
-  left: 0;
-  right: 0;
-  display: grid;
-  gap: calc(var(--space-1) / 2);
-  padding: var(--space-1);
-  border: 1px solid var(--glass-line);
-  border-radius: calc(var(--ctl-radius) + var(--space-1) / 2);
-  background: var(--panel);
-  box-shadow: var(--shadow-pop);
-}
-.setting-vendor-option {
-  height: var(--menu-item-h);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0 var(--ctl-pad-x);
-  border: 0;
-  border-radius: var(--ctl-radius);
-  color: var(--ink);
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.setting-vendor-option:hover {
-  background: var(--hover);
-}
-.setting-vendor-option[aria-selected="true"] {
-  background: var(--field-strong);
 }
 /* 预设厂商不展示端点；只有「自定义」才给输入框。 */
 .setting-field-head {
