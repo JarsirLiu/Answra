@@ -156,20 +156,12 @@ export async function runInkTui({
 
   let compactAbort: AbortController | undefined;
   let exitTui: (() => void) | undefined;
-  let authCodeResolver: ((value: string) => void) | undefined;
   let secretResolver: ((value: string) => void) | undefined;
   let activeRemoteHost: RemoteHostHandle | undefined;
   let remoteTarget: TuiTarget | undefined;
   let connecting = false;
 
   const submit = (text: string, images: readonly ImageAttachment[] = []): void => {
-    if (authCodeResolver !== undefined) {
-      const resolve = authCodeResolver;
-      authCodeResolver = undefined;
-      resolve(text);
-      store.dismissNotification("login-code");
-      return;
-    }
     if (secretResolver !== undefined) {
       const resolve = secretResolver;
       secretResolver = undefined;
@@ -199,53 +191,31 @@ export async function runInkTui({
     if (remoteAuth === undefined) return;
     store.notify({
       key: "login",
-      text: "正在打开浏览器登录 Answra 账号……",
+      text: "正在请求 Answra 登录授权……",
       tone: "info",
       priority: "high",
       timeoutMs: null,
     });
     try {
       const status = await remoteAuth.login({
-        onAuthorizeUrl: async (url) => {
+        onDeviceCode: async (prompt) => {
+          store.notify({
+            key: "login",
+            text: [
+              "请在浏览器打开下面的地址完成 Answra 授权：",
+              prompt.verificationUriComplete,
+              `授权码：${prompt.userCode}`,
+              "确认后 CLI 会自动完成登录。",
+            ].join("\n"),
+            tone: "info",
+            priority: "high",
+            timeoutMs: null,
+          });
+          // 打开浏览器只是便利手段；失败不影响已经展示的地址与代码
           if (openBrowser !== undefined) {
-            try {
-              await openBrowser(url);
-              store.notify({
-                key: "login",
-                text: "浏览器已打开，请在 Answra 网站完成登录；完成后 CLI 会自动继续。",
-                tone: "info",
-                priority: "high",
-                timeoutMs: null,
-              });
-            } catch {
-              store.notify({
-                key: "login",
-                text: "无法自动打开浏览器，请检查系统默认浏览器后重新运行 /login。",
-                tone: "warning",
-                priority: "high",
-              });
-            }
-          } else {
-            store.notify({
-              key: "login",
-              text: "请在浏览器完成 Answra 登录；完成后 CLI 会自动继续。",
-              tone: "info",
-              priority: "high",
-              timeoutMs: null,
-            });
+            await openBrowser(prompt.verificationUriComplete).catch(() => undefined);
           }
         },
-        promptCode: async (label) =>
-          new Promise<string>((resolve) => {
-            authCodeResolver = resolve;
-            store.notify({
-              key: "login-code",
-              text: label,
-              tone: "info",
-              priority: "immediate",
-              timeoutMs: null,
-            });
-          }),
       });
       store.setAuthStatus(status);
       store.notify({
@@ -257,9 +227,6 @@ export async function runInkTui({
     } catch (error) {
       store.dismissNotification("login");
       throw error;
-    } finally {
-      authCodeResolver = undefined;
-      store.dismissNotification("login-code");
     }
   };
 

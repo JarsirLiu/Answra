@@ -11,6 +11,10 @@ import { CLI_HELP } from "../../src/cli/help";
 import { runCli } from "../../src/cli/runCli";
 import type { ModelSettingsStore } from "../../src/model/ports";
 import { ModelSettingsService } from "../../src/model/settingsService";
+import type {
+  RemoteAuthLoginOptions,
+  RemoteAuthStatus,
+} from "../../src/remote/auth/remoteAuthService";
 import type { CodingSessionHost } from "../../src/session/codingSession";
 import type { InputPort } from "../../src/transport/input";
 import type { OutputPort } from "../../src/transport/output";
@@ -408,5 +412,37 @@ describe("runCli", () => {
     expect(showDeps.output).toMatchObject({
       stdout: "source: cloud\nbaseUrl: \nchatModel: \nanswerModel: \nconfigured: false\n",
     });
+  });
+
+  it("prints the device code and tolerates a browser that cannot open", async () => {
+    const output = createOutput();
+    const login = vi.fn(async (options?: RemoteAuthLoginOptions): Promise<RemoteAuthStatus> => {
+      await options?.onDeviceCode?.({
+        userCode: "ABCD-EFGH",
+        verificationUri: "https://colorect.cloud/zh/device",
+        verificationUriComplete: "https://colorect.cloud/zh/device?user_code=ABCD-EFGH",
+        expiresAt: 1_800_000_600_000,
+      });
+      return { signedIn: true, expiresAt: 1_800_000_000_000, account: "dev@example.com" };
+    });
+    const deps = createDependencies({
+      output,
+      remoteAuth: {
+        login,
+        status: vi.fn(async () => ({ signedIn: false, expiresAt: null, account: null })),
+        logout: vi.fn(async () => ({ signedIn: false, expiresAt: null, account: null })),
+        getAccessToken: vi.fn(async () => "access-token"),
+      },
+      openBrowser: vi.fn(async () => {
+        throw new Error("no browser");
+      }),
+    });
+
+    await expect(runCli(["auth", "login"], deps)).resolves.toBe(0);
+
+    expect(output.stdout).toContain("https://colorect.cloud/zh/device?user_code=ABCD-EFGH");
+    expect(output.stdout).toContain("授权码：ABCD-EFGH");
+    expect(output.stdout).toContain("（无法自动打开浏览器，请手动打开上面的地址。）");
+    expect(output.stdout).toContain("登录成功（dev@example.com）。");
   });
 });

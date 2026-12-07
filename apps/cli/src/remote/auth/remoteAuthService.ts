@@ -1,31 +1,31 @@
-/** CLI 账号设备登录：网站 OAuth、一次性回调接收、token 刷新与 keychain 登录态。 */
+/** CLI 账号登录用例：设备码授权、加锁刷新与登出；HTTP 与持久化由注入实现承担。 */
+
+import { setTimeout as delay } from "node:timers/promises";
 import { REMOTE_SERVICE_BASE_URL } from "@answra/shared/schema";
-import { createAuthState, createPkceChallenge } from "./pkce";
-import type { ServiceAuthRecord, ServiceAuthStore } from "./serviceAuthStore";
+import { readAccount, readRefreshTokenPair, type TokenPair } from "./authPayload";
+import { createDeviceAuth, type DeviceAuth, type DeviceCodeGrant } from "./deviceAuth";
+import { createPkceChallenge } from "./pkce";
 import {
-  type AuthDeviceDescriptor,
-  buildCliAuthorizeUrl,
-  SERVICE_AUTH_PATHS,
-} from "./serviceEndpoints";
+  RemoteAuthLoginError,
+  RemoteAuthRequiredError,
+  RemoteAuthTransientError,
+  ServiceAuthHttpError,
+} from "./serviceAuthErrors";
+import { createServiceAuthHttp, type ServiceAuthHttp } from "./serviceAuthHttp";
+import { type AuthDeviceDescriptor, SERVICE_AUTH_PATHS } from "./serviceEndpoints";
+import type { ServiceAuthRecord, ServiceAuthStore } from "./store/serviceAuthStore";
 
-const EXPIRY_SKEW_MS = 60_000;
-const REQUEST_TIMEOUT_MS = 15_000;
-const FALLBACK_EXPIRES_IN = 3600;
-const AUTH_CALLBACK_TIMEOUT_MS = 5 * 60_000;
+export type { RemoteAuthLoginFailure } from "./serviceAuthErrors";
+export {
+  RemoteAuthLoginError,
+  RemoteAuthRequiredError,
+  RemoteAuthTransientError,
+} from "./serviceAuthErrors";
 
-export class RemoteAuthRequiredError extends Error {
-  constructor(message = "请先运行 `answra auth login` 登录。") {
-    super(message);
-    this.name = "RemoteAuthRequiredError";
-  }
-}
-
-export class RemoteAuthTransientError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = "RemoteAuthTransientError";
-  }
-}
+const LOGIN_EXPIRED_MESSAGE = "授权已过期，请重新登录。";
+const LOGIN_DENIED_MESSAGE = "已拒绝授权。";
+const LOGIN_INVALID_MESSAGE = "授权码无效，请重新登录。";
+const RELOGIN_MESSAGE = "登录已过期，请重新登录。";
 
 export interface RemoteAuthStatus {
   signedIn: boolean;
@@ -33,19 +33,20 @@ export interface RemoteAuthStatus {
   account: string | null;
 }
 
-export interface RemoteAuthOptions {
-  onAuthorizeUrl?: (url: string) => void | Promise<void>;
-  promptCode?: (label: string) => Promise<string>;
+/** 设备码提示：URL 与代码始终由调用方展示，浏览器只是便利手段。 */
+export interface DeviceLoginPrompt {
+  readonly userCode: string;
+  readonly verificationUri: string;
+  readonly verificationUriComplete: string;
+  readonly expiresAt: number;
 }
 
-export interface AuthorizationCallbackReceiver {
-  readonly redirectUri: string;
-  wait(): Promise<string>;
-  close(): Promise<void> | void;
+export interface RemoteAuthLoginOptions {
+  onDeviceCode?: (prompt: DeviceLoginPrompt) => void | Promise<void>;
 }
 
 export interface RemoteAuthPort {
-  login(options?: RemoteAuthOptions): Promise<RemoteAuthStatus>;
+  login(options?: RemoteAuthLoginOptions): Promise<RemoteAuthStatus>;
   status(): Promise<RemoteAuthStatus>;
   logout(): Promise<RemoteAuthStatus>;
   getAccessToken(): Promise<string>;
@@ -54,65 +55,54 @@ export interface RemoteAuthPort {
 export interface RemoteAuthDependencies {
   store: ServiceAuthStore;
   device: () => Promise<AuthDeviceDescriptor>;
-  promptCode: (label: string) => Promise<string>;
-  siteBaseUrl?: string;
   apiBaseUrl?: string;
   fetch?: typeof fetch;
   now?: () => number;
-  createAuthorizationCallback?: () => Promise<AuthorizationCallbackReceiver>;
+  sleep?: (ms: number) => Promise<void>;
+  /** 登录成功后清理旧版 keychain 条目；实现自行吞掉不可用错误。 */
+  clearLegacyCredential?: () => Promise<void>;
 }
 
 export class RemoteAuthService implements RemoteAuthPort {
   private readonly store: ServiceAuthStore;
   private readonly device: () => Promise<AuthDeviceDescriptor>;
-  private readonly promptCode: (label: string) => Promise<string>;
-  private readonly siteBaseUrl: string;
-  private readonly apiBaseUrl: string;
-  private readonly fetchImpl: typeof fetch;
+  private readonly deviceAuth: DeviceAuth;
+  private readonly http: ServiceAuthHttp;
   private readonly now: () => number;
-  private readonly createAuthorizationCallback?: () => Promise<AuthorizationCallbackReceiver>;
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly clearLegacyCredential?: () => Promise<void>;
 
   constructor(deps: RemoteAuthDependencies) {
     this.store = deps.store;
     this.device = deps.device;
-    this.promptCode = deps.promptCode;
-    this.siteBaseUrl = deps.siteBaseUrl ?? REMOTE_SERVICE_BASE_URL;
-    this.apiBaseUrl = deps.apiBaseUrl ?? REMOTE_SERVICE_BASE_URL;
-    this.fetchImpl = deps.fetch ?? fetch;
     this.now = deps.now ?? Date.now;
-    this.createAuthorizationCallback = deps.createAuthorizationCallback;
+    this.sleep = deps.sleep ?? ((ms) => delay(ms));
+    this.clearLegacyCredential = deps.clearLegacyCredential;
+    this.http = createServiceAuthHttp({
+      apiBaseUrl: deps.apiBaseUrl ?? REMOTE_SERVICE_BASE_URL,
+      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    });
+    this.deviceAuth = createDeviceAuth({ http: this.http, now: this.now });
   }
 
-  async login({ onAuthorizeUrl, promptCode }: RemoteAuthOptions = {}): Promise<RemoteAuthStatus> {
-    const { verifier, challenge } = createPkceChallenge();
-    const state = createAuthState();
-    const device = await this.device();
-    const callback =
-      this.createAuthorizationCallback === undefined
-        ? undefined
-        : await this.createAuthorizationCallback();
-    const url = buildCliAuthorizeUrl({
-      siteBaseUrl: this.siteBaseUrl,
-      ...(callback === undefined ? {} : { redirectUri: callback.redirectUri }),
-      state,
-      codeChallenge: challenge,
-      device,
-    });
-
+  async login(options: RemoteAuthLoginOptions = {}): Promise<RemoteAuthStatus> {
     try {
-      await onAuthorizeUrl?.(url);
-      const input =
-        callback === undefined
-          ? await (promptCode ?? this.promptCode)("等待浏览器完成登录…")
-          : await waitForCallback(callback);
-      const { code } = parseAuthorizationCodeInput(input, state);
-      const tokens = await this.exchange(code, verifier, device);
-      const account = await this.fetchAccount(tokens.accessToken).catch(() => null);
-      const record: ServiceAuthRecord = { ...tokens, account };
-      await this.store.write(record);
-      return statusFrom(record);
-    } finally {
-      await callback?.close();
+      const pkce = createPkceChallenge();
+      const device = await this.device();
+      const grant = await this.deviceAuth.requestCode({
+        device,
+        codeChallenge: pkce.challenge,
+      });
+      const expiresAt = this.now() + grant.expiresInSeconds * 1000;
+      await options.onDeviceCode?.({
+        userCode: grant.userCode,
+        verificationUri: grant.verificationUri,
+        verificationUriComplete: grant.verificationUriComplete,
+        expiresAt,
+      });
+      return await this.awaitApproval(grant, pkce.verifier, expiresAt);
+    } catch (error) {
+      throw asTransient(error);
     }
   }
 
@@ -122,10 +112,15 @@ export class RemoteAuthService implements RemoteAuthPort {
   }
 
   async logout(): Promise<RemoteAuthStatus> {
-    const record = await this.store.read();
-    await this.store.clear();
-    if (record !== null) {
-      await this.revoke(record.refreshToken).catch(() => undefined);
+    // 在锁内读取并清空：拿到的一定是当前 refresh token，避免撤销已被轮换掉的旧 token
+    const refreshToken = await this.store.withLock(async () => {
+      const current = await this.store.read();
+      await this.store.clear();
+      return current?.refreshToken ?? null;
+    });
+    if (refreshToken !== null) {
+      // 撤销失败不影响本地登出；残留 refresh token 会随会话失效
+      await this.revoke(refreshToken).catch(() => undefined);
     }
     return signedOut();
   }
@@ -133,140 +128,95 @@ export class RemoteAuthService implements RemoteAuthPort {
   async getAccessToken(): Promise<string> {
     const record = await this.store.read();
     if (record === null) throw new RemoteAuthRequiredError();
-    if (record.expiresAt - this.now() > 0) return record.accessToken;
-    return (await this.refresh(record)).accessToken;
-  }
-
-  private async exchange(
-    code: string,
-    verifier: string,
-    device: AuthDeviceDescriptor,
-  ): Promise<Omit<ServiceAuthRecord, "account">> {
-    const body = await this.postJson(SERVICE_AUTH_PATHS.exchange, {
-      code,
-      code_verifier: verifier,
-      device,
+    if (this.isFresh(record)) return record.accessToken;
+    return this.store.withLock(async () => {
+      // 拿到锁后重新读：其他进程可能已经完成刷新
+      const current = await this.store.read();
+      if (current === null) throw new RemoteAuthRequiredError();
+      if (this.isFresh(current)) return current.accessToken;
+      return (await this.refreshLocked(current)).accessToken;
     });
-    return readTokens(body, this.now());
   }
 
-  private async refresh(record: ServiceAuthRecord): Promise<ServiceAuthRecord> {
+  private async awaitApproval(
+    grant: DeviceCodeGrant,
+    codeVerifier: string,
+    expiresAt: number,
+  ): Promise<RemoteAuthStatus> {
+    let intervalMs = grant.intervalSeconds * 1000;
+    for (;;) {
+      const remainingMs = expiresAt - this.now();
+      if (remainingMs <= 0) throw new RemoteAuthLoginError("expired", LOGIN_EXPIRED_MESSAGE);
+      await this.sleep(Math.min(intervalMs, remainingMs));
+
+      const poll = await this.deviceAuth.poll({
+        deviceCode: grant.deviceCode,
+        codeVerifier,
+      });
+      switch (poll.status) {
+        case "pending":
+          break;
+        case "slowDown":
+          intervalMs = poll.intervalSeconds * 1000;
+          break;
+        case "approved":
+          return this.completeLogin(poll.tokens);
+        case "denied":
+          throw new RemoteAuthLoginError("denied", LOGIN_DENIED_MESSAGE);
+        case "expired":
+          throw new RemoteAuthLoginError("expired", LOGIN_EXPIRED_MESSAGE);
+        case "invalid":
+          throw new RemoteAuthLoginError("invalid", LOGIN_INVALID_MESSAGE);
+      }
+    }
+  }
+
+  private async completeLogin(tokens: TokenPair): Promise<RemoteAuthStatus> {
+    // 账户名只用于展示；拉取失败不影响已经生效的登录态
+    const account = await this.fetchAccount(tokens.accessToken).catch(() => null);
+    const record: ServiceAuthRecord = { ...tokens, account };
+    await this.store.withLock(() => this.store.write(record));
+    await this.clearLegacyCredential?.();
+    return statusFrom(record);
+  }
+
+  /** 只允许在 withLock 内调用：refresh token 轮换时并发刷新会互相作废。 */
+  private async refreshLocked(record: ServiceAuthRecord): Promise<ServiceAuthRecord> {
     let body: unknown;
     try {
-      body = await this.postJson(SERVICE_AUTH_PATHS.refresh, {
+      body = await this.http.post(SERVICE_AUTH_PATHS.refresh, {
         refresh_token: record.refreshToken,
         device: await this.device(),
       });
     } catch (error) {
       if (error instanceof ServiceAuthHttpError && isRejected(error.status)) {
         await this.store.clear();
-        throw new RemoteAuthRequiredError("登录已过期，请重新运行 `answra auth login`。");
+        throw new RemoteAuthRequiredError(RELOGIN_MESSAGE);
       }
       throw asTransient(error);
     }
-    const tokens = readTokens(body, this.now());
-    const updated: ServiceAuthRecord = { ...tokens, account: record.account };
+
+    const updated: ServiceAuthRecord = {
+      ...readRefreshTokenPair(body, this.now()),
+      account: record.account,
+    };
     await this.store.write(updated);
     return updated;
   }
 
   private async revoke(refreshToken: string): Promise<void> {
-    await this.postJson(SERVICE_AUTH_PATHS.revoke, {
+    await this.http.post(SERVICE_AUTH_PATHS.revoke, {
       refresh_token: refreshToken,
       device: await this.device(),
     });
   }
 
   private async fetchAccount(accessToken: string): Promise<string | null> {
-    const body = await this.request(SERVICE_AUTH_PATHS.profile, {
-      method: "GET",
-      accessToken,
-    });
-    return readAccount(body);
+    return readAccount(await this.http.get(SERVICE_AUTH_PATHS.profile, { accessToken }));
   }
 
-  private async postJson(path: string, body: unknown): Promise<unknown> {
-    return this.request(path, { method: "POST", body });
-  }
-
-  private async request(
-    path: string,
-    options: { method: "GET" | "POST"; body?: unknown; accessToken?: string },
-  ): Promise<unknown> {
-    const headers: Record<string, string> = { accept: "application/json" };
-    if (options.body !== undefined) headers["content-type"] = "application/json";
-    if (options.accessToken !== undefined) {
-      headers.authorization = `Bearer ${options.accessToken}`;
-    }
-    let response: Response;
-    try {
-      response = await this.fetchImpl(new URL(path, this.apiBaseUrl).toString(), {
-        method: options.method,
-        headers,
-        ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-    } catch (error) {
-      throw new RemoteAuthTransientError("无法连接 Answra 登录服务，请稍后重试。", {
-        cause: error,
-      });
-    }
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch {
-      throw new RemoteAuthTransientError("登录服务返回了无效响应。", {
-        cause: new ServiceAuthHttpError(response.status, path, "response is not JSON"),
-      });
-    }
-    if (!response.ok) {
-      throw new ServiceAuthHttpError(response.status, path, `登录服务返回 HTTP ${response.status}`);
-    }
-    return unwrapEnvelope(payload, response.status, path);
-  }
-}
-
-async function waitForCallback(callback: AuthorizationCallbackReceiver): Promise<string> {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      callback.wait(),
-      new Promise<string>((_, reject) => {
-        timeout = setTimeout(
-          () =>
-            reject(new RemoteAuthTransientError("登录等待超时，请重新运行 `answra auth login`。")),
-          AUTH_CALLBACK_TIMEOUT_MS,
-        );
-      }),
-    ]);
-  } finally {
-    if (timeout !== undefined) clearTimeout(timeout);
-  }
-}
-
-function unwrapEnvelope(value: unknown, status: number, path: string): unknown {
-  if (typeof value === "object" && value !== null && "code" in value && "data" in value) {
-    const envelope = value as { code?: unknown; data?: unknown; message?: unknown };
-    if (envelope.code !== 0) {
-      throw new ServiceAuthHttpError(
-        status,
-        path,
-        typeof envelope.message === "string" ? envelope.message : "登录服务返回业务错误",
-      );
-    }
-    return envelope.data;
-  }
-  return value;
-}
-
-export class ServiceAuthHttpError extends Error {
-  constructor(
-    readonly status: number,
-    readonly path: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = "ServiceAuthHttpError";
+  private isFresh(record: ServiceAuthRecord): boolean {
+    return record.expiresAt - this.now() > 0;
   }
 }
 
@@ -280,57 +230,6 @@ function asTransient(error: unknown): unknown {
     return new RemoteAuthTransientError("登录服务暂时不可用，请稍后重试。", { cause: error });
   }
   return error;
-}
-
-function readTokens(body: unknown, now: number): Omit<ServiceAuthRecord, "account"> {
-  const value = body as Record<string, unknown> | null;
-  const accessToken = value?.device_access_token ?? value?.access_token;
-  const refreshToken = value?.device_refresh_token ?? value?.refresh_token;
-  if (typeof accessToken !== "string" || accessToken === "") {
-    throw new RemoteAuthTransientError("登录服务未返回 access token。");
-  }
-  if (typeof refreshToken !== "string" || refreshToken === "") {
-    throw new RemoteAuthTransientError("登录服务未返回 refresh token。");
-  }
-  const expiresIn =
-    typeof value?.expires_in === "number" && Number.isFinite(value.expires_in)
-      ? value.expires_in
-      : FALLBACK_EXPIRES_IN;
-  return {
-    accessToken,
-    refreshToken,
-    expiresAt: now + expiresIn * 1000 - EXPIRY_SKEW_MS,
-  };
-}
-
-function readAccount(body: unknown): string | null {
-  if (typeof body !== "object" || body === null) return null;
-  const value = body as Record<string, unknown>;
-  if (typeof value.email === "string" && value.email !== "") return value.email;
-  if (typeof value.username === "string" && value.username !== "") return value.username;
-  return null;
-}
-
-export function parseAuthorizationCodeInput(
-  input: string,
-  expectedState: string,
-): { code: string; state: string } {
-  const trimmed = input.trim();
-  let code: string | null = null;
-  let state: string | null = null;
-  if (/^https?:\/\//i.test(trimmed)) {
-    const url = new URL(trimmed);
-    code = url.searchParams.get("code");
-    state = url.searchParams.get("state");
-  } else {
-    const separator = trimmed.indexOf("#");
-    if (separator < 0) throw new Error("授权码格式无效，请粘贴完整的 code#state。");
-    code = trimmed.slice(0, separator);
-    state = trimmed.slice(separator + 1);
-  }
-  if (code === null || code === "") throw new Error("授权码缺少 code。");
-  if (state !== expectedState) throw new Error("授权码的 state 不匹配，请重新登录。");
-  return { code, state };
 }
 
 function statusFrom(record: ServiceAuthRecord): RemoteAuthStatus {

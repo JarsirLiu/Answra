@@ -1,4 +1,7 @@
-/** CLI 服务准入凭据端口；实现必须把 token 放进 OS keychain，不放普通文件。 */
+/**
+ * CLI 服务准入凭据端口；只有一份受保护文件实现，不回退到 OS keychain。
+ * read/write/clear 各自原子；跨进程的读改写（刷新、重新登录）必须包在 withLock 内。
+ */
 export interface ServiceAuthRecord {
   accessToken: string;
   refreshToken: string;
@@ -10,6 +13,7 @@ export interface ServiceAuthStore {
   read(): Promise<ServiceAuthRecord | null>;
   write(record: ServiceAuthRecord): Promise<void>;
   clear(): Promise<void>;
+  withLock<T>(work: () => Promise<T>): Promise<T>;
 }
 
 export function parseServiceAuthRecord(value: unknown): ServiceAuthRecord {

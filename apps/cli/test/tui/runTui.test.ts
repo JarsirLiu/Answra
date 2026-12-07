@@ -94,7 +94,7 @@ describe("runInkTui", () => {
     store.dispose();
   });
 
-  it("keeps login feedback visible while browser authorization is pending and confirms the account", async () => {
+  it("shows the device code while authorization is pending and confirms the account", async () => {
     const { session } = createSession();
     const store = new TuiViewStore();
     let finishLogin!: (status: {
@@ -104,8 +104,14 @@ describe("runInkTui", () => {
     }) => void;
     const remoteAuth = createRemoteAuth(false);
     vi.mocked(remoteAuth.login).mockImplementation(
-      () =>
+      (options) =>
         new Promise((resolve) => {
+          void options?.onDeviceCode?.({
+            userCode: "ABCD-EFGH",
+            verificationUri: "https://colorect.cloud/zh/device",
+            verificationUriComplete: "https://colorect.cloud/zh/device?user_code=ABCD-EFGH",
+            expiresAt: 0,
+          });
           finishLogin = resolve;
         }),
     );
@@ -121,12 +127,16 @@ describe("runInkTui", () => {
     );
 
     props.onSubmit("/login");
-    await tick();
-
-    expect(store.getSnapshot().notifications.current).toMatchObject({
-      text: "正在打开浏览器登录 Answra 账号……",
-      timeoutMs: null,
-    });
+    await vi.waitFor(() =>
+      expect(store.getSnapshot().notifications.current?.text).toBe(
+        [
+          "请在浏览器打开下面的地址完成 Answra 授权：",
+          "https://colorect.cloud/zh/device?user_code=ABCD-EFGH",
+          "授权码：ABCD-EFGH",
+          "确认后 CLI 会自动完成登录。",
+        ].join("\n"),
+      ),
+    );
     expect(store.getSnapshot()).toMatchObject({ authSignedIn: false });
 
     finishLogin({ signedIn: true, expiresAt: null, account: "tester@example.com" });
@@ -144,7 +154,7 @@ describe("runInkTui", () => {
     store.dispose();
   });
 
-  it("clears the pending login notice and reports authorization failures", async () => {
+  it("reports device authorization failures", async () => {
     const { session } = createSession();
     const store = new TuiViewStore();
     const remoteAuth = createRemoteAuth(false);

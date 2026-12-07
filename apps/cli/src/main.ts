@@ -22,9 +22,9 @@ import { resolveCliInstructionFile } from "./config/instructionFile";
 import { resolveCliSkillRoots } from "./config/skillRoots";
 import { ModelSettingsService } from "./model/settingsService";
 import { resolveCliDeviceDescriptor } from "./remote/auth/deviceInfo";
-import { createKeychainServiceAuthStore } from "./remote/auth/keychainServiceAuthStore";
-import { createLocalAuthorizationCallback } from "./remote/auth/localAuthCallback";
+import { clearLegacyServiceAuthKeychain } from "./remote/auth/legacyKeychainCleanup";
 import { RemoteAuthService } from "./remote/auth/remoteAuthService";
+import { createFileServiceAuthStore } from "./remote/auth/store/fileServiceAuthStore";
 import { createFileRemoteControllerStateStore } from "./remote/controller/stateStore";
 import { createFileRemoteCredentialStore } from "./remote/credentials/fileRemoteCredentialStore";
 import { createFileRemoteHostKeyStore } from "./remote/credentials/fileRemoteHostKeyStore";
@@ -33,7 +33,6 @@ import { createProcessInput } from "./transport/input";
 import { openSystemBrowser } from "./transport/openBrowser";
 import { createStreamOutput } from "./transport/output";
 import { onProcessInterrupt } from "./transport/processSignals";
-import { createProcessSecretPrompt } from "./transport/secretPrompt";
 import { createInkTuiRunner } from "./tui/runTui";
 
 async function main(): Promise<void> {
@@ -50,17 +49,14 @@ async function main(): Promise<void> {
       environment: process.env,
       onStatus: (message) => process.stderr.write(`[mcp] ${message}\n`),
     });
-    const promptSecret = createProcessSecretPrompt(process.stdin, process.stdout);
     const endpoints = resolveCliCloudEndpoints(process.env, {
       isPackaged: isPackagedCliRuntime(),
     });
     const remoteAuth = new RemoteAuthService({
-      store: createKeychainServiceAuthStore(),
+      store: createFileServiceAuthStore(),
       device: () => resolveCliDeviceDescriptor(),
-      promptCode: promptSecret,
-      siteBaseUrl: endpoints.siteBaseUrl,
       apiBaseUrl: endpoints.apiBaseUrl,
-      createAuthorizationCallback: createLocalAuthorizationCallback,
+      clearLegacyCredential: clearLegacyServiceAuthKeychain,
     });
     try {
       process.exitCode = await runCli(process.argv.slice(2), {

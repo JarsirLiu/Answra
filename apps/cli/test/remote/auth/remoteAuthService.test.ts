@@ -1,17 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  parseAuthorizationCodeInput,
+  type DeviceLoginPrompt,
+  RemoteAuthLoginError,
+  RemoteAuthRequiredError,
   RemoteAuthService,
 } from "../../../src/remote/auth/remoteAuthService";
 import type {
   ServiceAuthRecord,
   ServiceAuthStore,
-} from "../../../src/remote/auth/serviceAuthStore";
+} from "../../../src/remote/auth/store/serviceAuthStore";
 
 const NOW = 1_800_000_000_000;
+const DEVICE = { id: "device-1", name: "prod-01", os: "linux" };
+const API_BASE = "https://api.answra.test";
 
-function createStore(): ServiceAuthStore & { current(): ServiceAuthRecord | null } {
-  let record: ServiceAuthRecord | null = null;
+interface FakeStore extends ServiceAuthStore {
+  current(): ServiceAuthRecord | null;
+}
+
+function createStore(initial: ServiceAuthRecord | null = null): FakeStore {
+  let record = initial;
+  let queue: Promise<unknown> = Promise.resolve();
   return {
     read: async () => record,
     write: async (next) => {
@@ -20,145 +29,276 @@ function createStore(): ServiceAuthStore & { current(): ServiceAuthRecord | null
     clear: async () => {
       record = null;
     },
+    withLock: <T>(work: () => Promise<T>): Promise<T> => {
+      const run = queue.then(work, work);
+      queue = run.catch(() => undefined);
+      return run;
+    },
     current: () => record,
   };
 }
 
+function jsonResponse(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify({ code: 0, message: "ok", data }), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function requestUrl(input: string | URL | Request): string {
+  return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+}
+
 describe("RemoteAuthService", () => {
-  it("uses configured site and API base URLs for local development", async () => {
+  it("completes device login after pending and slow_down polls", async () => {
     const store = createStore();
-    const requests: Array<{ url: string; method: string }> = [];
-    let authorizeUrl = "";
+    const requests: Array<{ url: string; method: string; body: unknown }> = [];
+    const prompts: DeviceLoginPrompt[] = [];
+    const sleeps: number[] = [];
+    const clearLegacyCredential = vi.fn(async () => undefined);
+    let clock = NOW;
+    let polls = 0;
+
     const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      requests.push({ url, method: init?.method ?? "GET" });
-      if (url.endsWith("/api/v1/auth/desktop/exchange")) {
-        return new Response(
-          JSON.stringify({
-            code: 0,
-            data: {
-              device_access_token: "access-token",
-              device_refresh_token: "refresh-token",
-              expires_in: 3600,
-            },
-          }),
-          { status: 200, headers: { "content-type": "application/json" } },
-        );
-      }
-      if (url.endsWith("/api/v1/auth/me")) {
-        return new Response(JSON.stringify({ code: 0, data: { email: "dev@example.com" } }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
+      const url = requestUrl(input);
+      requests.push({
+        url,
+        method: init?.method ?? "GET",
+        body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+      });
+      if (url === `${API_BASE}/api/v1/auth/device/code`) {
+        return jsonResponse({
+          device_code: "device-code-1",
+          user_code: "ABCD-EFGH",
+          verification_uri: "https://colorect.cloud/zh/device",
+          verification_uri_complete: "https://colorect.cloud/zh/device?user_code=ABCD-EFGH",
+          expires_in: 600,
+          interval: 5,
         });
+      }
+      if (url === `${API_BASE}/api/v1/auth/device/token`) {
+        polls += 1;
+        if (polls === 1) return jsonResponse({ status: "pending" });
+        if (polls === 2) return jsonResponse({ status: "slow_down", interval: 2 });
+        return jsonResponse({
+          status: "approved",
+          device_access_token: "access-1",
+          device_refresh_token: "refresh-1",
+          expires_in: 3600,
+        });
+      }
+      if (url === `${API_BASE}/api/v1/auth/me`) {
+        return jsonResponse({ email: "dev@example.com" });
       }
       return new Response("not found", { status: 404 });
     }) as typeof fetch;
 
     const service = new RemoteAuthService({
       store,
-      device: async () => ({ id: "device-1", name: "devbox", os: "win32" }),
-      promptCode: async () => {
-        const state = new URL(authorizeUrl).searchParams.get("state");
-        if (state === null) throw new Error("state missing");
-        return `code-1#${state}`;
-      },
-      siteBaseUrl: "http://127.0.0.1:3100",
-      apiBaseUrl: "http://127.0.0.1:8080",
+      device: async () => DEVICE,
+      apiBaseUrl: API_BASE,
       fetch: fetchImpl,
-      now: () => NOW,
+      now: () => clock,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        clock += ms;
+      },
+      clearLegacyCredential,
     });
 
-    await service.login({
-      onAuthorizeUrl: (url) => {
-        authorizeUrl = url;
+    const status = await service.login({
+      onDeviceCode: (prompt) => {
+        prompts.push(prompt);
       },
     });
 
-    const page = new URL(authorizeUrl);
-    expect(page.origin).toBe("http://127.0.0.1:3100");
-    expect(page.pathname).toBe("/zh/desktop/authorize");
-    expect(page.searchParams.get("redirect_uri")).toBe(
-      "http://127.0.0.1:3100/zh/cli/authorize/callback",
-    );
-    expect(page.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(requests).toEqual([
-      { url: "http://127.0.0.1:8080/api/v1/auth/desktop/exchange", method: "POST" },
-      { url: "http://127.0.0.1:8080/api/v1/auth/me", method: "GET" },
+    expect(status).toMatchObject({ signedIn: true, account: "dev@example.com" });
+    expect(prompts).toEqual([
+      {
+        userCode: "ABCD-EFGH",
+        verificationUri: "https://colorect.cloud/zh/device",
+        verificationUriComplete: "https://colorect.cloud/zh/device?user_code=ABCD-EFGH",
+        expiresAt: NOW + 600_000,
+      },
     ]);
+    expect(sleeps).toEqual([5000, 5000, 2000]);
     expect(store.current()).toMatchObject({
-      accessToken: "access-token",
-      refreshToken: "refresh-token",
+      accessToken: "access-1",
+      refreshToken: "refresh-1",
       account: "dev@example.com",
     });
+    expect(clearLegacyCredential).toHaveBeenCalledTimes(1);
+    expect(requests[0]).toEqual({
+      url: `${API_BASE}/api/v1/auth/device/code`,
+      method: "POST",
+      body: {
+        client_id: "answra-cli",
+        device: DEVICE,
+        code_challenge: expect.any(String),
+        code_challenge_method: "S256",
+      },
+    });
+    expect(requests[1]).toMatchObject({
+      url: `${API_BASE}/api/v1/auth/device/token`,
+      method: "POST",
+      body: {
+        device_code: "device-code-1",
+        client_id: "answra-cli",
+        code_verifier: expect.any(String),
+      },
+    });
   });
 
-  it("parses pasted callback URLs and rejects state mismatches", () => {
-    expect(
-      parseAuthorizationCodeInput(
-        "http://127.0.0.1:3100/zh/cli/authorize/callback?code=abc&state=xyz",
-        "xyz",
-      ),
-    ).toEqual({ code: "abc", state: "xyz" });
-    expect(() => parseAuthorizationCodeInput("abc#other", "xyz")).toThrow("state 不匹配");
-    expect(() => parseAuthorizationCodeInput("abc", "xyz")).toThrow("授权码格式无效");
+  it.each([
+    ["denied", "已拒绝授权。"],
+    ["expired", "授权已过期，请重新登录。"],
+    ["invalid", "授权码无效，请重新登录。"],
+  ] as const)("fails login with reason %s", async (status, message) => {
+    const service = new RemoteAuthService({
+      store: createStore(),
+      device: async () => DEVICE,
+      apiBaseUrl: API_BASE,
+      fetch: (async (input: string | URL | Request) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/auth/device/code")) {
+          return jsonResponse({
+            device_code: "device-code-1",
+            user_code: "ABCD-EFGH",
+            verification_uri: "https://colorect.cloud/zh/device",
+            verification_uri_complete: "https://colorect.cloud/zh/device?user_code=ABCD-EFGH",
+            expires_in: 600,
+            interval: 5,
+          });
+        }
+        return jsonResponse({ status });
+      }) as typeof fetch,
+      now: () => NOW,
+      sleep: async () => undefined,
+    });
+
+    const error = await service.login().catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(RemoteAuthLoginError);
+    expect(error).toMatchObject({ reason: status, message });
   });
 
-  it("uses an automatic callback receiver when one is provided", async () => {
-    const store = createStore();
-    let callbackClosed = false;
-    let callbackWaited = false;
-    let authorizeUrl = "";
+  it("refreshes once when two callers race on an expired token", async () => {
+    const store = createStore({
+      accessToken: "expired-access",
+      refreshToken: "refresh-1",
+      expiresAt: NOW - 1,
+      account: "dev@example.com",
+    });
+    let refreshes = 0;
     const service = new RemoteAuthService({
       store,
-      device: async () => ({ id: "device-1", name: "devbox", os: "win32" }),
-      promptCode: async () => {
-        throw new Error("manual prompt must not be used");
-      },
-      createAuthorizationCallback: async () => ({
-        redirectUri: "http://127.0.0.1:43210/auth/callback",
-        wait: async () => {
-          callbackWaited = true;
-          return `code-2#${new URL(authorizeUrl).searchParams.get("state")}`;
-        },
-        close: () => {
-          callbackClosed = true;
-        },
-      }),
+      device: async () => DEVICE,
+      apiBaseUrl: API_BASE,
       fetch: (async (input: string | URL | Request) => {
-        const url =
-          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        if (url.endsWith("/api/v1/auth/desktop/exchange")) {
-          return new Response(
-            JSON.stringify({
-              code: 0,
-              data: {
-                device_access_token: "access-token",
-                device_refresh_token: "refresh-token",
-                expires_in: 3600,
-              },
-            }),
-            { status: 200 },
-          );
+        if (!requestUrl(input).endsWith("/api/v1/auth/refresh")) {
+          return new Response("not found", { status: 404 });
         }
-        return new Response(JSON.stringify({ code: 0, data: { email: "dev@example.com" } }), {
-          status: 200,
+        refreshes += 1;
+        return jsonResponse({
+          access_token: `access-${refreshes}`,
+          refresh_token: `refresh-${refreshes}`,
+          expires_in: 3600,
         });
       }) as typeof fetch,
       now: () => NOW,
     });
 
-    await expect(
-      service.login({
-        onAuthorizeUrl: (url) => {
-          authorizeUrl = url;
-          const page = new URL(url);
-          expect(page.searchParams.get("redirect_uri")).toBe(
-            "http://127.0.0.1:43210/auth/callback",
-          );
-        },
+    const tokens = await Promise.all([service.getAccessToken(), service.getAccessToken()]);
+
+    expect(refreshes).toBe(1);
+    expect(tokens).toEqual(["access-1", "access-1"]);
+    expect(store.current()).toMatchObject({ accessToken: "access-1", refreshToken: "refresh-1" });
+  });
+
+  it("clears the store when the refresh token is rejected", async () => {
+    const store = createStore({
+      accessToken: "expired-access",
+      refreshToken: "refresh-1",
+      expiresAt: NOW - 1,
+      account: "dev@example.com",
+    });
+    const service = new RemoteAuthService({
+      store,
+      device: async () => DEVICE,
+      apiBaseUrl: API_BASE,
+      fetch: (async () => new Response("unauthorized", { status: 401 })) as typeof fetch,
+      now: () => NOW,
+    });
+
+    await expect(service.getAccessToken()).rejects.toBeInstanceOf(RemoteAuthRequiredError);
+    expect(store.current()).toBeNull();
+  });
+
+  it("returns the stored token without touching the network while fresh", async () => {
+    const fetchImpl = vi.fn();
+    const service = new RemoteAuthService({
+      store: createStore({
+        accessToken: "fresh-access",
+        refreshToken: "refresh-1",
+        expiresAt: NOW + 60_000,
+        account: null,
       }),
-    ).resolves.toMatchObject({ signedIn: true, account: "dev@example.com" });
-    expect(callbackWaited).toBe(true);
-    expect(callbackClosed).toBe(true);
+      device: async () => DEVICE,
+      apiBaseUrl: API_BASE,
+      fetch: fetchImpl as unknown as typeof fetch,
+      now: () => NOW,
+    });
+
+    await expect(service.getAccessToken()).resolves.toBe("fresh-access");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("revokes the refresh token and clears the store on logout", async () => {
+    const store = createStore({
+      accessToken: "access-1",
+      refreshToken: "refresh-1",
+      expiresAt: NOW + 60_000,
+      account: "dev@example.com",
+    });
+    const revoked: unknown[] = [];
+    const service = new RemoteAuthService({
+      store,
+      device: async () => DEVICE,
+      apiBaseUrl: API_BASE,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        if (requestUrl(input).endsWith("/api/v1/auth/logout")) {
+          revoked.push(init?.body === undefined ? undefined : JSON.parse(String(init.body)));
+          return jsonResponse(null);
+        }
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch,
+      now: () => NOW,
+    });
+
+    await expect(service.logout()).resolves.toEqual({
+      signedIn: false,
+      expiresAt: null,
+      account: null,
+    });
+    expect(revoked).toEqual([{ refresh_token: "refresh-1", device: DEVICE }]);
+    expect(store.current()).toBeNull();
+  });
+
+  it("keeps the local logout successful when revoke fails", async () => {
+    const store = createStore({
+      accessToken: "access-1",
+      refreshToken: "refresh-1",
+      expiresAt: NOW + 60_000,
+      account: null,
+    });
+    const service = new RemoteAuthService({
+      store,
+      device: async () => DEVICE,
+      apiBaseUrl: API_BASE,
+      fetch: (async () => new Response("unavailable", { status: 503 })) as typeof fetch,
+      now: () => NOW,
+    });
+
+    await expect(service.logout()).resolves.toMatchObject({ signedIn: false });
+    expect(store.current()).toBeNull();
   });
 });

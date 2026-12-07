@@ -1,8 +1,7 @@
-/** CLI 公共客户端的 PKCE S256 与一次性 state；不保存 verifier 到磁盘。 */
+/** CLI 公共客户端的 PKCE S256；verifier 只存在内存，不落盘。 */
 import { createHash, randomBytes } from "node:crypto";
 
 const VERIFIER_BYTES = 32;
-const STATE_BYTES = 24;
 
 export interface PkceChallenge {
   verifier: string;
@@ -20,8 +19,4 @@ export function createPkceChallenge(): PkceChallenge {
     verifier,
     challenge: base64Url(createHash("sha256").update(verifier, "ascii").digest()),
   };
-}
-
-export function createAuthState(): string {
-  return base64Url(randomBytes(STATE_BYTES));
 }
