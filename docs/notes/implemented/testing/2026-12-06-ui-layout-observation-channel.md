@@ -25,12 +25,12 @@
 ## 涉及范围
 
 - 测试配置：`packages/ui/vitest.config.ts` 改为双 project；新增 `packages/ui/vitest.layout.config.ts` 与 `packages/ui/vitest.shared.ts`。
-- 新增夹具：`packages/ui/test/browser/setup.ts`、`harness.tsx`、`shellLayout.browser.test.tsx`。
+- 新增夹具：`packages/ui/test/browser/setup.ts`、`harness.tsx`、`shellLayout.browser.test.tsx`、`textResponseLayout.browser.test.tsx`、`composerLayout.browser.test.tsx`。
 - 工程入口：`packages/ui/package.json` 增加 `test:layout` 与测试依赖；`.github/workflows/ci.yml` 增加浏览器准备。
-- 结构守卫：`packages/ui/test/uiPrimitiveUsage.test.ts` 增加窗口尺寸唯一写者断言。
+- 结构守卫：`packages/ui/test/guards/uiPrimitiveUsage.test.ts` 增加窗口尺寸唯一写者断言。
 - 类型边界：`packages/ui/tsconfig.json` 不再包含两个 Vitest 配置文件，显式声明 `@types/node`。
 - 未修改：组件 API、生产运行时行为、IPC 载荷、持久化、发布 Profile。
-- 未做的部分：像素截图基线、axe 扫描、Electron 端到端，分别属于后续阶段。
+- 未做的部分：像素截图基线与 Electron 端到端，属于后续阶段；axe 扫描另见 L4 的实施 Note。
 
 ## 决定
 
@@ -54,7 +54,7 @@ Windows 自带 Edge，零下载即可驱动真实 Chromium 内核，因此 Windo
 
 选择 Edge 而不是固定版本 Chromium 的前提是：所有断言都是关系型，不依赖浏览器小版本。
 
-### 五个关系型不变量
+### 七个关系型不变量
 
 只断言元素之间的关系，不断言绝对像素，换字体、换 DPI、换浏览器小版本都不应失效：
 
@@ -63,6 +63,8 @@ Windows 自带 Edge，零下载即可驱动真实 Chromium 内核，因此 Windo
 3. 打开面板后上报高度随外壳真实高度更新。
 4. 面板已开时展开模式菜单：外壳高度不变，且菜单四边落在外壳矩形内。
 5. 聚焦按钮后 `:focus-visible` 的计算 `outline-width` 大于 0。
+6. 会话面板里的宽表在自身容器内横向滚动，表格不被压窄，外壳与窗口都不被撑宽。
+7. 输入框单行起步，随内容增高，三行封顶，超出部分转为滚动。
 
 ### 守卫：窗口尺寸的唯一写者
 
@@ -72,8 +74,9 @@ Windows 自带 Edge，零下载即可驱动真实 Chromium 内核，因此 Windo
 
 ## 测试范围
 
-- 既有 511 个 jsdom 用例保持不变，继续覆盖状态、事件、ARIA 与键盘；新增的 5 个浏览器用例只回答排版问题，不重复业务断言。
-- 负向验证是本变更的验收核心：断言通过而负向改动不失败，说明断言没有咬住行为。实际执行了四条：
+- 单元层 511 个用例继续覆盖状态、事件、ARIA、键盘与纯函数投影；浏览器层只回答排版问题，不重复业务断言。
+- 第 6、7 条替代了原先在 `TextResponse.test.tsx` 里读 CSS 文本的表格断言：静态分析只能证明「写了 `overflow-x: auto`」，证明不了「实际排出来会不会溢出」，这正是本层要消灭的假测试。
+- 负向验证是本变更的验收核心：断言通过而负向改动不失败，说明断言没有咬住行为。实际执行了七条：
 
 | 故意改动 | 预期 | 实际 |
 | --- | --- | --- |
@@ -81,6 +84,11 @@ Windows 自带 Edge，零下载即可驱动真实 Chromium 内核，因此 Windo
 | 模式菜单下移 620px | 第 4 条失败 | 失败：`expected 640 to be less than or equal to 492` |
 | `button:focus-visible` 的 outline 宽度改 0 | 第 5 条失败 | 失败：`expected 0 to be greater than 0` |
 | 外壳宽度固定为 120px | 第 1 条失败 | 失败：`expected 301 to be less than or equal to 120` |
+| 表格 `width: max-content` 改为 `100%` | 第 6 条失败 | 失败：`expected 263 to be greater than 263` |
+| 删除输入框 `field-sizing: content` | 第 7 条失败 | 失败：`expected 18 to be greater than 19` |
+| 删除输入框 `max-height` | 第 7 条失败 | 失败：`expected 144 to be greater than 144` |
+
+- 反向校准：把 textarea 的 `rows` 从 1 改成 3，第 7 条**不会**失败。`field-sizing: content` 已经接管高度，说明这条断言咬住的是真实排版高度，而不是属性值。
 
 - 不做绝对像素断言，因此用例不依赖 CI 与本机的字体安装差异。
 
@@ -99,15 +107,15 @@ Windows 自带 Edge，零下载即可驱动真实 Chromium 内核，因此 Windo
 - `vitest` 5 的浏览器 project 必须声明 `browser.instances`，缺少它整个 project 会被静默丢弃且不报错。改动配置后应确认输出里出现 `[layout (chromium)]`。
 - 浏览器里没有 Node 的 `global` 标识符，`@testing-library/dom` 会因此崩溃；两个配置都注入 `define: { global: "globalThis" }`。
 - 夹具在 setup 里关闭动画与过渡，因为入场动画会改变可测边界；若某天需要验证动画本身，应另开用例并显式恢复。
-- 用例数刻意限制在 5 个。浏览器 project 比 jsdom 慢一个量级，新增断言前先确认它确实需要排版，否则留在 jsdom。
+- 用例数刻意限制在 7 个。浏览器 project 比 jsdom 慢一个量级，新增断言前先确认它确实需要排版，否则留在 jsdom。
 - `fitContent` 与 `--surface-w` 的写者被测试锁定；任何业务组件自行改窗口尺寸或覆盖面板宽度都会让守卫失败。
 - 测试配置不得 import Node 内置模块（`node:fs`、`node:path` 等），架构检查会拒绝。需要安装探测一类信息时，用环境变量声明，不在配置里读文件系统。
 - 仍未被自动化覆盖的边界：Electron 原生窗口（透明、置顶、无边框、抓屏保护）、真实 DPI 与多屏、IME、系统截图与麦克风。这些继续由 Windows 实机验收。
 
 ## 验证
 
-- `pnpm --filter @answra/ui test`：70 个文件、517 个用例通过（jsdom 69 文件 512 用例 + 浏览器 1 文件 5 用例）。
+- `pnpm --filter @answra/ui test`：81 个文件、522 个用例通过（jsdom 77 文件 511 用例 + 浏览器 4 文件 11 用例）。
 - `pnpm --filter @answra/ui typecheck`：通过。
-- 四条负向验证按预期失败，见「测试范围」表。
+- 七条负向验证按预期失败，见「测试范围」表。
 - `pnpm notes:check`、`pnpm tokens:check`、`pnpm verify`：通过。
 - 本机渲染引擎：系统 Edge 158.0.4370.61，headless Chromium 内核，零下载。

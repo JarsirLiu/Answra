@@ -7,6 +7,7 @@
  * 排版与可访问性两组用例共用这一套渲染入口，避免各写一份「等字体就绪」的等待逻辑：
  * 字体未就绪时文本宽度与换行还会变，扫描与几何测量都会读到中间态。
  */
+import type { DesktopBridge } from "@answra/shared";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Mock } from "vitest";
 import { expect, vi } from "vitest";
@@ -49,9 +50,12 @@ export function lastReportedSize(
   return bridge.fitContent.mock.calls.at(-1)?.[0];
 }
 
-/** 渲染外壳并等排版定型：字体未就绪时文本宽度与换行还会变。 */
-export async function renderShell(): Promise<void> {
-  render(<FloatingBarApp />);
+/**
+ * 渲染外壳并等排版定型：字体未就绪时文本宽度与换行还会变。
+ * 传入桥接时走 props，便于用例预置会话快照；不传则读 `window.answra`。
+ */
+export async function renderShell(bridge?: DesktopBridge): Promise<void> {
+  render(<FloatingBarApp bridge={bridge} />);
   await document.fonts.ready;
   await waitFor(() => expect(shellElement().offsetHeight).toBeGreaterThan(0));
 }
