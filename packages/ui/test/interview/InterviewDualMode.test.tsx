@@ -5,8 +5,8 @@ import {
 } from "@answra/shared";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FloatingBarApp } from "../src/app/FloatingBarApp";
-import { createConversationBridge, resetFloatingBarTestState } from "./support/floatingBarHarness";
+import { FloatingBarApp } from "../../src/app/FloatingBarApp";
+import { createConversationBridge, resetFloatingBarTestState } from "../support/floatingBarHarness";
 
 const READY_STATE: InterviewOnboardingState = {
   version: 2,

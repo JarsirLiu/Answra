@@ -2,8 +2,8 @@ import type { InterviewOnboardingState } from "@answra/shared";
 import { ActiveInterviewConversationId } from "@answra/shared";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FloatingBarApp } from "../src/app/FloatingBarApp";
-import { createConversationBridge, resetFloatingBarTestState } from "./support/floatingBarHarness";
+import { FloatingBarApp } from "../../src/app/FloatingBarApp";
+import { createConversationBridge, resetFloatingBarTestState } from "../support/floatingBarHarness";
 
 const projectA = {
   id: "project-a",

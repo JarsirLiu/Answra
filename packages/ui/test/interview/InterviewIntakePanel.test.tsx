@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { InterviewIntakePanel } from "../src/interview/intake/InterviewIntakePanel";
-import { createConversationBridge, resetFloatingBarTestState } from "./support/floatingBarHarness";
+import { InterviewIntakePanel } from "../../src/interview/intake/InterviewIntakePanel";
+import { createConversationBridge, resetFloatingBarTestState } from "../support/floatingBarHarness";
 
 const IMAGE_DATA_URL = "data:image/png;base64,QUJD";
 

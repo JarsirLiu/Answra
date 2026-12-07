@@ -79,7 +79,7 @@
 
 ## 模块边界
 
-- `packages/ui/test/`：只放测试、夹具与测试辅助。夹具不得被生产代码 import，也不得成为生产依赖。
+- `packages/ui/test/`：只放测试、夹具与测试辅助。夹具不得被生产代码 import，也不得成为生产依赖。目录归属：根目录只放单模块测试（一个入口的多个关注点用 `Module.concern.test` 平铺）；跨多个 `src` 层的产品功能域进同名目录（`asr/`、`tts/`、`interview/`）；静态源码守卫进 `guards/`；真实浏览器用例只在 `browser/`。完整规则见 [UI 测试目录的归属规则](../../implemented/testing/2026-12-07-ui-test-directory-convention.md)。
 - L1 与 L2 各自独立 setup：浏览器夹具不得复用 `test/setup.ts` 中替换 `ResizeObserver` 与 `fitContent` 的逻辑，否则又会屏蔽掉要观测的对象。
 - 窗口尺寸与面板宽度的唯一所有者是 `hooks/useFitContent.ts` 与 `hooks/useSurfaceWidth.ts`：`fitContent` 与 `--surface-w` 只允许这两个文件写。组件内部读取尺寸（Tooltip 定位、滚动跟随、预览适配）是正当用途，不在禁止范围内；禁止的是业务组件自行改窗口尺寸。
 - `apps/desktop/test/e2e/`（新增）：只放真窗口场景，只能通过 DOM 与 IPC 边界观察，不得 import renderer 内部实现。
