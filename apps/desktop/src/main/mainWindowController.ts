@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { ContentSize } from "@answra/shared";
 import { app, BrowserWindow, screen } from "electron";
-import { clampContentSize } from "./windowLayout";
+import { clampContentSize, clampWindowBoundsToWorkArea } from "./windowLayout";
 import type { WindowSurfaceDescriptor } from "./windowSurfaceRegistry";
 
 const WORK_AREA_MARGIN = 24;
@@ -29,6 +29,33 @@ export function createMainWindowController(host: MainWindowControllerHost) {
       MAX_SIZE,
     );
   }
+
+  /**
+   * Keeps the bar inside one display's work area. The renderer drags the bar
+   * through `-webkit-app-region: drag`, which moves the native window without any
+   * clamping; on Windows the taskbar and on macOS the Dock/menu bar can then
+   * cover the bar and make it unreachable. Clamping on `move` follows the same
+   * policy as the reply bar and surface windows.
+   *
+   * While dragging, the display under the pointer is authoritative: matching by
+   * window bounds would clamp the bar to the display it is leaving and make
+   * multi-monitor drags lag at the seam.
+   */
+  function keepInsideWorkArea(displaySource: "cursor" | "window"): void {
+    const window = windowRef;
+    if (!window || window.isDestroyed()) return;
+    const bounds = window.getBounds();
+    const display =
+      displaySource === "cursor"
+        ? screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
+        : screen.getDisplayMatching(bounds);
+    const clamped = clampWindowBoundsToWorkArea(bounds, display.workArea);
+    if (bounds.x === clamped.x && bounds.y === clamped.y) return;
+    window.setPosition(clamped.x, clamped.y, false);
+  }
+
+  const clampAfterMove = () => keepInsideWorkArea("cursor");
+  const clampAfterDisplayChange = () => keepInsideWorkArea("window");
 
   function resizeToContent(size: ContentSize): void {
     if (!windowRef || windowRef.isDestroyed()) return;
@@ -87,6 +114,11 @@ export function createMainWindowController(host: MainWindowControllerHost) {
     });
     windowRef = created;
     host.registerWindowSurface(created, { role: "main", captureProtection: "stealth-only" });
+    created.on("move", clampAfterMove);
+    // Work area shrinks or disappears when the taskbar/Dock moves or a display is
+    // unplugged; re-clamp so a bar parked at the edge is not left off-screen.
+    screen.on("display-metrics-changed", clampAfterDisplayChange);
+    screen.on("display-removed", clampAfterDisplayChange);
     created.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     created.webContents.on("will-navigate", (event) => event.preventDefault());
     created.once("ready-to-show", () => {
@@ -126,6 +158,8 @@ export function createMainWindowController(host: MainWindowControllerHost) {
     if (app.isPackaged) void created.loadFile(path.join(__dirname, "../../dist/index.html"));
     else void created.loadURL("http://127.0.0.1:5180");
     created.on("closed", () => {
+      screen.removeListener("display-metrics-changed", clampAfterDisplayChange);
+      screen.removeListener("display-removed", clampAfterDisplayChange);
       if (windowRef === created) windowRef = undefined;
       host.onClosed();
     });
