@@ -13,7 +13,7 @@
   min-width: 0;
   min-height: 24px;
   margin: 0 -6px;
-  padding: 2px 6px;
+  padding: var(--space-0-5) var(--space-1-5);
   border: 0;
   background: transparent;
   color: var(--chat-meta);
@@ -58,7 +58,7 @@ button.header:focus-visible {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   color: var(--chat-meta);
   font-variant-numeric: tabular-nums;
   font-size: var(--chat-font-meta);

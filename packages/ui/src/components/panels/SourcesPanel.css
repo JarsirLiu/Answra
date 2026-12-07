@@ -2,7 +2,7 @@
 .sources-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   color: var(--ink);
   font-size: 12px;
   font-weight: var(--label-weight);
@@ -53,7 +53,7 @@
 .source-list li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 7px 8px;
   border: 1px solid var(--edge-line);
   border-radius: 8px;

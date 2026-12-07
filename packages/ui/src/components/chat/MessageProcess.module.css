@@ -81,7 +81,7 @@
 .body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
   margin-top: var(--space-1);
   padding-left: var(--space-3);
   border-left: 1px solid var(--glass-line-soft);

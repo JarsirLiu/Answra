@@ -30,7 +30,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   min-height: 32px;
   padding: 0 13px;
   border-bottom: 1px solid var(--glass-line-soft);
@@ -53,9 +53,9 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 0;
-  padding: 10px 12px;
+  padding: var(--space-2-5) var(--space-3);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -77,7 +77,7 @@
 }
 
 .reply-conversation-user-content {
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-2-5);
   border: 1px solid var(--mint-line);
   border-radius: 10px 4px 10px 10px;
   color: var(--mint-text);

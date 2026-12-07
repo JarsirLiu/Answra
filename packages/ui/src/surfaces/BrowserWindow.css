@@ -47,7 +47,7 @@
   min-width: calc(var(--space-6) * 2);
   max-width: var(--browser-tab-max-w);
   align-items: center;
-  gap: calc(var(--space-1) / 2);
+  gap: var(--space-0-5);
   padding: 0 var(--space-1);
   border: 1px solid transparent;
   border-bottom: 0;

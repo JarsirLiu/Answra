@@ -6,11 +6,11 @@
 .reply-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   width: max-content;
   max-width: 520px;
   min-height: var(--bar-h);
-  padding: 6px var(--bar-pad-x);
+  padding: var(--space-1-5) var(--bar-pad-x);
   border-radius: var(--bar-radius);
 }
 
@@ -18,7 +18,7 @@
 .attachment-strip {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   flex: 0 1 auto;
   min-width: 0;
   margin: 0;
@@ -79,7 +79,7 @@
 .reply-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   flex: none;
 }
 
@@ -199,7 +199,7 @@
 .reply-activity-item {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
   flex: none;
   max-width: none;
   color: var(--ink);

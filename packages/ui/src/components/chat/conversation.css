@@ -27,10 +27,10 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   overflow: auto;
   overflow-x: hidden;
-  padding: 14px 14px 10px;
+  padding: var(--space-3-5) var(--space-3-5) var(--space-2-5);
 }
 .conversation--chat {
   padding-bottom: 18px;

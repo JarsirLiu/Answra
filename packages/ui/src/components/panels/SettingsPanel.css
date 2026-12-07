@@ -25,7 +25,7 @@
 }
 .settings-group + .settings-group {
   margin-top: 14px;
-  padding-top: 12px;
+  padding-top: var(--space-3);
   border-top: 1px solid var(--glass-line-soft);
 }
 .setting-row {
@@ -33,7 +33,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   border-top: 1px solid var(--glass-line-soft);
 }
 .setting-row strong {
@@ -50,7 +50,7 @@
 .setting-control {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .setting-value {
   min-width: 34px;
@@ -73,7 +73,7 @@
 .settings-group > .setting-status,
 .settings-group > .setting-error {
   margin: 0;
-  padding: 6px 0 8px;
+  padding: var(--space-1-5) 0 var(--space-2);
 }
 .setting-status--saved {
   color: var(--success);
@@ -83,7 +83,7 @@
 .setting-field {
   display: grid;
   gap: 5px;
-  padding: 8px 0;
+  padding: var(--space-2) 0;
   color: var(--ink-soft);
   font-size: var(--font-sm);
 }
@@ -118,11 +118,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 0;
+  padding: var(--space-2) 0;
 }
 .setting-model-actions {
   display: flex;
-  gap: 6px;
+  gap: var(--space-1-5);
   /* 动作永远靠右：有状态文字时状态留在左侧，没有状态文字时也不与左边缘贴齐。 */
   margin-left: auto;
 }

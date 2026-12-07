@@ -13,8 +13,8 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
+  gap: var(--space-3);
+  padding: var(--space-3);
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -34,14 +34,14 @@
 .account-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .account-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  padding: 0 4px;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
 }
 .account-section-title {
   color: var(--account-ink-faint);
@@ -58,8 +58,8 @@
 .account-profile {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: var(--space-2-5);
+  padding: var(--space-2-5) var(--space-3);
 }
 /* 头像：卡面上一枚更深的圆标，靠色差立起来 */
 .account-avatar {
@@ -77,7 +77,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 /* 身份主行（邮箱/用户名）：超出截断，档位徽章贴卡片行尾，
    邮箱再长也不把徽章顶走 */
@@ -100,8 +100,8 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px 8px;
+  gap: var(--space-3);
+  padding: var(--space-2-5) var(--space-3) var(--space-2);
 }
 .account-quota-label {
   color: var(--account-ink-soft);
@@ -142,8 +142,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 12px;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
   border-top: 1px solid var(--glass-line-soft);
   font-size: var(--font-sm);
 }
@@ -162,7 +162,7 @@
 .account-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .account-notice {
   margin: 0;

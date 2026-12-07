@@ -109,7 +109,7 @@
 
 .workspace-editor__modes {
   display: flex;
-  gap: calc(var(--space-1) / 2);
+  gap: var(--space-0-5);
 }
 
 .workspace-editor__mode {
@@ -118,7 +118,7 @@
   color: var(--muted);
   font-size: var(--font-sm);
   border-radius: var(--ctl-radius);
-  padding: calc(var(--space-1) / 2) var(--space-2);
+  padding: var(--space-0-5) var(--space-2);
   cursor: pointer;
 }
 

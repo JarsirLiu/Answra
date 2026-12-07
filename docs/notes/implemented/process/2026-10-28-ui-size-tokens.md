@@ -13,7 +13,7 @@
 
 ## 决定
 
-- **新增尺寸令牌**：`--space-1/2/3/4/6`（4/8/12/16/24，4px 基数栅格）、`--row-h: 22px`（密集列表行高，对齐 VS Code 树行密度）、`--ctl-radius-sm: 4px`（目录行/迷你按钮小圆角，与 `--ctl-radius` 7px 成对）。2px 半步写 `calc(var(--space-1) / 2)`，不单设令牌。
+- **新增尺寸令牌**：`--space-1/2/3/4/6`（4/8/12/16/24，4px 基数栅格）、`--row-h: 22px`（密集列表行高，对齐 VS Code 树行密度）、`--ctl-radius-sm: 4px`（目录行/迷你按钮小圆角，与 `--ctl-radius` 7px 成对）。2px 半步当时用 `calc(var(--space-1) / 2)` 表达，不单设令牌；该约定已在 [间距刻度补半档](../architecture/2026-12-07-space-scale-half-steps.md) 改为 `--space-0-5/1-5/2-5/3-5` 四个令牌，不再用 calc 拼半像素。
 - **书写规则（防回退约束）**：组件 CSS 禁止出现间距/行高字面量；字号继续严格执行既有四档令牌（正文内容按 tokens.css 既有豁免保留内容尺度，如 markdown 预览 13.5px、文本预览 12.5px 等宽、代码块 11.5px）。
 - **守卫扩大**：`DirectoryTree.css` 是纯界面样式（无内容文字），纳入 `themeCss.test.ts` 的"面板骨架字号禁 px 字面量"正则守卫；`WorkspacePanel.css` 因混有内容预览尺度暂不入列，内容字号豁免规则见 tokens.css 注释。
 - 图标槽位（chevron 12px、文件图标 16px）视为与 TSX 图标尺寸常量同步的图标档，16px 槽位复用 `--space-4`。

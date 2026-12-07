@@ -30,13 +30,13 @@
 .mode-menu {
   position: absolute;
   z-index: 3;
-  top: calc(var(--bar-h) + var(--space-1) + var(--space-1) / 2);
+  top: calc(var(--bar-h) + var(--space-1-5));
   left: 0;
   width: var(--menu-w);
 }
 .floating-bar-stack.is-menu-in-flow .mode-menu {
   position: static;
-  margin-top: calc(var(--space-1) + var(--space-1) / 2);
+  margin-top: var(--space-1-5);
 }
 .mode-menu-check {
   flex: 0 0 auto;

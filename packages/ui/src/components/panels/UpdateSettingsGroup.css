@@ -2,7 +2,7 @@
 .update-summary {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
 }
 .update-detail {
@@ -12,7 +12,7 @@
 .update-actions {
   display: flex;
   flex-shrink: 0;
-  gap: 6px;
+  gap: var(--space-1-5);
 }
 .update-progress {
   height: 4px;

@@ -8,7 +8,7 @@
 .hit {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--space-1) / 2);
+  gap: var(--space-0-5);
   padding: var(--space-2) 0;
 }
 

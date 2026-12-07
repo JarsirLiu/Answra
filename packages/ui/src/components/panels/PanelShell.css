@@ -43,15 +43,15 @@
   min-height: 46px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: var(--space-2-5);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--glass-line-soft);
 }
 /* 多入口面板：Tab 栏本身即头部，行高随内容收紧。 */
 .panel-header--tabs {
   min-height: 0;
-  gap: 6px;
-  padding: 8px 10px;
+  gap: var(--space-1-5);
+  padding: var(--space-2) var(--space-2-5);
 }
 /* 标题可能承载长路径（工作区根目录）：单行省略，完整值走 title 提示。 */
 .panel-title {
@@ -105,7 +105,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 0 10px;
+  padding: 0 var(--space-2-5);
   border: 0;
   border-radius: 6px;
   color: var(--muted);
@@ -141,5 +141,5 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 14px;
+  padding: var(--space-3-5);
 }

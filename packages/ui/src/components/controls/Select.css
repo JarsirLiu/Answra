@@ -40,7 +40,7 @@
   left: 0;
   right: 0;
   display: grid;
-  gap: calc(var(--space-1) / 2);
+  gap: var(--space-0-5);
   padding: var(--space-1);
   border: 1px solid var(--glass-line);
   border-radius: calc(var(--ctl-radius) + var(--space-1) / 2);
