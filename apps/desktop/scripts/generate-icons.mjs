@@ -17,6 +17,12 @@ const BRAND = {
   tile: "#EDF0FF",
   paper: "#FBFBFD",
   tileRadius: 232,
+  /**
+   * 记号的缩放与落点。气泡原始包围盒是 588×592（中心 512,544），只占画布的 57%，
+   * 在任务栏 24px 里会显得太小；放大到约 75% 并让视觉中心对齐画布中心。
+   */
+  markScale: 1.3,
+  markCenter: { x: 512, y: 512 },
   /** 气泡：左上/右上是圆角，左下伸出尾巴。 */
   bubble:
     "M 336 248 H 688 Q 806 248 806 366 V 640 Q 806 758 688 758 H 486 " +
@@ -36,7 +42,7 @@ function buildBrandSvg() {
         `<rect x="${eye.x}" y="${eye.y}" width="${eye.width}" height="${eye.height}" ` +
         `rx="${eye.width / 2}" transform="rotate(${eye.rotate} ${eye.cx} ${eye.cy})"/>`,
     )
-    .join("\n    ");
+    .join("\n      ");
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${SIZE} ${SIZE}" width="${SIZE}" height="${SIZE}">
   <title>Answra bot</title>
@@ -44,9 +50,11 @@ function buildBrandSvg() {
   <rect width="${SIZE}" height="${SIZE}" rx="${BRAND.tileRadius}" fill="${BRAND.tile}"/>
   <rect x="1" y="1" width="${SIZE - 2}" height="${SIZE - 2}" rx="${BRAND.tileRadius - 1}"
     fill="none" stroke="#000000" stroke-opacity="0.06" stroke-width="2"/>
-  <path fill="${BRAND.bot}" d="${BRAND.bubble}"/>
-  <g fill="${BRAND.paper}">
-    ${eyes}
+  <g transform="translate(${BRAND.markCenter.x} ${BRAND.markCenter.y}) scale(${BRAND.markScale}) translate(-512 -544)">
+    <path fill="${BRAND.bot}" d="${BRAND.bubble}"/>
+    <g fill="${BRAND.paper}">
+      ${eyes}
+    </g>
   </g>
 </svg>
 `;
