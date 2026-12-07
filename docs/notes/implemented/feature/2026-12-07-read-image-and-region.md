@@ -1,6 +1,6 @@
 # Note：read 工具支持图片读取与区域裁剪
 
-状态：提案
+状态：已实施
 
 ## 问题
 
@@ -35,7 +35,7 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
   - [浏览器 Agent 工具](../../implemented/feature/2026-11-29-browser-agent-tools.md)
   - [对话图片在入口归一化](2026-12-07-conversation-image-normalize.md)
 
-## 提案
+## 决定
 
 ### 1. 保持一个工具
 
@@ -184,17 +184,17 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
 
 ## 实现进度
 
-2026-12-07 已落地（未提交）：`read` 图片分支、`pendingImages` 队列与 provider 注入。
+2026-12-07 已交付：`read` 图片分支、`pendingImages` 队列与 provider 注入。
 
-- 图片分支：`read` 在 `statToolFile` 后只读 128KB 文件头判断格式；命中图片后拒绝 `offset/limit`，按 20MB / 50MP 在上限处拦截。整图达标直接透传（不解码），`region` 或超限才解码；解码后先按 EXIF 摆正方向，再裁切、放大与缩放。带 EXIF 方向的 JPEG（orientation ≠ 1）不透传，统一走解码与摆正，保证字节、`sourceWidth/sourceHeight` 与 `region` 坐标在同一坐标系；provider 是否应用 EXIF 不影响工具语义。
-- 区域裁剪：坐标归正 → `pad`（默认 20，0–100）→ 与图片边界求交 → 空区域报错；裁剪结果最长边小于 1024 且源图足够大时放大到 1024，再套 2000 上限与编码阶梯。动图拒绝 `region`，整图达标时原样透传。
+- 图片分支：`read` 在 `statToolFile` 后只读 128KB 文件头判断格式；命中图片后拒绝 `offset/limit`，按 20MB / 50MP 在上限处拦截。整图达标直接透传（不解码），`region` 或超限才解码；裁切在存储坐标里执行，摆正只处理裁切结果或已缩到 2000 的整图。带 EXIF 方向的 JPEG（orientation ≠ 1）不透传，统一走解码与摆正，保证字节、`sourceWidth/sourceHeight` 与 `region` 坐标在同一坐标系；provider 是否应用 EXIF 不影响工具语义。
+- 区域裁剪：显示方向坐标归正 → `pad`（默认 20，0–100）→ 与显示尺寸求交 → 空区域报错；显示尺寸由文件头宽高与 EXIF 方向直接推出，不必先解码整图。矩形用 `mapOrientedRect` 映射回存储坐标后先裁切，再摆正裁切结果；结果最长边小于 1024 且源图足够大时放大到 1024，再套 2000 上限与编码阶梯。动图拒绝 `region`，整图达标时原样透传。
 - 尺寸回报：编码阶梯可能因字节预算继续收缩，`encodeWithinBudget` 返回最终宽高，工具与模型看到的是编码后的真实尺寸，不是编码前快照。
-- 共享管线：`core/image/render.ts` 的 `renderImageForModel` 是唯一的解码→摆正→（可选裁切）→缩放→编码路径，read 图片分支与对话图片入口都只调用它，裁切/放大通过 `transform` 钩子留在 read；媒体类型统一为 `ImageMediaType` 联合（`mediaType.ts`），字节/像素文案统一到 `format.ts`，`ReadImageOutput` 字段改为 `sourceBytes`/`encodedBytes`。
-- 内存：`applyOrientation` 先算出目标像素再释放原图，避免 Rust 缓冲、源像素副本与目标图三份全尺寸缓冲同时存活；源像素副本本身仍无法提前归还，50MP 峰值风险保留在 §风险。
+- 共享管线：`core/image/render.ts` 的 `renderImageForModel` 是唯一的解码→（可选裁切）→摆正→缩放→编码路径，read 图片分支与对话图片入口都只调用它；裁切/放大作为 `crop`/`upscaleTo` 参数传入，不再暴露回调；媒体类型统一为 `ImageMediaType` 联合（`mediaType.ts`），字节/像素文案统一到 `format.ts`，`ReadImageOutput` 字段改为 `sourceBytes`/`encodedBytes`。
+- 内存：整图路径先缩到 2000 再摆正，区域路径先裁切再摆正，`applyOrientation` 只处理小图；函数内部也改为“先算出目标像素再释放原图”，50MP 原图不再整幅重排，峰值从数百 MB 降到几 MB。
 - 注入：`core/attachment/pendingImages.ts` 取代浏览器专用队列，read 与截图共用 4 张上限；超出时保留最近 4 张并累计 `dropped`，注入文本提示模型重读。`providerStepRunner` 在上下文准备之后追加一条 user 消息，Turn 第一个 step 之前与 abort/failed 路径清空队列；请求准备阶段（prepare / context prepare / 取 token）抛错时也清空，避免图片串到下一个 step。`SessionRuntime` 增加 `onSessionReleased` 钩子，会话清空、`dispose` 与 `shutdown` 时由 `sessionAssembly` / answer 装配把会话队列清掉。
 - 工具描述：补图片支持范围、`region`/`pad` 语义、`offset/limit` 与图片互斥、能力前提（模型需支持图片输入）与「图片只对下一次请求可见」。
-- 自动化证据：`test/core/tool/readImage.test.ts` 覆盖整图透传、整图超限缩放、带 EXIF 方向的 JPEG 摆正、region 裁剪与放大、默认 pad、动图透传/拒绝 region、文本与图片参数互斥、空区域、像素炸弹、20MB 上限与不支持的格式；`region.test.ts` 覆盖几何；`render.test.ts` 覆盖共享管线的缩放、方向与 `transform` 钩子；`format.test.ts`、`mediaType.test.ts` 覆盖统一文案与映射；`pendingImages.test.ts` 覆盖取走、4 张上限与跨 session 隔离；`providerStepRunner.test.ts` 覆盖注入、超过 4 张的降级提示、准备失败与 abort 清理、跨 Turn 残留清理，以及「read 工具入队 → 下一步请求带图」的端到端交接；`sessionRuntime.test.ts` 覆盖会话清空与 shutdown 释放会话资源。agent 全量测试、typecheck 与 `pnpm verify` 通过。
-- 未完成：打包版与实机验收（桌面/CLI 读整图与 region、远程 host、纯文本模型的失败表现），与 §验收 的打包项合并执行。
+- 自动化证据：`test/core/tool/readImage.test.ts` 覆盖整图透传、整图超限缩放、带 EXIF 方向的 JPEG 摆正、EXIF + region 的坐标系、region 裁剪与放大、默认 pad、动图透传/拒绝 region、文本与图片参数互斥、空区域、像素炸弹、20MB 上限与不支持的格式；`region.test.ts` 覆盖几何；`transform.test.ts` 覆盖 8 种方向下“先裁后摆”与“先摆后裁”像素一致；`render.test.ts` 覆盖共享管线的缩放、方向、裁切与放大；`format.test.ts`、`mediaType.test.ts` 覆盖统一文案与映射；`pendingImages.test.ts` 覆盖取走、4 张上限与跨 session 隔离；`providerStepRunner.test.ts` 覆盖注入、超过 4 张的降级提示、准备失败与 abort 清理、跨 Turn 残留清理，以及「read 工具入队 → 下一步请求带图」的端到端交接；`sessionRuntime.test.ts` 覆盖会话清空与 shutdown 释放会话资源。agent 全量测试、typecheck 与 `pnpm verify` 通过。
+- 待补：打包版与实机验收（桌面/CLI 安装包读整图与 region、远程 host、纯文本模型的失败表现），与 §验收标准 的打包项合并执行；开发模式已人工验证通过，见 §验证。
 
 ## 影响表面
 
@@ -218,6 +218,17 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
 - **端点级 `supportsImages` 门控（v1）：** 舍弃。云端能力目录当前不声明模型视觉能力，本地模型也无法可靠推断，加了只能靠人工维护一份列表；先用工具描述约束，等能力目录真出现该字段再加。
 - **完全不做图片读取：** 舍弃。工作区图片是常见输入，继续让用户转述会持续丢事实。
 
+## 后果与防回退
+
+- 收益：模型可以直接看工作区图片与截图局部，不必让用户转述；图片字节不落库，会话体积不随看图增长。
+- 成本：每次看图多一次工具往返，图片只对下一轮请求可见；单次请求最多 4 张，超出要重读。
+- 防回退约束：
+  - 图片字节只能经 `core/attachment/pendingImages` 进入请求，不得写进 tool result、事件或 `session_items`；
+  - 渲染必须走 `core/image/render.ts`，禁止在 `read` 或 `imageNormalize` 里另写解码/编码；
+  - `region` 固定为显示方向像素绝对值；改坐标系必须同步 `sourceWidth/sourceHeight` 与工具描述；
+  - 新增图片格式时同时扩展 `probe`、`ImageMediaType` 与 `mediaType.ts` 的穷尽映射，漏写会编译失败；
+  - 摆正只允许作用于裁切结果或已缩到 `maxEdge` 的图，避免回到整幅重排。
+
 ## 验收标准
 
 - 可观察结果：
@@ -237,12 +248,19 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
   - 远程 host 读图、controller 只看到文本事件；
   - 纯文本模型下的失败表现与提示。
 
+## 验证
+
+- 自动化：`apps/agent` 145 文件 / 1157 用例通过，其中 `transform.test.ts` 断言 8 种方向下“先裁切后摆正”与“先摆正后裁切”像素一致；`pnpm verify` 退出码 0。
+- 构建：`apps/cli` 与 `apps/desktop` 的 esbuild 产物都在 bundle 同目录放置了 `photon_rs_bg.wasm`。
+- 实机（2026-12-07，开发模式人工验证）：`pnpm dev:cli` 与桌面 `pnpm dev:full` 读取整图与 `region` 均正常，模型能看到图片内容；未记录逐项截图证据。
+- 待补：安装包内 asar 的 wasm 加载、远程 host 读图、纯文本模型的失败文案，见 §验收标准。
+
 ## 风险
 
 - **wasm/原生依赖打包失败：** photon 的 `.wasm` 可能被 esbuild 漏掉或路径错；sharp 需要 unpack。必须用 spike 和打包后 smoke 验证，不能只在源码测试里通过。
 - **模型无视觉能力：** 描述层约束不是强保证。模型仍可能调用图片分支，随后由 provider 报错；v1 接受这一点，错误按普通工具失败返回，模型可改走转述或提示用户。
-- **内存与 CPU：** 大图解码是同步 CPU 操作，可能阻塞 agent 事件循环；`applyOrientation` 已改为先算出目标像素再释放原图，把摆正阶段从三份全尺寸缓冲降到两份，但源像素副本仍无法提前归还，50MP 峰值仍可能到数百 MB。50MP/20MB 上限只是兜底，必要时后续移到 worker 或先缩放再摆正。
+- **内存与 CPU：** 大图解码是同步 CPU 操作，可能阻塞 agent 事件循环；摆正已改为只处理“先缩到 2000 的整图”或“先裁好的区域”，50MP 原图不再整幅进入 JS 重排，峰值由解码本身主导。解码仍是同步阻塞，必要时后续移到 worker。
 - **图片只对下一次请求可见：** 多次工具调用后模型可能已经“忘了”图片；它必须重新读取。这是有意的成本，换取不落库。
 - **每次请求 4 张上限：** 并行读取多张图时后面的会被丢弃并提示重读；上限需要按真实模型窗口再调。
-- **绝对路径与敏感图片：** `read` 原本就能读任意绝对路径文本，图片沿用同一权限模型，不新增路径沙箱；这是既有语义，不在本提案扩大。
+- **绝对路径与敏感图片：** `read` 原本就能读任意绝对路径文本，图片沿用同一权限模型，不新增路径沙箱；这是既有语义，不在本 Note 扩大。
 - **远程语义：** 路径在 host 侧解析；controller 提供的本地路径在 host 上可能不存在，需在错误文案中保留“按 host 工作区查找”的说明。

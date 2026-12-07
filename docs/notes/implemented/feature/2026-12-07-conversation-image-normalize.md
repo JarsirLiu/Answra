@@ -1,6 +1,6 @@
 # Note：对话图片在入口归一化（normalize）
 
-状态：提案
+状态：已实施
 
 ## 问题
 
@@ -35,7 +35,7 @@ Answra 两边都没有做。本提案只解决这一件事；不做外置存储�
 - 相关 Note：
   - [read 工具支持图片读取与区域裁剪](2026-12-07-read-image-and-region.md)
 
-## 提案
+## 决定
 
 ### 1. 位置：入口归一化，落库前完成
 
@@ -97,14 +97,29 @@ wasm 不可用时**降级为「超限拒绝 + 明确文案」**，不允许静�
 - **改用 sharp：** 舍弃。单平台约 20MB 原生二进制，桌面与 CLI 分发都要处理平台矩阵和 asar unpack；photon 的 1.79MB wasm 已够用。
 - **外置 blob 存储（同类路径）：** 暂不采用。它解决磁盘与行大小，不解决线协议体积，还要 migration、引用计数和回填；应先拿到归一化这个数量级的收益，再按实测决定是否值得。
 
+## 后果与防回退
+
+- 收益：`session_items.payload_json`、会话快照、IPC 与每轮请求里的图片体积都按最长边 2000 收敛；模型仍能读到清晰内容。
+- 成本：归一化要多一次解码/重编码（同步 CPU）；动图不重编码，超预算直接拒绝而不是丢帧。
+- 防回退约束：
+  - 归一化必须在创建用户消息、写 `session_items` 之前完成，保证落库、快照与请求拿到同一份字节；
+  - 解码/缩放/编码只能走 `core/image/render.ts` 与 `transform.ts`，禁止各入口各写一套；
+  - 上限常量只在 `core/image/limits.ts` 维护，调整必须同步本 Note 与 read 图片 Note。
+
 ## 实现进度
 
 2026-12-07 已落地：`core/image/{limits,probe,photon,transform,exif}.ts`、`core/model/imageNormalize.ts`、`prepareModelRequest`，
 四个入口（conversation / coding / answer / interview）已切换到 `prepareModelRequest`，answer 的归一化在 `active.set("claiming")` 之后执行。
 
 - 已有自动化证据：`test/core/image/*` 与 `test/core/model/imageNormalize.test.ts` 覆盖透传、超边缩放重编码、像素炸弹、动图拒绝、方向解析；coding 入口有一条端到端用例，验证 2500px 图落库后宽度为 2000；agent 全量 139 文件 / 1119 用例、CLI 81 文件 / 569 用例通过。
-- 打包：photon 进入桌面 `agent-worker` 与 CLI `dist/main.mjs`，wasm 由构建脚本复制到同目录并已用探针解码验证（详见[read 图片提案](2026-12-07-read-image-and-region.md) §6）。
-- 尚未完成：桌面与 CLI 打包版的实机验收（含 asar 内 wasm 加载、4K 截图文字清晰度、数据库体积对比）；未迁移历史会话。
+- 打包：photon 进入桌面 `agent-worker` 与 CLI `dist/main.mjs`，wasm 由构建脚本复制到同目录并已用探针解码验证（详见[read 图片读取 Note](2026-12-07-read-image-and-region.md) §6）。
+- 待补：桌面与 CLI 安装包内 asar 的 wasm 加载、4K 截图文字清晰度与数据库体积对比；未迁移历史会话。
+
+## 验证
+
+- 自动化：`test/core/image/*` 与 `test/core/model/imageNormalize.test.ts` 覆盖透传、超边缩放重编码、像素炸弹、动图拒绝、方向解析；coding 入口有端到端用例验证 2500px 图落库后宽度为 2000；agent 全量 145 文件 / 1157 用例通过，`pnpm verify` 退出码 0。
+- 构建：CLI 与桌面的 esbuild 产物都在 bundle 同目录放置了 `photon_rs_bg.wasm`。
+- 待补：安装包内 asar 加载、4K 截图文字可读性、数据库体积对比，见 §验收标准。
 
 ## 验收标准
 
