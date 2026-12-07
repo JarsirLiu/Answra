@@ -49,17 +49,20 @@ CLI 现在的账号登录只支持「浏览器授权 + `127.0.0.1` 一次性回�
 ### AnswraSite（由网站侧同步实现，本 Note 给出契约）
 
 - `gateway/ent/schema/device_authorization.go`（新增）。
-- `gateway/internal/service/auth_device_service.go`（新增）。
-- `gateway/internal/handler/auth_device.go`（新增）。
-- `gateway/internal/server/routes/auth.go`：注册设备码端点与限流。
-- `web/src/app/[locale]/(auth)/device/page.tsx`（新增）：授权确认页。
-- `web/src/app/api/auth/device/{lookup,approve,deny}/route.ts`（新增）：BFF。
+- `gateway/internal/deviceauth/`（新增领域包：状态机、码生成、Store 端口、用例）。
+- `gateway/internal/repository/device_authorization_repo.go`（新增 Ent 适配器）。
+- `gateway/internal/handler/auth_device.go`（新增投递层）。
+- `gateway/internal/server/routes/device_auth.go`（新增路由与限流）。
+- `gateway/internal/pkg/pkce/`（新增，桌面端与设备码共用）。
+- `web/src/app/[locale]/device/page.tsx`（新增）：授权确认页；`next.config.mjs` 把 `/device` 短链重定向到默认语言页面并保留查询参数。
+- `web/src/app/api/cli/device/{approve,deny}/route.ts`（新增）：BFF（lookup 由服务端页面直连网关，不设 BFF）。
+- `web/src/features/auth/device/{model,api}.ts`、`web/src/features/auth/components/device-authorize.tsx`（新增）。
 - `web/messages/**`：中英文文案。
 
 ### 表面
 
 - UI：CLI `/login`、TUI 欢迎区与 notice、网站 `/device` 页。
-- 协议：新增 4 个设备码端点；不修改 `AgentCommand` / `AgentFrame` / IPC / remote frame。
+- 协议：新增 5 个设备码端点；不修改 `AgentCommand` / `AgentFrame` / IPC / remote frame。
 - 持久化：新增 `device_authorizations` 表；CLI 新增 `service-auth.json` 文件；不改 transcript / SQLite 会话库。
 - 桌面端：**不改**。桌面继续走 `/desktop/authorize` + `127.0.0.1` 回调。
 - 相关 Note：
@@ -216,8 +219,8 @@ approved ──过期────> expired
   "data": {
     "device_code": "32-byte-base64url",
     "user_code": "ABCD-EFGH",
-    "verification_uri": "https://colorect.cloud/zh/device",
-    "verification_uri_complete": "https://colorect.cloud/zh/device?user_code=ABCD-EFGH",
+    "verification_uri": "https://colorect.cloud/device",
+    "verification_uri_complete": "https://colorect.cloud/device?user_code=ABCD-EFGH",
     "expires_in": 600,
     "interval": 5
   }
@@ -227,7 +230,7 @@ approved ──过期────> expired
 生成规则：
 
 - `device_code`：32 字节 CSPRNG，base64url，不显示给用户；
-- `user_code`：8 位 Crockford Base32（去掉 `I/L/O/U/0/1`），格式 `XXXX-XXXX`；
+- `user_code`：8 位标准 Crockford Base32（`0123456789ABCDEFGHJKMNPQRSTVWXYZ`），格式 `XXXX-XXXX`；规范化时 `O→0`、`I/L→1`；
 - 只存 SHA-256 哈希；
 - TTL 10 分钟；`interval` 默认 5 秒。
 
@@ -373,9 +376,9 @@ Token 签发：
 
 #### 5.1 授权页 `/{locale}/device`
 
-- `getServerSession()` 为 null：`redirect('/{locale}/sign-in?callbackUrl=/device?user_code=...')`。
+- `getServerSession()` 为 null：`redirect('/{locale}/sign-in?callbackUrl=/{locale}/device?user_code=...')`。
 - 读取 `searchParams.user_code`：
-  - 有：调用 BFF `GET /api/auth/device/lookup`，显示设备信息与「允许/拒绝」；
+  - 有：服务端直接调用网关 `GET /api/v1/auth/device/lookup`，显示设备信息与「允许/拒绝」；
   - 无：显示 8 位代码输入框（自动大写、自动插入 `-`）。
 - 状态：
   - `pending`：显示设备 + 两个按钮；
@@ -388,9 +391,10 @@ Token 签发：
 
 新增：
 
-- `GET /api/auth/device/lookup?user_code=...`
-- `POST /api/auth/device/approve` `{ user_code }`
-- `POST /api/auth/device/deny` `{ user_code }`
+- `POST /api/cli/device/approve` `{ user_code }`
+- `POST /api/cli/device/deny` `{ user_code }`
+
+不新增 lookup BFF：页面是服务端组件，直接调网关少一次内部往返，也少一个公开面。路径使用 `/api/cli/device/*`，避免与现有 `api/auth/[...all]` catch-all 语义重叠。
 
 实现方式与 `web/src/app/api/desktop/authorize/route.ts` 一致：
 
@@ -585,6 +589,6 @@ CLI 侧已完成并通过 `apps/cli` typecheck、82 个测试文件（589 个用
 - **设备码钓鱼：** 攻击者可诱导用户批准自己的设备码。缓解：短 TTL、一次性、授权页展示设备信息、明确文案、限流、不自动批准。
 - **URL 泄露：** `verification_uri_complete` 带 `user_code`；页面必须 `no-referrer`、不接统计、不写日志。
 - **NAT 限流误伤：** 大量用户共享出口 IP 时，`/device/code` 的 10 次/分钟可能过紧；上线后观察并调整。
-- **清理任务：** `device_authorizations` 需要定期删除过期记录，否则会无限增长。
+- **清理任务：** `device_authorizations` 目前靠 `Create` 时删除 `expires_at < now-24h` 的行；若登录量异常增长，需要补独立清理任务。
 - **时钟偏差：** 客户端只用 `expires_in` 的相对时间；服务端以自身时间为准。
 - **旧凭据残留：** 切换后旧 keychain 条目不会被读取；登录成功后 best-effort 删除，失败也不影响主流程。
