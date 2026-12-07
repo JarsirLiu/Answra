@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { probeImage } from "../../../src/core/image/probe";
 import { renderImageForModel } from "../../../src/core/image/render";
-import { cropImage, decodeImage, encodeJpeg, freeImage } from "../../../src/core/image/transform";
+import { decodeImage, encodeJpeg, freeImage } from "../../../src/core/image/transform";
 import { pngBytes, withJpegOrientation } from "./fixtures";
 
 describe("renderImageForModel", () => {
@@ -44,16 +44,12 @@ describe("renderImageForModel", () => {
     expect(probeImage(rendered.bytes)).toMatchObject({ width: 20, height: 40 });
   });
 
-  it("runs the transform hook on the oriented image before scaling", async () => {
+  it("crops in display space before orienting and reports the full oriented size", async () => {
     const rendered = await renderImageForModel(pngBytes({ width: 400, height: 200 }), {
       format: "png",
       preferPng: true,
       maxEdge: 2_000,
-      transform: async (image, oriented) => {
-        // 回调拿到的是摆正后的尺寸，而不是最终输出尺寸。
-        expect(oriented).toEqual({ width: 400, height: 200 });
-        return cropImage(image, { x: 100, y: 50, width: 50, height: 50 });
-      },
+      crop: { x: 100, y: 50, width: 50, height: 50 },
     });
 
     expect(rendered).toMatchObject({
@@ -63,5 +59,17 @@ describe("renderImageForModel", () => {
       height: 50,
     });
     expect(probeImage(rendered.bytes)).toMatchObject({ width: 50, height: 50 });
+  });
+
+  it("enlarges a small crop toward the legibility target", async () => {
+    const rendered = await renderImageForModel(pngBytes({ width: 2_000, height: 1_000 }), {
+      format: "png",
+      preferPng: true,
+      maxEdge: 2_000,
+      crop: { x: 100, y: 100, width: 100, height: 100 },
+      upscaleTo: 1_024,
+    });
+
+    expect(rendered).toMatchObject({ width: 1_024, height: 1_024 });
   });
 });

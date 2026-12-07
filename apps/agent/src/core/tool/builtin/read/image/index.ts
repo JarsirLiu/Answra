@@ -15,7 +15,7 @@ import {
 import { type ImageMediaType, imageMediaTypeOf } from "../../../../image/mediaType";
 import { probeImage } from "../../../../image/probe";
 import { imageOrientationOf, renderImageForModel } from "../../../../image/render";
-import { cropImage, resizeLongestEdge } from "../../../../image/transform";
+import { orientedImageSize } from "../../../../image/transform";
 import { type ImageRegion, resolveImageRegion } from "./region";
 
 /** 区域裁剪后的目标最长边：小字放大后再交给模型。 */
@@ -64,6 +64,7 @@ export async function processReadImage(input: ReadImageRequest): Promise<ReadIma
     throw new ReadImageInputError("动图不支持 region 区域读取，请先截取静态帧");
 
   const orientation = imageOrientationOf(probe.format, input.bytes);
+  const oriented = orientedImageSize({ width: probe.width, height: probe.height }, orientation);
   const withinBudget =
     Math.max(probe.width, probe.height) <= IMAGE_OUTPUT_MAX_EDGE &&
     input.bytes.byteLength <= IMAGE_OUTPUT_MAX_BYTES;
@@ -86,7 +87,15 @@ export async function processReadImage(input: ReadImageRequest): Promise<ReadIma
     );
 
   const requestedRegion = input.region;
-  let resolvedRegion: ImageRegion | undefined;
+  let region: ImageRegion | undefined;
+  if (requestedRegion !== undefined) {
+    try {
+      region = resolveImageRegion({ region: requestedRegion, pad: input.pad, size: oriented });
+    } catch (error) {
+      throw new ReadImageInputError(error instanceof Error ? error.message : "region 无效");
+    }
+  }
+
   const rendered = await renderImageForModel(input.bytes, {
     format: probe.format,
     maxEdge: IMAGE_OUTPUT_MAX_EDGE,
@@ -94,30 +103,16 @@ export async function processReadImage(input: ReadImageRequest): Promise<ReadIma
       probe.hasAlpha ||
       probe.format === "png" ||
       probe.width * probe.height <= PNG_PREFERRED_MAX_PIXELS,
-    ...(requestedRegion === undefined
+    ...(region === undefined
       ? {}
       : {
-          transform: async (image, oriented) => {
-            let region: ImageRegion;
-            try {
-              region = resolveImageRegion({
-                region: requestedRegion,
-                pad: input.pad,
-                size: oriented,
-              });
-            } catch (error) {
-              throw new ReadImageInputError(error instanceof Error ? error.message : "region 无效");
-            }
-            resolvedRegion = region;
-            let cropped = await cropImage(image, region);
-            const targetEdge = Math.min(
-              REGION_TARGET_MIN_EDGE,
-              Math.max(oriented.width, oriented.height),
-            );
-            if (Math.max(region.width, region.height) < targetEdge)
-              cropped = await resizeLongestEdge(cropped, targetEdge);
-            return cropped;
+          crop: {
+            x: region.x,
+            y: region.y,
+            width: region.width,
+            height: region.height,
           },
+          upscaleTo: REGION_TARGET_MIN_EDGE,
         }),
   });
 
@@ -129,6 +124,6 @@ export async function processReadImage(input: ReadImageRequest): Promise<ReadIma
     width: rendered.width,
     height: rendered.height,
     animated: false,
-    ...(resolvedRegion === undefined ? {} : { region: resolvedRegion }),
+    ...(region === undefined ? {} : { region }),
   };
 }

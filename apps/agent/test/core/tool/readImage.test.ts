@@ -112,6 +112,29 @@ describe("Read tool image branch", () => {
     expect(probeImage(queued)).toMatchObject({ width: 1_000, height: 1_600 });
   });
 
+  it("applies region coordinates in the display space of an EXIF-rotated JPEG", async () => {
+    const root = await createRoot();
+    const source = await decodeImage(pngBytes({ width: 1_600, height: 1_000 }));
+    const jpeg = withJpegOrientation(encodeJpeg(source, 90), 6);
+    freeImage(source);
+    await fs.writeFile(path.join(root, "phone.jpg"), jpeg);
+
+    const output = (await executeRead(context(root), {
+      file_path: "phone.jpg",
+      region: [0, 0, 100, 100],
+      pad: 0,
+    })) as ReadImageOutput;
+
+    // 竖拍后显示尺寸是 1000×1600，region 按显示坐标解释，裁完再放大到 1024。
+    expect(output).toMatchObject({
+      sourceWidth: 1_000,
+      sourceHeight: 1_600,
+      region: { x: 0, y: 0, width: 100, height: 100 },
+      width: 1_024,
+      height: 1_024,
+    });
+  });
+
   it("crops the requested region, enlarges it for legibility and reports both sizes", async () => {
     const root = await createRoot();
     await fs.writeFile(path.join(root, "screen.png"), pngBytes({ width: 2_000, height: 1_000 }));

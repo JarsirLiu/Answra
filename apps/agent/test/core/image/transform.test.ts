@@ -3,11 +3,14 @@ import type { PhotonImageHandle } from "../../../src/core/image/photon";
 import { probeImage } from "../../../src/core/image/probe";
 import {
   applyOrientation,
+  cropImage,
   decodeImage,
   encodeJpeg,
   encodePng,
   freeImage,
   imageSize,
+  mapOrientedRect,
+  orientedImageSize,
   resizeToFit,
 } from "../../../src/core/image/transform";
 import { pngBytes } from "./fixtures";
@@ -57,5 +60,39 @@ describe("image transform", () => {
       30, 0, 1, 255,
     ]);
     freeImage(rotated);
+  });
+
+  it("reports the display size for every orientation", () => {
+    expect(orientedImageSize({ width: 40, height: 20 }, 1)).toEqual({ width: 40, height: 20 });
+    for (const orientation of [5, 6, 7, 8]) {
+      expect(orientedImageSize({ width: 40, height: 20 }, orientation)).toEqual({
+        width: 20,
+        height: 40,
+      });
+    }
+  });
+
+  it("crops in display space identically before or after orientation", async () => {
+    const stored = { width: 6, height: 4 };
+    const rect = { x: 1, y: 1, width: 3, height: 2 };
+    const source = () =>
+      pngBytes({ width: stored.width, height: stored.height, pixel: (x, y) => marker(x, y) });
+
+    for (let orientation = 1; orientation <= 8; orientation += 1) {
+      const display = await cropImage(
+        await applyOrientation(await decodeImage(source()), orientation),
+        rect,
+      );
+      const cropped = await cropImage(
+        await decodeImage(source()),
+        mapOrientedRect(rect, orientation, stored),
+      );
+      const preOriented = await applyOrientation(cropped, orientation);
+
+      expect(imageSize(preOriented)).toEqual(imageSize(display));
+      expect(Array.from(pixelsOf(preOriented))).toEqual(Array.from(pixelsOf(display)));
+      freeImage(display);
+      freeImage(preOriented);
+    }
   });
 });

@@ -148,6 +148,41 @@ function sourcePixel(
   }
 }
 
+/** 摆正后的尺寸：orientation 5–8 交换宽高，非法值按 1 处理。 */
+export function orientedImageSize(size: ImageSize, orientation: Orientation): ImageSize {
+  const swap = Number.isInteger(orientation) && orientation >= 5 && orientation <= 8;
+  return swap
+    ? { width: size.height, height: size.width }
+    : { width: size.width, height: size.height };
+}
+
+/**
+ * 把显示方向坐标里的矩形映射回存储坐标，让裁切可以发生在摆正之前。
+ *
+ * 90° 倍数与镜像都保持轴对齐，因此只映射四角再取包围盒即可；结果钳在存储边界内。
+ */
+export function mapOrientedRect(
+  rect: ImageRect,
+  orientation: Orientation,
+  stored: ImageSize,
+): ImageRect {
+  const right = rect.x + rect.width - 1;
+  const bottom = rect.y + rect.height - 1;
+  const corners = [
+    sourcePixel(orientation, rect.x, rect.y, stored.width, stored.height),
+    sourcePixel(orientation, right, rect.y, stored.width, stored.height),
+    sourcePixel(orientation, rect.x, bottom, stored.width, stored.height),
+    sourcePixel(orientation, right, bottom, stored.width, stored.height),
+  ];
+  const xs = corners.map(([x]) => x);
+  const ys = corners.map(([, y]) => y);
+  const x = Math.max(0, Math.min(...xs));
+  const y = Math.max(0, Math.min(...ys));
+  const maxX = Math.min(stored.width - 1, Math.max(...xs));
+  const maxY = Math.min(stored.height - 1, Math.max(...ys));
+  return { x, y, width: maxX - x + 1, height: maxY - y + 1 };
+}
+
 /** 编码为 PNG（无损，适合文字与透明）。返回值是副本。 */
 export function encodePng(image: PhotonImageHandle): Uint8Array {
   return new Uint8Array(image.get_bytes());
