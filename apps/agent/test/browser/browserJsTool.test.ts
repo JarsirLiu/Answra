@@ -10,10 +10,10 @@ import {
 } from "../../src/browser/testing/fakeBrowserExecutionPort";
 import { createBrowserJsTool } from "../../src/browser/tools/createBrowserJsTool";
 import {
-  clearBrowserScreenshots,
-  enqueueBrowserScreenshots,
-  takeBrowserScreenshots,
-} from "../../src/core/agent/browserScreenshots";
+  clearPendingImages,
+  enqueuePendingImages,
+  takePendingImages,
+} from "../../src/core/attachment/pendingImages";
 import type { ToolContext } from "../../src/core/tool/contracts";
 
 async function writeWorker(source: string): Promise<string> {
@@ -107,18 +107,20 @@ describe("browser JS runner", () => {
 });
 
 describe("browser screenshots queue", () => {
-  it("takes at most three images and clears on read", () => {
+  it("keeps at most four images, reports the overflow and clears on read", () => {
     const sessionId = "session_queue";
-    enqueueBrowserScreenshots(sessionId, [
-      FAKE_SCREENSHOT,
-      FAKE_SCREENSHOT,
-      FAKE_SCREENSHOT,
-      FAKE_SCREENSHOT,
-    ]);
-    expect(takeBrowserScreenshots(sessionId)).toHaveLength(3);
-    expect(takeBrowserScreenshots(sessionId)).toEqual([]);
-    enqueueBrowserScreenshots(sessionId, [FAKE_SCREENSHOT]);
-    clearBrowserScreenshots(sessionId);
-    expect(takeBrowserScreenshots(sessionId)).toEqual([]);
+    const screenshot = {
+      source: "browser" as const,
+      mediaType: FAKE_SCREENSHOT.mediaType,
+      base64: FAKE_SCREENSHOT.base64,
+    };
+    enqueuePendingImages(sessionId, [screenshot, screenshot, screenshot, screenshot, screenshot]);
+    const batch = takePendingImages(sessionId);
+    expect(batch.images).toHaveLength(4);
+    expect(batch.dropped).toBe(1);
+    expect(takePendingImages(sessionId)).toEqual({ images: [], dropped: 0 });
+    enqueuePendingImages(sessionId, [screenshot]);
+    clearPendingImages(sessionId);
+    expect(takePendingImages(sessionId)).toEqual({ images: [], dropped: 0 });
   });
 });

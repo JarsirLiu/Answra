@@ -1,6 +1,9 @@
 /** Read 的结构化文本输出、token 预算与模型可见投影；不读写文件系统。 */
 
+import { formatBytes } from "../../../image/format";
+import { type ImageMediaType, imageMediaTypeLabel } from "../../../image/mediaType";
 import type { ReadDocumentMetadata } from "./documents/contracts";
+import type { ImageRegion } from "./image/region";
 
 const ESTIMATED_TOKEN_CHAR_DIVISOR = 3;
 
@@ -24,7 +27,24 @@ export interface ReadTextOutput {
   readonly document?: ReadDocumentMetadata;
 }
 
-export type ReadOutput = ReadTextOutput;
+export interface ReadImageOutput {
+  readonly type: "image";
+  /** 模型可见展示路径（工作区内相对路径，否则绝对路径）。 */
+  readonly filePath: string;
+  readonly mediaType: ImageMediaType;
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
+  readonly width: number;
+  readonly height: number;
+  /** 原始文件字节数。 */
+  readonly sourceBytes: number;
+  /** 实际交给模型的字节数。 */
+  readonly encodedBytes: number;
+  readonly animated: boolean;
+  readonly region?: ImageRegion;
+}
+
+export type ReadOutput = ReadTextOutput | ReadImageOutput;
 
 export class ReadOutputTooLargeError extends Error {
   constructor(
@@ -91,7 +111,27 @@ export function createReadTextOutput(input: {
 }
 
 export function formatReadOutput(output: ReadOutput): string {
-  return formatReadTextOutput(output);
+  return output.type === "image" ? formatReadImageOutput(output) : formatReadTextOutput(output);
+}
+
+function formatReadImageOutput(output: ReadImageOutput): string {
+  const details: string[] = [`原图 ${output.sourceWidth}×${output.sourceHeight}`];
+  if (output.region !== undefined) {
+    const region = output.region;
+    details.push(
+      `区域 ${region.x},${region.y},${region.x + region.width},${region.y + region.height} → ${output.width}×${output.height}`,
+    );
+  } else if (output.width !== output.sourceWidth || output.height !== output.sourceHeight) {
+    details.push(`缩放为 ${output.width}×${output.height}`);
+  }
+  details.push(`${imageMediaTypeLabel(output.mediaType)} ${formatBytes(output.encodedBytes)}`);
+  if (output.animated) details.push("动图未重编码");
+  return [
+    `已读取图片 ${output.filePath}（${details.join("，")}）。`,
+    formatReadToolResultWarning(
+      "图片已作为观察数据附加到下一次模型请求，只对该次可见；需要再次查看时重新读取。",
+    ),
+  ].join("\n\n");
 }
 
 function formatReadTextOutput(output: ReadTextOutput): string {

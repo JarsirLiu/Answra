@@ -79,7 +79,7 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
    - 拒绝 `offset/limit`；
    - 源文件上限 20MB；
    - 从文件头解析宽高，像素数上限 50MP，先于解码拒绝图片炸弹；
-   - 有 `region` 时按 annoc 规则裁切：坐标归正、`pad` 外扩、与图片边界求交、空区域报错、自动放大到最长边约 1024、输出最长边上限；
+   - 有 `region` 时按 annoc 规则裁切：坐标归正、`pad` 外扩、与图片边界求交、空区域报错、自动放大到最长边约 1024（不超过源图最长边）、输出最长边上限；坐标基于方向修正后的显示像素，动图拒绝 `region`；
    - 统一缩放到模型安全上限（最长边 2000、单张 base64 5MB）；
    - 把最终字节写入当前 session 的临时图片队列；
    - 返回 `ReadImageOutput` 与文本摘要。
@@ -92,7 +92,7 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
 
 图片不放进 tool result，也不落 transcript。复用并泛化浏览器截图通道：
 
-- `core/attachment/pendingImages.ts` 按 session 暂存 `{ source, name, base64, mediaType }`，`take` 即清空。
+- `core/attachment/pendingImages.ts` 按 session 暂存 `{ source, path?, mediaType, base64 }`，`take` 即清空；read 与浏览器截图共用同一队列与 4 张上限。
 - `providerStepRunner` 在请求组装完成后、调用 provider 前取出队列，追加一条 user 消息：
 
   ```text
@@ -125,16 +125,24 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
 | `apps/agent/src/core/image/limits.ts` | 源大小、像素、输出、base64 上限（read 与归一化共用） |
 | `apps/agent/src/core/image/probe.ts` | 魔数识别 PNG/JPEG/WebP/GIF、解析宽高、动图与透明标记 |
 | `apps/agent/src/core/image/photon.ts` | photon wasm 加载与缓存，唯一后端入口 |
-| `apps/agent/src/core/image/transform.ts` | 解码、等比缩放、EXIF 方向重排、编码 |
+| `apps/agent/src/core/image/transform.ts` | 解码、等比缩放、裁切、EXIF 方向重排、编码 |
+| `apps/agent/src/core/image/encode.ts` | PNG/JPEG 质量阶梯 + 收缩轮次，把图片压进单张预算 |
+| `apps/agent/src/core/image/render.ts` | 唯一渲染管线：解码 → 摆正 → 可选几何处理 → 缩放 → 编码 |
+| `apps/agent/src/core/image/mediaType.ts` | `ImageMediaType` 联合与格式 ↔ MIME ↔ 展示名的穷尽映射 |
+| `apps/agent/src/core/image/format.ts` | 面向用户的字节/像素文案（唯一写法） |
 | `apps/agent/src/core/image/exif.ts` | JPEG APP1 orientation 解析 |
 | `apps/agent/src/core/tool/builtin/read/tool.ts` | schema、描述、图片分支、入队 |
 | `apps/agent/src/core/tool/builtin/read/output.ts` | `ReadImageOutput` 与格式化 |
-| `apps/agent/src/core/tool/builtin/read/image/region.ts` | 归正、pad、钳边界、自动缩放（纯函数） |
-| `apps/agent/src/core/tool/builtin/read/image/index.ts` | 读文件 → 探测 → 裁切/缩放 → 编码 → 返回元数据 |
-| `apps/agent/src/core/attachment/pendingImages.ts` | 临时图片队列 |
+| `apps/agent/src/core/tool/builtin/read/image/region.ts` | 归正、pad、钳边界（纯函数） |
+| `apps/agent/src/core/tool/builtin/read/image/index.ts` | 读文件 → 探测 → 上限 → 透传或调用渲染管线 → 返回元数据 |
+| `apps/agent/src/core/attachment/pendingImages.ts` | 临时图片队列（read 与浏览器截图共用） |
 | `apps/agent/src/core/agent/providerStepRunner.ts` | 消费队列、注入、清理 |
 | `apps/agent/test/core/tool/readImage.test.ts` | 格式、几何、上限、错误路径 |
-| `apps/agent/test/core/agent/pendingImages.test.ts` | 入队、取走、上限、清理 |
+| `apps/agent/test/core/image/render.test.ts` | 共享管线的缩放、方向、`transform` 钩子 |
+| `apps/agent/test/core/image/format.test.ts`、`mediaType.test.ts` | 文案与媒体类型映射 |
+| `apps/agent/test/core/tool/region.test.ts` | 归正、pad、钳边界、空区域 |
+| `apps/agent/test/core/attachment/pendingImages.test.ts` | 入队、取走、上限、清理 |
+| `apps/agent/test/core/agent/providerStepRunner.test.ts` | 注入一条 user 消息、跨 Turn 残留清理 |
 
 与最初草案相比，`limits`/`transform`/`probe`/`photon` 从 `read/image/` 上移到共享的 `core/image/`：
 对话图片归一化（见[入口归一化 Note](2026-12-07-conversation-image-normalize.md)）也要用同一套编解码与上限，
@@ -174,6 +182,20 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
 - **不加** 端点级 `supportsImages` 门控；默认按多模态模型处理，约束落在工具描述。
 - 编解码后端：先做 photon 打包 spike，结论未出前不写实现（见 §6）。
 
+## 实现进度
+
+2026-12-07 已落地（未提交）：`read` 图片分支、`pendingImages` 队列与 provider 注入。
+
+- 图片分支：`read` 在 `statToolFile` 后只读 128KB 文件头判断格式；命中图片后拒绝 `offset/limit`，按 20MB / 50MP 在上限处拦截。整图达标直接透传（不解码），`region` 或超限才解码；解码后先按 EXIF 摆正方向，再裁切、放大与缩放。带 EXIF 方向的 JPEG（orientation ≠ 1）不透传，统一走解码与摆正，保证字节、`sourceWidth/sourceHeight` 与 `region` 坐标在同一坐标系；provider 是否应用 EXIF 不影响工具语义。
+- 区域裁剪：坐标归正 → `pad`（默认 20，0–100）→ 与图片边界求交 → 空区域报错；裁剪结果最长边小于 1024 且源图足够大时放大到 1024，再套 2000 上限与编码阶梯。动图拒绝 `region`，整图达标时原样透传。
+- 尺寸回报：编码阶梯可能因字节预算继续收缩，`encodeWithinBudget` 返回最终宽高，工具与模型看到的是编码后的真实尺寸，不是编码前快照。
+- 共享管线：`core/image/render.ts` 的 `renderImageForModel` 是唯一的解码→摆正→（可选裁切）→缩放→编码路径，read 图片分支与对话图片入口都只调用它，裁切/放大通过 `transform` 钩子留在 read；媒体类型统一为 `ImageMediaType` 联合（`mediaType.ts`），字节/像素文案统一到 `format.ts`，`ReadImageOutput` 字段改为 `sourceBytes`/`encodedBytes`。
+- 内存：`applyOrientation` 先算出目标像素再释放原图，避免 Rust 缓冲、源像素副本与目标图三份全尺寸缓冲同时存活；源像素副本本身仍无法提前归还，50MP 峰值风险保留在 §风险。
+- 注入：`core/attachment/pendingImages.ts` 取代浏览器专用队列，read 与截图共用 4 张上限；超出时保留最近 4 张并累计 `dropped`，注入文本提示模型重读。`providerStepRunner` 在上下文准备之后追加一条 user 消息，Turn 第一个 step 之前与 abort/failed 路径清空队列；请求准备阶段（prepare / context prepare / 取 token）抛错时也清空，避免图片串到下一个 step。`SessionRuntime` 增加 `onSessionReleased` 钩子，会话清空、`dispose` 与 `shutdown` 时由 `sessionAssembly` / answer 装配把会话队列清掉。
+- 工具描述：补图片支持范围、`region`/`pad` 语义、`offset/limit` 与图片互斥、能力前提（模型需支持图片输入）与「图片只对下一次请求可见」。
+- 自动化证据：`test/core/tool/readImage.test.ts` 覆盖整图透传、整图超限缩放、带 EXIF 方向的 JPEG 摆正、region 裁剪与放大、默认 pad、动图透传/拒绝 region、文本与图片参数互斥、空区域、像素炸弹、20MB 上限与不支持的格式；`region.test.ts` 覆盖几何；`render.test.ts` 覆盖共享管线的缩放、方向与 `transform` 钩子；`format.test.ts`、`mediaType.test.ts` 覆盖统一文案与映射；`pendingImages.test.ts` 覆盖取走、4 张上限与跨 session 隔离；`providerStepRunner.test.ts` 覆盖注入、超过 4 张的降级提示、准备失败与 abort 清理、跨 Turn 残留清理，以及「read 工具入队 → 下一步请求带图」的端到端交接；`sessionRuntime.test.ts` 覆盖会话清空与 shutdown 释放会话资源。agent 全量测试、typecheck 与 `pnpm verify` 通过。
+- 未完成：打包版与实机验收（桌面/CLI 读整图与 region、远程 host、纯文本模型的失败表现），与 §验收 的打包项合并执行。
+
 ## 影响表面
 
 - 模型行为：`read` 对图片返回观察结果，文本路径完全不变；profile 授权不变，通用/编码/面试资料整理/演练已有 `workspace.read`。
@@ -204,7 +226,7 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
   - 文本、PDF、DOC/DOCX 行为与现状一致；
   - 图片不进入 SQLite，删除图片文件不影响已完成的会话恢复。
 - 自动化验证：
-  - `region` 几何单测覆盖归正、pad、钳边界、空区域、自动缩放；
+  - `region` 几何单测覆盖归正、pad、钳边界、空区域；`read` 单测覆盖 region 放大与整图缩放；
   - `read` 工具单测覆盖整图、region、文本传 region、图片传 offset、超限、坏格式；
   - `pendingImages` 覆盖入队/取走/上限/清理；
   - `providerStepRunner` 覆盖注入一条 user 消息、超过 4 张的降级提示、abort 清理；
@@ -219,7 +241,7 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
 
 - **wasm/原生依赖打包失败：** photon 的 `.wasm` 可能被 esbuild 漏掉或路径错；sharp 需要 unpack。必须用 spike 和打包后 smoke 验证，不能只在源码测试里通过。
 - **模型无视觉能力：** 描述层约束不是强保证。模型仍可能调用图片分支，随后由 provider 报错；v1 接受这一点，错误按普通工具失败返回，模型可改走转述或提示用户。
-- **内存与 CPU：** 大图解码是同步 CPU 操作，可能阻塞 agent 事件循环；50MP/20MB 上限只是兜底，必要时后续移到 worker。
+- **内存与 CPU：** 大图解码是同步 CPU 操作，可能阻塞 agent 事件循环；`applyOrientation` 已改为先算出目标像素再释放原图，把摆正阶段从三份全尺寸缓冲降到两份，但源像素副本仍无法提前归还，50MP 峰值仍可能到数百 MB。50MP/20MB 上限只是兜底，必要时后续移到 worker 或先缩放再摆正。
 - **图片只对下一次请求可见：** 多次工具调用后模型可能已经“忘了”图片；它必须重新读取。这是有意的成本，换取不落库。
 - **每次请求 4 张上限：** 并行读取多张图时后面的会被丢弃并提示重读；上限需要按真实模型窗口再调。
 - **绝对路径与敏感图片：** `read` 原本就能读任意绝对路径文本，图片沿用同一权限模型，不新增路径沙箱；这是既有语义，不在本提案扩大。

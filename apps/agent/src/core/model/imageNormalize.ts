@@ -3,30 +3,21 @@
  *
  * 只改 `images[].dataUrl` 的内容，不改请求/持久化形状；调用方必须在创建用户消息、
  * 写 `session_items` 之前完成这一步，让落库、快照与每轮模型请求拿到同一份字节。
+ * 解码/摆正/缩放/编码一律走 `core/image/render`。
  */
 import type { ConversationImage } from "@answra/shared";
-import { jpegOrientation } from "../image/exif";
+import { formatBytes, formatPixels } from "../image/format";
 import {
   IMAGE_MESSAGE_MAX_BYTES,
   IMAGE_OUTPUT_MAX_BYTES,
   IMAGE_OUTPUT_MAX_EDGE,
   IMAGE_SOURCE_MAX_BYTES,
   IMAGE_SOURCE_MAX_PIXELS,
-  JPEG_QUALITY_LADDER,
-  OUTPUT_SHRINK_ROUNDS,
-  OUTPUT_SHRINK_STEP,
   PNG_PREFERRED_MAX_PIXELS,
 } from "../image/limits";
+import type { ImageMediaType } from "../image/mediaType";
 import { probeImage } from "../image/probe";
-import {
-  applyOrientation,
-  decodeImage,
-  encodeJpeg,
-  encodePng,
-  freeImage,
-  imageSize,
-  resizeToFit,
-} from "../image/transform";
+import { renderImageForModel } from "../image/render";
 import { parseDataUrl } from "./imageInput";
 
 const UNSUPPORTED_MESSAGE = "图片格式仅支持 PNG、JPEG、WebP 或 GIF";
@@ -70,55 +61,20 @@ async function normalizeImage(image: ConversationImage): Promise<NormalizedImage
   if (longestEdge <= IMAGE_OUTPUT_MAX_EDGE && bytes.byteLength <= IMAGE_OUTPUT_MAX_BYTES)
     return { image, bytes: bytes.byteLength };
 
-  return shrinkAndEncode(image.name, bytes, probe);
-}
-
-/** 解码 → 摆正方向 → 缩到最长边上限 → PNG/JPEG 阶梯压到字节预算内。 */
-async function shrinkAndEncode(
-  name: string,
-  bytes: Uint8Array,
-  probe: { format: string; hasAlpha: boolean; width: number; height: number },
-): Promise<NormalizedImage> {
-  const orientation = probe.format === "jpeg" ? jpegOrientation(bytes) : 1;
-  let working = await decodeImage(bytes);
-  working = await applyOrientation(working, orientation);
-  working = await resizeToFit(working, IMAGE_OUTPUT_MAX_EDGE);
-  try {
-    const preferPng =
+  const rendered = await renderImageForModel(bytes, {
+    format: probe.format,
+    maxEdge: IMAGE_OUTPUT_MAX_EDGE,
+    preferPng:
       probe.hasAlpha ||
       probe.format === "png" ||
-      probe.width * probe.height <= PNG_PREFERRED_MAX_PIXELS;
-    for (let round = 0; ; round += 1) {
-      if (preferPng) {
-        const png = encodePng(working);
-        if (png.byteLength <= IMAGE_OUTPUT_MAX_BYTES)
-          return { image: toImage(name, "image/png", png), bytes: png.byteLength };
-      }
-      for (const quality of JPEG_QUALITY_LADDER) {
-        const jpeg = encodeJpeg(working, quality);
-        if (jpeg.byteLength <= IMAGE_OUTPUT_MAX_BYTES)
-          return { image: toImage(name, "image/jpeg", jpeg), bytes: jpeg.byteLength };
-      }
-      if (round >= OUTPUT_SHRINK_ROUNDS) break;
-      const { width, height } = imageSize(working);
-      const nextEdge = Math.max(1, Math.floor(Math.max(width, height) * OUTPUT_SHRINK_STEP));
-      working = await resizeToFit(working, nextEdge);
-    }
-  } finally {
-    freeImage(working);
-  }
-  throw new Error(`图片压缩后仍超过 ${formatBytes(IMAGE_OUTPUT_MAX_BYTES)}，请裁剪后再发送`);
+      probe.width * probe.height <= PNG_PREFERRED_MAX_PIXELS,
+  });
+  return {
+    image: toImage(image.name, rendered.mediaType, rendered.bytes),
+    bytes: rendered.bytes.byteLength,
+  };
 }
 
-function toImage(name: string, mediaType: string, bytes: Uint8Array): ConversationImage {
+function toImage(name: string, mediaType: ImageMediaType, bytes: Uint8Array): ConversationImage {
   return { name, dataUrl: `data:${mediaType};base64,${Buffer.from(bytes).toString("base64")}` };
-}
-
-function formatBytes(bytes: number): string {
-  const megabytes = bytes / 1024 / 1024;
-  return `${Number.isInteger(megabytes) ? megabytes : megabytes.toFixed(2)} MB`;
-}
-
-function formatPixels(pixels: number): string {
-  return `${Math.round(pixels / 1_000_000)} 兆`;
 }

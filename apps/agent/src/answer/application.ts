@@ -12,6 +12,7 @@ import type { SessionFrame, TurnOutcome } from "@answra/shared/schema";
 import type { AgentExecutor, AgentId } from "../core/agent/definition";
 import { ProviderStepRunner } from "../core/agent/providerStepRunner";
 import type { AgentRuntime } from "../core/agent/runtime";
+import { clearPendingImages } from "../core/attachment/pendingImages";
 import { prepareModelRequest } from "../core/model/requestContent";
 import type { SessionId, StepRunner, StepStart, TurnId } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
@@ -90,6 +91,7 @@ export class AnswerApplication {
       executor: turnExecutor,
       defaults: { agentId: this.authorAgentId, source: "user" },
       createMessageId: () => randomUUID(),
+      onSessionReleased: (sessionId) => clearPendingImages(sessionId),
     });
   }
 

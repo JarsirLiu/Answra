@@ -172,6 +172,7 @@ async function harnessWith(
     executor?: TurnExecutor;
     compactor?: SessionCompactor;
     createMessageId?: () => string;
+    onSessionReleased?: (sessionId: string) => void;
   } = {},
 ): Promise<Harness> {
   const { store, items, inbox } = await createSessionFixture();
@@ -196,6 +197,9 @@ async function harnessWith(
     createTurnId: () => TEST_TURN_ID_2,
     createMessageId: () => "assistant-message",
     ...(options.compactor === undefined ? {} : { compactor: options.compactor }),
+    ...(options.onSessionReleased === undefined
+      ? {}
+      : { onSessionReleased: options.onSessionReleased }),
   });
   return { store, items, runtime };
 }
@@ -433,6 +437,32 @@ describe("SessionRuntime", () => {
 
     expect(compactor.requests).toMatchObject([{ operationId: "operation-1" }]);
     expect((await runtime.snapshot(TEST_SESSION_ID)).turns).toEqual([]);
+  });
+
+  it("releases per-session resources when a session is cleared", async () => {
+    const released: string[] = [];
+    const { runtime } = await harnessWith({
+      onSessionReleased: (sessionId) => released.push(sessionId),
+    });
+    await submitUser(runtime, "turn-1");
+    await runtime.waitForIdle(TEST_SESSION_ID);
+
+    await runtime.clear(TEST_SESSION_ID);
+
+    expect(released).toEqual([TEST_SESSION_ID]);
+  });
+
+  it("releases active sessions on shutdown", async () => {
+    const released: string[] = [];
+    const { runtime } = await harnessWith({
+      onSessionReleased: (sessionId) => released.push(sessionId),
+    });
+    await submitUser(runtime, "turn-1");
+    await runtime.waitForIdle(TEST_SESSION_ID);
+
+    await runtime.shutdown();
+
+    expect(released).toEqual([TEST_SESSION_ID]);
   });
 
   it("propagates scheduler creation failure without leaving a rejected background promise", async () => {

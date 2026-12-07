@@ -4,7 +4,7 @@
  */
 import { BROWSER_EVAL_SCRIPT_MAX_CHARS } from "@answra/shared/schema";
 import type { JSONSchema7 } from "ai";
-import { enqueueBrowserScreenshots } from "../../core/agent/browserScreenshots";
+import { enqueuePendingImages } from "../../core/attachment/pendingImages";
 import { defineTool, type ToolEntry } from "../../core/tool/contracts";
 import { BROWSER_JS_TOOL_ID } from "../../core/tool/ids";
 import { BROWSER_USE_TOOL_NAME } from "../../core/tool/names";
@@ -84,7 +84,14 @@ export function createBrowserJsTool(
         code: input.code,
         signal: context.signal,
       });
-      enqueueBrowserScreenshots(context.sessionId, result.images);
+      enqueuePendingImages(
+        context.sessionId,
+        result.images.map((image) => ({
+          source: "browser" as const,
+          mediaType: image.mediaType,
+          base64: image.base64,
+        })),
+      );
       return { text: result.text, imageCount: result.images.length };
     },
     formatModelContent: (output) =>

@@ -39,6 +39,8 @@ export interface SessionRuntimeOptions {
   createOperationId?: () => string;
   createMessageId?: () => string;
   now?: () => Date;
+  /** 会话条目销毁或运行时关闭时回调；宿主用它释放会话级临时资源（如待注入图片）。 */
+  onSessionReleased?: (sessionId: SessionId) => void;
 }
 
 export class SessionRuntime {
@@ -53,6 +55,7 @@ export class SessionRuntime {
   private readonly createOperationId: () => string;
   private readonly createMessageId?: () => string;
   private readonly now: () => Date;
+  private readonly onSessionReleased?: (sessionId: SessionId) => void;
   private readonly schedulers = new Map<SessionId, Promise<TurnScheduler>>();
   private readonly readySchedulers = new Map<SessionId, TurnScheduler>();
 
@@ -68,6 +71,7 @@ export class SessionRuntime {
     this.createOperationId = options.createOperationId ?? randomUUID;
     this.createMessageId = options.createMessageId;
     this.now = options.now ?? (() => new Date());
+    this.onSessionReleased = options.onSessionReleased;
   }
 
   /** 宿主新建会话后初始化条目存储；内存与 SQLite 实现都幂等。 */
@@ -213,6 +217,7 @@ export class SessionRuntime {
    * 因此清空必须同时丢弃调度器，下一次 submit 重新从条目建立投影。
    */
   async forget(sessionId: SessionId): Promise<void> {
+    this.onSessionReleased?.(sessionId);
     const pending = this.schedulers.get(sessionId);
     this.schedulers.delete(sessionId);
     this.readySchedulers.delete(sessionId);
@@ -241,6 +246,7 @@ export class SessionRuntime {
   }
 
   dispose(): void {
+    for (const sessionId of this.schedulers.keys()) this.onSessionReleased?.(sessionId);
     // 失败已被创建方的调用点收口；这里只负责关闭已就绪的 Scheduler，不能再制造未处理拒绝。
     for (const pending of this.schedulers.values())
       void pending.then(
@@ -254,6 +260,7 @@ export class SessionRuntime {
   /** 退出屏障：中止所有 Turn，等待终态落账后清空调度器；与即时 `dispose` 区分。 */
   async shutdown(): Promise<void> {
     const pending = [...this.schedulers.values()];
+    for (const sessionId of this.schedulers.keys()) this.onSessionReleased?.(sessionId);
     this.schedulers.clear();
     this.readySchedulers.clear();
     const settled = await Promise.allSettled(pending);

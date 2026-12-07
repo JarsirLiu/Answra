@@ -1,8 +1,11 @@
 /**
  * 图片测试素材：运行时合成的最小合法文件，避免把二进制样本提交进仓库。
  * 只覆盖解析与编解码需要的结构，不追求视觉质量。
+ *
+ * PNG 的 IDAT 用 zlib「存储块」（仅压缩头 + 原始数据 + Adler-32），
+ * 不引入 node:zlib，保持测试素材与平台无关。
  */
-import { deflateSync } from "node:zlib";
+import { deflateStore } from "./deflateStore";
 
 const CRC_TABLE = buildCrcTable();
 
@@ -52,7 +55,7 @@ export function pngBytes({
     chunk("IHDR", header),
   ];
   if (animated) parts.push(chunk("acTL", new Uint8Array(8)));
-  parts.push(chunk("IDAT", new Uint8Array(deflateSync(raw))), chunk("IEND", new Uint8Array(0)));
+  parts.push(chunk("IDAT", deflateStore(raw)), chunk("IEND", new Uint8Array(0)));
   return concat(parts);
 }
 
@@ -70,6 +73,15 @@ export function jpegBytes(width: number, height: number): Uint8Array {
 
 /** 生成只含 APP1 Exif 的 JPEG，用于 orientation 解析。 */
 export function jpegWithOrientation(orientation: number, littleEndian = true): Uint8Array {
+  return concat([Uint8Array.of(0xff, 0xd8), exifSegment(orientation, littleEndian)]);
+}
+
+/** 把 APP1 Exif 插入真实 JPEG 的 SOI 之后，用于验证带方向的完整解码链路。 */
+export function withJpegOrientation(jpeg: Uint8Array, orientation: number): Uint8Array {
+  return concat([jpeg.subarray(0, 2), exifSegment(orientation, true), jpeg.subarray(2)]);
+}
+
+function exifSegment(orientation: number, littleEndian: boolean): Uint8Array {
   const tiff = new Uint8Array(26);
   const view = new DataView(tiff.buffer);
   tiff[0] = littleEndian ? 0x49 : 0x4d;
@@ -81,8 +93,7 @@ export function jpegWithOrientation(orientation: number, littleEndian = true): U
   view.setUint16(12, 3, littleEndian);
   view.setUint32(14, 1, littleEndian);
   view.setUint16(18, orientation, littleEndian);
-  const exif = concat([Uint8Array.of(0x45, 0x78, 0x69, 0x66, 0, 0), tiff]);
-  return concat([Uint8Array.of(0xff, 0xd8), segment(0xe1, exif)]);
+  return segment(0xe1, concat([Uint8Array.of(0x45, 0x78, 0x69, 0x66, 0, 0), tiff]));
 }
 
 export function webpVp8x({

@@ -1,8 +1,15 @@
-/** 读取有大小/token 上限、带行号的 UTF-8/UTF-16 纯文本；相对路径以当前工作区为基线。 */
+/**
+ * 读取有大小/token 上限的 UTF-8/UTF-16 文本，或 PNG/JPEG/WebP/GIF 图片（可选 region 裁切）；
+ * 相对路径以当前工作区为基线。
+ */
 
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { JSONSchema7 } from "ai";
+import { enqueuePendingImages } from "../../../attachment/pendingImages";
+import { formatBytes } from "../../../image/format";
+import { IMAGE_SOURCE_MAX_BYTES } from "../../../image/limits";
+import { probeImage } from "../../../image/probe";
 import { defineTool, type ToolContext, toolId } from "../../contracts";
 import { assertNotAborted } from "../../executor/abort";
 import { ToolExecutionError } from "../../executor/result";
@@ -14,11 +21,14 @@ import {
   READ_SCAN_MAX_BYTES,
   readToolTextFile,
   statToolFile,
+  type ToolFileStat,
 } from "../../workspace";
 import { readDocumentText } from "./documents/documentText";
+import { processReadImage, ReadImageInputError, type ReadImageResult } from "./image/index";
 import {
   createReadTextOutput,
   formatReadOutput,
+  type ReadImageOutput,
   type ReadOutput,
   ReadOutputTooLargeError,
 } from "./output";
@@ -27,19 +37,27 @@ interface ReadInput {
   file_path: string;
   offset?: number;
   limit?: number;
+  region?: number[];
+  pad?: number;
 }
 
-const BINARY_READ_MESSAGE = `${BINARY_TEXT_UNSUPPORTED_MESSAGE} Read 只支持纯文本（UTF-8/UTF-16）、PDF、DOC、DOCX；重复用 offset/limit 读取不会成功。若要定位其中的字符串，请改用支持文本搜索且在二进制文件上开启 text 模式的工具，不要用 shell 直接读取或打印原始字节；若要查看结构，请让生成该文件的软件导出为 CSV/XML 后再读取。`;
+const BINARY_READ_MESSAGE = `${BINARY_TEXT_UNSUPPORTED_MESSAGE} Read 只支持纯文本（UTF-8/UTF-16）、PNG/JPEG/WebP/GIF 图片、PDF、DOC、DOCX；重复用 offset/limit 读取不会成功。若要定位其中的字符串，请改用支持文本搜索且在二进制文件上开启 text 模式的工具，不要用 shell 直接读取或打印原始字节；若要查看结构，请让生成该文件的软件导出为 CSV/XML 后再读取。`;
+
+const REGION_IMAGE_ONLY_MESSAGE =
+  "region/pad 只用于图片；当前文件不是可识别的 PNG/JPEG/WebP/GIF。若想读文本的指定范围，请使用 offset/limit。";
+const IMAGE_PROBE_BYTES = 128 * 1024;
 
 const READ_TOOL_DESCRIPTION = [
-  "Reads text content from a file. This is not a search tool: it returns whole-file or range content, not matches.",
+  "Reads text content or an image from a file. This is not a search tool: it returns whole-file or range content, not matches.",
   "",
   "Supported inputs:",
   "- Plain text: UTF-8, or UTF-16 with a BOM; any file extension.",
+  "- Images: PNG, JPEG, WebP, GIF, identified by file content; static and animated.",
   "- Documents: PDF (text layer only), DOC, DOCX (body text only; headers, footers, comments, and images are excluded).",
   "",
   "Not supported (the call fails immediately; retrying with `offset`/`limit` will also fail):",
-  "- Binary or private formats such as .opf, .xlsx, .db, .zip, .psd, .exe, archives, and media files.",
+  "- Binary or private formats such as .opf, .xlsx, .db, .zip, .psd, .exe, archives.",
+  "- BMP, SVG and TIFF images; convert them to PNG or JPEG first.",
   "- Scanned PDFs without a text layer.",
   "",
   "When a file is not supported:",
@@ -49,11 +67,20 @@ const READ_TOOL_DESCRIPTION = [
   "- `file_path` should be an absolute path; a path relative to the workspace root is also accepted.",
   "- If you do not already know which file or line contains the target, search first; use Read only for content you have already located.",
   "- Reads the whole file by default; long files return a partial view with continuation information.",
-  "- Use `offset` and `limit` to read a specific line range of the extracted text.",
+  "- Use `offset` and `limit` to read a specific line range of extracted text; they are text-only.",
   "- Results use cat -n format, with line numbers starting at 1.",
   "- PDF text is returned page by page with page markers; scanned pages without a text layer are reported as empty.",
   "- Reading a directory or a missing file returns an error instead of content.",
   "- Do not re-read a file you just edited to verify.",
+  "",
+  "Images:",
+  "- With no `region`, the whole image is read and scaled down only when it exceeds the model limit.",
+  "- Use `region` = [x1,y1,x2,y2] in image pixels to read a crop; the points may be given in any order.",
+  "- `pad` (0-100, default 20) expands the region by that percentage of its width and height before clamping to the image.",
+  "- Crops are enlarged toward 1024px on the long edge when the source image has enough pixels, so small text stays legible.",
+  "- `offset`/`limit` with an image, or `region`/`pad` with text, fail instead of guessing intent.",
+  "- Image input requires a model with native image support. If you are not certain the current model can see images, do not read them; ask the user to describe or paste the image instead.",
+  "- Image bytes are attached only to the next model request as observation data; they are not stored in the transcript. Re-read the file to look again.",
 ].join("\n");
 
 const READ_INPUT_SCHEMA: JSONSchema7 = {
@@ -75,6 +102,21 @@ const READ_INPUT_SCHEMA: JSONSchema7 = {
       type: "integer",
       minimum: 1,
       description: "The number of lines to read.",
+    },
+    region: {
+      type: "array",
+      items: { type: "integer" },
+      minItems: 4,
+      maxItems: 4,
+      description:
+        "Image-only crop rectangle [x1,y1,x2,y2] in image pixels; points may be in any order.",
+    },
+    pad: {
+      type: "integer",
+      minimum: 0,
+      maximum: 100,
+      description:
+        "Image-only expansion of the region, as a percentage of its width and height. Defaults to 20.",
     },
   },
   required: ["file_path"],
@@ -108,6 +150,12 @@ export async function executeRead(context: ToolContext, input: ReadInput): Promi
   try {
     assertNotAborted(context.signal);
     const stat = await statToolFile(root, input.file_path);
+
+    // 图片先于文档与文本判断：二进制探测只读文件头（最多 128KB），命中后不再走文本解码。
+    if ((await probeImageFile(stat.target)) !== undefined)
+      return await readImage(context, input, stat);
+    if (input.region !== undefined || input.pad !== undefined)
+      throw new ToolExecutionError("invalid-input", REGION_IMAGE_ONLY_MESSAGE);
 
     const document = await readDocumentText(stat.target, stat.sizeBytes, context.signal);
     if (document) {
@@ -164,6 +212,71 @@ export async function executeRead(context: ToolContext, input: ReadInput): Promi
     }
     if (error instanceof Error) throw new ToolExecutionError("handler-failed", error.message);
     throw error;
+  }
+}
+
+async function readImage(
+  context: ToolContext,
+  input: ReadInput,
+  stat: ToolFileStat,
+): Promise<ReadImageOutput> {
+  if (input.offset !== undefined || input.limit !== undefined)
+    throw new ToolExecutionError(
+      "invalid-input",
+      "offset/limit 只用于文本；读取图片请只传 file_path（可选 region/pad）",
+    );
+  if (stat.sizeBytes > IMAGE_SOURCE_MAX_BYTES)
+    throw new ToolExecutionError(
+      "invalid-input",
+      `图片 ${formatBytes(stat.sizeBytes)}，超过单张读取上限 ${formatBytes(IMAGE_SOURCE_MAX_BYTES)}`,
+    );
+
+  // Buffer 本身就是 Uint8Array，不再复制一份；上限由 stat 与 processReadImage 双重拦截。
+  const bytes = await fs.readFile(stat.target);
+  let result: ReadImageResult;
+  try {
+    result = await processReadImage({ bytes, region: input.region, pad: input.pad });
+  } catch (error) {
+    if (error instanceof ReadImageInputError)
+      throw new ToolExecutionError("invalid-input", error.message);
+    throw error;
+  }
+  assertNotAborted(context.signal);
+
+  const display = displayPath(context.workspaceRoot, stat.target);
+  enqueuePendingImages(context.sessionId, [
+    {
+      source: "read",
+      mediaType: result.mediaType,
+      base64: Buffer.from(result.bytes).toString("base64"),
+      path: display,
+    },
+  ]);
+
+  return {
+    type: "image",
+    filePath: display,
+    mediaType: result.mediaType,
+    sourceWidth: result.sourceWidth,
+    sourceHeight: result.sourceHeight,
+    width: result.width,
+    height: result.height,
+    sourceBytes: stat.sizeBytes,
+    encodedBytes: result.bytes.byteLength,
+    animated: result.animated,
+    ...(result.region === undefined ? {} : { region: result.region }),
+  };
+}
+
+/** 只读文件头判断图片；避免为了识别格式把大文件整体读进内存。 */
+async function probeImageFile(target: string) {
+  const handle = await fs.open(target, "r");
+  try {
+    const buffer = Buffer.alloc(IMAGE_PROBE_BYTES);
+    const { bytesRead } = await handle.read(buffer, 0, IMAGE_PROBE_BYTES, 0);
+    return probeImage(buffer.subarray(0, bytesRead));
+  } finally {
+    await handle.close();
   }
 }
 

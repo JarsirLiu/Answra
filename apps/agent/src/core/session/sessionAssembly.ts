@@ -11,6 +11,7 @@ import type { ConversationMessage, ConversationSnapshot } from "@answra/shared";
 import type { TurnOutcome } from "@answra/shared/schema";
 import { ProviderStepRunner, type ProviderStepRunnerOptions } from "../agent/providerStepRunner";
 import type { AgentRuntime } from "../agent/runtime";
+import { clearPendingImages } from "../attachment/pendingImages";
 import { ContextCompactor } from "../context/compaction/compactor";
 import { ContextPreparation } from "../context/preparation";
 import { PreparationStepContextManager } from "../context/stepContextManager";
@@ -162,6 +163,7 @@ export function assembleSession(options: SessionAssemblyOptions): SessionAssembl
     ...(options.compactor === undefined ? {} : { compactor: options.compactor }),
     defaults: options.defaults,
     createMessageId: () => randomUUID(),
+    onSessionReleased: (sessionId) => clearPendingImages(sessionId),
   });
   const recovery = new SessionRecoveryCoordinator({
     recoverFacts: (sessionId) => sessionRuntime.recoverFacts(sessionId),

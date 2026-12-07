@@ -7,6 +7,8 @@
  */
 import { loadPhoton, type PhotonImageHandle } from "./photon";
 
+export type { PhotonImageHandle } from "./photon";
+
 export interface ImageSize {
   width: number;
   height: number;
@@ -30,9 +32,19 @@ export async function resizeToFit(
   maxEdge: number,
 ): Promise<PhotonImageHandle> {
   const { width, height } = imageSize(image);
-  const snake = Math.max(width, height);
-  if (snake <= maxEdge) return image;
-  const scale = maxEdge / snake;
+  if (Math.max(width, height) <= maxEdge) return image;
+  return resizeLongestEdge(image, maxEdge);
+}
+
+/** 等比缩放到指定最长边（可放大）；已等于目标时原样返回，不复制。 */
+export async function resizeLongestEdge(
+  image: PhotonImageHandle,
+  edge: number,
+): Promise<PhotonImageHandle> {
+  const { width, height } = imageSize(image);
+  const longest = Math.max(width, height);
+  if (longest === edge) return image;
+  const scale = edge / longest;
   const nextWidth = Math.max(1, Math.round(width * scale));
   const nextHeight = Math.max(1, Math.round(height * scale));
   const photon = await loadPhoton();
@@ -41,9 +53,30 @@ export async function resizeToFit(
   return next;
 }
 
+export interface ImageRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** 按左上角与宽高裁切；坐标由调用方保证在图片范围内。 */
+export async function cropImage(
+  image: PhotonImageHandle,
+  rect: ImageRect,
+): Promise<PhotonImageHandle> {
+  const photon = await loadPhoton();
+  const next = photon.crop(image, rect.x, rect.y, rect.x + rect.width, rect.y + rect.height);
+  image.free();
+  return next;
+}
+
 /**
  * 按 EXIF orientation 重排像素。90° 倍数只做索引重映射，不插值，文字不会糊。
  * 1 与非法值原样返回。
+ *
+ * 峰值约定：先算出目标像素再释放原图，避免 Rust 缓冲、源像素副本与目标图三份
+ * 全尺寸缓冲同时存活；源像素副本本身无法提前归还，大图峰值仍以它为主。
  */
 export async function applyOrientation(
   image: PhotonImageHandle,
@@ -54,21 +87,37 @@ export async function applyOrientation(
   const swap = orientation >= 5;
   const outWidth = swap ? height : width;
   const outHeight = swap ? width : height;
-  const source = image.get_raw_pixels();
+  const target = remapPixels(
+    image.get_raw_pixels(),
+    orientation,
+    width,
+    height,
+    outWidth,
+    outHeight,
+  );
+  image.free();
+  const photon = await loadPhoton();
+  return new photon.PhotonImage(target, outWidth, outHeight);
+}
+
+/** 按 orientation 把 RGBA 像素重排到新缓冲；`source` 用完即丢弃，不再被持有。 */
+function remapPixels(
+  source: Uint8Array,
+  orientation: Orientation,
+  width: number,
+  height: number,
+  outWidth: number,
+  outHeight: number,
+): Uint8Array {
   const target = new Uint8Array(outWidth * outHeight * 4);
   for (let y = 0; y < outHeight; y += 1) {
     for (let x = 0; x < outWidth; x += 1) {
       const [sx, sy] = sourcePixel(orientation, x, y, width, height);
-      target.set(
-        source.subarray((sy * width + sx) * 4, (sy * width + sx) * 4 + 4),
-        (y * outWidth + x) * 4,
-      );
+      const from = (sy * width + sx) * 4;
+      target.set(source.subarray(from, from + 4), (y * outWidth + x) * 4);
     }
   }
-  const photon = await loadPhoton();
-  const next = new photon.PhotonImage(target, outWidth, outHeight);
-  image.free();
-  return next;
+  return target;
 }
 
 /** 目标坐标 → 源坐标，按 EXIF orientation 定义。 */
