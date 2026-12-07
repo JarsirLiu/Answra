@@ -24,7 +24,8 @@ Answra 两边都没有做。本提案只解决这一件事；不做外置存储�
 ## 涉及范围
 
 - 代码/模块：
-  - 新增 `apps/agent/src/core/model/imageNormalize.ts`（解码、缩放、编码、方向处理）。
+  - 新增 `apps/agent/src/core/image/`：`limits`、`probe`（宽高/动图/透明）、`photon`（wasm 加载）、`transform`（解码/缩放/方向/编码）、`exif`（orientation）。与 read 图片分支共用，避免 `core/model` 反向依赖工具目录。
+  - 新增 `apps/agent/src/core/model/imageNormalize.ts`（透传判定、缩放、编码、质量阶梯、方向处理）。
   - 调整 `apps/agent/src/core/model/requestContent.ts`：在 `validateModelRequest` 之前提供归一化入口。
   - 四个入口调用点：`apps/agent/src/conversation/application.ts:294`、`apps/agent/src/coding/application.ts:179`、`apps/agent/src/answer/application.ts:101`、`apps/agent/src/interview/application.ts:233`。
 - UI/进程/协议/持久化表面：
@@ -55,7 +56,7 @@ Answra 两边都没有做。本提案只解决这一件事；不做外置存储�
   - 依次尝试 PNG、JPEG 80、70、55、40；
   - 单档仍超字节预算时按 0.75 继续缩，直到落进预算；
   - 全部失败才拒绝，文案说明是体积问题，不静默丢弃。
-- **PNG 优先**：有透明通道、或像素面积较小的图优先 PNG，避免文字截图被 JPEG 糊掉。
+- **PNG 优先**：有透明通道、源图本就是 PNG、或像素面积较小的图优先 PNG，避免截图与文字被 JPEG 糊掉。
 - **动图不重编码**：GIF 与 animated WebP 一律透传；超过字节预算时直接拒绝，不静默压成静态首帧。
 - **EXIF 方向**：解码后按 orientation tag 旋转；photon 不做这一步，必须显式处理，否则手机截图会躺倒。
 - **硬拒绝线**：单张解码字节 > 20MB 直接拒绝（当前是 8MB，等于把「缩一缩还能用」的图也挡在门外）。
@@ -95,6 +96,15 @@ wasm 不可用时**降级为「超限拒绝 + 明确文案」**，不允许静�
 - **超限直接拒绝（维持现状加严）：** 舍弃。让用户自己去找工具压缩，是把工程债转嫁给使用者。
 - **改用 sharp：** 舍弃。单平台约 20MB 原生二进制，桌面与 CLI 分发都要处理平台矩阵和 asar unpack；photon 的 1.79MB wasm 已够用。
 - **外置 blob 存储（同类路径）：** 暂不采用。它解决磁盘与行大小，不解决线协议体积，还要 migration、引用计数和回填；应先拿到归一化这个数量级的收益，再按实测决定是否值得。
+
+## 实现进度
+
+2026-12-07 已落地：`core/image/{limits,probe,photon,transform,exif}.ts`、`core/model/imageNormalize.ts`、`prepareModelRequest`，
+四个入口（conversation / coding / answer / interview）已切换到 `prepareModelRequest`，answer 的归一化在 `active.set("claiming")` 之后执行。
+
+- 已有自动化证据：`test/core/image/*` 与 `test/core/model/imageNormalize.test.ts` 覆盖透传、超边缩放重编码、像素炸弹、动图拒绝、方向解析；coding 入口有一条端到端用例，验证 2500px 图落库后宽度为 2000；agent 全量 139 文件 / 1119 用例、CLI 81 文件 / 569 用例通过。
+- 打包：photon 进入桌面 `agent-worker` 与 CLI `dist/main.mjs`，wasm 由构建脚本复制到同目录并已用探针解码验证（详见[read 图片提案](2026-12-07-read-image-and-region.md) §6）。
+- 尚未完成：桌面与 CLI 打包版的实机验收（含 asar 内 wasm 加载、4K 截图文字清晰度、数据库体积对比）；未迁移历史会话。
 
 ## 验收标准
 

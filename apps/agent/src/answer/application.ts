@@ -12,7 +12,7 @@ import type { SessionFrame, TurnOutcome } from "@answra/shared/schema";
 import type { AgentExecutor, AgentId } from "../core/agent/definition";
 import { ProviderStepRunner } from "../core/agent/providerStepRunner";
 import type { AgentRuntime } from "../core/agent/runtime";
-import { validateModelRequest } from "../core/model/requestContent";
+import { prepareModelRequest } from "../core/model/requestContent";
 import type { SessionId, StepRunner, StepStart, TurnId } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import { SessionItemRecorder } from "../core/session/itemRecorder";
@@ -98,19 +98,19 @@ export class AnswerApplication {
     request: ConversationSendRequest,
     accessToken: string,
   ): Promise<{ turnId: string; snapshot: ConversationSnapshot }> {
-    validateModelRequest(request);
     if (this.closing) throw new Error("会话正在关闭");
     // 检查与占位必须在第一个 await 之前完成：两个并发提交只能有一个活下来。
     if (this.active.has(conversationId)) throw new Error("当前回复尚未完成");
     this.active.set(conversationId, "claiming");
     try {
+      const prepared = await prepareModelRequest(request);
       await this.store.create(conversationId, undefined, { scope: "answer" });
       await this.sessionRuntime.createSession(asSessionId(conversationId));
       const submission = await this.sessionRuntime.submit({
         sessionId: asSessionId(conversationId),
         source: "user",
         agentId: this.authorAgentId,
-        input: createUserMessage(randomUUID(), request),
+        input: createUserMessage(randomUUID(), prepared),
         runtime: { getAccessToken: async () => accessToken },
       });
       this.active.set(conversationId, submission.turnId);

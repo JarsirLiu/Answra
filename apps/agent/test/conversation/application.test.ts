@@ -13,6 +13,7 @@ import { SessionFrameBus } from "../../src/core/session/sessionFrameBus";
 import { createBuiltinToolRegistry } from "../../src/core/tool";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
 import type { ConversationStore } from "../../src/core/transcript/store";
+import { samplePngDataUrl } from "../core/image/fixtures";
 
 function createTestRuntime({
   frames,
@@ -172,7 +173,7 @@ describe("ephemeral conversation runtime", () => {
       "test-conversation",
       {
         text: "解释截图 A",
-        images: [{ name: "capture.png", dataUrl: "data:image/png;base64,QUJD" }],
+        images: [{ name: "capture.png", dataUrl: samplePngDataUrl() }],
       },
       ACCESS_TOKEN,
     );
@@ -470,11 +471,11 @@ describe("ephemeral conversation runtime", () => {
         "test-conversation",
         {
           text: "",
-          images: [{ name: "bad.png", dataUrl: `data:image/png;base64,${"A".repeat(11_200_000)}` }],
+          images: [{ name: "bad.png", dataUrl: `data:image/png;base64,${"A".repeat(28_000_000)}` }],
         },
         ACCESS_TOKEN,
       ),
-    ).rejects.toThrow("8 MB");
+    ).rejects.toThrow("20 MB");
     expect(frames).toHaveLength(0);
   });
 

@@ -122,16 +122,23 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
 
 | 位置 | 职责 |
 | --- | --- |
+| `apps/agent/src/core/image/limits.ts` | 源大小、像素、输出、base64 上限（read 与归一化共用） |
+| `apps/agent/src/core/image/probe.ts` | 魔数识别 PNG/JPEG/WebP/GIF、解析宽高、动图与透明标记 |
+| `apps/agent/src/core/image/photon.ts` | photon wasm 加载与缓存，唯一后端入口 |
+| `apps/agent/src/core/image/transform.ts` | 解码、等比缩放、EXIF 方向重排、编码 |
+| `apps/agent/src/core/image/exif.ts` | JPEG APP1 orientation 解析 |
 | `apps/agent/src/core/tool/builtin/read/tool.ts` | schema、描述、图片分支、入队 |
 | `apps/agent/src/core/tool/builtin/read/output.ts` | `ReadImageOutput` 与格式化 |
-| `apps/agent/src/core/tool/builtin/read/image/detect.ts` | 魔数与宽高解析 |
-| `apps/agent/src/core/tool/builtin/read/image/region.ts` | 归正、pad、钳边界、自动缩放 |
-| `apps/agent/src/core/tool/builtin/read/image/transform.ts` | 解码、裁切、缩放、编码 |
-| `apps/agent/src/core/tool/builtin/read/image/limits.ts` | 源大小、像素、输出、base64 上限 |
+| `apps/agent/src/core/tool/builtin/read/image/region.ts` | 归正、pad、钳边界、自动缩放（纯函数） |
+| `apps/agent/src/core/tool/builtin/read/image/index.ts` | 读文件 → 探测 → 裁切/缩放 → 编码 → 返回元数据 |
 | `apps/agent/src/core/attachment/pendingImages.ts` | 临时图片队列 |
 | `apps/agent/src/core/agent/providerStepRunner.ts` | 消费队列、注入、清理 |
 | `apps/agent/test/core/tool/readImage.test.ts` | 格式、几何、上限、错误路径 |
 | `apps/agent/test/core/agent/pendingImages.test.ts` | 入队、取走、上限、清理 |
+
+与最初草案相比，`limits`/`transform`/`probe`/`photon` 从 `read/image/` 上移到共享的 `core/image/`：
+对话图片归一化（见[入口归一化 Note](2026-12-07-conversation-image-normalize.md)）也要用同一套编解码与上限，
+而 `core/model` 不应反向依赖 `core/tool/builtin/read`。`region.ts` 仍是 read 专属几何，留在工具目录内。
 
 ### 6. 编解码后端
 
@@ -141,7 +148,15 @@ opencode 的 `read` 已支持图片，说明这是 Agent 文件工具的正常�
 2. sharp：能力强、异步；原生依赖，桌面与 CLI 分发都要带平台二进制。
 3. 外部 ImageMagick/ffmpeg：零依赖但要求用户安装，不进入核心路径。
 
-决定先做一次打包 spike：把 photon wasm 打进 `agent-worker` 与 CLI bundle，确认加载成功即采用；失败再评估 sharp 的平台二进制分发成本。缩放是整图分支的必需步骤（2x 截图普遍超过 2000px），所以 spike 必须在实现前完成，不能延后。
+决定：采用 photon wasm，打包走「bundle JS + 复制 wasm 到产物目录」。2026-12-07 已用真实构建验证：
+
+- 桌面 answer profile：`out/main/index.cjs` 不含 photon，`out/main/conversation/worker.cjs` 含它；wasm 由构建脚本按产物内容自动复制到 `out/main/conversation/`。用同一组 esbuild 设置产出的 CJS 探针在该目录真实解码 `apps/desktop/build/icon.png`（512×512）。
+- CLI：`dist/main.mjs` 含 photon，`dist/photon_rs_bg.wasm` 复制到同目录；同目录 ESM 探针（带 `__dirname` banner）解码成功。CLI 的 `dist` 整体进入安装包 `extraResources`，新文件无需额外配置。
+- 代价：bundle 各增加约 55KB JS，wasm 1.8MB 每个含 photon 的产物目录各一份；不新增 external，不改依赖树，不需要 patch 厂商包。
+- 复制规则按产物内容判断（是否包含 `photon_rs_bg.wasm`），以后新增入口不会漏配。
+- ESM 产物没有 `__dirname`，CLI 构建 banner 显式补齐；CJS 产物天然具备。wasm 缺失时加载器抛出「图片编解码组件不可用」并允许重试。
+- 仍未验证：asar 内与安装包 CLI 资源里的 wasm 加载，需要实机验收确认（与 §验收 的打包项合并执行）。
+- 独立构建仍需在目标平台执行：CLI 的 `dist` 已经包含 `@napi-rs/keyring` 与 `node-datachannel` 的原生二进制，Linux 服务器要在 Linux/CI 上构建后整体复制 `dist`；photon 的 wasm 跨平台，不增加构建矩阵。
 
 ### 7. 明确不做
 

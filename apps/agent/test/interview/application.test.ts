@@ -17,6 +17,7 @@ import {
   sessionId,
   turnId,
 } from "../../src/interview/contracts";
+import { samplePngDataUrl } from "../core/image/fixtures";
 
 const MODEL_REQUEST: AgentModelRequest = { system: "interview", messages: [] };
 
@@ -144,7 +145,7 @@ describe("InterviewApplication", () => {
 
   it("records pasted images on the intake user message", async () => {
     const { app, snapshots, steps } = createHarness();
-    const image = { name: "简历.png", dataUrl: "data:image/png;base64,QUJD" };
+    const image = { name: "简历.png", dataUrl: samplePngDataUrl() };
 
     await app.createConversation("conversation-1");
     const result = await app.sendMessage("conversation-1", { text: "", images: [image] });

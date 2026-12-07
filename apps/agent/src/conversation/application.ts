@@ -23,7 +23,7 @@ import type { AgentRuntime } from "../core/agent/runtime";
 import type { BotSummary } from "../core/bot/contracts";
 import { assertBotDiscoveryReferences, assertCanHandoff } from "../core/bot/directory";
 import type { ContextPreparation } from "../core/context/preparation";
-import { validateModelRequest } from "../core/model/requestContent";
+import { prepareModelRequest } from "../core/model/requestContent";
 import type {
   SessionCompactionRequest,
   SessionId,
@@ -291,7 +291,7 @@ export class ConversationApplication {
     seed: ConversationSessionSeed;
     requested?: ConversationBot;
   }> {
-    validateModelRequest(request);
+    const prepared = await prepareModelRequest(request);
     // 配置门禁必须在入队前完成：否则命令已返回成功，失败只发生在后台。
     if (this.agentRuntime.chatEndpoint !== undefined) this.agentRuntime.chatEndpoint();
     if (this.closing) throw new Error("会话正在关闭");
@@ -322,7 +322,7 @@ export class ConversationApplication {
       sessionId: session,
       source: "user",
       agentId: entry.id,
-      input: createUserMessage(randomUUID(), request),
+      input: createUserMessage(randomUUID(), prepared),
       runtime: { getAccessToken: async () => accessToken },
     });
     return {

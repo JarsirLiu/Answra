@@ -1,0 +1,114 @@
+/**
+ * photon 之上的图像原语。不认识对话、read 或任何业务规则，只做像素搬运。
+ *
+ * 所有权约定（消费式）：`resizeToFit`、`applyOrientation` 成功时释放入参，
+ * 返回的新图由调用方负责在最后 `free()`；同一实例不会被重复释放。
+ * `encode*` 返回的字节是 JS 副本，释放图片后仍可安全使用。
+ */
+import { loadPhoton, type PhotonImageHandle } from "./photon";
+
+export interface ImageSize {
+  width: number;
+  height: number;
+}
+
+/** EXIF orientation 1–8；1 表示无需变换。 */
+export type Orientation = number;
+
+export async function decodeImage(bytes: Uint8Array): Promise<PhotonImageHandle> {
+  const photon = await loadPhoton();
+  return photon.PhotonImage.new_from_byteslice(bytes);
+}
+
+export function imageSize(image: PhotonImageHandle): ImageSize {
+  return { width: image.get_width(), height: image.get_height() };
+}
+
+/** 等比缩到最长边不超过 `maxEdge`；已达标时原样返回，不复制。 */
+export async function resizeToFit(
+  image: PhotonImageHandle,
+  maxEdge: number,
+): Promise<PhotonImageHandle> {
+  const { width, height } = imageSize(image);
+  const snake = Math.max(width, height);
+  if (snake <= maxEdge) return image;
+  const scale = maxEdge / snake;
+  const nextWidth = Math.max(1, Math.round(width * scale));
+  const nextHeight = Math.max(1, Math.round(height * scale));
+  const photon = await loadPhoton();
+  const next = photon.resize(image, nextWidth, nextHeight, photon.SamplingFilter.Lanczos3);
+  image.free();
+  return next;
+}
+
+/**
+ * 按 EXIF orientation 重排像素。90° 倍数只做索引重映射，不插值，文字不会糊。
+ * 1 与非法值原样返回。
+ */
+export async function applyOrientation(
+  image: PhotonImageHandle,
+  orientation: Orientation,
+): Promise<PhotonImageHandle> {
+  if (!Number.isInteger(orientation) || orientation < 2 || orientation > 8) return image;
+  const { width, height } = imageSize(image);
+  const swap = orientation >= 5;
+  const outWidth = swap ? height : width;
+  const outHeight = swap ? width : height;
+  const source = image.get_raw_pixels();
+  const target = new Uint8Array(outWidth * outHeight * 4);
+  for (let y = 0; y < outHeight; y += 1) {
+    for (let x = 0; x < outWidth; x += 1) {
+      const [sx, sy] = sourcePixel(orientation, x, y, width, height);
+      target.set(
+        source.subarray((sy * width + sx) * 4, (sy * width + sx) * 4 + 4),
+        (y * outWidth + x) * 4,
+      );
+    }
+  }
+  const photon = await loadPhoton();
+  const next = new photon.PhotonImage(target, outWidth, outHeight);
+  image.free();
+  return next;
+}
+
+/** 目标坐标 → 源坐标，按 EXIF orientation 定义。 */
+function sourcePixel(
+  orientation: Orientation,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): [number, number] {
+  switch (orientation) {
+    case 2:
+      return [width - 1 - x, y];
+    case 3:
+      return [width - 1 - x, height - 1 - y];
+    case 4:
+      return [x, height - 1 - y];
+    case 5:
+      return [y, x];
+    case 6:
+      return [y, height - 1 - x];
+    case 7:
+      return [width - 1 - y, height - 1 - x];
+    case 8:
+      return [width - 1 - y, x];
+    default:
+      return [x, y];
+  }
+}
+
+/** 编码为 PNG（无损，适合文字与透明）。返回值是副本。 */
+export function encodePng(image: PhotonImageHandle): Uint8Array {
+  return new Uint8Array(image.get_bytes());
+}
+
+/** 编码为 JPEG，`quality` 取 1–100。返回值是副本。 */
+export function encodeJpeg(image: PhotonImageHandle, quality: number): Uint8Array {
+  return new Uint8Array(image.get_bytes_jpeg(quality));
+}
+
+export function freeImage(image: PhotonImageHandle): void {
+  image.free();
+}

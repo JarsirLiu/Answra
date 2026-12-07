@@ -13,7 +13,7 @@ import type {
 import type { SessionFrame, TurnOutcome } from "@answra/shared/schema";
 import type { AgentExecutor, AgentId } from "../core/agent/definition";
 import type { AgentRuntime } from "../core/agent/runtime";
-import { validateModelRequest } from "../core/model/requestContent";
+import { prepareModelRequest } from "../core/model/requestContent";
 import type { SessionId, StepRunner } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import type { SessionInboxStore } from "../core/session/inboxStore";
@@ -230,13 +230,13 @@ export class InterviewApplication {
     conversationId: string,
     request: { text: string; images: readonly ConversationImage[] },
   ): Promise<{ turnId: string; snapshot: ConversationSnapshot }> {
-    validateModelRequest(request);
-    const text = request.text.trim();
-    if (!text && request.images.length === 0) throw new Error("面试消息无效或过长");
+    const prepared = await prepareModelRequest(request);
+    const text = prepared.text.trim();
+    if (!text && prepared.images.length === 0) throw new Error("面试消息无效或过长");
     const session = await this.ensureRecovered(conversationId);
     const appended = await this.sessionRuntime.appendUserMessage(
       session,
-      createUserMessage(randomUUID(), { text, images: [...request.images] }),
+      createUserMessage(randomUUID(), { text, images: [...prepared.images] }),
     );
     await this.onSnapshot(appended);
     return this.startReply(conversationId);

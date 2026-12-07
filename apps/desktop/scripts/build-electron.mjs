@@ -1,7 +1,12 @@
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { build } from "esbuild";
 import { EXTRA_TARGETS, featureDefines, resolveEntry } from "../release-features.mjs";
 import { resolveReleaseProfile } from "./release-profile.mjs";
+
+/** photon 是 agent 的依赖，从 agent 包解析，避免桌面重复声明。 */
+const agentRequire = createRequire(path.resolve(import.meta.dirname, "../../agent/package.json"));
 
 const { manifest } = await resolveReleaseProfile();
 await rm("out", { recursive: true, force: true });
@@ -124,6 +129,19 @@ for (const [index, target] of buildTargets.entries()) {
       `${JSON.stringify(result.metafile, null, 2)}\n`,
     );
   }
+  await copyBundleWasm(target.options.outfile);
+}
+
+/**
+ * photon 的 CJS 入口按 `__dirname + photon_rs_bg.wasm` 读 wasm，bundle 不内联二进制，
+ * 因此引用了它的产物必须在同目录放一份 wasm。CJS 产物已有 `__dirname`，不需要额外注入。
+ * photon 是 agent 的依赖，从 agent 包解析，避免桌面重复声明。
+ */
+async function copyBundleWasm(bundleFile) {
+  const bundle = await readFile(bundleFile, "utf8");
+  if (!bundle.includes("photon_rs_bg.wasm")) return;
+  const wasm = agentRequire.resolve("@silvia-odwyer/photon-node/photon_rs_bg.wasm");
+  await copyFile(wasm, path.join(path.dirname(bundleFile), path.basename(wasm)));
 }
 
 await mkdir("out/capture", { recursive: true });

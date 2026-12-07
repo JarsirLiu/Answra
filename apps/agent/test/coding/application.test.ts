@@ -16,11 +16,13 @@ import { CODING_POLICY } from "../../src/bots/coding/policy";
 import { CodingApplication } from "../../src/coding/application";
 import type { AgentExecutor } from "../../src/core/agent/definition";
 import type { AgentRuntime } from "../../src/core/agent/runtime";
+import { probeImage } from "../../src/core/image/probe";
 import { type StepRunner, sessionId } from "../../src/core/session/contracts";
 import type { SessionItemStore } from "../../src/core/transcript/itemStore";
 import { MemorySessionItemStore } from "../../src/core/transcript/memoryItemStore";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
 import { SqliteConversationStore } from "../../src/core/transcript/persistence/sqlite/sqliteConversationStore";
+import { pngBytes, samplePngDataUrl, toDataUrl } from "../core/image/fixtures";
 
 type RecordedRequest = {
   messages: Array<{ role: string; content: unknown }>;
@@ -181,7 +183,7 @@ describe("CLI coding host", () => {
 
   it("accepts image input and forwards it to the model", async () => {
     await host.runtime.createConversation("coding-images");
-    const image = { name: "capture.png", dataUrl: "data:image/png;base64,QUJD" };
+    const image = { name: "capture.png", dataUrl: samplePngDataUrl() };
 
     const { turnId } = await host.runtime.send(
       "coding-images",
@@ -192,25 +194,26 @@ describe("CLI coding host", () => {
 
     const snapshot = await host.runtime.getSnapshot("coding-images");
     expect(snapshot.messages[0]?.images).toEqual([image]);
-    expect(JSON.stringify(requests.at(-1)?.messages)).toContain("data:image/png;base64,QUJD");
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain(image.dataUrl);
   });
 
   it("accepts an image-only message", async () => {
     await host.runtime.createConversation("coding-image-only");
+    const dataUrl = samplePngDataUrl();
 
     const { turnId } = await host.runtime.send(
       "coding-image-only",
-      { text: "", images: [{ name: "capture.png", dataUrl: "data:image/png;base64,QUJD" }] },
+      { text: "", images: [{ name: "capture.png", dataUrl }] },
       ACCESS_TOKEN,
     );
     await host.runtime.waitForTurn("coding-image-only", turnId);
 
-    expect(JSON.stringify(requests.at(-1)?.messages)).toContain("data:image/png;base64,QUJD");
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain(dataUrl);
   });
 
   it("keeps image attachments in later transcript context", async () => {
     await host.runtime.createConversation("coding-image-history");
-    const dataUrl = "data:image/png;base64,QUJD";
+    const dataUrl = samplePngDataUrl();
     const first = await host.runtime.send(
       "coding-image-history",
       { text: "看这张图", images: [{ name: "capture.png", dataUrl }] },
@@ -225,6 +228,24 @@ describe("CLI coding host", () => {
     await host.runtime.waitForTurn("coding-image-history", second.turnId);
 
     expect(JSON.stringify(requests.at(-1)?.messages)).toContain(dataUrl);
+  });
+
+  it("normalizes oversized images before they are stored", async () => {
+    await host.runtime.createConversation("coding-image-normalize");
+    const dataUrl = toDataUrl("image/png", pngBytes({ width: 2_500, height: 10 }));
+
+    const { turnId } = await host.runtime.send(
+      "coding-image-normalize",
+      { text: "看长图", images: [{ name: "long.png", dataUrl }] },
+      ACCESS_TOKEN,
+    );
+    await host.runtime.waitForTurn("coding-image-normalize", turnId);
+
+    const snapshot = await host.runtime.getSnapshot("coding-image-normalize");
+    const stored = snapshot.messages[0]?.images[0];
+    expect(stored?.dataUrl).not.toBe(dataUrl);
+    const bytes = Buffer.from(stored?.dataUrl.split(",")[1] ?? "", "base64");
+    expect(probeImage(bytes)?.width).toBe(2_000);
   });
 
   it("inserts a steer into the active turn before the next step", async () => {

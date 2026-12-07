@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { chmod, cp, mkdir, rm } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
@@ -9,6 +9,8 @@ const appRoot = path.resolve(import.meta.dirname, "..");
 const outDir = path.join(appRoot, "dist");
 const outfile = path.join(outDir, "main.mjs");
 const require = createRequire(import.meta.url);
+/** photon 是 agent 的依赖，从 agent 包解析，避免 CLI 重复声明。 */
+const agentRequire = createRequire(path.join(appRoot, "../agent/package.json"));
 
 await rm(outDir, { recursive: true, force: true });
 await build({
@@ -25,7 +27,14 @@ await build({
     "react-devtools-core": path.join(appRoot, "scripts/react-devtools-stub.mjs"),
   },
   banner: {
-    js: 'import { createRequire as __createRequire } from "node:module";\nconst require = __createRequire(import.meta.url);',
+    // ESM 产物没有 CJS 全局量：photon 的 wasm 定位依赖 `__dirname`，必须在这里补齐。
+    js: [
+      'import { createRequire as __createRequire } from "node:module";',
+      'import { fileURLToPath as __fileURLToPath } from "node:url";',
+      'import { dirname as __pathDirname } from "node:path";',
+      "const require = __createRequire(import.meta.url);",
+      "const __dirname = __pathDirname(__fileURLToPath(import.meta.url));",
+    ].join("\n"),
   },
   sourcemap: false,
   legalComments: "eof",
@@ -34,6 +43,7 @@ await build({
 
 await copyNativePackages();
 await copyBuiltinSkills();
+await copyBundleWasm(outfile);
 if (process.platform !== "win32") await chmod(outfile, 0o755);
 
 /** 内置 skill 是纯内容包，整目录复制到 dist/skills，运行期由宿主解析后注入 agent。 */
@@ -46,6 +56,17 @@ async function copyBuiltinSkills() {
     // 复制内容本身，不复制包清单与说明文件。
     filter: (source) => path.basename(source) !== "package.json",
   });
+}
+
+/**
+ * photon 的 CJS 入口按 `__dirname + photon_rs_bg.wasm` 读 wasm，bundle 不内联二进制，
+ * 因此引用了它的产物必须在同目录放一份 wasm。按产物内容判断，新增入口不会漏配。
+ */
+async function copyBundleWasm(bundleFile) {
+  const bundle = await readFile(bundleFile, "utf8");
+  if (!bundle.includes("photon_rs_bg.wasm")) return;
+  const wasm = agentRequire.resolve("@silvia-odwyer/photon-node/photon_rs_bg.wasm");
+  await copyFile(wasm, path.join(path.dirname(bundleFile), path.basename(wasm)));
 }
 
 async function copyNativePackages() {

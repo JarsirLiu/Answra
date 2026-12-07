@@ -15,7 +15,7 @@ import type { CodingAgentInput } from "../bots/coding/agent";
 import type { CodingBot } from "../bots/coding/bot";
 import type { AgentRuntime } from "../core/agent/runtime";
 import type { ContextPreparation } from "../core/context/preparation";
-import { validateModelRequest } from "../core/model/requestContent";
+import { prepareModelRequest } from "../core/model/requestContent";
 import type { SessionCompactionRequest, SessionId, StepRunner } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import type { SessionInboxStore } from "../core/session/inboxStore";
@@ -176,7 +176,7 @@ export class CodingApplication {
     request: ConversationSendRequest,
     accessToken: string,
   ): Promise<ConversationSendResult> {
-    validateModelRequest(request);
+    const prepared = await prepareModelRequest(request);
     if (!request.text.trim() && request.images.length === 0) throw new Error("消息内容不能为空");
     if (this.closing) throw new Error("会话正在关闭");
     // 配置门禁必须在入队前完成，否则命令已返回成功、失败只发生在后台。
@@ -189,7 +189,7 @@ export class CodingApplication {
       sessionId: session,
       source: "user",
       agentId: this.bot.id,
-      input: createUserMessage(randomUUID(), request),
+      input: createUserMessage(randomUUID(), prepared),
       // CLI 运行中的消息默认插入当前 Turn 的下一个 step；queue 入口暂不启用。
       delivery: "steer",
       runtime: { getAccessToken: async () => accessToken },
