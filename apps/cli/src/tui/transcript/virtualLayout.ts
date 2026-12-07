@@ -4,7 +4,7 @@ import type { ConversationViewMessage } from "@answra/ui/conversation-view";
 import { isToolRunning, presentToolCall } from "@answra/ui/tool-presentation";
 import stringWidth from "string-width";
 import type { TuiCompactionBoundary } from "./compactionBoundary";
-import { parseMarkdownBlocks } from "./markdown/blocks";
+import { normalizeMarkdownText, parseMarkdownBlocks } from "./markdown/blocks";
 import { layoutMarkdownTable, TABLE_MIN_WIDTH, TABLE_SAFETY_MARGIN } from "./markdown/table";
 import { groupMessageParts, type ToolGroup } from "./tool/groups/groupToolCalls";
 import {
@@ -22,8 +22,9 @@ const COMPACTION_BOUNDARY_BASE_LINES = 3;
 const COMPACTION_SUMMARY_MARGIN_LINES = 1;
 const COMPACTION_SUMMARY_HEADER_LINES = 1;
 const COMPACTION_SUMMARY_INDENT = 4;
-/** 代码块与表格的 `marginY={1}`：上下各一行。 */
-const MARKDOWN_BLOCK_MARGIN_LINES = 2;
+/** 代码块与表格的 `marginY={1}`：上方固定一行；下方只在后面还有内容时才占一行。 */
+const MARKDOWN_BLOCK_TOP_MARGIN_LINES = 1;
+const MARKDOWN_BLOCK_BOTTOM_MARGIN_LINES = 1;
 
 export function estimateMessageHeight(
   message: ConversationViewMessage,
@@ -92,18 +93,24 @@ export function countTextLines(text: string, columns: number): number {
 
 /**
  * Markdown 投影的实际渲染行数：表格按与 `<MarkdownText/>` 相同的列宽布局，
- * 代码块与表格计入 `marginY={1}` 的上下留白；没有 `|`/围栏时退回纯文本估算。
+ * 代码块与表格计入 `marginY={1}` 的上方留白，下方留白只在后面还有内容时占行；
+ * 没有 `|`/围栏时退回纯文本估算。
  */
 export function countMarkdownLines(text: string, width: number, columns: number): number {
-  if (!text.includes("|") && !text.includes("```")) return countTextLines(text, width);
+  const normalized = normalizeMarkdownText(text);
+  if (!normalized.includes("|") && !normalized.includes("```")) {
+    return countTextLines(normalized, width);
+  }
   const tableWidth = Math.max(TABLE_MIN_WIDTH, columns - TABLE_SAFETY_MARGIN);
+  const blocks = parseMarkdownBlocks(normalized);
   let total = 0;
-  for (const block of parseMarkdownBlocks(text)) {
+  for (const [index, block] of blocks.entries()) {
     if (block.kind === "line") {
       total += countTextLines(block.text, width);
       continue;
     }
-    total += MARKDOWN_BLOCK_MARGIN_LINES;
+    total += MARKDOWN_BLOCK_TOP_MARGIN_LINES;
+    if (index < blocks.length - 1) total += MARKDOWN_BLOCK_BOTTOM_MARGIN_LINES;
     if (block.kind === "code") {
       if (block.language !== undefined && block.language.length > 0) {
         total += countTextLines(block.language, width);

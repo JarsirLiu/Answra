@@ -125,10 +125,16 @@ describe("virtual transcript layout", () => {
 
   it("counts rendered table and fenced-code lines", () => {
     const table = "| A | B |\n| --- | --- |\n| 1 | 2 |";
-    expect(countMarkdownLines(table, 78, 80)).toBe(7);
+    expect(countMarkdownLines(table, 78, 80)).toBe(6);
     const code = "```ts\nconst a = 1;\n```";
-    expect(countMarkdownLines(code, 78, 80)).toBe(4);
+    expect(countMarkdownLines(code, 78, 80)).toBe(3);
     expect(countMarkdownLines("plain text", 78, 80)).toBe(1);
+  });
+
+  it("ignores blank lines the model appends or repeats outside a fence", () => {
+    expect(countMarkdownLines("段落\n\n\n\n\n", 78, 80)).toBe(1);
+    expect(countMarkdownLines("段落\n\n\n\n下一段", 78, 80)).toBe(3);
+    expect(countMarkdownLines("```\na\n\n\nb\n```", 78, 80)).toBe(5);
   });
 
   it("reserves the table height when estimating an assistant text part", () => {
@@ -147,7 +153,7 @@ describe("virtual transcript layout", () => {
         },
       ],
     };
-    expect(estimateMessageHeight(message, 80, false)).toBe(8);
+    expect(estimateMessageHeight(message, 80, false)).toBe(7);
   });
 
   it("falls back to estimates until a row has been measured", () => {

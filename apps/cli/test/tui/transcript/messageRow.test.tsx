@@ -94,4 +94,32 @@ describe("assistant message spacing", () => {
     expect(after).toBe(result + 2);
     instance.unmount();
   });
+
+  it("ignores the extra newlines a model appends to a text block", () => {
+    const instance = render(
+      <MessageRow
+        message={{
+          id: "assistant-1",
+          role: "assistant",
+          text: "",
+          status: "complete",
+          images: [],
+          parts: [
+            textPart("text-1", "先看一下\n\n\n\n\n"),
+            readPart(),
+            textPart("text-2", "收尾说明\n\n"),
+          ],
+        }}
+      />,
+    );
+    const lines = (instance.lastFrame() ?? "").split("\n");
+    const before = lines.findIndex((line) => line.includes("先看一下"));
+    const tool = lines.findIndex((line) => line.includes("Read"));
+    const result = lines.findIndex((line) => line.includes(TOOL_LABEL));
+    const after = lines.findIndex((line) => line.includes("收尾说明"));
+    expect(before).toBeGreaterThanOrEqual(0);
+    expect(tool).toBe(before + 2);
+    expect(after).toBe(result + 2);
+    instance.unmount();
+  });
 });

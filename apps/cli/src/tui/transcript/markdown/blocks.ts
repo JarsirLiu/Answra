@@ -13,20 +13,54 @@ export type MarkdownBlock =
   | { id: string; kind: "code"; language?: string; lines: CodeLine[] }
   | { id: string; kind: "table"; table: MarkdownTable };
 
+/** 围栏判断只在这里定义：归一化与分块解析必须用同一套边界。 */
+const FENCE_OPEN_RE = /^\s*```(.*)$/;
+const FENCE_CLOSE_RE = /^\s*```\s*$/;
+const LINE_BREAK_RE = /\r?\n/;
+
+/**
+ * 模型常把正文以 1–5 个换行收尾，逐行渲染会把这些换行画成空白行。
+ * 终端投影只保留段落之间的一个空行：去掉首尾空行，围栏外的连续空行压成一行；
+ * 围栏代码块里的空行是内容，原样保留。`\r\n` 统一成 `\n`，避免 Windows 粘贴文本留下 `\r`。
+ */
+export function normalizeMarkdownText(text: string): string {
+  const lines: string[] = [];
+  let inFence = false;
+  let pendingBlank = false;
+  for (const raw of text.split(LINE_BREAK_RE)) {
+    if (!inFence && raw.trim().length === 0) {
+      if (lines.length > 0) pendingBlank = true;
+      continue;
+    }
+    if (pendingBlank) {
+      lines.push("");
+      pendingBlank = false;
+    }
+    lines.push(raw);
+    // 与 parseMarkdownBlocks 一致：任意 ``` 开头开围栏，只有裸 ``` 收围栏。
+    if (inFence) {
+      if (FENCE_CLOSE_RE.test(raw)) inFence = false;
+    } else if (FENCE_OPEN_RE.test(raw)) {
+      inFence = true;
+    }
+  }
+  return lines.join("\n");
+}
+
 export function parseMarkdownBlocks(text: string): MarkdownBlock[] {
-  const source = text.split("\n");
+  const source = normalizeMarkdownText(text).split("\n");
   const blocks: MarkdownBlock[] = [];
   let nextId = 0;
   let index = 0;
 
   while (index < source.length) {
     const raw = source[index] ?? "";
-    const fence = raw.match(/^\s*```(.*)$/);
+    const fence = raw.match(FENCE_OPEN_RE);
     if (fence !== null) {
       const language = fence[1]?.trim();
       const lines: CodeLine[] = [];
       index += 1;
-      while (index < source.length && !/^\s*```\s*$/.test(source[index] ?? "")) {
+      while (index < source.length && !FENCE_CLOSE_RE.test(source[index] ?? "")) {
         lines.push({ id: `code-${nextId}-${lines.length}`, text: source[index] ?? "" });
         index += 1;
       }
