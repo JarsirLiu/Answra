@@ -9,6 +9,7 @@ import {
   type BrowserTabRuleResult,
   closeBrowserTab,
   findSuspendableTab,
+  moveBrowserTab,
   resumeBrowserTab,
   suspendBrowserTab,
 } from "../../src/browser";
@@ -118,6 +119,51 @@ describe("browser tab residency rules", () => {
     expect(closeBrowserTab(layoutOf(1), parseBrowserTabId("tab_9"))).toEqual({
       ok: false,
       reason: "tab-not-found",
+    });
+  });
+
+  it("reorders tabs without changing residency", () => {
+    const tabs = [tab("tab_1", "background"), tab("tab_2", "active"), tab("tab_3", "background")];
+
+    const next = accepted(moveBrowserTab(tabs, parseBrowserTabId("tab_1"), 2));
+
+    expect(next.map((slot) => slot.tabId)).toEqual(["tab_2", "tab_3", "tab_1"]);
+    expect(activeTabId(next)).toBe("tab_2");
+    expect(next.map((slot) => slot.residency)).toEqual(["active", "background", "background"]);
+  });
+
+  it("moves a later tab before an earlier one", () => {
+    const tabs = layoutOf(3);
+
+    const next = accepted(moveBrowserTab(tabs, parseBrowserTabId("tab_3"), 0));
+
+    expect(next.map((slot) => slot.tabId)).toEqual(["tab_3", "tab_1", "tab_2"]);
+  });
+
+  it("treats moving a tab onto itself as a no-op", () => {
+    const tabs = layoutOf(2);
+
+    expect(accepted(moveBrowserTab(tabs, parseBrowserTabId("tab_2"), 1))).toBe(tabs);
+  });
+
+  it("rejects unknown tabs and out-of-range target indexes", () => {
+    const tabs = layoutOf(2);
+
+    expect(moveBrowserTab(tabs, parseBrowserTabId("tab_9"), 0)).toEqual({
+      ok: false,
+      reason: "tab-not-found",
+    });
+    expect(moveBrowserTab(tabs, parseBrowserTabId("tab_1"), 2)).toEqual({
+      ok: false,
+      reason: "tab-index-out-of-range",
+    });
+    expect(moveBrowserTab(tabs, parseBrowserTabId("tab_1"), -1)).toEqual({
+      ok: false,
+      reason: "tab-index-out-of-range",
+    });
+    expect(moveBrowserTab(tabs, parseBrowserTabId("tab_1"), 0.5)).toEqual({
+      ok: false,
+      reason: "tab-index-out-of-range",
     });
   });
 

@@ -38,7 +38,7 @@ type BrowserBridge = {
   browserBack: () => void;
   browserForward: () => void;
   browserReload: () => void;
-  toggleBrowserFullscreen: () => Promise<{ fullscreen: boolean; blocked: boolean }>;
+  toggleBrowserFullscreen: () => Promise<{ blocked: boolean }>;
   onBrowserTabs: (listener: (state: unknown) => void) => () => void;
   newBrowserTab: (url?: string) => void;
   closeBrowserTab: (tabId: string) => void;

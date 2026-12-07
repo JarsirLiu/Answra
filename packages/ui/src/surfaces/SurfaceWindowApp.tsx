@@ -1,6 +1,6 @@
 import { type DesktopBridge, parseSurfaceSpec, type SurfaceWindowState } from "@answra/shared";
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useFitContent } from "../hooks/useFitContent";
 import { useStealthDocumentFlag } from "../hooks/useStealthDocumentFlag";
 import { loadAppOpacity, loadColorGroups, useAppTheme } from "../theme";
@@ -17,7 +17,9 @@ interface SurfaceWindowAppProps {
 export function SurfaceWindowApp({ bridge }: SurfaceWindowAppProps) {
   const platform = bridge ?? (globalThis as { answra?: DesktopBridge }).answra;
   const [state, setState] = useState<SurfaceWindowState | null>(null);
-  useAppTheme(undefined, { ambientFollow: false, colorGroups: loadColorGroups() });
+  // 挂载时读一次外观偏好；每次渲染新建 colorGroups 会让 useAppTheme 反复重写令牌。
+  const colorGroups = useMemo(loadColorGroups, []);
+  useAppTheme(undefined, { ambientFollow: false, colorGroups });
   useStealthDocumentFlag(Boolean(state?.stealth));
 
   useEffect(() => {

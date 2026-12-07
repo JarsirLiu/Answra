@@ -28,7 +28,8 @@ export type BrowserTabRuleError =
   | "tab-active"
   | "tab-suspended"
   | "tab-not-suspended"
-  | "tab-protected";
+  | "tab-protected"
+  | "tab-index-out-of-range";
 
 export type BrowserTabRuleResult =
   | { readonly ok: true; readonly tabs: BrowserTabLayout }
@@ -84,6 +85,27 @@ export function closeBrowserTab(tabs: BrowserTabLayout, tabId: BrowserTabId): Br
         tab.tabId === next.tabId ? { tabId: next.tabId, residency: "active" } : tab,
     ),
   );
+}
+
+/**
+ * 把标签移动到 `toIndex`（目标布局中的最终下标，0..length-1）。
+ * 只改顺序，不改驻留；active 随槽位移动，仍保持唯一。
+ */
+export function moveBrowserTab(
+  tabs: BrowserTabLayout,
+  tabId: BrowserTabId,
+  toIndex: number,
+): BrowserTabRuleResult {
+  const fromIndex = tabs.findIndex((tab) => tab.tabId === tabId);
+  if (fromIndex < 0) return reject("tab-not-found");
+  if (!Number.isInteger(toIndex) || toIndex < 0 || toIndex >= tabs.length)
+    return reject("tab-index-out-of-range");
+  if (fromIndex === toIndex) return accept(tabs);
+  const moving = tabs[fromIndex];
+  if (!moving) return reject("tab-not-found");
+  const rest = tabs.filter((tab) => tab.tabId !== tabId);
+  rest.splice(toIndex, 0, moving);
+  return accept(rest);
 }
 
 /** 挂起立即释放页面的标签；active 与受保护标签拒绝。重复挂起是幂等的。 */

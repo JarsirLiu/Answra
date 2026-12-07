@@ -72,8 +72,14 @@
   --divider-h: 14px;
   --menu-w: 136px;
   --menu-item-h: 28px;
-  /* 浏览器标签条：单标签最大宽度；超出后省略标题，由标签条横向滚动兜底。 */
-  --browser-tab-max-w: 200px;
+  /* 浏览器外壳：尺寸向 Chrome 靠拢，但仍走令牌，不在组件里写 px。
+     页签条/工具栏高度必须与 shared 的 BROWSER_TABSTRIP_HEIGHT / BROWSER_TOOLBAR_HEIGHT 一致。 */
+  --browser-tabstrip-h: 40px;
+  --browser-toolbar-h: 40px;
+  --browser-tab-h: 34px;
+  --browser-tab-min-w: 52px;
+  --browser-tab-max-w: 240px;
+  --browser-omnibox-h: 32px;
   --font-md: 12px;
   --font-sm: 11px;
   --font-xs: 10px;

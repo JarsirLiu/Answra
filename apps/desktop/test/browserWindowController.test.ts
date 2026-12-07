@@ -1,4 +1,10 @@
-import { BROWSER_CHROME_HEIGHT, BrowserChannels } from "@answra/shared";
+import {
+  BROWSER_CHROME_HEIGHT,
+  BROWSER_TABSTRIP_HEIGHT,
+  BrowserChannels,
+  parseBrowserTabId,
+} from "@answra/shared";
+import { BrowserWindow } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 interface FakeContents {
@@ -43,6 +49,7 @@ interface FakeWindow {
   focus: ReturnType<typeof vi.fn>;
   hide: ReturnType<typeof vi.fn>;
   loadFile: ReturnType<typeof vi.fn>;
+  setTitleBarOverlay: ReturnType<typeof vi.fn>;
 }
 
 const mocks = vi.hoisted(() => ({
@@ -50,6 +57,12 @@ const mocks = vi.hoisted(() => ({
   view: undefined as unknown as FakeView,
   workArea: { x: 0, y: 0, width: 1_600, height: 900 },
   listeners: new Map<string, (...args: unknown[]) => void>(),
+}));
+
+const menu = vi.hoisted(() => ({
+  build: vi.fn(),
+  popup: vi.fn(),
+  writeText: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
@@ -61,6 +74,10 @@ vi.mock("electron", () => ({
   WebContentsView: vi.fn(function (this: object) {
     return mocks.view ?? this;
   }),
+  Menu: {
+    buildFromTemplate: menu.build.mockImplementation(() => ({ popup: menu.popup })),
+  },
+  clipboard: { writeText: menu.writeText },
 }));
 
 import { createBrowserWindowController } from "../src/main/browser/window/browserWindowController";
@@ -121,6 +138,7 @@ function createWindow(): FakeWindow {
       visible = false;
     }),
     loadFile: vi.fn(),
+    setTitleBarOverlay: vi.fn(),
     // 测试通过触发 ready 事件模拟渲染器就绪。
     ...{ emitReady: () => onceListeners.get("ready-to-show")?.() },
   };
@@ -139,6 +157,9 @@ describe("browser window controller", () => {
     mocks.view = createView();
     mocks.window = createWindow();
     mocks.listeners.clear();
+    menu.build.mockClear();
+    menu.popup.mockClear();
+    menu.writeText.mockClear();
   });
 
   it("registers the browser role and places the native view below the toolbar", () => {
@@ -222,16 +243,70 @@ describe("browser window controller", () => {
     );
   });
 
-  it("refuses fullscreen under stealth and toggles in normal mode", () => {
+  it("opens a native tab menu and copies the tab link", () => {
+    const controller = createBrowserWindowController(createHost());
+    controller.open();
+
+    controller.showTabMenu(parseBrowserTabId("tab_1"));
+
+    expect(menu.build).toHaveBeenCalledOnce();
+    const template = menu.build.mock.calls[0]?.[0] as Array<{
+      label?: string;
+      enabled?: boolean;
+      click?: () => void;
+    }>;
+    expect(template.map((item) => item.label).filter(Boolean)).toEqual([
+      "新建标签页",
+      "重新加载",
+      "复制链接",
+      "关闭标签页",
+    ]);
+    const copy = template.find((item) => item.label === "复制链接");
+    expect(copy?.enabled).toBe(true);
+    copy?.click?.();
+    expect(menu.writeText).toHaveBeenCalledWith("https://example.com/");
+    expect(menu.popup).toHaveBeenCalledWith({ window: mocks.window });
+  });
+
+  it("refuses fullscreen under stealth and reports only the refusal flag", () => {
     const host = createHost();
     const controller = createBrowserWindowController(host);
     controller.open();
 
-    expect(controller.toggleFullScreen()).toEqual({ fullscreen: true, blocked: false });
+    // 全屏事实由窗口事件推送的 State 承载；同步返回值只回报是否被拒绝。
+    expect(controller.toggleFullScreen()).toEqual({ blocked: false });
     expect(mocks.window.setFullScreen).toHaveBeenCalledWith(true);
+    expect(controller.getState().fullscreen).toBe(true);
 
     host.isStealthEnabled.mockReturnValue(true);
-    expect(controller.toggleFullScreen()).toEqual({ fullscreen: true, blocked: true });
+    expect(controller.toggleFullScreen()).toEqual({ blocked: true });
     expect(mocks.window.setFullScreen).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses a hidden title bar with native controls and follows chrome insets", () => {
+    const controller = createBrowserWindowController(createHost());
+    controller.open();
+
+    expect(BrowserWindow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        titleBarStyle: "hidden",
+        titleBarOverlay: expect.objectContaining({ height: BROWSER_TABSTRIP_HEIGHT }),
+      }),
+    );
+
+    controller.setChromeInsets({ top: 96, bottom: 24, left: 40, right: 8 });
+    expect(mocks.view.setBounds).toHaveBeenLastCalledWith({
+      x: 40,
+      y: 96,
+      width: 1_000 - 40 - 8,
+      height: 700 - 96 - 24,
+    });
+
+    controller.setTitleBarTheme({ color: "rgb(1, 2, 3)", symbolColor: "#343a40" });
+    expect(mocks.window.setTitleBarOverlay).toHaveBeenCalledWith({
+      color: "rgb(1, 2, 3)",
+      symbolColor: "#343a40",
+      height: BROWSER_TABSTRIP_HEIGHT,
+    });
   });
 });

@@ -5,12 +5,16 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, payload?: unknown) => unknown>(),
   openBrowserWindow: vi.fn(() => ({ opened: true })),
   navigateBrowser: vi.fn(),
-  toggleBrowserFullscreen: vi.fn(() => ({ fullscreen: true, blocked: false })),
+  toggleBrowserFullscreen: vi.fn(() => ({ blocked: false })),
   openBrowserTab: vi.fn(() => true),
   closeBrowserTab: vi.fn(() => true),
   selectBrowserTab: vi.fn(() => true),
+  moveBrowserTab: vi.fn(() => true),
+  showBrowserTabMenu: vi.fn(),
   handleBrowserReady: vi.fn(),
   sendBrowserState: vi.fn(),
+  setBrowserChromeInsets: vi.fn(),
+  setBrowserTitleBarTheme: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
@@ -38,8 +42,12 @@ vi.mock("../src/main/window", () => ({
   openBrowserTab: mocks.openBrowserTab,
   closeBrowserTab: mocks.closeBrowserTab,
   selectBrowserTab: mocks.selectBrowserTab,
+  moveBrowserTab: mocks.moveBrowserTab,
+  showBrowserTabMenu: mocks.showBrowserTabMenu,
   handleBrowserReady: mocks.handleBrowserReady,
   sendBrowserState: mocks.sendBrowserState,
+  setBrowserChromeInsets: mocks.setBrowserChromeInsets,
+  setBrowserTitleBarTheme: mocks.setBrowserTitleBarTheme,
 }));
 
 import { registerBrowserIpc } from "../src/main/browser/ipc/browserIpc";
@@ -53,8 +61,12 @@ describe("browser IPC", () => {
     mocks.openBrowserTab.mockClear();
     mocks.closeBrowserTab.mockClear();
     mocks.selectBrowserTab.mockClear();
+    mocks.moveBrowserTab.mockClear();
+    mocks.showBrowserTabMenu.mockClear();
     mocks.handleBrowserReady.mockClear();
     mocks.sendBrowserState.mockClear();
+    mocks.setBrowserChromeInsets.mockClear();
+    mocks.setBrowserTitleBarTheme.mockClear();
     registerBrowserIpc();
   });
 
@@ -90,7 +102,7 @@ describe("browser IPC", () => {
   it("allows only the browser window to toggle fullscreen", () => {
     const fullscreen = mocks.handlers.get(BrowserChannels.Fullscreen);
     expect(() => fullscreen?.({ sender: "main" })).toThrow("非法调用");
-    expect(fullscreen?.({ sender: "browser" })).toEqual({ fullscreen: true, blocked: false });
+    expect(fullscreen?.({ sender: "browser" })).toEqual({ blocked: false });
     expect(mocks.toggleBrowserFullscreen).toHaveBeenCalledOnce();
   });
 
@@ -124,5 +136,55 @@ describe("browser IPC", () => {
 
     select?.({ sender: "browser" }, { tabId: "tab_2" });
     expect(mocks.selectBrowserTab).toHaveBeenCalledWith("tab_2");
+  });
+
+  it("moves tabs and opens tab menus only from the browser window", () => {
+    const move = mocks.handlers.get(BrowserChannels.MoveTab);
+    const menuHandler = mocks.handlers.get(BrowserChannels.ContextMenu);
+
+    move?.({ sender: "main" }, { tabId: "tab_1", toIndex: 0 });
+    expect(mocks.moveBrowserTab).not.toHaveBeenCalled();
+
+    move?.({ sender: "browser" }, { tabId: "tab_1", toIndex: -1 });
+    move?.({ sender: "browser" }, { tabId: "tab_1", toIndex: 1.5 });
+    move?.({ sender: "browser" }, { tabId: "tab_1", toIndex: 99 });
+    move?.({ sender: "browser" }, { tabId: "page-1", toIndex: 0 });
+    expect(mocks.moveBrowserTab).not.toHaveBeenCalled();
+
+    move?.({ sender: "browser" }, { tabId: "tab_1", toIndex: 2 });
+    expect(mocks.moveBrowserTab).toHaveBeenCalledWith("tab_1", 2);
+
+    menuHandler?.({ sender: "main" }, { tabId: "tab_1" });
+    expect(mocks.showBrowserTabMenu).not.toHaveBeenCalled();
+
+    menuHandler?.({ sender: "browser" }, { tabId: "tab_1" });
+    expect(mocks.showBrowserTabMenu).toHaveBeenCalledWith("tab_1");
+  });
+
+  it("accepts chrome layout and title bar theme only from the browser window", () => {
+    const layout = mocks.handlers.get(BrowserChannels.Layout);
+    layout?.({ sender: "main" }, { top: 80, bottom: 0, left: 0, right: 0 });
+    expect(mocks.setBrowserChromeInsets).not.toHaveBeenCalled();
+
+    layout?.({ sender: "browser" }, { top: -1, bottom: 0, left: 0, right: 0 });
+    expect(mocks.setBrowserChromeInsets).not.toHaveBeenCalled();
+
+    layout?.({ sender: "browser" }, { top: 80, bottom: 0, left: 0, right: 0 });
+    expect(mocks.setBrowserChromeInsets).toHaveBeenCalledWith({
+      top: 80,
+      bottom: 0,
+      left: 0,
+      right: 0,
+    });
+
+    const theme = mocks.handlers.get(BrowserChannels.TitleBarTheme);
+    theme?.({ sender: "browser" }, { color: "red;", symbolColor: "#000" });
+    expect(mocks.setBrowserTitleBarTheme).not.toHaveBeenCalled();
+
+    theme?.({ sender: "browser" }, { color: "rgb(1, 2, 3)", symbolColor: "#343a40" });
+    expect(mocks.setBrowserTitleBarTheme).toHaveBeenCalledWith({
+      color: "rgb(1, 2, 3)",
+      symbolColor: "#343a40",
+    });
   });
 });

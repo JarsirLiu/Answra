@@ -40,6 +40,7 @@ vi.mock("electron", () => ({
 
 import { createBrowserSession } from "../src/main/browser/session/browserSession";
 import { BROWSER_NEW_TAB_URL } from "../src/main/browser/session/newTabPage";
+import { alternateWwwUrl } from "../src/main/browser/session/tabEntry";
 
 function createView(initialUrl = "https://a.test/") {
   const listeners = new Map<string, ((...args: unknown[]) => void)[]>();
@@ -214,6 +215,41 @@ describe("browser session", () => {
     expect(session.getTabsState()).toBeUndefined();
   });
 
+  it("reorders tabs without remounting the active view", () => {
+    const { session } = setup(3);
+    session.newTab("https://b.test/");
+    session.newTab("https://c.test/");
+
+    expect(session.moveTab(parseBrowserTabId("tab_1"), 2)).toBe(true);
+
+    expect(session.getTabsState()?.tabs.map((tab) => tab.tabId)).toEqual([
+      "tab_2",
+      "tab_3",
+      "tab_1",
+    ]);
+    // 排序不改驻留：活动标签仍是 tab_3。
+    expect(session.getTabsState()?.activeTabId).toBe("tab_3");
+    expect(session.moveTab(parseBrowserTabId("tab_1"), 9)).toBe(false);
+  });
+
+  it("reloads any tab by id and reports displayable urls", () => {
+    const { session, views } = setup(2);
+    session.newTab("https://b.test/");
+    const newTabView = views[0];
+    const pageView = views[1];
+    if (!newTabView || !pageView) throw new Error("missing view");
+
+    expect(session.getTabUrl(parseBrowserTabId("tab_1"))).toBe("");
+    expect(session.getTabUrl(parseBrowserTabId("tab_2"))).toBe("https://b.test/");
+    expect(session.getTabUrl(parseBrowserTabId("tab_9"))).toBeUndefined();
+
+    // 右键菜单刷新的是被点的那一个，而不是当前活动标签。
+    expect(session.reloadTab(parseBrowserTabId("tab_1"))).toBe(true);
+    expect(newTabView.contents.reload).toHaveBeenCalledOnce();
+    expect(pageView.contents.reload).not.toHaveBeenCalled();
+    expect(session.reloadTab(parseBrowserTabId("tab_9"))).toBe(false);
+  });
+
   it("detaches CDP before navigating and reports loading", () => {
     const { session, views } = setup();
     const view = views[0];
@@ -235,13 +271,13 @@ describe("browser session", () => {
     view.emit("page-title-updated", {}, "示例标题");
     expect(session.getTabsState()?.tabs[0]?.title).toBe("示例标题");
 
-    view.emit("did-start-loading");
+    view.emit("did-start-navigation", {}, "https://a.test/", false, true);
     expect(session.getActiveFacts()?.loading).toBe(true);
 
-    view.emit("did-fail-load", {}, -3, "cancelled");
+    view.emit("did-fail-load", {}, -3, "cancelled", "https://a.test/", true);
     expect(session.getActiveFacts()?.error).toBeUndefined();
 
-    view.emit("did-fail-load", {}, -105, "name not resolved");
+    view.emit("did-fail-load", {}, -105, "name not resolved", "https://a.test/", true);
     expect(session.getActiveFacts()).toMatchObject({
       loading: false,
       error: "navigation-failed",
@@ -249,6 +285,150 @@ describe("browser session", () => {
 
     view.emit("did-finish-load");
     expect(session.getActiveFacts()?.error).toBeUndefined();
+  });
+
+  it("lights the tab spinner only for main-frame navigation", () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+
+    view.emit("did-start-navigation", {}, "https://ad.test/frame", false, false);
+    expect(session.getActiveFacts()?.loading).toBe(false);
+
+    view.emit("did-start-navigation", {}, "https://a.test/", false, true);
+    expect(session.getActiveFacts()?.loading).toBe(true);
+
+    view.emit("did-stop-loading");
+    expect(session.getActiveFacts()?.loading).toBe(false);
+  });
+
+  it("keeps the navigation error after the load stops", () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+
+    view.emit("did-start-navigation", {}, "https://a.test/", false, true);
+    view.emit("did-fail-load", {}, -105, "name not resolved", "https://a.test/", true);
+    // 失败后子框架仍可能开始加载并触发停止事件；它们不能重亮 spinner 或抹掉错误。
+    view.emit("did-start-navigation", {}, "https://ad.test/frame", false, false);
+    view.emit("did-stop-loading");
+
+    expect(session.getActiveFacts()).toMatchObject({
+      loading: false,
+      error: "navigation-failed",
+    });
+  });
+
+  it("switches to the bare host when only www fails certificate matching", () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+
+    session.navigate("https://www.example.test/zh");
+    view.emit("did-start-navigation", {}, "https://a.test/", false, true);
+    view.emit(
+      "did-fail-load",
+      {},
+      -200,
+      "ERR_CERT_COMMON_NAME_INVALID",
+      "https://www.example.test/zh",
+      true,
+    );
+
+    expect(view.contents.loadURL).toHaveBeenLastCalledWith("https://example.test/zh");
+    expect(session.getActiveFacts()).toMatchObject({ loading: true });
+    expect(session.getActiveFacts()?.error).toBeUndefined();
+
+    view.emit("did-finish-load");
+    expect(session.getActiveFacts()).toMatchObject({
+      loading: false,
+      url: "https://example.test/zh",
+    });
+  });
+
+  it("switches to the www host when only the bare host fails certificate matching", () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+
+    session.navigate("https://example.test/zh");
+    view.emit("did-start-navigation", {}, "https://a.test/", false, true);
+    view.emit(
+      "did-fail-load",
+      {},
+      -200,
+      "ERR_CERT_COMMON_NAME_INVALID",
+      "https://example.test/zh",
+      true,
+    );
+
+    expect(view.contents.loadURL).toHaveBeenLastCalledWith("https://www.example.test/zh");
+  });
+
+  it("tries the www switch once and reports failure when both hosts mismatch", () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+
+    session.navigate("https://www.example.test/zh");
+    view.emit("did-start-navigation", {}, "https://a.test/", false, true);
+    view.emit(
+      "did-fail-load",
+      {},
+      -200,
+      "ERR_CERT_COMMON_NAME_INVALID",
+      "https://www.example.test/zh",
+      true,
+    );
+    const loadsAfterFirstFailure = view.contents.loadURL.mock.calls.length;
+
+    view.emit(
+      "did-fail-load",
+      {},
+      -200,
+      "ERR_CERT_COMMON_NAME_INVALID",
+      "https://example.test/zh",
+      true,
+    );
+
+    expect(view.contents.loadURL).toHaveBeenCalledTimes(loadsAfterFirstFailure);
+    expect(session.getActiveFacts()?.error).toBe("navigation-failed");
+  });
+
+  it("ignores subframe failures so embedded resources do not fail the tab", () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+
+    view.emit("did-fail-load", {}, -105, "name not resolved", "https://ads.test/x", false);
+
+    expect(session.getActiveFacts()?.error).toBeUndefined();
+    expect(session.getActiveFacts()?.url).not.toBe("https://ads.test/x");
+  });
+
+  it("keeps a tool navigation pending while the www switch loads", async () => {
+    const { session, views } = setup();
+    const view = views[0];
+    if (!view) throw new Error("missing view");
+    const tabId = parseBrowserTabId("tab_1");
+
+    const pending = session.execute({
+      method: "navigate",
+      tabId,
+      url: "https://www.example.test/zh",
+    });
+    view.emit(
+      "did-fail-load",
+      {},
+      -200,
+      "ERR_CERT_COMMON_NAME_INVALID",
+      "https://www.example.test/zh",
+      true,
+    );
+    view.emit("did-finish-load");
+
+    expect(await pending).toMatchObject({ ok: true, kind: "snapshot" });
+    expect(session.getActiveFacts()?.url).toBe("https://example.test/zh");
   });
 
   it("reports the page favicon, ignores unsafe URLs and clears it on navigation", () => {
@@ -280,6 +460,32 @@ describe("browser session", () => {
 
     expect(handler({ url: "https://popup.test/" })).toEqual({ action: "deny" });
     expect(session.getTabsState()?.tabs.map((tab) => tab.url)).toEqual(["", "https://popup.test/"]);
+  });
+
+  it("lets the renderer report chrome insets for the native page", () => {
+    const { session, views } = setup();
+
+    session.setChromeInsets({ top: 80, bottom: 24, left: 40, right: 8 });
+
+    expect(views[0]?.view.setBounds).toHaveBeenLastCalledWith({
+      x: 40,
+      y: 80,
+      width: 1_000 - 40 - 8,
+      height: 700 - 80 - 24,
+    });
+  });
+
+  it("ignores non-finite or negative chrome insets", () => {
+    const { session, views } = setup();
+
+    session.setChromeInsets({ top: Number.NaN, bottom: -10, left: 0, right: 0 });
+
+    expect(views[0]?.view.setBounds).toHaveBeenLastCalledWith({
+      x: 0,
+      y: 0,
+      width: 1_000,
+      height: 700,
+    });
   });
 
   it("builds a bounded snapshot with a per-tab generation", async () => {
@@ -382,5 +588,22 @@ describe("browser session", () => {
     expect(window.contentView.removeChildView).toHaveBeenCalledWith(views[1]?.view);
     expect(views[1]?.contents.close).toHaveBeenCalledOnce();
     expect(session.getTabsState()).toBeUndefined();
+  });
+});
+
+describe("alternateWwwUrl", () => {
+  it("only swaps the www prefix and keeps the rest of the URL", () => {
+    expect(alternateWwwUrl("https://www.example.test/zh?a=1#top")).toBe(
+      "https://example.test/zh?a=1#top",
+    );
+    expect(alternateWwwUrl("https://example.test/zh")).toBe("https://www.example.test/zh");
+    expect(alternateWwwUrl("http://www.example.test:8080/")).toBe("http://example.test:8080/");
+  });
+
+  it("leaves non-host candidates alone", () => {
+    expect(alternateWwwUrl("data:text/html,hi")).toBeUndefined();
+    expect(alternateWwwUrl("https://127.0.0.1/")).toBeUndefined();
+    expect(alternateWwwUrl("https://localhost/")).toBeUndefined();
+    expect(alternateWwwUrl("not a url")).toBeUndefined();
   });
 });

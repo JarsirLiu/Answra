@@ -7,8 +7,10 @@ import {
   AuthChannels,
   type AuthStatus,
   BrowserChannels,
+  type BrowserChromeInsets,
   type BrowserTabId,
   type BrowserTabsState,
+  type BrowserTitleBarTheme,
   type BrowserWindowState,
   CaptureChannels,
   ConnectionChannels,
@@ -141,6 +143,18 @@ const bridge: DesktopBridge = {
   },
   selectBrowserTab: (tabId: BrowserTabId) => {
     ipcRenderer.send(BrowserChannels.SelectTab, { tabId });
+  },
+  moveBrowserTab: (tabId: BrowserTabId, toIndex: number) => {
+    ipcRenderer.send(BrowserChannels.MoveTab, { tabId, toIndex });
+  },
+  showBrowserTabMenu: (tabId: BrowserTabId) => {
+    ipcRenderer.send(BrowserChannels.ContextMenu, { tabId });
+  },
+  setBrowserChromeInsets: (insets: BrowserChromeInsets) => {
+    ipcRenderer.send(BrowserChannels.Layout, insets);
+  },
+  setBrowserTitleBarTheme: (theme: BrowserTitleBarTheme) => {
+    ipcRenderer.send(BrowserChannels.TitleBarTheme, theme);
   },
   showSurface: (presetId: SurfacePresetId) =>
     ipcRenderer.invoke(SurfaceChannels.Show, { presetId }),

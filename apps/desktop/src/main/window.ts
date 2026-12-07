@@ -3,9 +3,11 @@ import {
   type AgentConnectionState,
   AuthChannels,
   type AuthStatus,
+  type BrowserChromeInsets,
   type BrowserExecuteCommand,
   type BrowserExecuteResult,
   type BrowserTabId,
+  type BrowserTitleBarTheme,
   ConnectionChannels,
   type ContentSize,
   ConversationChannels,
@@ -305,7 +307,7 @@ export function browserReload(): void {
   ensureControllers();
   browserController.reload();
 }
-export function toggleBrowserFullscreen(): { fullscreen: boolean; blocked: boolean } {
+export function toggleBrowserFullscreen(): { blocked: boolean } {
   ensureControllers();
   return browserController.toggleFullScreen();
 }
@@ -320,6 +322,24 @@ export function closeBrowserTab(tabId: BrowserTabId): boolean {
 export function selectBrowserTab(tabId: BrowserTabId): boolean {
   ensureControllers();
   return browserController.selectTab(tabId);
+}
+export function moveBrowserTab(tabId: BrowserTabId, toIndex: number): boolean {
+  ensureControllers();
+  return browserController.moveTab(tabId, toIndex);
+}
+export function showBrowserTabMenu(tabId: BrowserTabId): void {
+  ensureControllers();
+  browserController.showTabMenu(tabId);
+}
+
+export function setBrowserChromeInsets(insets: BrowserChromeInsets): void {
+  ensureControllers();
+  browserController.setChromeInsets(insets);
+}
+
+export function setBrowserTitleBarTheme(theme: BrowserTitleBarTheme): void {
+  ensureControllers();
+  browserController.setTitleBarTheme(theme);
 }
 export function sendBrowserState(): void {
   ensureControllers();

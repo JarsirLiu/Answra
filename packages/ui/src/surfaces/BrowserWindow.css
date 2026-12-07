@@ -1,6 +1,6 @@
-/* 浏览器外壳：顶部 DOM chrome 分「页签条 / 导航 + 地址栏」两行，
-   下方留给原生 WebContentsView。总高由 shared 的 BROWSER_CHROME_HEIGHT 对齐原生 bounds。
-   chrome 用不透明纸色，确保原生 view 不会透出或盖住这一区域。 */
+/* 浏览器外壳：页签条顶到窗口顶部，原生窗口控件由 titleBarOverlay 绘制在右侧。
+   下方页面是原生 WebContentsView，高度由渲染器测量后上报，不再使用固定 chrome 常量。 */
+
 .browser-window-root {
   box-sizing: border-box;
   position: relative;
@@ -8,28 +8,42 @@
   width: 100%;
   flex-direction: column;
   color: var(--ink);
-  background: var(--paper);
-}
-
-/* 页签条：与工具栏连成一体，活动页签用纸色接到下方工具栏。 */
-.browser-tabstrip {
-  box-sizing: border-box;
-  display: flex;
-  width: 100%;
-  flex: none;
-  align-items: flex-end;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
   background: var(--panel);
 }
 
-/* 标签条只在标签过多时横向滚动；新建按钮留在滚动区外，始终可点。 */
+/* 页签条是窗口拖拽区：空白处拖动窗口，标签与按钮必须 no-drag。
+   纵向居中让「新建标签页」按钮与系统窗口控件同一条中线；标签自身贴底。 */
+.browser-tabstrip {
+  -webkit-app-region: drag;
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  height: var(--browser-tabstrip-h);
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  /* 右侧让出系统最小化/最大化/关闭；env 不可用时回退为 0。 */
+  padding-right: calc(
+    var(--space-2) +
+    100vw -
+    env(titlebar-area-x, 0px) -
+    env(titlebar-area-width, 100vw)
+  );
+  background: var(--panel);
+}
+
+/* 标签条横向滚动；新建按钮留在滚动区外，始终可点。
+   容器撑满页签条高度，标签在内部贴底，形成 Chrome 那种「标签压在工具栏上」的形态。
+   容器本身保持 drag：标签之间的空白区域继续用来拖动窗口，只有标签与按钮是 no-drag。 */
 .browser-tabs {
   display: flex;
   flex: 1;
+  align-self: stretch;
   min-width: 0;
   align-items: flex-end;
   gap: var(--space-1);
+  padding-top: var(--space-1-5);
   overflow-x: auto;
   overflow-y: hidden;
 }
@@ -40,11 +54,12 @@
 
 /* 单标签：选中按钮 + 关闭按钮并列，不把按钮嵌进按钮。 */
 .browser-tab {
+  -webkit-app-region: no-drag;
   box-sizing: border-box;
   display: flex;
-  height: calc(100% - var(--space-1));
+  height: var(--browser-tab-h);
   flex: 0 1 auto;
-  min-width: calc(var(--space-6) * 2);
+  min-width: var(--browser-tab-min-w);
   max-width: var(--browser-tab-max-w);
   align-items: center;
   gap: var(--space-0-5);
@@ -59,7 +74,19 @@
   background: var(--hover);
 }
 
+/* 拖拽排序反馈：被拖标签变淡，落点标签用面高亮，不加新的前景色。 */
+.browser-tab[data-dragging="true"] {
+  opacity: 0.5;
+}
+
+.browser-tab[data-drop="true"] {
+  background: var(--hover);
+  outline: 1px dashed var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .browser-tab-select {
+  height: 100%;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
@@ -69,11 +96,19 @@
   text-align: left;
 }
 
+/* 关闭按钮只在 hover / 活动标签出现，接近 Chrome 的密度。 */
 .browser-tab-close {
   flex: none;
+  opacity: 0;
+  transition: opacity 0.1s ease;
 }
 
-/* 活动页签用不透明纸色，与下方工具栏连成一片；非活动页签保持面板底色。 */
+.browser-tab:hover .browser-tab-close,
+.browser-tab[data-active="true"] .browser-tab-close {
+  opacity: 1;
+}
+
+/* 活动页签与工具栏同为纸色，连成一片；非活动页签保持面板底色。 */
 .browser-tab[data-active="true"] {
   border-color: var(--glass-line);
   background: var(--paper);
@@ -87,8 +122,8 @@
 .browser-tab-favicon {
   display: flex;
   flex: none;
-  width: var(--control-h-sm);
-  height: var(--control-h-sm);
+  width: var(--control-icon-lg);
+  height: var(--control-icon-lg);
   align-items: center;
   justify-content: center;
   border-radius: var(--ctl-radius-sm);
@@ -98,20 +133,41 @@
 
 .browser-tab-label {
   overflow: hidden;
+  font-size: var(--font-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* 加载中替换 favicon，避免同一位置图标跳变。 */
+.browser-tab-spinner {
+  flex: none;
+  width: var(--control-icon-lg);
+  height: var(--control-icon-lg);
+  border: 2px solid var(--glass-line);
+  border-top-color: var(--icon);
+  border-radius: 50%;
+  animation: browser-tab-spin 0.8s linear infinite;
+}
+
+@keyframes browser-tab-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .browser-new-tab {
+  -webkit-app-region: no-drag;
   flex: none;
 }
 
+/* 工具栏不参与窗口拖拽，否则输入框和按钮会抢不到鼠标事件。 */
 .browser-toolbar {
+  -webkit-app-region: no-drag;
   box-sizing: border-box;
   display: flex;
   width: 100%;
-  flex: 1;
-  min-height: 0;
+  height: var(--browser-toolbar-h);
+  flex: none;
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-2);
@@ -123,14 +179,14 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--space-0-5);
 }
 
 /* 地址栏胶囊：安全/地球图标固定左侧，网址占满中间，右侧收藏/搜索图标常驻。 */
 .browser-omnibox {
   box-sizing: border-box;
   display: flex;
-  height: var(--control-h-lg);
+  height: var(--browser-omnibox-h);
   flex: 1;
   min-width: 0;
   align-items: center;
@@ -139,6 +195,10 @@
   border: 1px solid var(--glass-line);
   border-radius: var(--ctl-radius-pill);
   background: var(--field);
+}
+
+.browser-omnibox:hover {
+  background: var(--field-strong);
 }
 
 .browser-omnibox:focus-within {
@@ -168,7 +228,7 @@
 }
 
 .browser-address::placeholder {
-  color: var(--muted);
+  color: var(--placeholder);
 }
 
 .browser-error {

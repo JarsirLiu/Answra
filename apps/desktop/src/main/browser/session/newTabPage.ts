@@ -1,6 +1,8 @@
+import { BROWSER_SEARCH_BASE_URL } from "@answra/shared";
+
 /**
  * 内置新标签页：作为 WebContentsView 的初始页面，提供 Bing 搜索与常用站点入口。
- * 用 data URL 避免打包额外静态资源；页面无脚本，不读取任何本地数据。
+ * 用 data URL 避免打包额外静态资源；页面只有提交搜索的胶水脚本，不读取任何本地数据。
  */
 const SEARCH_ICON =
   '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>';
@@ -115,18 +117,37 @@ const NEW_TAB_HTML = `<!doctype html>
 </style>
 </head>
 <body>
-  <form class="search" action="https://www.bing.com/search" method="get">
+  <form class="search">
     <div class="search-field">${SEARCH_ICON}<input name="q" type="search" placeholder="搜索网页" aria-label="搜索网页" autocomplete="off"></div>
     <button type="submit" aria-label="搜索">${SEARCH_ICON}</button>
   </form>
   <nav class="shortcuts" aria-label="常用站点">${SHORTCUT_HTML}</nav>
+  <script>
+    // 主页搜索始终开新标签页，保留当前新标签页；主进程的 window-open 处理器负责建标签。
+    // 搜索端点复用 shared 常量，避免地址栏与主页各写一份。
+    document.querySelector(".search").addEventListener("submit", function (event) {
+      event.preventDefault();
+      var value = this.elements.q.value.trim();
+      if (!value) return;
+      window.open(${JSON.stringify(BROWSER_SEARCH_BASE_URL)} + encodeURIComponent(value), "_blank");
+    });
+  </script>
 </body>
 </html>`;
 
 /** 新标签页的完整 data URL；内部导航使用，不经过用户输入的 URL 校验。 */
 export const BROWSER_NEW_TAB_URL = `data:text/html;charset=utf-8,${encodeURIComponent(NEW_TAB_HTML)}`;
 
+/**
+ * 是否内置新标签页。不比对完整 data URL：Chromium 可能重新序列化百分号编码，
+ * 字节不一致时地址栏会露出一整条 data URL。只按协议 + MIME 前缀判断，
+ * 用户输入已被 `parseBrowserUrl` 限制为 http(s)，不会误判外部页面。
+ */
+export function isNewTabUrl(url: string): boolean {
+  return url.startsWith("data:text/html");
+}
+
 /** 新标签页没有可展示的地址；地址栏与标签事实都返回空字符串。 */
 export function displayBrowserUrl(url: string): string {
-  return url === BROWSER_NEW_TAB_URL ? "" : url;
+  return isNewTabUrl(url) ? "" : url;
 }

@@ -5,16 +5,19 @@
  */
 import path from "node:path";
 import {
+  BROWSER_TABSTRIP_HEIGHT,
   BrowserChannels,
+  type BrowserChromeInsets,
   type BrowserExecuteCommand,
   type BrowserExecuteResult,
   type BrowserTabId,
   type BrowserTabsState,
+  type BrowserTitleBarTheme,
   type BrowserWindowState,
   parseBrowserUrl,
 } from "@answra/shared";
-import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
-import { app, BrowserWindow, screen } from "electron";
+import type { IpcMainEvent, IpcMainInvokeEvent, MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, clipboard, Menu, screen } from "electron";
 import type { WindowSurfaceDescriptor } from "../../windowSurfaceRegistry";
 import { type BrowserSession, createBrowserSession } from "../session/browserSession";
 
@@ -23,6 +26,9 @@ const DEFAULT_HEIGHT = 720;
 const MIN_WIDTH = 640;
 const MIN_HEIGHT = 480;
 const WORK_AREA_MARGIN = 24;
+/** 叠层标题栏的第一帧颜色；渲染器就绪后按当前主题覆盖。 */
+const DEFAULT_TITLEBAR_COLOR = "#f7f8f9";
+const DEFAULT_TITLEBAR_SYMBOL_COLOR = "#343a40";
 
 export interface BrowserWindowControllerHost {
   registerWindowSurface: (window: BrowserWindow, descriptor: WindowSurfaceDescriptor) => () => void;
@@ -47,7 +53,16 @@ export interface BrowserWindowController {
   newTab(rawUrl?: string): boolean;
   closeTab(tabId: BrowserTabId): boolean;
   selectTab(tabId: BrowserTabId): boolean;
-  toggleFullScreen(): { fullscreen: boolean; blocked: boolean };
+  /** 标签拖拽排序；纯规则在 agent，这里只应用结果。 */
+  moveTab(tabId: BrowserTabId, toIndex: number): boolean;
+  /** 在鼠标位置弹出原生标签菜单；页面 view 不会盖住原生菜单。 */
+  showTabMenu(tabId: BrowserTabId): void;
+  /** 切换遮蔽式全屏；只回报是否被隐身模式拒绝，全屏事实由窗口事件推送。 */
+  toggleFullScreen(): { blocked: boolean };
+  /** 渲染器测量出的 chrome 边距；原生页面据此让位。 */
+  setChromeInsets(insets: BrowserChromeInsets): void;
+  /** 同步原生标题栏叠层颜色；仅 Windows/Linux 生效。 */
+  setTitleBarTheme(theme: BrowserTitleBarTheme): void;
   /** 浏览器工具的平台原语入口；不在这里做 Agent 工具语义。 */
   execute(command: BrowserExecuteCommand): Promise<BrowserExecuteResult>;
 }
@@ -169,6 +184,37 @@ export function createBrowserWindowController(
     return session?.selectTab(tabId) ?? false;
   }
 
+  function moveTab(tabId: BrowserTabId, toIndex: number): boolean {
+    return session?.moveTab(tabId, toIndex) ?? false;
+  }
+
+  /**
+   * 标签右键菜单。用原生 Menu 而不是 DOM 浮层：页面是独立 WebContentsView，
+   * DOM 浮层会被页面盖住。菜单默认在鼠标位置弹出，和 Chrome 一致。
+   */
+  function showTabMenu(tabId: BrowserTabId): void {
+    const window = getWindow();
+    if (!window || !session) return;
+    const currentUrl = session.getTabUrl(tabId);
+    // 复用统一的 URL 校验：只把真实 http(s) 地址交给剪贴板，新标签页的空地址不复制。
+    const copyableUrl = currentUrl === undefined ? undefined : parseBrowserUrl(currentUrl);
+    const template: MenuItemConstructorOptions[] = [
+      { label: "新建标签页", click: () => newTab() },
+      { label: "重新加载", click: () => session?.reloadTab(tabId) },
+      { type: "separator" },
+      {
+        label: "复制链接",
+        enabled: copyableUrl !== undefined,
+        click: () => {
+          if (copyableUrl !== undefined) clipboard.writeText(copyableUrl);
+        },
+      },
+      { type: "separator" },
+      { label: "关闭标签页", click: () => closeTab(tabId) },
+    ];
+    Menu.buildFromTemplate(template).popup({ window });
+  }
+
   async function execute(command: BrowserExecuteCommand): Promise<BrowserExecuteResult> {
     if (session === undefined && !open())
       return { ok: false, code: "browser-closed", message: "无法打开浏览器窗口" };
@@ -177,19 +223,37 @@ export function createBrowserWindowController(
     return session.execute(command);
   }
 
-  /** 遮蔽式全屏；隐身开启时 fail-closed 拒绝，返回 blocked 给 UI 提示。 */
-  function toggleFullScreen(): { fullscreen: boolean; blocked: boolean } {
+  /** 遮蔽式全屏；隐身开启时 fail-closed 拒绝，返回 blocked 给 UI 提示。
+   *  不在这里同步读 `isFullScreen()` 回填结果：Windows 上切换是异步的，读到的可能是旧值；
+   *  真正的全屏事实由 `enter/leave-full-screen` 事件经 `State` 推送。 */
+  function toggleFullScreen(): { blocked: boolean } {
     const window = getWindow();
-    if (!window) return { fullscreen: false, blocked: false };
-    if (host.isStealthEnabled()) return { fullscreen: window.isFullScreen(), blocked: true };
+    if (!window) return { blocked: false };
+    if (host.isStealthEnabled()) return { blocked: true };
     window.setFullScreen(!window.isFullScreen());
-    return { fullscreen: window.isFullScreen(), blocked: false };
+    return { blocked: false };
+  }
+
+  function setChromeInsets(insets: BrowserChromeInsets): void {
+    session?.setChromeInsets(insets);
+  }
+
+  function setTitleBarTheme(theme: BrowserTitleBarTheme): void {
+    const window = getWindow();
+    if (!window || typeof window.setTitleBarOverlay !== "function") return;
+    // 颜色合法性由 IPC 边界校验；这里信任已收窄的类型，不再重复判断。
+    window.setTitleBarOverlay({
+      color: theme.color,
+      symbolColor: theme.symbolColor,
+      height: BROWSER_TABSTRIP_HEIGHT,
+    });
   }
 
   function createWindow(): void {
     const area = screen.getPrimaryDisplay().workArea;
     const width = clampDimension(DEFAULT_WIDTH, area.width, MIN_WIDTH);
     const height = clampDimension(DEFAULT_HEIGHT, area.height, MIN_HEIGHT);
+    const useTitleBarOverlay = process.platform !== "darwin";
     const created = new BrowserWindow({
       x: Math.round(area.x + (area.width - width) / 2),
       y: Math.round(area.y + (area.height - height) / 2),
@@ -199,6 +263,16 @@ export function createBrowserWindowController(
       minHeight: MIN_HEIGHT,
       backgroundColor: "#ffffff",
       show: false,
+      titleBarStyle: useTitleBarOverlay ? "hidden" : "hiddenInset",
+      ...(useTitleBarOverlay
+        ? {
+            titleBarOverlay: {
+              color: DEFAULT_TITLEBAR_COLOR,
+              symbolColor: DEFAULT_TITLEBAR_SYMBOL_COLOR,
+              height: BROWSER_TABSTRIP_HEIGHT,
+            },
+          }
+        : {}),
       webPreferences: {
         preload: path.join(__dirname, "../preload/index.cjs"),
         contextIsolation: true,
@@ -259,12 +333,16 @@ export function createBrowserWindowController(
     goForward,
     handleReady,
     isFromSender,
+    moveTab,
     navigate,
     newTab,
     open,
     reload,
     selectTab,
     sendState,
+    setChromeInsets,
+    setTitleBarTheme,
+    showTabMenu,
     toggleFullScreen,
     execute,
   };

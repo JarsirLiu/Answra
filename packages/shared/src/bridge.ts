@@ -4,7 +4,9 @@ import type {
   AmbientColorPayload,
   AuthLoginResult,
   AuthStatus,
+  BrowserChromeInsets,
   BrowserTabsState,
+  BrowserTitleBarTheme,
   BrowserWindowState,
   ContentSize,
   ConversationImage,
@@ -108,7 +110,7 @@ export interface DesktopBridge {
   browserForward?: () => void;
   browserReload?: () => void;
   /** 切换遮蔽式全屏；隐身模式下被拒绝，blocked=true。 */
-  toggleBrowserFullscreen?: () => Promise<{ fullscreen: boolean; blocked: boolean }>;
+  toggleBrowserFullscreen?: () => Promise<{ blocked: boolean }>;
   /** 浏览器浮窗渲染器订阅标签条事实；不含页面正文。 */
   onBrowserTabs?: (listener: (state: BrowserTabsState) => void) => () => void;
   /** 新建标签页；达到上限时主进程拒绝。 */
@@ -117,6 +119,16 @@ export interface DesktopBridge {
   closeBrowserTab?: (tabId: BrowserTabId) => void;
   /** 切换活动标签页。 */
   selectBrowserTab?: (tabId: BrowserTabId) => void;
+
+  /** 把标签拖动到目标下标；顺序规则由 agent 持有，desktop 只应用结果。 */
+  moveBrowserTab?: (tabId: BrowserTabId, toIndex: number) => void;
+
+  /** 为指定标签打开原生右键菜单（新建 / 刷新 / 复制链接 / 关闭）。 */
+  showBrowserTabMenu?: (tabId: BrowserTabId) => void;
+  /** 上报 chrome 实际占用的边距；浏览器预览/测试环境可未实现。 */
+  setBrowserChromeInsets?: (insets: BrowserChromeInsets) => void;
+  /** 同步标题栏叠层颜色；浏览器预览/测试环境可未实现。 */
+  setBrowserTitleBarTheme?: (theme: BrowserTitleBarTheme) => void;
   // ---- 声明式浮窗（产品内置 preset；浏览器预览/测试环境可未实现） ----
   /** 产品代码请求主进程显示一个内置浮窗。 */
   showSurface?: (presetId: SurfacePresetId) => Promise<{ shown: boolean }>;

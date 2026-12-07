@@ -57,10 +57,14 @@ function createBridge() {
       browserForward: vi.fn(),
       browserReload: vi.fn(),
       closeBrowserWindow: vi.fn(),
-      toggleBrowserFullscreen: vi.fn(() => Promise.resolve({ fullscreen: false, blocked: false })),
+      toggleBrowserFullscreen: vi.fn(() => Promise.resolve({ blocked: false })),
       newBrowserTab: vi.fn(),
       closeBrowserTab: vi.fn(),
       selectBrowserTab: vi.fn(),
+      moveBrowserTab: vi.fn(),
+      showBrowserTabMenu: vi.fn(),
+      setBrowserChromeInsets: vi.fn(),
+      setBrowserTitleBarTheme: vi.fn(),
     } satisfies Partial<DesktopBridge>,
     emit: (next: BrowserWindowState) => {
       act(() => listeners.state?.(next));
@@ -140,7 +144,7 @@ describe("browser window app", () => {
     });
     expect(bridge.toggleBrowserFullscreen).toHaveBeenCalledTimes(2);
 
-    bridge.toggleBrowserFullscreen.mockResolvedValueOnce({ fullscreen: false, blocked: true });
+    bridge.toggleBrowserFullscreen.mockResolvedValueOnce({ blocked: true });
     fireEvent.click(screen.getByRole("button", { name: "退出全屏" }));
     await act(async () => {
       await Promise.resolve();
@@ -176,6 +180,114 @@ describe("browser window app", () => {
 
     emitTabs(tabState(0, BROWSER_TAB_MAX_COUNT));
     expect(screen.getByRole("button", { name: "新建标签页" })).toBeDisabled();
+  });
+
+  it("closes tabs with the middle button and opens the native menu on right click", () => {
+    const { bridge, emitTabs } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+    emitTabs(tabState(0));
+
+    const tab = screen.getByRole("button", { name: "页面1" }).closest(".browser-tab");
+    if (!tab) throw new Error("missing tab");
+
+    fireEvent(tab, new MouseEvent("auxclick", { bubbles: true, button: 0 }));
+    expect(bridge.closeBrowserTab).not.toHaveBeenCalled();
+
+    fireEvent(tab, new MouseEvent("auxclick", { bubbles: true, button: 1 }));
+    expect(bridge.closeBrowserTab).toHaveBeenCalledWith("tab_1");
+
+    fireEvent.contextMenu(tab);
+    expect(bridge.showBrowserTabMenu).toHaveBeenCalledWith("tab_1");
+  });
+
+  it("reorders tabs when one is dropped on another", () => {
+    const { bridge, emitTabs } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+    emitTabs(tabState(0));
+
+    const first = screen.getByRole("button", { name: "页面1" }).closest(".browser-tab");
+    const second = screen.getByRole("button", { name: "页面2" }).closest(".browser-tab");
+    if (!first || !second) throw new Error("missing tabs");
+    const dataTransfer = {
+      effectAllowed: "none",
+      dropEffect: "none",
+      setData: vi.fn(),
+    };
+
+    fireEvent.dragStart(first, { dataTransfer });
+    fireEvent.dragOver(second, { dataTransfer });
+    fireEvent.drop(second, { dataTransfer });
+
+    // 冒泡到标签条容器的那一次必须被拦掉，否则会被再当成「移到末尾」。
+    expect(bridge.moveBrowserTab).toHaveBeenCalledOnce();
+    expect(bridge.moveBrowserTab).toHaveBeenCalledWith("tab_1", 1);
+  });
+
+  it("moves a dragged tab to the end when dropped on the empty tab strip", () => {
+    const { bridge, emitTabs } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+    emitTabs(tabState(0, 3));
+
+    const first = screen.getByRole("button", { name: "页面1" }).closest(".browser-tab");
+    const strip = document.querySelector(".browser-tabs");
+    if (!first || !strip) throw new Error("missing tab strip");
+    const dataTransfer = {
+      effectAllowed: "none",
+      dropEffect: "none",
+      setData: vi.fn(),
+    };
+
+    fireEvent.dragStart(first, { dataTransfer });
+    fireEvent.dragOver(strip, { dataTransfer });
+    fireEvent.drop(strip, { dataTransfer });
+
+    expect(bridge.moveBrowserTab).toHaveBeenCalledWith("tab_1", 2);
+  });
+
+  it("selects the whole address on focus and restores it on Escape", () => {
+    const { bridge, emit } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+    emit(state);
+
+    const address = screen.getByRole("textbox", { name: "地址栏" }) as HTMLInputElement;
+    fireEvent.focus(address);
+    expect(address.selectionStart).toBe(0);
+    expect(address.selectionEnd).toBe(state.url.length);
+
+    fireEvent.change(address, { target: { value: "https://changed.test/" } });
+    fireEvent.keyDown(address, { key: "Escape" });
+
+    expect(address).toHaveValue(state.url);
+  });
+
+  it("keeps an in-progress draft when the page URL changes", () => {
+    const { bridge, emit } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+    emit(state);
+
+    const address = screen.getByRole("textbox", { name: "地址栏" }) as HTMLInputElement;
+    fireEvent.focus(address);
+    fireEvent.change(address, { target: { value: "正在输入的草稿" } });
+    // 页面内跳转 / 重定向会推送新的 url；不得覆盖用户还没提交的输入。
+    emit({ ...state, url: "https://redirected.test/" });
+
+    expect(address).toHaveValue("正在输入的草稿");
+  });
+
+  it("shows the security icon for the committed page, not the draft", () => {
+    const { bridge, emit } = createBridge();
+    const { container } = render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+    emit({ ...state, url: "https://secure.test/" });
+
+    const address = screen.getByRole("textbox", { name: "地址栏" });
+    expect(container.querySelector(".lucide-lock")).not.toBeNull();
+
+    // 草稿写成 http:// 不影响当前页面仍是 https 的事实。
+    fireEvent.change(address, { target: { value: "http://draft.test/" } });
+    expect(container.querySelector(".lucide-lock")).not.toBeNull();
+
+    emit({ ...state, url: "http://plain.test/" });
+    expect(container.querySelector(".lucide-lock")).toBeNull();
   });
 
   it("falls back to the address and a placeholder for untitled tabs", () => {
@@ -248,6 +360,36 @@ describe("browser window app", () => {
     expect(screen.getByRole("button", { name: "有图标" }).querySelector("svg")).not.toBeNull();
   });
 
+  it("retries the favicon after a failed icon when the site changes", () => {
+    const { bridge, emitTabs } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+
+    const tabsFor = (favicon: string): BrowserTabsState => ({
+      activeTabId: parseBrowserTabId("tab_1"),
+      tabs: [
+        {
+          tabId: parseBrowserTabId("tab_1"),
+          title: "换站点",
+          url: "https://a.test/",
+          loading: false,
+          active: true,
+          favicon,
+        },
+      ],
+    });
+
+    emitTabs(tabsFor("https://a.test/old.ico"));
+    const failedImage = screen.getByRole("button", { name: "换站点" }).querySelector("img");
+    if (!failedImage) throw new Error("missing favicon image");
+    fireEvent.error(failedImage);
+
+    emitTabs(tabsFor("https://a.test/new.ico"));
+    expect(screen.getByRole("button", { name: "换站点" }).querySelector("img")).toHaveAttribute(
+      "src",
+      "https://a.test/new.ico",
+    );
+  });
+
   it("unsubscribes both page and tab listeners on unmount", () => {
     const { bridge, stopState, stopTabs } = createBridge();
     const { unmount } = render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
@@ -256,5 +398,66 @@ describe("browser window app", () => {
 
     expect(stopState).toHaveBeenCalledOnce();
     expect(stopTabs).toHaveBeenCalledOnce();
+  });
+
+  it("shows a loading spinner instead of a favicon while the tab loads", () => {
+    const { bridge, emitTabs } = createBridge();
+    const { container } = render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+
+    emitTabs({
+      activeTabId: parseBrowserTabId("tab_1"),
+      tabs: [
+        {
+          tabId: parseBrowserTabId("tab_1"),
+          title: "加载中",
+          url: "https://loading.test/",
+          loading: true,
+          active: true,
+          favicon: "https://loading.test/favicon.ico",
+        },
+      ],
+    });
+
+    expect(container.querySelector(".browser-tab-spinner")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "加载中" }).querySelector("img")).toBeNull();
+  });
+
+  it("reports the measured chrome insets so the native page yields", () => {
+    const { bridge } = createBridge();
+    render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+
+    expect(bridge.setBrowserChromeInsets).toHaveBeenCalled();
+    expect(bridge.setBrowserChromeInsets.mock.calls[0]?.[0]).toMatchObject({
+      bottom: 0,
+      left: 0,
+      right: 0,
+    });
+  });
+
+  it("reports an alpha-free title bar theme from the resolved tokens", () => {
+    const { bridge } = createBridge();
+    const original = window.getComputedStyle.bind(window);
+    const resolved: Record<string, string> = {
+      "var(--panel)": "rgba(10, 20, 30, 0.4)",
+      "var(--ink)": "rgb(40, 50, 60)",
+    };
+    // jsdom 不解析 CSS 变量；直接按探针写入的 var() 返回计算色，验证 alpha 被剥离。
+    const spy = vi.spyOn(window, "getComputedStyle").mockImplementation(((
+      element: Element,
+      pseudo?: string | null,
+    ) => {
+      const color = resolved[(element as HTMLElement).style?.color ?? ""];
+      return color ? ({ color } as CSSStyleDeclaration) : original(element, pseudo ?? undefined);
+    }) as typeof window.getComputedStyle);
+
+    try {
+      render(<BrowserWindowApp bridge={bridge as DesktopBridge} />);
+      expect(bridge.setBrowserTitleBarTheme).toHaveBeenCalledWith({
+        color: "rgb(10, 20, 30)",
+        symbolColor: "rgb(40, 50, 60)",
+      });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

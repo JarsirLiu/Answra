@@ -30,6 +30,7 @@ export {
   type BrowserTabSlot,
   closeBrowserTab,
   findSuspendableTab,
+  moveBrowserTab,
   resumeBrowserTab,
   suspendBrowserTab,
 } from "./tabs/tabLayout";

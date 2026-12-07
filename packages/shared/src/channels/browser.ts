@@ -2,7 +2,7 @@
 import type { BrowserTabId } from "../schema/browser";
 
 /** Toolbar height in CSS pixels; the native WebContentsView bounds use the same value. */
-export const BROWSER_TOOLBAR_HEIGHT = 48;
+export const BROWSER_TOOLBAR_HEIGHT = 40;
 /** Tab strip height in CSS pixels; the strip sits above the toolbar in the same DOM chrome. */
 export const BROWSER_TABSTRIP_HEIGHT = 40;
 /** Total DOM chrome height: the native WebContentsView starts below tab strip plus toolbar. */
@@ -35,11 +35,33 @@ export const BrowserChannels = {
   CloseTab: "answra:browser:close-tab",
   /** 浏览器浮窗渲染器请求切换到指定标签页。 */
   SelectTab: "answra:browser:select-tab",
+  /** 浏览器浮窗渲染器请求把标签移动到目标下标（标签拖拽排序）。 */
+  MoveTab: "answra:browser:move-tab",
+  /** 浏览器浮窗渲染器请求为指定标签打开原生右键菜单。 */
+  ContextMenu: "answra:browser:context-menu",
+  /** 渲染器上报 chrome 实际占用的边距，主进程据此给原生页面让位。 */
+  Layout: "answra:browser:layout",
+  /** 渲染器上报标题栏叠层颜色，主进程同步原生窗口控件。 */
+  TitleBarTheme: "answra:browser:title-bar-theme",
   /** 主进程把标签页事实推给浏览器浮窗渲染器。 */
   Tabs: "answra:browser:tabs",
   /** 主进程把当前页面事实推给浏览器浮窗渲染器。 */
   State: "answra:browser:state",
 } as const;
+
+/** chrome（页签条、工具栏、查找条、下载栏等）实际占用的边距；原生页面按此让位。 */
+export interface BrowserChromeInsets {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/** 标题栏叠层主题；颜色来自渲染器解析后的 `--panel` / `--ink`。 */
+export interface BrowserTitleBarTheme {
+  color: string;
+  symbolColor: string;
+}
 
 /** 标签条展示所需的单个标签事实；不含页面正文。 */
 export interface BrowserTabSummary {
@@ -141,11 +163,19 @@ export interface BrowserChannelMap {
   [BrowserChannels.Reload]: { request: undefined; response: undefined };
   [BrowserChannels.Fullscreen]: {
     request: undefined;
-    response: { fullscreen: boolean; blocked: boolean };
+    /** 只回报是否被隐身模式拒绝；当前全屏事实由 `State` 推送，不在同步返回值里猜。 */
+    response: { blocked: boolean };
   };
   [BrowserChannels.NewTab]: { request: { url?: string }; response: undefined };
   [BrowserChannels.CloseTab]: { request: { tabId: BrowserTabId }; response: undefined };
   [BrowserChannels.SelectTab]: { request: { tabId: BrowserTabId }; response: undefined };
+  [BrowserChannels.MoveTab]: {
+    request: { tabId: BrowserTabId; toIndex: number };
+    response: undefined;
+  };
+  [BrowserChannels.ContextMenu]: { request: { tabId: BrowserTabId }; response: undefined };
+  [BrowserChannels.Layout]: { request: BrowserChromeInsets; response: undefined };
+  [BrowserChannels.TitleBarTheme]: { request: BrowserTitleBarTheme; response: undefined };
   [BrowserChannels.Tabs]: { request: BrowserTabsState; response: undefined };
   [BrowserChannels.State]: { request: BrowserWindowState; response: undefined };
 }
