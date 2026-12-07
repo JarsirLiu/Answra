@@ -31,7 +31,7 @@
   width: var(--cue-w, max-content);
   overflow: hidden;
   translate: var(--cue-x, 0px) var(--cue-y, 0px);
-  padding: 4px 5px;
+  padding: 4px 5px; /* space-exempt: chip */
   border-radius: 6px;
   /* 反色提示片：底色取 --ink（浅色主题 → 深片，深色主题 → 浅片），
      文字取 --on-ink，随主题自动反转，无需再挂 data-theme。 */
@@ -131,7 +131,7 @@
   display: inline-flex;
   align-items: center;
   height: 20px;
-  margin-left: 4px;
+  margin-left: var(--space-1);
   font-size: 12px;
   line-height: 1;
   font-weight: 400;

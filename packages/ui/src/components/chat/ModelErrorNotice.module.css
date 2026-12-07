@@ -1,7 +1,7 @@
 .notice {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 7px; /* space-exempt: optical */
   color: var(--danger);
   font-size: var(--chat-font-meta);
   line-height: var(--chat-line-meta);
@@ -9,7 +9,7 @@
 /* 图标与文案首行对齐，多行文案不会把图标推到中间。 */
 .notice svg {
   flex: none;
-  margin-top: 1px;
+  margin-top: 1px; /* space-exempt: optical */
 }
 .text {
   flex: 1;
@@ -23,7 +23,7 @@
 }
 .action {
   flex: none;
-  padding: 1px 7px;
+  padding: 1px 7px; /* space-exempt: border */
   border: 1px solid var(--mint-line);
   border-radius: 6px;
   color: var(--mint-text);

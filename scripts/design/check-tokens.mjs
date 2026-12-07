@@ -7,6 +7,8 @@
  * - direct raw-token references (--*-tint / --*-base)
  * - Tailwind opacity modifiers on surface utilities (bg-panel/80)
  * - the brand mint token used as a foreground (text, icon, border color)
+ * - spacing literals (gap / padding / margin) that skip --space-*
+ * - control size literals (font-size / height / min-height) in controls
  *
  * tokens.css is the only allowed color source. The unreferenced
  * panels/message-actions variant is explicitly isolated until it is connected;
@@ -31,8 +33,21 @@ const COLOR_LITERAL = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/gi;
 const RAW_TOKEN = /var\(--[a-z0-9-]+-(?:tint|base)\b/gi;
 const SURFACE_ALPHA = /\b(?:bg|border|text|ring|outline|shadow)-(?:glass|panel|paper)\/\d+/g;
 /** 控件尺寸必须走 --control-* / --space-* / --font-*，不能回到 px 字面量。 */
-const CONTROL_SIZE_LITERAL =
-  /\b(?:font-size|height|min-height|padding(?:-[a-z]+)?|gap|row-gap|column-gap)\s*:\s*[^;{}]*\b\d+(?:\.\d+)?px\b/gi;
+const CONTROL_SIZE_LITERAL = /\b(?:font-size|height|min-height)\s*:\s*[^;{}]*\b\d+(?:\.\d+)?px\b/gi;
+/**
+ * 间距必须来自 --space-*。存量例外用行内注释标注类别，类别是封闭集合：
+ * 守卫只认这五个值，写别的理由等于没写。
+ *
+ * - chip：紧凑控件与行内元素的内边距（角标、提示、代码块头）；
+ * - border：扣除 1px 描边后与外沿栅格对齐（7 = 8 - 1，9 = 10 - 1）；
+ * - optical：两档之间的光学值，改到最近档会明显变挤或变散；
+ * - content：markdown 等内容的排版节奏，属于内容尺度而非界面栅格；
+ * - geometry：固定占位与避让尺寸，不是间距。
+ */
+const SPACING_LITERAL =
+  /^[ \t]*(?:gap|row-gap|column-gap|padding|padding-[a-z-]+|margin|margin-[a-z-]+)[ \t]*:[^;{}]*?\b\d+(?:\.\d+)?px\b/;
+const SPACING_EXEMPT = /\/\*\s*space-exempt:\s*([a-z-]+)\s*\*\//;
+const SPACING_EXEMPT_TAGS = new Set(["chip", "border", "optical", "content", "geometry"]);
 /**
  * 品牌薄荷只允许做面（实底、进度、开关、滑杆、选中填充），不得用作文字、图标或
  * 描边前景色；文字用 `--mint-text`，描边用 `--mint-line`。
@@ -79,6 +94,33 @@ function locate(text, pattern) {
   });
 }
 
+function checkSpacing(relative, source) {
+  const hits = [];
+  const badTags = [];
+  source.split(/\r?\n/).forEach((line, index) => {
+    if (!SPACING_LITERAL.test(line)) return;
+    const exempt = line.match(SPACING_EXEMPT);
+    if (exempt) {
+      if (!SPACING_EXEMPT_TAGS.has(exempt[1])) {
+        badTags.push(`${index + 1}: ${exempt[1]}`);
+      }
+      return;
+    }
+    hits.push(`${index + 1}: ${line.trim()}`);
+  });
+
+  if (hits.length > 0) {
+    errors.push(
+      `${relative}: 间距必须使用 --space-* 令牌；确需例外时标注 space-exempt 类别\n  ${hits.join("\n  ")}`,
+    );
+  }
+  if (badTags.length > 0) {
+    errors.push(
+      `${relative}: space-exempt 只接受 ${[...SPACING_EXEMPT_TAGS].join(" / ")}\n  ${badTags.join("\n  ")}`,
+    );
+  }
+}
+
 function checkFile(file) {
   const relative = path.relative(ROOT, file).replaceAll("\\", "/");
   const source = readFileSync(file, "utf8");
@@ -106,6 +148,8 @@ function checkFile(file) {
         );
       }
     }
+
+    checkSpacing(relative, source);
 
     const accentHits = locate(css, ACCENT_FOREGROUND);
     if (accentHits.length > 0) {

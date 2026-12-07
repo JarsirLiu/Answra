@@ -15,13 +15,13 @@
   margin-bottom: 0;
 }
 .prose p {
-  margin: 0 0 9px;
+  margin: 0 0 9px; /* space-exempt: content */
 }
 .prose h1,
 .prose h2,
 .prose h3,
 .prose h4 {
-  margin: 14px 0 7px;
+  margin: 14px 0 7px; /* space-exempt: content */
   line-height: 1.35;
   font-weight: 650;
 }
@@ -38,14 +38,14 @@
 }
 .prose ul,
 .prose ol {
-  margin: 0 0 9px;
-  padding-left: 20px;
+  margin: 0 0 9px; /* space-exempt: content */
+  padding-left: 20px; /* space-exempt: geometry */
 }
 .prose li {
-  margin: 2px 0;
+  margin: var(--space-0-5) 0;
 }
 .prose blockquote {
-  margin: 0 0 9px;
+  margin: 0 0 9px; /* space-exempt: content */
   padding: var(--space-0-5) var(--space-3);
   border-left: 3px solid var(--glass-line-soft);
   color: var(--muted);
@@ -53,7 +53,7 @@
 .prose hr {
   border: none;
   border-top: 1px solid var(--glass-line-soft);
-  margin: 12px 0;
+  margin: var(--space-3) 0;
 }
 .prose a {
   color: inherit;
@@ -63,7 +63,7 @@
   font-size: var(--chat-font-code);
   color: inherit;
   background: var(--field);
-  padding: 3px 5px 1px;
+  padding: 3px 5px 1px; /* space-exempt: content */
   border-radius: 5px;
 }
 .inlineCode {
@@ -71,7 +71,7 @@
   font-size: var(--chat-font-code);
   color: inherit;
   background: var(--field);
-  padding: 3px 5px 1px;
+  padding: 3px 5px 1px; /* space-exempt: chip */
   border-radius: 5px;
 }
 .prose pre {
@@ -86,7 +86,7 @@
   padding: 0;
 }
 .codeBlock {
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-2-5);
   border: 1px solid var(--glass-line-soft);
   border-radius: 8px;
   background: var(--field);
@@ -97,7 +97,7 @@
   align-items: center;
   justify-content: space-between;
   min-height: 28px;
-  padding: 2px 7px 2px 12px;
+  padding: 2px 7px 2px 12px; /* space-exempt: chip */
   border-bottom: 1px solid var(--glass-line-soft);
 }
 .codeLang {
@@ -112,7 +112,7 @@
   gap: var(--space-1);
   border: 0;
   border-radius: 5px;
-  padding: 4px 5px;
+  padding: 4px 5px; /* space-exempt: chip */
   color: var(--muted);
   background: transparent;
   font: inherit;
@@ -132,7 +132,7 @@
   outline-offset: 1px;
 }
 .tableScroll {
-  margin: 0 0 10px;
+  margin: 0 0 var(--space-2-5);
   overflow-x: auto;
 }
 /* 列宽由内容决定（max-content），窄表用 100% 下限继续通栏；

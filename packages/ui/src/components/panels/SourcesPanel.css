@@ -11,7 +11,7 @@
   color: var(--mint-text);
 }
 .sources-panel > p {
-  margin: 7px 0 12px;
+  margin: 7px 0 12px; /* space-exempt: optical */
   color: var(--ink-soft);
   font-size: var(--font-sm);
   line-height: 1.6;
@@ -20,7 +20,7 @@
   width: fit-content;
   display: flex;
   align-items: center;
-  padding: 7px 10px;
+  padding: 7px 10px; /* space-exempt: optical */
   border: 0;
   border-radius: var(--ctl-radius);
   color: var(--action-contrast);
@@ -45,8 +45,8 @@
 }
 .source-list {
   display: grid;
-  gap: 5px;
-  margin: 11px 0 0;
+  gap: 5px; /* space-exempt: optical */
+  margin: 11px 0 0; /* space-exempt: optical */
   padding: 0;
   list-style: none;
 }
@@ -54,7 +54,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 7px 8px;
+  padding: 7px 8px; /* space-exempt: border */
   border: 1px solid var(--edge-line);
   border-radius: 8px;
   color: var(--ink);

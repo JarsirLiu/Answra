@@ -3,7 +3,7 @@
 /* 所有面板宽度跟随悬浮导航栏（--surface-w，由 useSurfaceWidth 测量），
    与胶囊恒为同宽；变体只覆盖高度等尺寸，不再有第二套宽度来源。 */
 .content-panel {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -91,7 +91,7 @@
   min-width: 0;
   flex: 1;
   display: flex;
-  gap: 3px;
+  gap: 3px; /* space-exempt: optical */
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -104,7 +104,7 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 5px; /* space-exempt: optical */
   padding: 0 var(--space-2-5);
   border: 0;
   border-radius: 6px;
@@ -125,7 +125,7 @@
 }
 .panel-tab-badge {
   min-width: 13px;
-  padding: 0 3px;
+  padding: 0 3px; /* space-exempt: chip */
   border-radius: 7px;
   color: var(--panel);
   background: var(--ink);

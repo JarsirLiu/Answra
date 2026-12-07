@@ -1,6 +1,6 @@
 /* ── 笔记 ─────────────────────────────────────────────────────────── */
 .notes-panel > label {
-  margin-bottom: 7px;
+  margin-bottom: 7px; /* space-exempt: optical */
   color: var(--ink);
   font-size: var(--font-sm);
   font-weight: var(--label-weight);
@@ -23,8 +23,8 @@
 .saved-state {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 7px;
+  gap: 5px; /* space-exempt: optical */
+  margin-top: 7px; /* space-exempt: optical */
   color: var(--mint-text);
   font-size: var(--font-xs);
 }

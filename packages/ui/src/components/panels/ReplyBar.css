@@ -193,7 +193,7 @@
   width: max-content;
   min-width: 100%;
   min-height: 22px;
-  gap: 22px;
+  gap: 22px; /* space-exempt: geometry */
 }
 
 .reply-activity-item {

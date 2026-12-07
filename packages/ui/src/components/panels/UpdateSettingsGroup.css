@@ -16,7 +16,7 @@
 }
 .update-progress {
   height: 4px;
-  margin: 2px 0 8px;
+  margin: var(--space-0-5) 0 var(--space-2);
   overflow: hidden;
   border-radius: 999px;
   background: var(--field);

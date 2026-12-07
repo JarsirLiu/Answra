@@ -72,7 +72,7 @@
 }
 
 .file + .file {
-  margin-top: 6px;
+  margin-top: var(--space-1-5);
 }
 
 .fileHeader {
@@ -85,7 +85,7 @@
 .lines {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 1px; /* space-exempt: optical */
   font-family: var(--app-mono-font-family);
   font-size: var(--chat-font-code);
   line-height: var(--chat-line-code);

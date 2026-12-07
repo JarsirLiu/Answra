@@ -38,7 +38,7 @@
   appearance: none;
   width: var(--control-icon-md);
   height: var(--control-icon-md);
-  margin-top: -4px;
+  margin-top: calc(var(--space-1) * -1);
   border-radius: 50%;
   background: var(--mint);
   border: 2px solid var(--on-ink);

@@ -32,7 +32,7 @@
   align-items: center;
   gap: var(--space-2-5);
   min-height: 32px;
-  padding: 0 13px;
+  padding: 0 13px; /* space-exempt: optical */
   border-bottom: 1px solid var(--glass-line-soft);
 }
 
@@ -64,7 +64,7 @@
   display: flex;
   max-width: 94%;
   flex-direction: column;
-  gap: 7px;
+  gap: 7px; /* space-exempt: optical */
   overflow-wrap: anywhere;
 }
 
@@ -109,8 +109,8 @@
 .reply-conversation-activity {
   display: flex;
   align-items: flex-start;
-  gap: 7px;
-  padding: 7px 9px;
+  gap: 7px; /* space-exempt: optical */
+  padding: 7px 9px; /* space-exempt: optical */
   border-left: 2px solid var(--muted);
   border-radius: 0 5px 5px 0;
   color: var(--muted);
@@ -120,13 +120,13 @@
 }
 .reply-conversation-activity > svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--space-0-5);
 }
 .reply-conversation-activity strong {
   font-weight: 650;
 }
 .reply-conversation-activity p {
-  margin: 2px 0 0;
+  margin: var(--space-0-5) 0 0;
   white-space: pre-wrap;
 }
 .reply-conversation-activity--tool {
@@ -150,7 +150,7 @@
   font-size: var(--chat-font-meta);
 }
 .reply-conversation-message-actions {
-  margin-top: 2px;
+  margin-top: var(--space-0-5);
 }
 .reply-conversation-empty {
   margin: auto;
@@ -166,5 +166,5 @@
    只作用 .overlay-root：独立回复窗形态的间距来自 .reply-window-root 的
    flex gap 8px，在这里加 margin 会出现双重间距。 */
 .overlay-root .reply-conversation-popover {
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }

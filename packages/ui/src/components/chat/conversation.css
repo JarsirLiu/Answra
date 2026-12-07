@@ -33,13 +33,13 @@
   padding: var(--space-3-5) var(--space-3-5) var(--space-2-5);
 }
 .conversation--chat {
-  padding-bottom: 18px;
+  padding-bottom: 18px; /* space-exempt: geometry */
 }
 .chat-message {
   max-width: 94%;
   display: flex;
   align-items: flex-start;
-  gap: 7px;
+  gap: 7px; /* space-exempt: optical */
 }
 .chat-message--user {
   align-self: flex-end;
@@ -51,7 +51,7 @@
   display: block;
 }
 .message-content {
-  padding: 7px 9px;
+  padding: 7px 9px; /* space-exempt: border */
   border: 1px solid var(--glass-line-soft);
   border-radius: 4px 11px 11px;
   color: var(--ink-soft);

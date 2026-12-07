@@ -119,7 +119,7 @@
 .account-quota-track {
   display: block;
   height: 6px;
-  margin: 0 12px 10px;
+  margin: 0 var(--space-3) var(--space-2-5);
   overflow: hidden;
   border-radius: 999px;
   background: var(--field-strong);
@@ -181,7 +181,7 @@
 .account-actions .account-signout {
   width: 100%;
   justify-content: center;
-  gap: 7px;
+  gap: 7px; /* space-exempt: optical */
   border-radius: inherit;
   color: var(--danger);
   font-weight: var(--label-weight);
