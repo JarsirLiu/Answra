@@ -18,13 +18,11 @@ export function ToolGroupRow({ group, expanded }: { group: ToolGroup; expanded: 
           {group.running ? (
             <ToolLoader />
           ) : (
-            <Text color={group.failed ? TUI_THEME.error : TUI_THEME.text}>{BLACK_CIRCLE}</Text>
+            <Text color={group.failed ? TUI_THEME.error : TUI_THEME.success}>{BLACK_CIRCLE}</Text>
           )}
         </Box>
         <SelectableText>
-          <Text bold color={group.failed ? TUI_THEME.error : TUI_THEME.text}>
-            {label}
-          </Text>
+          <Text bold>{label}</Text>
           {currentTarget ? <Text dimColor> · {currentTarget}</Text> : null}
           {!expanded && group.expandable ? <Text dimColor>{TOOL_EXPAND_HINT}</Text> : null}
         </SelectableText>

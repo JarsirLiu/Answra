@@ -8,6 +8,9 @@ import { normalizeMarkdownText, parseMarkdownBlocks } from "./markdown/blocks";
 import { layoutMarkdownTable, TABLE_MIN_WIDTH, TABLE_SAFETY_MARGIN } from "./markdown/table";
 import { groupMessageParts, type ToolGroup } from "./tool/groups/groupToolCalls";
 import {
+  isCollapsedDetailHidden,
+  showsToolErrorLine,
+  TOOL_COLLAPSED_ERROR_LINES,
   TOOL_EXPANDED_DIFF_LINES,
   TOOL_EXPANDED_TEXT_LINES,
   TOOL_PREVIEW_DIFF_LINES,
@@ -209,15 +212,19 @@ function estimateToolHeight(part: ToolPartShape, width: number, expanded: boolea
     title: part.title,
   });
   let height = TOOL_HEADER_LINES;
-  if (
-    presentation.resultLine !== undefined ||
-    presentation.errorText !== undefined ||
-    (presentation.expandable && !expanded)
-  ) {
+  if (showsToolErrorLine(presentation)) {
+    const errorText = presentation.errorText?.trim() ?? "";
+    const errorLines = errorText.length === 0 ? 1 : errorText.split("\n").length;
+    const shown = expanded ? errorLines : Math.min(errorLines, TOOL_COLLAPSED_ERROR_LINES);
+    height += Math.max(1, shown);
+    // 被截断时显示 `+N lines` 提示；否则沿用展开提示。
+    if (!expanded && errorLines > TOOL_COLLAPSED_ERROR_LINES) height += 1;
+    else if (!expanded && presentation.expandable) height += 1;
+  } else if (presentation.resultLine !== undefined || (presentation.expandable && !expanded)) {
     height += TOOL_RESULT_LINES;
   }
   if (presentation.details.length === 0) return height;
-  if (!expanded && presentation.category === "search") return height;
+  if (!expanded && isCollapsedDetailHidden(presentation.category)) return height;
 
   for (const detail of presentation.details) {
     if (detail.kind === "text") {

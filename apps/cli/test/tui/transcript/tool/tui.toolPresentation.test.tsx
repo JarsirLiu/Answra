@@ -103,6 +103,216 @@ describe("TUI tool presentation", () => {
     expanded.unmount();
   });
 
+  it("renders Glob as a Search row instead of Glob(Glob) with raw JSON", async () => {
+    const instance = render(
+      <Transcript
+        view={{
+          lastSeq: 0,
+          messages: [
+            {
+              id: "assistant-1",
+              role: "assistant",
+              text: "",
+              status: "complete",
+              images: [],
+              parts: [
+                {
+                  id: "tool-1",
+                  kind: "tool",
+                  toolCallId: "call-1",
+                  toolName: "Glob",
+                  state: "completed",
+                  input: { pattern: "**/*.ts", path: "src" },
+                  output: {
+                    type: "files_with_matches",
+                    files: ["src/a.ts", "src/b.ts"],
+                    truncated: false,
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+        workspaceRoot="D:\\workspace"
+      />,
+    );
+    await nextFrame();
+
+    const frame = instance.lastFrame();
+    expect(frame).toContain('Search(pattern: "**/*.ts", path: "src")');
+    expect(frame).toContain("Found 2 files");
+    expect(frame).not.toContain("Glob(Glob)");
+    expect(frame).not.toContain('"pattern"');
+    instance.unmount();
+  });
+
+  it("renders tool failures as an Error line without a failed suffix", async () => {
+    const errorText = Array.from(
+      { length: 15 },
+      (_, index) => `line ${index + 1} of the failure`,
+    ).join("\n");
+    const instance = render(
+      <Transcript
+        view={{
+          lastSeq: 0,
+          messages: [
+            {
+              id: "assistant-1",
+              role: "assistant",
+              text: "",
+              status: "complete",
+              images: [],
+              parts: [
+                {
+                  id: "tool-1",
+                  kind: "tool",
+                  toolCallId: "call-1",
+                  toolName: "Glob",
+                  state: "failed",
+                  input: { pattern: "**/*.ts", path: "missing" },
+                  errorText: `工具调用失败（Glob）：${errorText}`,
+                },
+              ],
+            },
+          ],
+        }}
+        workspaceRoot="D:\\workspace"
+      />,
+    );
+    await nextFrame();
+
+    const frame = instance.lastFrame();
+    expect(frame).toContain('Search(pattern: "**/*.ts", path: "missing")');
+    expect(frame).toContain("Error: line 1 of the failure");
+    expect(frame).toContain("line 10 of the failure");
+    expect(frame).not.toContain("line 11 of the failure");
+    expect(frame).toContain("… +5 lines (ctrl+o to see all)");
+    expect(frame).not.toContain("· failed");
+    expect(frame).not.toContain("工具调用失败");
+    instance.unmount();
+  });
+
+  it("keeps the expand hint for a short failure that still has details", async () => {
+    const instance = render(
+      <Transcript
+        view={{
+          lastSeq: 0,
+          messages: [
+            {
+              id: "assistant-1",
+              role: "assistant",
+              text: "",
+              status: "complete",
+              images: [],
+              parts: [
+                {
+                  id: "tool-1",
+                  kind: "tool",
+                  toolCallId: "call-1",
+                  toolName: "Grep",
+                  state: "failed",
+                  input: { pattern: "src/**" },
+                  errorText: "工具调用失败（handler-failed）：权限不足",
+                  output: {
+                    type: "files_with_matches",
+                    files: ["src/a.ts"],
+                    truncated: false,
+                  },
+                },
+              ],
+            },
+          ],
+        }}
+        workspaceRoot="D:\\workspace"
+      />,
+    );
+    await nextFrame();
+
+    const frame = instance.lastFrame();
+    expect(frame).toContain("Error: 权限不足");
+    expect(frame).toContain("ctrl+o to expand");
+    expect(frame).not.toContain("src/a.ts");
+    instance.unmount();
+  });
+
+  it("labels an interrupted tool without turning it into an error", async () => {
+    const instance = render(
+      <Transcript
+        view={{
+          lastSeq: 0,
+          messages: [
+            {
+              id: "assistant-1",
+              role: "assistant",
+              text: "",
+              status: "complete",
+              images: [],
+              parts: [
+                {
+                  id: "tool-1",
+                  kind: "tool",
+                  toolCallId: "call-1",
+                  toolName: "Read",
+                  state: "interrupted",
+                  input: { path: "src/a.ts" },
+                },
+              ],
+            },
+          ],
+        }}
+        workspaceRoot="D:\\workspace"
+      />,
+    );
+    await nextFrame();
+
+    const frame = instance.lastFrame();
+    expect(frame).toContain("· interrupted");
+    expect(frame).not.toContain("Error:");
+    instance.unmount();
+  });
+
+  it("keeps unknown tool input and output behind Ctrl+O", async () => {
+    const view = {
+      lastSeq: 0,
+      messages: [
+        {
+          id: "assistant-1",
+          role: "assistant" as const,
+          text: "",
+          status: "complete" as const,
+          images: [],
+          parts: [
+            {
+              id: "tool-1",
+              kind: "tool" as const,
+              toolCallId: "call-1",
+              toolName: "MysteryTool",
+              state: "completed" as const,
+              input: { secret: "SECRET_INPUT" },
+              output: "Mystery output",
+            },
+          ],
+        },
+      ],
+    };
+
+    const collapsed = render(<Transcript view={view} workspaceRoot="D:\\workspace" />);
+    await nextFrame();
+    expect(collapsed.lastFrame()).toContain("MysteryTool");
+    expect(collapsed.lastFrame()).toContain("ctrl+o to expand");
+    expect(collapsed.lastFrame()).not.toContain("SECRET_INPUT");
+    expect(collapsed.lastFrame()).not.toContain("Mystery output");
+    collapsed.unmount();
+
+    const expanded = render(
+      <Transcript expandThinking view={view} workspaceRoot="D:\\workspace" />,
+    );
+    await nextFrame();
+    expect(expanded.lastFrame()).toContain("SECRET_INPUT");
+    expect(expanded.lastFrame()).toContain("Mystery output");
+    expanded.unmount();
+  });
+
   it("renders Skill as a named load summary and keeps its body collapsed", async () => {
     const output = [
       '<skill_content name="answra-code">',
