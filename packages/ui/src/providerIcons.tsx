@@ -80,6 +80,11 @@ const VENDOR_ICONS: Readonly<Record<string, IconComponent>> = {
   moonshot: KimiIcon,
 };
 
+/** 该目录 id 是否有专属品牌图标；未命中（含自定义）走通用图标。 */
+export function hasProviderIcon(presetId: string): boolean {
+  return Object.hasOwn(VENDOR_ICONS, presetId);
+}
+
 /** 按目录 id 取图标；未命中（含自定义）用通用图标，不猜测厂商。 */
 export interface ProviderVendorIconProps {
   readonly presetId: string | null;
