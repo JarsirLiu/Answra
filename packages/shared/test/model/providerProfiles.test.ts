@@ -48,6 +48,17 @@ describe("chat provider profiles", () => {
     expect(result.sessionHeader).toBe("x-session");
   });
 
+  it("treats a blank session header as absent", () => {
+    // Agent 侧把 trim 后空串当成没有会话头；Go 端点若被原样保留就会缺头被拒。
+    for (const blank of ["", "   "]) {
+      const result = withChatProviderProfile(
+        { ...endpoint("https://opencode.ai/inference/go/openai/v1"), sessionHeader: blank },
+        { userAgent: "Answra/0.1.0" },
+      );
+      expect(result.sessionHeader, JSON.stringify(blank)).toBe(OPENCODE_GO_SESSION_HEADER);
+    }
+  });
+
   it("omits the user agent when the host does not provide one", () => {
     const result = withChatProviderProfile(endpoint("https://opencode.ai/inference/go/openai/v1"));
     expect(result.headers).toBeUndefined();

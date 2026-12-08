@@ -71,6 +71,8 @@
 - provider 级 headers 必须走 AI SDK provider options；请求级 headers 必须走 `streamText` / `generateText`，不得重新塞回 fetch。
 - CLI 的 OpenCode Go profile 只覆盖 `opencode.ai` 的 `/inference/go/` 与 `/zen/go/`；PAYG 与通用 OpenAI-compatible 端点保持原样。
 - 桌面端已在 `ModelRouter.resolve` 消费 `headers` / `sessionHeader`：本地端点解析时调用共享 `withChatProviderProfile`，与 CLI 使用同一匹配规则。
+- 桌面的 `ModelRouterDeps.clientUserAgent` 是必填字段，不是可选：漏传只会静默少一个推荐头，不会报错，必须由类型挡住。
+- 空白 `sessionHeader`（空串或纯空白）按未声明处理并补上 Go 默认头，与 `requestHeadersFor` 对 trim 后空串返回 `undefined` 的语义一致；否则两端对「有没有会话头」判断相反，Go 端点会静默缺头被拒。
 
 ## 验收标准
 
@@ -86,6 +88,7 @@
 - 2026-11-16：`@answra/agent`、`@answra/cli` typecheck 通过；`@answra/agent` 全量测试 555 项通过；`biome check` 通过。
 - 2026-11-16：真实 CLI 请求 OpenCode Go 仍返回 403；证明请求已走 Go endpoint，但当前 key 未获得 Go 权益。
 - 2026-12-08：`providerProfiles.test.ts` 5 项、`modelRouter.test.ts` 增加 OpenCode Go 端点断言；共享匹配规则同时覆盖 `/inference/go/` 与 `/zen/go/`，PAYG 与通用端点保持原样。
+- 2026-12-08：`providerProfiles.test.ts` 增加空白 `sessionHeader` 归一断言；桌面 `clientUserAgent` 改为必填，`modelRouter.test.ts` 已显式注入。
 
 ## 风险
 

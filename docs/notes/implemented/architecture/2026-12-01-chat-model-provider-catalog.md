@@ -93,13 +93,13 @@ OpenCode 有两条计费通道，base URL 不同：按量付费（Console Models
 
 `shared/model/answerReasoning.ts` 的档位表原本只有首批六家；新增 `zhipu` / `mimo` / `opencode` 后若不补，`answerReasoningOptions` 会静默回落到 `custom` 的全档位，把厂商不接受的档位发给上游：
 
-- `zhipu`：只展示 `low / high / max`。GLM-5.x 的 `reasoning_effort` 只认这三档，其它值回落 `max`；`off` 需要 `thinking.type=disabled`，未用真实 Key 验证，先不展示，旧配置里的 `off` 会被 `answerReasoningForProvider` 丢弃并回落到默认 `low`。
+- `zhipu`：只展示 `low / high / max`。GLM-5.x 的 `reasoning_effort` 只认这三档，其它值回落 `max`；`off` 需要 `thinking.type=disabled`，未逐档位验证，先不展示，旧配置里的 `off` 会被 `answerReasoningForProvider` 丢弃并回落到默认 `low`。
 - `mimo`：展示 `off / low / medium / high`。`off` 走 `thinking.type=disabled`，其余走 `reasoning_effort`；MiMo 的 `reasoning_effort` 只接受 `low / medium / high`，`none` 返回 400、`minimal` 返回 500。
 - `opencode`：显式列出全部七档。OpenCode Go 网关实测 `none / minimal / low / xhigh / max` 均返回 200，`off` 映射成 `none` 可接受。
 
 `hasExplicitAnswerReasoningPolicy` 供测试遍历 `CHAT_PROVIDER_CATALOG`，新增供应商漏配档位时直接失败，不再依赖“别处也这么写”。
 
-证据边界：智谱与 MiMo 只做到未带 Key 的 `POST /chat/completions` 返回 401（端点存在），没有真实 Key 的对话、流式与工具调用验证；两家档位来自厂商文档与第三方对真实端点的探测，不是本项目实测。
+证据边界：智谱与 MiMo 的对话链路已由用户在 CLI 内用真实 Key 发消息实测通过（端到端可用）；两家的答题推理档位仍按厂商文档与第三方对真实端点的探测收敛，未逐档位实测 `off` / 边界值，因此智谱暂不展示 `off`、MiMo 的 `off` 走厂商原生 `thinking.type=disabled`，而不是 `reasoning_effort`。
 
 ## 模块边界
 
@@ -125,6 +125,9 @@ OpenCode 有两条计费通道，base URL 不同：按量付费（Console Models
 - 品牌图标用 `simple-icons` 的 `path` 数据渲染，不与厂商官方素材混用；新增图标优先走同一库。
 - 品牌色是第三方标识，不是设计系统强调色：新增厂商只加 `--brand-*-tint` / `--brand-*` 与一条 `data-vendor-icon` 选择器，不得拿品牌色去做按钮、选中态或状态提示。
 - 纯黑品牌标一律走 `--ink`：写死 `#000` 在深色主题下面板是 `#1A1F23`，logo 会直接消失。
+- 模型字段填的是 `/models` 返回的 `id`，不是列表里的展示名。Go 网关的 `deepseek-v4.1-flash` 展示名是「DeepSeek V4.1 Flash 1017」，把展示名当 ID 填会返回 400 `isn't included in OpenCode Go`；CLI `/model` 从 `id` 选不会踩到，桌面是自由文本输入，只能靠用户自己照抄 `id`。
+- `opencode` 这个 id 在目录里改指 Go 通道后，旧配置若显式写了 `providerId: "opencode"` 但 `baseUrl` 仍是按量付费端点，`providerLabel` 会显示成「OpenCode Go」。不迁移这个 id：改 id 会让 keychain account 对不上、老用户丢 Key；旧配置在表单重新保存时会按端点反查落回 `custom`，属可接受的展示偏差。
+- `withChatProviderProfile` 把空白 `sessionHeader` 当作未声明并补上 Go 默认头：Agent 侧 `requestHeadersFor` 对 trim 后空串返回 `undefined`，两边若不一致会让 Go 端点静默缺头。
 
 ## 验证
 
@@ -135,5 +138,6 @@ OpenCode 有两条计费通道，base URL 不同：按量付费（Console Models
 - 2026-12-08 扩充：`shared` 目录精确列表、CLI `/provider` 的行顺序与「未配置」行数（9 家目录 + 自定义）同步更新；新增 `zhipu` / `mimo` 与 Go 通道的 `opencode` 后两端仍读同一份 `CHAT_PROVIDER_CATALOG`。
 - 覆盖守卫（`packages/shared/test/model/answerReasoning.test.ts`）：遍历目录断言每家都有显式档位策略，并断言 `zhipu` / `mimo` / `opencode` 的档位与 `off` 映射；`zhipu` 的 `off`/`medium` 回落默认 `low`。
 - 覆盖守卫（`packages/ui/test/guards/providerCoverage.test.ts`）：遍历目录断言每家都有品牌图标与 `data-vendor-icon` 颜色规则，缺一家即失败。
+- 2026-12-08：智谱与 MiMo 在 CLI 内用真实 Key 发消息实测通过，对话链路端到端可用。
 - 门禁：`architecture:check`、`tokens:check`、`notes:check` 通过。
 - 待实机验证：至少用 NVIDIA NIM 与另一家真实端点各发一条对话，确认流式与非流式都通，且换厂商后不会误用旧 Key。

@@ -37,9 +37,15 @@ export function withChatProviderProfile(
     ...(options.userAgent === undefined ? {} : { "User-Agent": options.userAgent }),
     ...endpoint.headers,
   };
+  // 空白 sessionHeader 等于没声明：Agent 侧按 trim 后空串处理、不发会话头，
+  // 这里若原样保留就会让 Go 端点缺头被拒，所以同样按缺省补上。
+  const declaredSessionHeader =
+    endpoint.sessionHeader !== undefined && endpoint.sessionHeader.trim() !== ""
+      ? endpoint.sessionHeader
+      : undefined;
   return {
     ...endpoint,
     ...(Object.keys(headers).length === 0 ? {} : { headers }),
-    sessionHeader: endpoint.sessionHeader ?? OPENCODE_GO_SESSION_HEADER,
+    sessionHeader: declaredSessionHeader ?? OPENCODE_GO_SESSION_HEADER,
   };
 }

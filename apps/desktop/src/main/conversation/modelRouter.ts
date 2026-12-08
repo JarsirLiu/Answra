@@ -45,8 +45,11 @@ export interface ModelRouterDeps {
   store: ModelSettingsStorePort;
   /** 是否允许选择本地来源（开发态或 answer 打包版为 true）。 */
   localAvailable: boolean;
-  /** 本地端点请求头里的客户端标识；只用于已知供应商的 profile。 */
-  clientUserAgent?: string;
+  /**
+   * 本地端点请求头里的客户端标识；只用于已知供应商的 profile。
+   * 必填：漏传会让 Go 端点静默缺少推荐头，且不会有任何报错。
+   */
+  clientUserAgent: string;
   cloud: {
     modelConfig(): ConversationModelConfig | null;
     hasSession(): boolean;
