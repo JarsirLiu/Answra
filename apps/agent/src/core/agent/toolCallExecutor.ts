@@ -92,8 +92,17 @@ async function appendToolFinish(
     input: call.input,
     durationMs: Math.max(0, Math.round(result.durationMs)),
   };
+  const modelContent =
+    result.execution.modelContent.length > 0 ? { modelContent: result.execution.modelContent } : {};
   const event: AgentStreamEvent = result.execution.success
-    ? { ...common, result: { success: true, output: result.execution.output } }
+    ? {
+        ...common,
+        result: {
+          success: true,
+          output: result.execution.output,
+          ...modelContent,
+        },
+      }
     : {
         ...common,
         result: {
@@ -104,6 +113,7 @@ async function appendToolFinish(
               ? result.execution.modelContent || result.execution.error.message
               : result.execution.error.message,
           ...(result.execution.output === undefined ? {} : { output: result.execution.output }),
+          ...modelContent,
         },
       };
   await events.append(event);

@@ -816,6 +816,41 @@ describe("ContextPreparation", () => {
     expect(result).toEqual({ system: "small", messages: [] });
   });
 
+  it("does not report a stale step measurement as the compacting request's measured tokens", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn(async () => "压缩后的摘要");
+    const instance = preparation(store, { budget: SMALL_BUDGET, generate });
+    const opening = { role: "user" as const, content: "hi" };
+
+    await instance.prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages: [opening] },
+      rebuild: async () => {
+        throw new Error("不应重建");
+      },
+    });
+    await instance.recordStepFinished("conversation-1", {
+      index: 0,
+      anchorInputTokens: 120,
+    });
+
+    // 前缀与锚点不一致：上一次实测只属于旧请求，不能当成这份大请求的「实报」展示。
+    const changed = { role: "user" as const, content: "changed" };
+    const huge = { role: "user" as const, content: "x".repeat(4_000) };
+    await instance.prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages: [changed, huge] },
+      rebuild: async () => ({ system: "small", messages: [] }),
+    });
+
+    const compaction = (await store.loadContextState("conversation-1"))?.compaction;
+    expect(compaction?.state).toBe("succeeded");
+    expect(compaction?.estimatedTokens).toBeGreaterThan(750);
+    expect(compaction?.measuredTokens).toBeUndefined();
+  });
+
   it("does not treat a post-compaction rebuilt usage as a provider lower bound", async () => {
     const store = await preparedStore();
     const generate = vi.fn(async () => "不应压缩");

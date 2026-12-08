@@ -37,6 +37,8 @@ const toolPartSchema = z.strictObject({
   input: z.unknown().optional(),
   inputText: z.string().optional(),
   output: z.unknown().optional(),
+  /** 执行器按工具预算生成的模型可见文本；缺省表示旧条目，需要回退到有界序列化。 */
+  modelContent: z.string().optional(),
   errorText: z.string().optional(),
   /** 工具执行耗时；来自 tool-execution-finished 或 tool-result 条目，旧会话可能没有。 */
   durationMs: z.number().nonnegative().optional(),

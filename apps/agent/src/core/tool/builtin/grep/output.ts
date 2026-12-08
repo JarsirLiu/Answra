@@ -260,7 +260,9 @@ function addLines(
     const lineNumber = startLine + index;
     const existing = file.lines.get(lineNumber);
     if (existing?.kind === "match" && kind === "context") return;
-    file.lines.set(lineNumber, { lineNumber, text, kind });
+    // 在解析时截断，而不是只截格式化输出：结构化结果同样会落库并进入模型上下文，
+    // 压缩包里的单行 minified JS 否则可以一条匹配就产生数 MB 文本。
+    file.lines.set(lineNumber, { lineNumber, text: truncateLine(text), kind });
   });
 }
 

@@ -174,10 +174,9 @@ export class ContextPreparation {
       measuredFloor === undefined
         ? decisionEstimate.tokens
         : Math.max(decisionEstimate.tokens, measuredFloor);
-    const measuredTokens =
-      measuredFloor === undefined
-        ? decisionEstimate.measuredTokens
-        : Math.max(decisionEstimate.measuredTokens ?? 0, measuredFloor);
+    // 展示的「实报」只能是覆盖当前请求前缀的锚点；`measuredFloor` 只是触发判定的下界，
+    // 把它当成本次请求的实测值展示，会让「估算 / 实报」看起来相差数倍。
+    const measuredTokens = decisionEstimate.measuredTokens;
     const compaction = await this.compactor.prepare({
       conversationId,
       getAccessToken,

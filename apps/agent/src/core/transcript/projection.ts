@@ -2,6 +2,7 @@
 import type { ConversationMessage, ConversationMessagePart } from "@answra/shared";
 import type { ModelMessage, TextPart, ToolCallPart, ToolResultPart } from "ai";
 import { parseDataUrl } from "../model/imageInput";
+import { boundedToolOutputText } from "./toolOutputText";
 
 type ToolPart = Extract<ConversationMessagePart, { kind: "tool" }>;
 
@@ -152,26 +153,15 @@ function assistantModelMessages(message: ConversationMessage): ModelMessage[] {
 function toolResultText(part: ToolPart): string {
   switch (part.state) {
     case "completed":
-      return stringifyToolOutput(part.output);
+      return part.modelContent ?? boundedToolOutputText(part.output);
     case "failed":
-      return part.output === undefined
-        ? (part.errorText ?? "工具执行失败。")
-        : stringifyToolOutput(part.output);
+      if (part.output === undefined) return part.errorText ?? "工具执行失败。";
+      return part.modelContent ?? boundedToolOutputText(part.output);
     case "denied":
       return "工具调用被拒绝，没有返回结果。";
     case "interrupted":
       return "工具执行被中断，没有返回结果。";
     default:
       return "工具调用未完成，没有返回结果。";
-  }
-}
-
-function stringifyToolOutput(output: unknown): string {
-  if (typeof output === "string") return output;
-  if (output === undefined) return "工具执行完成，但没有返回结果。";
-  try {
-    return JSON.stringify(output) ?? String(output);
-  } catch {
-    return String(output);
   }
 }

@@ -64,6 +64,25 @@ describe("context token estimate", () => {
     );
   });
 
+  it("counts the budgeted model content instead of the raw tool output", () => {
+    const part = {
+      id: "p1",
+      kind: "tool" as const,
+      toolCallId: "call-1",
+      toolName: "Grep",
+      state: "completed" as const,
+      input: { pattern: "httpUrl" },
+      output: { type: "content", files: [{ path: "bundle.js", lines: ["x".repeat(400_000)] }] },
+      modelContent: "x".repeat(400),
+    };
+
+    expect(estimateMessageTokens(message({ parts: [part] }))).toBe(
+      estimateTextTokens("Grep") +
+        estimateTextTokens('{"pattern":"httpUrl"}') +
+        estimateTextTokens("x".repeat(400)),
+    );
+  });
+
   it("estimates the final model request including system and tool results", () => {
     expect(
       estimateContextRequestTokens({

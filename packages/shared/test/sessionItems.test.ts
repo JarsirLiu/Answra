@@ -274,6 +274,40 @@ describe("foldSessionItems", () => {
     });
   });
 
+  it("folds the budgeted model content next to the raw tool output", () => {
+    const messages = foldSessionItems([
+      item({
+        seq: 1,
+        itemId: "call-1",
+        payload: {
+          kind: "tool-call",
+          toolCallId: "tool-1",
+          toolName: "Grep",
+          input: { pattern: "httpUrl" },
+        },
+      }),
+      item({
+        seq: 2,
+        itemId: toolResultItemId("tool-1"),
+        payload: {
+          kind: "tool-result",
+          toolCallId: "tool-1",
+          outcome: "output",
+          output: { type: "content", files: [{ path: "bundle.js", lines: ["x".repeat(1_000)] }] },
+          modelContent: "bundle.js:1:httpUrl",
+        },
+      }),
+      turnEnd(3, "complete"),
+    ]);
+
+    expect(messages[0]?.parts?.[0]).toMatchObject({
+      kind: "tool",
+      toolCallId: "tool-1",
+      state: "completed",
+      modelContent: "bundle.js:1:httpUrl",
+    });
+  });
+
   it("drops a turn that only produced a turn-end", () => {
     expect(foldSessionItems([turnEnd(1, "complete")])).toEqual([]);
   });

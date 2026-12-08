@@ -84,6 +84,7 @@ export function streamItemDrafts(
         return toolResultDrafts(event.toolCallId, context, hasItem, {
           outcome: "output",
           output: result.output,
+          ...(result.modelContent === undefined ? {} : { modelContent: result.modelContent }),
           durationMs: event.durationMs,
         });
       }
@@ -91,6 +92,7 @@ export function streamItemDrafts(
         outcome: "error",
         errorText: result.errorText,
         ...(result.output === undefined ? {} : { output: result.output }),
+        ...(result.modelContent === undefined ? {} : { modelContent: result.modelContent }),
         durationMs: event.durationMs,
       });
     }
@@ -191,6 +193,7 @@ function partItemDrafts(
 interface ToolResultFacts {
   outcome: "output" | "error" | "denied";
   output?: unknown;
+  modelContent?: string;
   errorText?: string;
   durationMs?: number;
 }
@@ -224,6 +227,7 @@ function toolResultDraft(
       toolCallId,
       outcome: facts.outcome,
       ...(facts.output === undefined ? {} : { output: facts.output }),
+      ...(facts.modelContent === undefined ? {} : { modelContent: facts.modelContent }),
       ...(facts.errorText === undefined ? {} : { errorText: facts.errorText }),
       ...(facts.durationMs === undefined
         ? {}

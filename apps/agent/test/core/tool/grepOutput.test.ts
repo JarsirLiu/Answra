@@ -179,7 +179,7 @@ describe("Grep output parsing", () => {
     expect(formatGrepOutput(output)).toContain("zero.txt:1:y");
   });
 
-  it("truncates long lines in the model projection", () => {
+  it("truncates long lines in the structured output, not just the projection", () => {
     const output = parse([matchEvent({ path: "a.txt", line: 1, text: "x".repeat(600) })], {
       outputMode: "content",
     });
@@ -187,6 +187,10 @@ describe("Grep output parsing", () => {
 
     expect(text).toContain("…");
     expect(text).not.toContain("x".repeat(501));
+    // 结构化结果同样会落库并进入模型上下文；单行 minified 文件不能整行保留。
+    expect(output).toMatchObject({
+      files: [{ lines: [{ text: `${"x".repeat(500)}…` }] }],
+    });
   });
 
   it("pages content matches with offset and head_limit", () => {

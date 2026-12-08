@@ -46,6 +46,7 @@ describe("executeModelToolCalls", () => {
         result: {
           success: false,
           errorText: "No such tool available: NotARealTool",
+          modelContent: "No such tool available: NotARealTool",
         },
       }),
     );
@@ -53,7 +54,7 @@ describe("executeModelToolCalls", () => {
       expect.objectContaining({
         type: "tool-execution-finished",
         toolCallId: "call-lookup",
-        result: { success: true, output: "ok" },
+        result: { success: true, output: "ok", modelContent: "ok" },
       }),
     );
     expect(recorded.filter((event) => event.type === "tool-execution-started")).toHaveLength(1);
@@ -80,6 +81,7 @@ describe("executeModelToolCalls", () => {
         result: {
           success: false,
           errorText: "No such tool available: NotARealTool",
+          modelContent: "No such tool available: NotARealTool",
         },
       }),
     ]);

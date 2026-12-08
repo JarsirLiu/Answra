@@ -64,6 +64,8 @@ const toolResultItemPayloadSchema = z.strictObject({
   toolCallId: z.string(),
   outcome: z.enum(["output", "error", "denied"]),
   output: z.unknown().optional(),
+  /** 执行器按工具预算生成的模型可见文本；重建上下文时优先于 output。 */
+  modelContent: z.string().optional(),
   errorText: z.string().optional(),
   durationMs: z.number().int().nonnegative().optional(),
 });

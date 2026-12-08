@@ -1,6 +1,7 @@
 import type { ConversationMessage } from "@answra/shared";
 import { describe, expect, it } from "vitest";
 import { projectConversationMessages } from "../../../src/core/transcript/projection";
+import { TOOL_OUTPUT_FALLBACK_MAX_CHARS } from "../../../src/core/transcript/toolOutputText";
 
 const messages: ConversationMessage[] = [
   {
@@ -146,6 +147,76 @@ describe("conversation projection", () => {
         },
       ],
     });
+  });
+
+  it("replays the budgeted model content instead of the raw tool output", () => {
+    const message: ConversationMessage = {
+      id: "run-3",
+      role: "assistant",
+      audience: { kind: "user" },
+      text: "",
+      images: [],
+      status: "complete",
+      parts: [
+        {
+          id: "tool-3",
+          kind: "tool",
+          toolCallId: "tool-3",
+          toolName: "Grep",
+          state: "completed",
+          input: { pattern: "httpUrl", output_mode: "content" },
+          output: { type: "content", files: [{ path: "bundle.js", lines: ["x".repeat(1_000)] }] },
+          modelContent: "bundle.js:1:httpUrl",
+        },
+      ],
+    };
+
+    const projected = projectConversationMessages({ messages: [message] });
+    const result = projected[1];
+
+    expect(result).toEqual({
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "tool-3",
+          toolName: "Grep",
+          output: { type: "text", value: "bundle.js:1:httpUrl" },
+        },
+      ],
+    });
+  });
+
+  it("bounds legacy tool output that predates modelContent", () => {
+    const legacy: ConversationMessage = {
+      id: "run-4",
+      role: "assistant",
+      audience: { kind: "user" },
+      text: "",
+      images: [],
+      status: "complete",
+      parts: [
+        {
+          id: "tool-4",
+          kind: "tool",
+          toolCallId: "tool-4",
+          toolName: "Grep",
+          state: "completed",
+          input: { pattern: "httpUrl" },
+          output: { type: "content", files: [{ path: "bundle.js", lines: ["x".repeat(200_000)] }] },
+        },
+      ],
+    };
+
+    const projected = projectConversationMessages({ messages: [legacy] });
+    const part = projected[1];
+    if (part?.role !== "tool") throw new Error("expected a tool-result message");
+    const output = part.content[0]?.type === "tool-result" ? part.content[0].output : undefined;
+    if (output?.type !== "text") throw new Error("expected a text tool result");
+    const value = output.value;
+
+    expect(value.length).toBeLessThan(TOOL_OUTPUT_FALLBACK_MAX_CHARS + 100);
+    expect(value.endsWith("[工具输出过长，已按回退上限截断]")).toBe(true);
   });
 
   it("hides a handoff from unrelated Bots but keeps user-visible replies as text", () => {

@@ -1,5 +1,6 @@
 /** 把 transcript 渲染成摘要模型可读的正文；思考不进入摘要，已清理工具结果只保留占位符。 */
 import type { ConversationMessage, ConversationMessagePart } from "@answra/shared";
+import { boundedToolOutputText } from "../../transcript/toolOutputText";
 import { PRUNED_TOOL_RESULT_TEXT } from "../pruning/clearedResult";
 
 type ToolPart = Extract<ConversationMessagePart, { kind: "tool" }>;
@@ -79,7 +80,8 @@ function toolInputText(part: ToolPart): string {
 function toolResultText(part: ToolPart): string {
   switch (part.state) {
     case "completed":
-      return part.output === undefined ? "[无输出]" : stringifyToolValue(part.output);
+      if (part.modelContent !== undefined) return part.modelContent;
+      return part.output === undefined ? "[无输出]" : boundedToolOutputText(part.output);
     case "failed":
       return `错误: ${part.errorText ?? "工具执行失败。"}`;
     case "denied":

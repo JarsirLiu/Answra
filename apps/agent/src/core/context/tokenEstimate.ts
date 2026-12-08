@@ -3,6 +3,7 @@
 import type { ConversationMessage } from "@answra/shared";
 import type { ModelMessage, ToolResultPart, ToolSet } from "ai";
 import type { ContextUsageAnchor } from "../transcript/contextState";
+import { boundedToolOutputText } from "../transcript/toolOutputText";
 import type { ContextModelRequest } from "./budget";
 
 const ASCII_CHARS_PER_TOKEN = 4;
@@ -193,12 +194,15 @@ function estimateToolResultTokens(
 ): number {
   switch (part.state) {
     case "completed":
-      return estimateTextTokens(stringifyValue(part.output));
+      return estimateTextTokens(
+        part.modelContent ?? (part.output === undefined ? "" : boundedToolOutputText(part.output)),
+      );
     case "failed":
+      if (part.modelContent !== undefined) return estimateTextTokens(part.modelContent);
       return estimateTextTokens(
         part.output === undefined
           ? (part.errorText ?? "工具执行失败。")
-          : stringifyValue(part.output),
+          : boundedToolOutputText(part.output),
       );
     case "denied":
       return estimateTextTokens("工具调用被拒绝，没有返回结果。");

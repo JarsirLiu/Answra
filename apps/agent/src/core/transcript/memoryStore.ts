@@ -639,12 +639,22 @@ function applyTranscriptEvent(
         message,
         parts,
         event.result.success
-          ? { ...current, state: "completed", output: event.result.output }
+          ? {
+              ...current,
+              state: "completed",
+              output: event.result.output,
+              ...(event.result.modelContent === undefined
+                ? {}
+                : { modelContent: event.result.modelContent }),
+            }
           : {
               ...current,
               state: "failed",
               errorText: event.result.errorText,
               ...(event.result.output === undefined ? {} : { output: event.result.output }),
+              ...(event.result.modelContent === undefined
+                ? {}
+                : { modelContent: event.result.modelContent }),
             },
       );
     }

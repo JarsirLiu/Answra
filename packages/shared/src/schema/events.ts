@@ -154,12 +154,18 @@ const durableCandidateStreamEventOptions = [
     toolName: z.string(),
     input: z.unknown(),
     result: z.discriminatedUnion("success", [
-      z.strictObject({ success: z.literal(true), output: z.unknown() }),
+      z.strictObject({
+        success: z.literal(true),
+        output: z.unknown(),
+        /** 执行器按工具 resultBudget 截断后的模型可见文本；transcript 重建必须复用它。 */
+        modelContent: z.string().optional(),
+      }),
       /** 业务失败保留模型可见文本；参数/基础设施失败没有 `output`。 */
       z.strictObject({
         success: z.literal(false),
         errorText: z.string(),
         output: z.unknown().optional(),
+        modelContent: z.string().optional(),
       }),
     ]),
     durationMs: z.number().nonnegative(),
