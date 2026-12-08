@@ -9,6 +9,7 @@ import {
   MODEL_REQUIRED_NOTICE,
   type ModelSettings,
   type ModelSettingsView,
+  withChatProviderProfile,
 } from "@answra/shared";
 import { type StoredModelSettings, toView, validateModelSettings } from "./modelSettings";
 
@@ -44,6 +45,8 @@ export interface ModelRouterDeps {
   store: ModelSettingsStorePort;
   /** 是否允许选择本地来源（开发态或 answer 打包版为 true）。 */
   localAvailable: boolean;
+  /** 本地端点请求头里的客户端标识；只用于已知供应商的 profile。 */
+  clientUserAgent?: string;
   cloud: {
     modelConfig(): ConversationModelConfig | null;
     hasSession(): boolean;
@@ -113,14 +116,16 @@ export class ModelRouter {
     );
     if (view.source === "local") {
       if (!view.configured) throw new Error(MODEL_REQUIRED_NOTICE);
+      const chat = withChatProviderProfile(
+        { baseUrl: view.baseUrl, model: view.model, auth: "local" },
+        { userAgent: this.deps.clientUserAgent },
+      );
+      const answer = withChatProviderProfile(
+        { baseUrl: view.baseUrl, model: view.answerModel || view.model, auth: "local" },
+        { userAgent: this.deps.clientUserAgent },
+      );
       return {
-        config: withAnswerProviderOptions(
-          {
-            chat: { baseUrl: view.baseUrl, model: view.model, auth: "local" },
-            answer: { baseUrl: view.baseUrl, model: view.answerModel || view.model, auth: "local" },
-          },
-          answerProviderOptions,
-        ),
+        config: withAnswerProviderOptions({ chat, answer }, answerProviderOptions),
         accessToken: (await this.deps.store.revealApiKey()) ?? "",
       };
     }

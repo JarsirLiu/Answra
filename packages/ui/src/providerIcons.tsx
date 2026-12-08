@@ -1,7 +1,7 @@
 /**
  * 厂商品牌图标：TTS / ASR / 模型三处供应商下拉共用，按目录 id 映射。
  *
- * MiniMax、小米与 OpenAI 取自 opencode（MIT）的 provider icons；其余品牌取自
+ * MiniMax、小米、智谱、OpenCode 与 OpenAI 取自 opencode（MIT）的 provider icons；其余品牌取自
  * simple-icons（CC0）。商标归各厂商所有，这里只用于标识服务商。
  * MiMo 是小米的模型，沿用小米品牌图标；自定义 provider 用通用滑杆图标。
  */
@@ -43,6 +43,22 @@ function XiaomiIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function ZhipuIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden="true" fill="currentColor" viewBox="0 0 40 40" {...props}>
+      <path d="M20.1312 7.50002L17.4088 11.1913H5.81625L8.5375 7.50002H20.1325H20.1312ZM34.0675 28.81L31.3475 32.5H19.795L22.5125 28.81H34.0675ZM35 7.50002L16.58 32.5H5L23.42 7.50002H35Z" />
+    </svg>
+  );
+}
+
+function OpenCodeIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" {...props}>
+      <path d="M8.40005 17.4H19.2001V21H4.80005V13.8H8.40005V17.4ZM15.6001 10.2V13.8H8.40005V10.2H15.6001ZM19.2001 10.2H15.6001V6.6H4.80005V3H19.2001V10.2Z" />
+    </svg>
+  );
+}
+
 function OpenAiIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg aria-hidden="true" fill="currentColor" viewBox="0 0 40 40" {...props}>
@@ -58,6 +74,8 @@ const VENDOR_ICONS: Readonly<Record<string, IconComponent>> = {
   nvidia: NvidiaIcon,
   deepseek: DeepSeekIcon,
   qwen: QwenIcon,
+  zhipu: ZhipuIcon,
+  opencode: OpenCodeIcon,
   // Moonshot 的对外品牌是 Kimi，simple-icons 里用 kimi 这个 slug。
   moonshot: KimiIcon,
 };

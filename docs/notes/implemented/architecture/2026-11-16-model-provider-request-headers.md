@@ -26,7 +26,8 @@
 - `apps/agent/src/core/model/requestHeaders.ts`：把 `sessionHeader` 投影为请求级 headers。
 - `apps/agent/src/core/agent/executeRun.ts`：只保留 run 生命周期、事件消费与上下文恢复；模型传输细节交给 `modelTransport`。
 - `apps/agent/src/core/agent/runtime.ts`：只保留注册、路由与 run 管理；内部文本任务调用 `modelTransport.generateModelText`。
-- `apps/cli/src/adapters/localProviderProfiles.ts`：CLI 侧把已知 OpenCode Go 端点映射为 UA 与会话头；模型设置域本身不感知供应商。
+- `packages/shared/src/model/providerProfiles.ts`：把已知 OpenCode Go 端点映射为会话头与宿主 UA；CLI 与桌面共用同一匹配规则。
+- `apps/cli/src/adapters/localProviderProfiles.ts`：CLI 侧注入 `answra-cli/<version>`；模型设置域本身不感知供应商。
 - 相关 Note：
   - [CLI 模型配置与选择器](../feature/2026-11-13-cli-model-config-and-picker.md)
   - [CLI 重试提示缺少原因与倒计时](../bug-fix/2026-11-16-cli-retry-notice-visibility.md)
@@ -37,7 +38,7 @@
 - `core/agent/executeRun.ts` 只负责 run 状态、事件消费、工具输出中继与上下文恢复；新增 header/provider 细节不得再改这里。
 - `core/agent/runtime.ts` 只负责静态注册、模型路由、run 取消/等待；内部摘要任务通过 `generateModelText` 调用，不直接构造 provider。
 - `core/model/provider.ts` 只做 OpenAI-compatible provider 构造；`providerFetch.ts` 只做鉴权与令牌刷新，不识别供应商。
-- 宿主差异（CLI 的 OpenCode Go profile）留在 `apps/cli/src/adapters`，通过端点字段注入；桌面端将来需要时复用同一契约。
+- 宿主差异只保留 User-Agent：匹配规则与 `sessionHeader` 在 `packages/shared/src/model/providerProfiles.ts`，CLI 与桌面各自提供 UA，不复制 `core/model` 语义。
 
 ## 决定
 
@@ -46,7 +47,7 @@
 - provider 级 headers 传给 `createOpenAICompatible`；
 - 请求级 headers 由 `requestHeadersFor` 生成，和 `maxRetries: 0` 一起由 `modelTransport` 传给 `streamText` / `generateText`；
 - `executeRun` 与 `runtime` 只消费 `modelTransport`，不再各自拼 AI SDK 选项；
-- 具体供应商的 UA/会话头由宿主适配层（当前为 CLI `localProviderProfiles`）提供；
+- 具体供应商的会话头由共享 profile 声明，User-Agent 由宿主适配层（CLI `localProviderProfiles` / 桌面 `ModelRouter`）提供；
 - 凭据仍只走 `Authorization`，不进入 `headers`。
 
 ## 根因
@@ -69,7 +70,7 @@
 - 新增供应商时，先增加显式 profile 与测试，不得在 `providerFetch` 或 `provider.ts` 中按 URL 分支。
 - provider 级 headers 必须走 AI SDK provider options；请求级 headers 必须走 `streamText` / `generateText`，不得重新塞回 fetch。
 - CLI 的 OpenCode Go profile 只覆盖 `opencode.ai` 的 `/inference/go/` 与 `/zen/go/`；PAYG 与通用 OpenAI-compatible 端点保持原样。
-- 桌面端尚未消费新字段；若桌面本地模型需要供应商 profile，应在桌面适配层复用同一契约，不复制 `core/model` 语义。
+- 桌面端已在 `ModelRouter.resolve` 消费 `headers` / `sessionHeader`：本地端点解析时调用共享 `withChatProviderProfile`，与 CLI 使用同一匹配规则。
 
 ## 验收标准
 
@@ -84,6 +85,7 @@
 - 2026-11-16：`localProviderProfiles.test.ts` 3 项通过。
 - 2026-11-16：`@answra/agent`、`@answra/cli` typecheck 通过；`@answra/agent` 全量测试 555 项通过；`biome check` 通过。
 - 2026-11-16：真实 CLI 请求 OpenCode Go 仍返回 403；证明请求已走 Go endpoint，但当前 key 未获得 Go 权益。
+- 2026-12-08：`providerProfiles.test.ts` 5 项、`modelRouter.test.ts` 增加 OpenCode Go 端点断言；共享匹配规则同时覆盖 `/inference/go/` 与 `/zen/go/`，PAYG 与通用端点保持原样。
 
 ## 风险
 

@@ -60,10 +60,15 @@ function createFakeStore(
   };
 }
 
-function createRouter(store: ModelSettingsStorePort, localAvailable = true): ModelRouter {
+function createRouter(
+  store: ModelSettingsStorePort,
+  localAvailable = true,
+  clientUserAgent = "Answra/0.1.0",
+): ModelRouter {
   return new ModelRouter({
     store,
     localAvailable,
+    clientUserAgent,
     cloud: {
       // 真实 AuthService 无会话时直接返回 null（与登录态绑定）。
       modelConfig: () => (shared.hasSession ? shared.cloudConfig : null),
@@ -108,6 +113,24 @@ describe("model router source selection", () => {
       accessToken: "local-key",
     });
     await expect(router.canSend()).resolves.toBe(true);
+  });
+
+  it("adds the OpenCode Go session header to local endpoints", async () => {
+    const store = createFakeStore(
+      {
+        source: "local",
+        providerId: "opencode",
+        baseUrl: "https://opencode.ai/inference/go/openai/v1",
+        model: "kimi-k3",
+      },
+      "local-key",
+    );
+    const resolved = await createRouter(store).resolve();
+
+    for (const endpoint of [resolved.config.chat, resolved.config.answer]) {
+      expect(endpoint.headers).toEqual({ "User-Agent": "Answra/0.1.0" });
+      expect(endpoint.sessionHeader).toBe("x-opencode-session");
+    }
   });
 
   it("falls back to the chat model for answer when answerModel is empty", async () => {

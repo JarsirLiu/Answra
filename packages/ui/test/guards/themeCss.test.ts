@@ -218,7 +218,7 @@ describe("theme CSS integrity", () => {
       expect(colorOf(id), id).toContain(`var(${token})`);
     }
     // 纯黑品牌标在深色面板上会消失，必须跟随 --ink 而不是写死黑色。
-    for (const id of ["openai", "moonshot"]) {
+    for (const id of ["openai", "moonshot", "zhipu", "opencode"]) {
       expect(colorOf(id), id).toContain("var(--ink)");
     }
     const tokens = stripComments(readFileSync(join(sourceRoot, "styles", "tokens.css"), "utf8"));

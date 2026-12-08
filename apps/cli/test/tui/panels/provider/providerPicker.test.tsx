@@ -81,7 +81,16 @@ describe("ProviderPicker", () => {
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("NVIDIA NIM"));
 
     const frame = instance.lastFrame() ?? "";
-    for (const label of ["DeepSeek", "NVIDIA NIM", "OpenAI", "Moonshot Kimi", "MiniMax"]) {
+    for (const label of [
+      "DeepSeek",
+      "NVIDIA NIM",
+      "OpenAI",
+      "智谱 GLM",
+      "Moonshot Kimi",
+      "MiniMax",
+      "MiMo",
+      "OpenCode Go",
+    ]) {
       expect(frame).toContain(label);
     }
     expect(frame).toContain("自定义端点");

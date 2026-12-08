@@ -153,6 +153,7 @@ const ttsService = new TtsService({
 const modelRouter = new ModelRouter({
   store: modelSettings,
   localAvailable: isLocalModelAvailable(app.isPackaged, releaseManifest.features),
+  clientUserAgent: `Answra/${app.getVersion()}`,
   cloud: {
     modelConfig: () => authService.getDesktopModelConfig(),
     hasSession: () => authService.hasSession(),

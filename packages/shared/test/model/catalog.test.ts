@@ -27,14 +27,23 @@ describe("chat provider catalog", () => {
       "openai",
       "deepseek",
       "qwen",
+      "zhipu",
       "moonshot",
       "minimax",
+      "mimo",
+      "opencode",
     ]);
   });
 
   it("looks presets up by catalog id without guessing", () => {
     expect(findChatProviderPreset("deepseek")?.baseUrl).toBe("https://api.deepseek.com/v1");
     expect(findChatProviderPreset("unknown")).toBeUndefined();
+  });
+
+  it("points the OpenCode entry at the Go subscription endpoint", () => {
+    expect(findChatProviderPreset("opencode")?.baseUrl).toBe(
+      "https://opencode.ai/inference/go/openai/v1",
+    );
   });
 
   it("folds anything outside the catalog into the custom account", () => {

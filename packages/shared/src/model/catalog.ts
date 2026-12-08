@@ -44,6 +44,12 @@ export const CHAT_PROVIDER_CATALOG: readonly ChatProviderPreset[] = [
     apiKeyUrl: "https://bailian.console.aliyun.com/?apiKey=1",
   },
   {
+    id: "zhipu",
+    label: "智谱 GLM",
+    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    apiKeyUrl: "https://bigmodel.cn/usercenter/apikeys",
+  },
+  {
     id: "moonshot",
     label: "Moonshot Kimi",
     baseUrl: "https://api.moonshot.cn/v1",
@@ -54,6 +60,20 @@ export const CHAT_PROVIDER_CATALOG: readonly ChatProviderPreset[] = [
     label: "MiniMax",
     baseUrl: "https://api.minimax.io/v1",
     apiKeyUrl: "https://platform.minimax.io/console/keys",
+  },
+  {
+    id: "mimo",
+    label: "MiMo",
+    baseUrl: "https://api.xiaomimimo.com/v1",
+    apiKeyUrl: "https://platform.xiaomimimo.com/#/console/api-keys",
+  },
+  {
+    id: "opencode",
+    label: "OpenCode Go",
+    // Go 订阅的 OpenAI Chat Completions 端点；请求必须带 x-opencode-session，
+    // 由 `withChatProviderProfile` 按端点补齐。按量付费端点可填成自定义地址。
+    baseUrl: "https://opencode.ai/inference/go/openai/v1",
+    apiKeyUrl: "https://opencode.ai/console",
   },
 ];
 

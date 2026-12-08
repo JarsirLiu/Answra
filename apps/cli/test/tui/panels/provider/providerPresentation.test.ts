@@ -27,12 +27,15 @@ describe("providerPickerRows", () => {
       "nvidia",
       "openai",
       "qwen",
+      "zhipu",
       "moonshot",
       "minimax",
+      "mimo",
+      "opencode",
       "custom",
     ]);
     expect(rows[0]).toMatchObject({ kind: "current", model: "deepseek-chat" });
-    expect(rows.filter((row) => row.kind === "available")).toHaveLength(6);
+    expect(rows.filter((row) => row.kind === "available")).toHaveLength(9);
   });
 
   it("orders current first, saved next, then unconfigured vendors without duplicates", () => {
@@ -43,8 +46,11 @@ describe("providerPickerRows", () => {
       "saved:qwen",
       "available:nvidia",
       "available:openai",
+      "available:zhipu",
       "available:moonshot",
       "available:minimax",
+      "available:mimo",
+      "available:opencode",
       "available:custom",
     ]);
   });

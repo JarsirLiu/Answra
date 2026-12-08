@@ -206,7 +206,9 @@
   color: var(--brand-xiaomi);
 }
 .setting-vendor-icon[data-vendor-icon="openai"],
-.setting-vendor-icon[data-vendor-icon="moonshot"] {
+.setting-vendor-icon[data-vendor-icon="moonshot"],
+.setting-vendor-icon[data-vendor-icon="zhipu"],
+.setting-vendor-icon[data-vendor-icon="opencode"] {
   color: var(--ink);
 }
 /* 预设厂商不展示端点；只有「自定义」才给输入框。 */

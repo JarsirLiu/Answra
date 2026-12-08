@@ -1,29 +1,12 @@
 /**
  * 本地模型端点的 provider 适配：把已知供应商要求转换为端点字段。
- * 只补非 secret headers 与会话头；不读取凭据、不改变模型设置语义。
+ * 匹配规则来自 `@answra/shared`，这里只提供 CLI 自己的 User-Agent。
  */
-import type { ConversationCapabilityEndpoint, ConversationModelConfig } from "@answra/shared";
+import { type ConversationModelConfig, withChatProviderProfile } from "@answra/shared";
 import type { ModelSettings } from "../model/ports";
 import { CLI_VERSION } from "../version";
 
-const OPENCODE_GO_USER_AGENT = `answra-cli/${CLI_VERSION}`;
-const OPENCODE_GO_SESSION_HEADER = "x-opencode-session";
-
-interface LocalProviderProfile {
-  matches(url: URL): boolean;
-  headers: Readonly<Record<string, string>>;
-  sessionHeader: string;
-}
-
-const OPENCODE_GO_PROFILE: LocalProviderProfile = {
-  matches: (url) =>
-    url.hostname === "opencode.ai" &&
-    (url.pathname.startsWith("/inference/go/") || url.pathname.startsWith("/zen/go/")),
-  headers: { "User-Agent": OPENCODE_GO_USER_AGENT },
-  sessionHeader: OPENCODE_GO_SESSION_HEADER,
-};
-
-const LOCAL_PROVIDER_PROFILES = [OPENCODE_GO_PROFILE];
+const CLI_USER_AGENT = `answra-cli/${CLI_VERSION}`;
 
 export function withLocalProviderProfiles(settings: ModelSettings): ModelSettings {
   return {
@@ -39,18 +22,7 @@ export function withLocalProviderProfiles(settings: ModelSettings): ModelSetting
 
 function applyProfiles(config: ConversationModelConfig): ConversationModelConfig {
   return {
-    chat: applyProfile(config.chat),
-    answer: applyProfile(config.answer),
-  };
-}
-
-function applyProfile(endpoint: ConversationCapabilityEndpoint): ConversationCapabilityEndpoint {
-  const url = new URL(endpoint.baseUrl);
-  const profile = LOCAL_PROVIDER_PROFILES.find((item) => item.matches(url));
-  if (profile === undefined) return endpoint;
-  return {
-    ...endpoint,
-    headers: { ...profile.headers, ...endpoint.headers },
-    sessionHeader: endpoint.sessionHeader ?? profile.sessionHeader,
+    chat: withChatProviderProfile(config.chat, { userAgent: CLI_USER_AGENT }),
+    answer: withChatProviderProfile(config.answer, { userAgent: CLI_USER_AGENT }),
   };
 }

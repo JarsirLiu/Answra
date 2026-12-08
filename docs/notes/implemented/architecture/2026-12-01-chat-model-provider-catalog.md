@@ -58,19 +58,26 @@ export interface ChatProviderPreset {
 | `openai` | OpenAI | `https://api.openai.com/v1` | `https://platform.openai.com/api-keys` |
 | `deepseek` | DeepSeek | `https://api.deepseek.com/v1` | `https://platform.deepseek.com/api_keys` |
 | `qwen` | 通义千问 | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `https://bailian.console.aliyun.com/?apiKey=1` |
+| `zhipu` | 智谱 GLM | `https://open.bigmodel.cn/api/paas/v4` | `https://bigmodel.cn/usercenter/apikeys` |
 | `moonshot` | Moonshot Kimi | `https://api.moonshot.cn/v1` | `https://platform.kimi.com/console/api-keys` |
 | `minimax` | MiniMax | `https://api.minimax.io/v1` | `https://platform.minimax.io/console/keys` |
+| `mimo` | MiMo | `https://api.xiaomimimo.com/v1` | `https://platform.xiaomimimo.com/#/console/api-keys` |
+| `opencode` | OpenCode Go | `https://opencode.ai/inference/go/openai/v1` | `https://opencode.ai/console` |
 
 Moonshot 的旧 Key 页面 `platform.moonshot.cn/console/api-keys` 已 301 到 `platform.kimi.com`，目录直接写新域名；MiniMax 写 keys 页而不是提案里的套餐页。
 
+2026-12-08 扩充智谱与 MiMo：两家端点都用未带 Key 的 `POST /chat/completions` 实测存在（返回 401 鉴权错误），不是照抄文档。`mimo` 与语音目录里的 `mimo` 同名，但两者是不同目录、不同 keychain 前缀（`model-api-key:` / `tts-api-key:` / `asr-api-key:`），互不影响。对话模型目录此前没有 MiMo，桌面设置里看到的 MiMo 属于「语音合成」目录，不是对话模型供应商。
+
+OpenCode 有两条计费通道，base URL 不同：按量付费（Console Models）走 `https://opencode.ai/inference/openai/v1`，只需要 Bearer Key；Go 订阅走 `https://opencode.ai/inference/go/openai/v1`，且**必须**带 `x-opencode-session`（缺头返回 400 `MissingSessionID`）。目录收 Go 通道；匹配规则在 `packages/shared/src/model/providerProfiles.ts`，CLI 与桌面共用，User-Agent 由宿主注入（`answra-cli/<version>` / `Answra/<version>`）。按量付费用户可把 `https://opencode.ai/inference/openai/v1` 填成自定义端点。
+
 ### 4. 品牌图标
 
-仓库唯一的图标库 `lucide-react` 不含品牌 logo，原有的 MiniMax / 小米 / OpenAI 图标是从 opencode（MIT）手抄的内联 SVG。本轮新增 `simple-icons`（CC0）覆盖 NVIDIA、DeepSeek、Qwen、Kimi；Moonshot 用它的 `kimi` slug，MiniMax 与 OpenAI 沿用现有手绘图标。`providerIcons.tsx` 仍是唯一映射表，TTS/ASR/模型三处共用。
+仓库唯一的图标库 `lucide-react` 不含品牌 logo，原有的 MiniMax / 小米 / OpenAI 图标是从 opencode（MIT）手抄的内联 SVG。本轮新增 `simple-icons`（CC0）覆盖 NVIDIA、DeepSeek、Qwen、Kimi；Moonshot 用它的 `kimi` slug，MiniMax 与 OpenAI 沿用现有手绘图标。2026-12-08 补智谱图标，仍取自 opencode（MIT）的 `zhipuai.svg`。`providerIcons.tsx` 仍是唯一映射表，TTS/ASR/模型三处共用。
 
 图标形状统一用 `fill="currentColor"`，颜色不由 SVG 自带，而是由 `SettingsPanel.css` 按 `data-vendor-icon` 绑定：
 
 - 五家有辨识色相的品牌取 `--brand-*`（NVIDIA `#76B900`、DeepSeek `#5786FE`、Qwen `#6950EF`、MiniMax `#E73562`、小米 `#FF6900`，取自 `simple-icons` 的 `hex` 数据）。
-- OpenAI 与 Kimi 的品牌本身就是黑色单色标，固定黑会在深色面板上消失，因此跟随 `--ink`。
+- OpenAI 与 Kimi 的品牌本身就是黑色单色标，固定黑会在深色面板上消失，因此跟随 `--ink`。智谱暂未核对到官方品牌色，同样跟随 `--ink`，不猜色值。OpenCode 的品牌标本身也是单色，跟随 `--ink`。
 - 自定义与未收录供应商保持 `--icon` 中性灰。
 
 品牌色只用于「这是哪家」，不承担强调或状态语义；原始色写在 `tokens.css` 的 `--brand-*-tint`，感知层 `--brand-*` 同样乘 `--fade`，否则用户把透明度滑杆调低时只有 logo 保持实色。
@@ -112,6 +119,7 @@ Moonshot 的旧 Key 页面 `platform.moonshot.cn/console/api-keys` 已 301 到 `
 - 类型与测试：`shared` / `config` / `credentials` / `ui` / `desktop` / `cli` typecheck 全绿；`shared` 99、`config` 27、`ui` 466、`desktop` 457、`cli` 全过。
 - 单测覆盖：目录唯一性与 https 端点、未知 id 收敛到 custom、按 provider 隔离 Key、换 provider 清旧 Key、旧 keychain account 与旧密文迁移、`toView` 的 `providerId` 回落。
 - UI 测试：选择 DeepSeek 后端点锁定、模型清空、「获取 API Key」跳转、保存载荷带 `providerId`。
-- 主题守卫（`packages/ui/test/themeCss.test.ts`）：五家品牌标必须绑定 `--brand-*`，OpenAI/Kimi 必须走 `--ink`，且每个感知令牌都由 `tokens.css` 的原始色按 `--fade` 合成。
+- 主题守卫（`packages/ui/test/themeCss.test.ts`）：五家品牌标必须绑定 `--brand-*`，OpenAI/Kimi/智谱/OpenCode 必须走 `--ink`，且每个感知令牌都由 `tokens.css` 的原始色按 `--fade` 合成。
+- 2026-12-08 扩充：`shared` 目录精确列表、CLI `/provider` 的行顺序与「未配置」行数（9 家目录 + 自定义）同步更新；新增 `zhipu` / `mimo` 与 Go 通道的 `opencode` 后两端仍读同一份 `CHAT_PROVIDER_CATALOG`。
 - 门禁：`architecture:check`、`tokens:check`、`notes:check` 通过。
 - 待实机验证：至少用 NVIDIA NIM 与另一家真实端点各发一条对话，确认流式与非流式都通，且换厂商后不会误用旧 Key。
