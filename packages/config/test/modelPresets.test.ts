@@ -33,6 +33,17 @@ describe("activateLocalModel", () => {
     expect(next.saved).toEqual([deepseek]);
   });
 
+  it("keeps the global reasoning level when switching providers", () => {
+    const next = activateLocalModel(
+      { source: "local", local: deepseek, reasoning: "high" },
+      "local",
+      qwen,
+    );
+
+    expect(next.local).toEqual(qwen);
+    expect(next.reasoning).toBe("high");
+  });
+
   it("updates in place without duplicating when only the model id changes", () => {
     const next = activateLocalModel(modelOf(deepseek, [qwen]), "local", {
       ...deepseek,

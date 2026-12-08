@@ -19,13 +19,15 @@ import {
   modelCredentialAccount,
 } from "@answra/credentials";
 import {
-  type AnswerReasoningLevel,
   chatProviderAccountId,
+  inferChatProviderId,
   type ModelSettings,
   type ModelSettingsView,
   type ModelSource,
-  normalizeAnswerReasoningLevel,
   normalizeChatProviderId,
+  normalizeReasoningLevel,
+  type ReasoningLevel,
+  reasoningForProvider,
 } from "@answra/shared";
 import { decryptLegacyApiKey, ModelSecretStore } from "./modelSecret";
 
@@ -46,8 +48,8 @@ export interface StoredModelSettings {
   baseUrl: string;
   model: string;
   answerModel?: string;
-  /** 截图答题推理强度；缺省按 low 处理。 */
-  answerReasoning?: AnswerReasoningLevel;
+  /** 统一推理强度，聊天与答题共用；缺省表示不发送参数、由厂商决定。 */
+  reasoning?: ReasoningLevel;
   /** 截图答题的厂商扩展参数；只从共享配置读取，不经渲染层提交。 */
   answerProviderOptions?: Readonly<Record<string, unknown>>;
 }
@@ -88,7 +90,7 @@ export function validateModelSettings(input: unknown): ModelSettings {
   const model = typeof record.model === "string" ? record.model.trim() : "";
   const answerModelRaw =
     typeof record.answerModel === "string" ? record.answerModel.trim() : undefined;
-  const answerReasoning = normalizeAnswerReasoningLevel(record.answerReasoning);
+  const reasoning = normalizeReasoningLevel(record.reasoning);
   const apiKeyRaw = typeof record.apiKey === "string" ? record.apiKey.trim() : undefined;
   if (source === "local") {
     if (!baseUrl) throw new Error("请填写本地模型地址");
@@ -104,7 +106,7 @@ export function validateModelSettings(input: unknown): ModelSettings {
     baseUrl,
     model,
     answerModel: answerModelRaw ? answerModelRaw : undefined,
-    ...(answerReasoning === undefined ? {} : { answerReasoning }),
+    ...(reasoning === undefined ? {} : { reasoning }),
     apiKey: apiKeyRaw ? apiKeyRaw : undefined,
   };
 }
@@ -119,9 +121,7 @@ export function toView(settings: StoredModelSettings, localAvailable: boolean): 
     baseUrl: settings.baseUrl,
     model: settings.model,
     answerModel: settings.answerModel ?? "",
-    ...(settings.answerReasoning === undefined
-      ? {}
-      : { answerReasoning: settings.answerReasoning }),
+    ...(settings.reasoning === undefined ? {} : { reasoning: settings.reasoning }),
     configured: Boolean(settings.baseUrl && settings.model),
   };
 }
@@ -183,11 +183,19 @@ export class ModelSettingsStore {
         ...(settings.answerModel === undefined ? {} : { answerModel: settings.answerModel }),
       });
       const nextModel = activateLocalModel(base.model, settings.source, local);
-      const nextAnswer = answerConfig(settings.answerReasoning, base.answer?.providerOptions);
+      // 切厂商后旧档位可能不再被接受：写入前按新 provider 归一，不把无效值留在盘上。
+      const providerId = chatProviderAccountId(
+        local.providerId ?? inferChatProviderId(local.baseUrl),
+      );
+      const reasoning = reasoningForProvider(providerId, settings.reasoning);
+      const { reasoning: _previousReasoning, ...activatedRest } = nextModel;
+      const normalizedModel =
+        reasoning === undefined ? activatedRest : { ...activatedRest, reasoning };
+      const nextAnswer = answerConfig(base.answer?.providerOptions);
       const { answer: _previousAnswer, ...rest } = base;
       return {
         ...rest,
-        model: nextModel,
+        model: normalizedModel,
         ...(nextAnswer === undefined ? {} : { answer: nextAnswer }),
       };
     });
@@ -362,23 +370,18 @@ function storedSettings(config: ClientConfig): StoredModelSettings {
     baseUrl: config.model.local.baseUrl,
     model: config.model.local.chatModel,
     ...(config.model.local.answerModel ? { answerModel: config.model.local.answerModel } : {}),
-    ...(config.answer?.reasoning === undefined ? {} : { answerReasoning: config.answer.reasoning }),
+    ...(config.model.reasoning === undefined ? {} : { reasoning: config.model.reasoning }),
     ...(config.answer?.providerOptions === undefined
       ? {}
       : { answerProviderOptions: config.answer.providerOptions }),
   };
 }
 
-/** 合并答题段：保留手工 providerOptions，只替换推理强度；两者都空时不保留空对象。 */
+/** 保留答题段的手工 providerOptions；没有内容时不保留空对象。 */
 function answerConfig(
-  reasoning: AnswerReasoningLevel | undefined,
   providerOptions: Readonly<Record<string, unknown>> | undefined,
 ): ClientAnswerConfig | undefined {
-  if (reasoning === undefined && providerOptions === undefined) return undefined;
-  return {
-    ...(reasoning === undefined ? {} : { reasoning }),
-    ...(providerOptions === undefined ? {} : { providerOptions }),
-  };
+  return providerOptions === undefined ? undefined : { providerOptions };
 }
 
 function isNotFound(error: unknown): boolean {

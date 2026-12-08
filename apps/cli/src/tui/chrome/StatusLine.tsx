@@ -15,6 +15,7 @@ const PHASE_LABELS: Readonly<Record<TuiRunPhase, string>> = {
 export function StatusLine({
   botName,
   model,
+  reasoning,
   targetLabel,
   workspaceRoot,
   phase,
@@ -22,6 +23,8 @@ export function StatusLine({
 }: {
   botName: string;
   model: string;
+  /** 统一推理强度；缺省表示未指定或不暴露。 */
+  reasoning?: string;
   targetLabel?: string;
   workspaceRoot: string;
   phase: TuiRunPhase;
@@ -38,6 +41,7 @@ export function StatusLine({
       <Box flexShrink={1} minWidth={0}>
         <Text dimColor wrap="truncate">
           {botName} · {model}
+          {reasoning === undefined ? "" : ` · ${reasoning}`}
         </Text>
       </Box>
       {context !== undefined ? (

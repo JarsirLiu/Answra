@@ -6,6 +6,7 @@ import type { ClientConfig, LocalModelConfig } from "@answra/config";
 import type {
   ConversationModelConfig,
   ModelSource,
+  ReasoningLevel,
   SavedModelSummary,
   SavedModelTarget,
 } from "@answra/shared";
@@ -30,6 +31,8 @@ export interface LocalModelInput {
 export interface ModelSettingsSnapshot {
   readonly source: ModelSource;
   readonly local: LocalModelConfig;
+  /** 统一推理强度；缺省表示不发送参数、由厂商决定。 */
+  readonly reasoning?: ReasoningLevel;
   readonly configured: boolean;
 }
 
@@ -59,7 +62,7 @@ export interface ProviderKeyStore {
 export interface ModelSettingsStore {
   read(): Promise<ClientConfig | null>;
   write(config: ClientConfig): Promise<void>;
-  /** 基于磁盘最新内容做读-改-写：只改 model 段，tts/asr/answer 必须原样保留。 */
+  /** 基于磁盘最新内容做读-改-写：只改 model 段，tts/asr 必须原样保留。 */
   update(update: (current: ClientConfig | null) => ClientConfig): Promise<ClientConfig>;
 }
 
@@ -69,6 +72,7 @@ export interface ModelSettingsStore {
  * - `resolve`：按传入顺序逐字段取第一个非空覆盖，最后回退到共享 `model.local`；
  * - `addLocal`：校验并写入共享本地模型，把 `source` 切到 `local`；
  * - `switchChatModel`：在已配置的本地端点上替换 chat 模型并持久化；
+ * - `setReasoning`：设置聊天与答题共用的推理强度，按当前厂商校验后持久化；
  * - `clearLocal`：清空共享 `model.local`，把 `source` 置回 `cloud`；
  * - `savedModels`：列出当前项与其它已保存配置，切厂商前展示；
  * - `activateSaved`：按 `providerId + baseUrl` 切到已保存条目；
@@ -81,6 +85,7 @@ export interface ModelSettings {
   snapshot(): Promise<ModelSettingsSnapshot>;
   addLocal(input: LocalModelInput): Promise<ConversationModelConfig>;
   switchChatModel(chatModel: string): Promise<ConversationModelConfig>;
+  setReasoning(level: ReasoningLevel | undefined): Promise<ConversationModelConfig>;
   clearLocal(): Promise<void>;
   savedModels(): Promise<SavedModelList>;
   activateSaved(target: SavedModelTarget): Promise<ConversationModelConfig>;

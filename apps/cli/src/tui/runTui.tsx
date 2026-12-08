@@ -8,6 +8,7 @@ import type { ImageAttachmentReader } from "../image/ports";
 import type { McpPanelPort } from "../mcp/contracts";
 import type { ModelCatalog } from "../model/catalog";
 import type { ModelSettings, ProviderKeyStore } from "../model/ports";
+import { reasoningStatusLabel } from "../model/reasoning";
 import type { RemoteAuthPort } from "../remote/auth/remoteAuthService";
 import type { CodingSession } from "../session/codingSession";
 import type { OpenBrowser } from "../transport/openBrowser";
@@ -107,6 +108,7 @@ export async function runInkTui({
   } else {
     store.initialize(await initialSession.open());
     store.setModelLabel(initialModel ?? "");
+    store.setReasoningLabel(reasoningStatusLabel(await modelSettings.snapshot()));
     store.setModelConfigured(true);
     store.setSetupStep(undefined);
   }
@@ -141,6 +143,7 @@ export async function runInkTui({
     addLocal: (input) => targetController.target.modelSettings.addLocal(input),
     switchChatModel: (chatModel) =>
       targetController.target.modelSettings.switchChatModel(chatModel),
+    setReasoning: (level) => targetController.target.modelSettings.setReasoning(level),
     clearLocal: () => targetController.target.modelSettings.clearLocal(),
     savedModels: () => targetController.target.modelSettings.savedModels(),
     activateSaved: (target) => targetController.target.modelSettings.activateSaved(target),
@@ -402,6 +405,7 @@ export async function runInkTui({
           : ((await targetController.target.resolveAccessToken()) ?? "");
       await ensureSession(model, accessToken);
       store.setModelLabel(model.chat.model);
+      store.setReasoningLabel(reasoningStatusLabel(await modelSettings.snapshot()));
       store.notify({
         key: "setup",
         text: [

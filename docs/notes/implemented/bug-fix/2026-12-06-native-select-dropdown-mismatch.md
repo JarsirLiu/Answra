@@ -31,7 +31,7 @@
 - 菜单与供应商/模式菜单共用同一组令牌：`--panel`、`--glass-line`、`--shadow-pop`、`--menu-item-h`、`--hover`、`--field-strong`。
 - 补齐键盘行为：方向键循环移动、Home/End、Enter/Space 选中、Esc 收起并把焦点还给触发器、Tab 收起、点击控件外部收起。打开后键盘焦点进入当前选项，读屏能跟随选中项。
 - 弹层关闭统一复用 `useDismissableOpen`，并把关闭来源（`pointer` / `escape`）传给调用方；`Select` 只在 Esc 时归还焦点。消息操作条也改用同一 hook，删除各自的 `document` 监听。
-- 推理强度保留「默认（低）」空值项与按 provider 收敛的档位；DeepSeek 仍不展示「中」。
+- 推理强度保留「默认（厂商决定）」空值项与按 provider 收敛的档位；DeepSeek 仍不展示「中」。
 - 模型、ASR、TTS 的供应商下拉改用同一原语；品牌图标与「已下线目录 id 按自定义展示」的兜底保持不变。
 - `SettingsPanel.css` 删除已无引用的 `select` 盒模型和 `setting-vendor-*` 菜单规则，避免留下第二套选择器样式。
 
@@ -63,5 +63,5 @@
 - `test/AssistantMessage.test.tsx`、`test/MessageTimeline.test.tsx`、`test/tts/messageAloud.test.tsx`：3 个文件、15 个用例通过（消息操作菜单改用共享 hook 后）。
 - `pnpm verify`：通过（biome 1411 个文件、全包 typecheck、UI 503 个用例、架构与令牌检查）。
 - 控件契约覆盖：点击展开并选中、方向键 + Enter、Esc 归还焦点、点击外部收起。
-- 设置面板覆盖：推理强度展开后不出现 DeepSeek 不支持的「中」，选择「关闭思考」后保存载荷带 `answerReasoning: "off"`。
+- 设置面板覆盖：推理强度展开后不出现 DeepSeek 不支持的「中」，选择「关闭思考」后保存载荷带 `reasoning: "off"`。
 - Windows 11 实机视觉验收待执行：确认展开层与供应商菜单的圆角、间距、选中底色一致，且 100%/125%/150% 缩放下不裁切。

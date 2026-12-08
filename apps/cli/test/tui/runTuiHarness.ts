@@ -100,6 +100,7 @@ export function createModelSettings(): ModelSettings {
     })),
     addLocal: vi.fn(async () => modelConfig("added-model")),
     switchChatModel: vi.fn(async (model) => modelConfig(model)),
+    setReasoning: vi.fn(async () => modelConfig("test-model")),
     clearLocal: vi.fn(async () => {}),
     savedModels: vi.fn(async () => ({
       current: {

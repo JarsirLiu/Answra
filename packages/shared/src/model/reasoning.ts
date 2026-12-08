@@ -1,27 +1,25 @@
 /**
- * 答题推理强度：厂商无关的档位，按当前 provider 翻译成各家的请求字段。
+ * 统一推理强度：聊天与答题共用一个存储值，档位按当前 provider 收敛。
  *
- * 只服务截图答题；聊天不读取这里。字段名与可选值按 2026 年各厂商官方文档核对，
+ * 未设置、或旧档位不被当前厂商支持时**不发送任何推理参数**，由厂商端点决定默认强度；
+ * 保底不发 `low`，也不按模型名猜能力。字段名与可选值按 2026 年各厂商官方文档核对，
  * 厂商/型号差异仍然存在（例如 Kimi K3 只认 reasoning_effort、K2.6 只认 thinking），
- * 因此选项按 provider 收敛，不按模型名猜能力。
+ * 因此选项按 provider 收敛。
  *
  * 目录里的每家 chat provider 都必须在这里有显式档位：缺项会静默落到 custom 的全档位，
- * 把厂商不接受的档位发出去（MiMo 的 `none` 直接 400）。`hasExplicitAnswerReasoningPolicy`
+ * 把厂商不接受的档位发出去（MiMo 的 `none` 直接 400）。`hasExplicitReasoningPolicy`
  * 就是给守卫判断这件事用的。
  */
 import { CUSTOM_CHAT_PROVIDER_ID } from "./catalog";
 
-export type AnswerReasoningLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export type ReasoningLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
-/** 未配置时答题使用的默认档位。 */
-export const ANSWER_REASONING_DEFAULT: AnswerReasoningLevel = "low";
-
-export interface AnswerReasoningOption {
-  readonly level: AnswerReasoningLevel;
+export interface ReasoningOption {
+  readonly level: ReasoningLevel;
   readonly label: string;
 }
 
-const LABELS: Readonly<Record<AnswerReasoningLevel, string>> = {
+const LABELS: Readonly<Record<ReasoningLevel, string>> = {
   off: "关闭思考",
   minimal: "最低",
   low: "低",
@@ -32,7 +30,7 @@ const LABELS: Readonly<Record<AnswerReasoningLevel, string>> = {
 };
 
 /** 各家实际可选的档位；没列出的档位不展示，也不发送。 */
-const PROVIDER_LEVELS: Readonly<Record<string, readonly AnswerReasoningLevel[]>> = {
+const PROVIDER_LEVELS: Readonly<Record<string, readonly ReasoningLevel[]>> = {
   openai: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
   deepseek: ["off", "low", "high", "max"],
   qwen: ["off", "low", "medium", "high"],
@@ -50,41 +48,51 @@ const PROVIDER_LEVELS: Readonly<Record<string, readonly AnswerReasoningLevel[]>>
 };
 
 /** 目录外端点与空值按自定义端点处理。 */
-const FALLBACK_LEVELS: readonly AnswerReasoningLevel[] = PROVIDER_LEVELS[
-  CUSTOM_CHAT_PROVIDER_ID
-] ?? ["off", "low", "medium", "high", "max"];
+const FALLBACK_LEVELS: readonly ReasoningLevel[] = PROVIDER_LEVELS[CUSTOM_CHAT_PROVIDER_ID] ?? [
+  "off",
+  "low",
+  "medium",
+  "high",
+  "max",
+];
 
 /** 该 provider 是否有显式档位策略；目录新增供应商时用它保证不会静默走 custom 兜底。 */
-export function hasExplicitAnswerReasoningPolicy(providerId: string): boolean {
+export function hasExplicitReasoningPolicy(providerId: string): boolean {
   return Object.hasOwn(PROVIDER_LEVELS, providerId);
 }
 
-export function answerReasoningOptions(providerId: string): readonly AnswerReasoningOption[] {
+export function reasoningOptions(providerId: string): readonly ReasoningOption[] {
   const levels = PROVIDER_LEVELS[providerId] ?? FALLBACK_LEVELS;
   return levels.map((level) => ({ level, label: LABELS[level] }));
 }
 
-export function normalizeAnswerReasoningLevel(value: unknown): AnswerReasoningLevel | undefined {
+/** 档位的展示名；只接受规范化后的值，不在这里做校验。 */
+export function reasoningLabel(level: ReasoningLevel): string {
+  return LABELS[level];
+}
+
+export function normalizeReasoningLevel(value: unknown): ReasoningLevel | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.trim();
   if (text === "") return undefined;
-  return Object.hasOwn(LABELS, text) ? (text as AnswerReasoningLevel) : undefined;
+  return Object.hasOwn(LABELS, text) ? (text as ReasoningLevel) : undefined;
 }
 
 /** 当前 provider 支持的档位；切到别家后旧档位不再生效，返回 undefined 表示按默认处理。 */
-export function answerReasoningForProvider(
+export function reasoningForProvider(
   providerId: string,
   level: unknown,
-): AnswerReasoningLevel | undefined {
-  const normalized = normalizeAnswerReasoningLevel(level);
+): ReasoningLevel | undefined {
+  const normalized = normalizeReasoningLevel(level);
   if (normalized === undefined) return undefined;
-  return answerReasoningOptions(providerId).some((option) => option.level === normalized)
+  return reasoningOptions(providerId).some((option) => option.level === normalized)
     ? normalized
     : undefined;
 }
 
 /**
- * 把档位翻成当前 provider 的请求字段：
+ * 把档位翻成当前 provider 的请求字段；没有显式档位或档位不受支持时返回 undefined，
+ * 表示**不发参数**、尊重厂商默认强度。
  *
  * - OpenAI / 自定义：`reasoningEffort`（SDK 会写成 `reasoning_effort`）；
  * - DeepSeek：`thinking` 负责开关，`reasoning_effort` 负责强度；
@@ -96,11 +104,12 @@ export function answerReasoningForProvider(
  * - MiMo：`thinking` 关闭 + `reasoning_effort`（只认 low/medium/high）；
  * - OpenCode Go：网关接受 `reasoning_effort` 全部档位，关闭映射成 `none`。
  */
-export function answerReasoningProviderOptions(
+export function reasoningProviderOptions(
   providerId: string,
   level?: unknown,
-): Readonly<Record<string, unknown>> {
-  const selected = answerReasoningForProvider(providerId, level) ?? ANSWER_REASONING_DEFAULT;
+): Readonly<Record<string, unknown>> | undefined {
+  const selected = reasoningForProvider(providerId, level);
+  if (selected === undefined) return undefined;
   switch (providerId) {
     case "deepseek":
       return selected === "off"
@@ -135,7 +144,7 @@ export function answerReasoningProviderOptions(
   }
 }
 
-const QWEN_THINKING_BUDGET: Readonly<Record<AnswerReasoningLevel, number>> = {
+const QWEN_THINKING_BUDGET: Readonly<Record<ReasoningLevel, number>> = {
   off: 0,
   minimal: 4096,
   low: 4096,

@@ -254,6 +254,7 @@ export function App({
             contextUsage={state.view.contextUsage}
             model={state.modelLabel}
             phase={state.phase}
+            reasoning={state.reasoningLabel}
             targetLabel={state.targetLabel}
             workspaceRoot={state.targetWorkspaceRoot ?? workspaceRoot}
           />

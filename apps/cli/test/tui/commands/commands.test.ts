@@ -64,6 +64,10 @@ describe("parseTuiCommand", () => {
       command: { kind: "model" },
       args: ["add", "http://127.0.0.1:1234/v1", "qwen", "qwen-vl"],
     });
+    expect(parseTuiCommand("/effort high")).toMatchObject({
+      command: { kind: "effort" },
+      args: ["high"],
+    });
   });
 
   it("leaves normal prompts untouched", () => {
@@ -84,6 +88,7 @@ describe("parseTuiCommand", () => {
       "compact",
       "model",
       "provider",
+      "effort",
       "login",
       "logout",
       "status",
@@ -120,6 +125,7 @@ describe("parseTuiCommand", () => {
       "delete",
       "compact",
       "provider",
+      "effort",
       "login",
       "logout",
       "status",
@@ -134,6 +140,7 @@ describe("parseTuiCommand", () => {
     expect(tuiCommandArgumentHint("/compact")).toBe("[instructions]");
     expect(tuiCommandArgumentHint("/compact ")).toBe("[instructions]");
     expect(tuiCommandArgumentHint("/resume ")).toBe("<ID|前缀>");
+    expect(tuiCommandArgumentHint("/effort")).toBe("[档位|default]");
     expect(tuiCommandArgumentHint("/compact  ")).toBeUndefined();
     expect(tuiCommandArgumentHint("/compact 保留迁移")).toBeUndefined();
     expect(tuiCommandArgumentHint("/help")).toBeUndefined();
@@ -147,6 +154,7 @@ describe("parseTuiCommand", () => {
     expect(completeTuiCommand(requireCommand("compact"))).toBe("/compact ");
     expect(completeTuiCommand(requireCommand("provider"))).toBe("/provider");
     expect(completeTuiCommand(requireCommand("model"))).toBe("/model ");
+    expect(completeTuiCommand(requireCommand("effort"))).toBe("/effort ");
     expect(completeTuiCommand(requireCommand("quit"))).toBe("/exit");
   });
 
@@ -186,7 +194,7 @@ describe("catalog access", () => {
         scope: "active",
       });
     }
-    for (const name of ["model", "provider", "compact", "exit"]) {
+    for (const name of ["model", "provider", "effort", "compact", "exit"]) {
       expect(requireCommand(name).access).toMatchObject({
         whileRunning: "deny",
         scope: "all",
@@ -206,6 +214,10 @@ describe("catalog availability", () => {
     expect(requireCommand("disconnect").availability).toBe("remote");
   });
 
+  it("keeps /effort local because remote hosts do not expose it yet", () => {
+    expect(requireCommand("effort").availability).toBe("local");
+  });
+
   it("declares the capability each target-scoped command needs", () => {
     expect(requireCommand("sessions").requires).toBe("sessions");
     expect(requireCommand("resume").requires).toBe("sessions");
@@ -214,6 +226,7 @@ describe("catalog availability", () => {
     expect(requireCommand("skills").requires).toBe("skills");
     expect(requireCommand("model").requires).toBe("model-settings");
     expect(requireCommand("provider").requires).toBe("model-saved");
+    expect(requireCommand("effort").requires).toBe("model-settings");
   });
 
   it("leaves target-internal commands without a capability requirement", () => {

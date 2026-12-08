@@ -5,7 +5,7 @@ import type { TuiCommandKind } from "./catalog";
 import { handleLogin, handleLogout, handleStatus } from "./handlers/account";
 import { handleMcp } from "./handlers/mcp";
 import { handleExit, handleHelp } from "./handlers/meta";
-import { handleModel, handleProvider } from "./handlers/model";
+import { handleEffort, handleModel, handleProvider } from "./handlers/model";
 import { handleConnect, handleDisconnect, handleRemote } from "./handlers/remote";
 import {
   handleClear,
@@ -86,6 +86,8 @@ function runHandler(
       return handleModel(args, deps);
     case "provider":
       return handleProvider(args, deps);
+    case "effort":
+      return handleEffort(args, deps);
     case "login":
       return handleLogin(args, deps);
     case "logout":

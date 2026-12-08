@@ -10,6 +10,7 @@ import {
 import type { McpPanelPort } from "../mcp/contracts";
 import type { ModelCatalog } from "../model/catalog";
 import type { ModelSettings, ProviderKeyStore, SavedModelList } from "../model/ports";
+import { reasoningStatusLabel } from "../model/reasoning";
 import type { TuiViewStore } from "./app/viewStore";
 import { assertAccessAllowed, PANEL_ACTION_ACCESS } from "./commands/access";
 import type { ProviderPickerData, TuiPanelHandlers } from "./panels/panel";
@@ -50,6 +51,7 @@ export function createTuiPanelHandlers({
     model: ConversationModelConfig,
     accessToken: string | undefined,
   ): Promise<void> => {
+    const previousReasoning = store.getSnapshot().reasoningLabel;
     const runController = controller();
     const activeSession = runController.activeSession;
     if (activeSession === undefined) {
@@ -60,7 +62,17 @@ export function createTuiPanelHandlers({
     }
     store.setModelLabel(model.chat.model);
     store.setModelConfigured(true);
+    const status = await modelSettings.snapshot();
+    const nextReasoning = reasoningStatusLabel(status);
+    store.setReasoningLabel(nextReasoning);
     store.setSetupStep(undefined);
+    if (previousReasoning !== undefined && nextReasoning === undefined) {
+      store.notify({
+        key: "reasoning",
+        text: "新厂商不支持原推理强度，已恢复默认（不发送参数）。",
+        tone: "warning",
+      });
+    }
   };
 
   return {

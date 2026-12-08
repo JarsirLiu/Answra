@@ -102,25 +102,40 @@ describe("shared client config", () => {
     });
   });
 
-  it("reads a canonical answer reasoning level and drops unknown values", () => {
+  it("reads the unified reasoning level from model and drops unknown values", () => {
     const parse = (reasoning: unknown) =>
       parseClientConfig({
         version: 1,
-        model: defaultClientConfig().model,
-        answer: { reasoning },
+        model: { ...defaultClientConfig().model, reasoning },
       });
 
-    expect(parse("high").answer).toEqual({ reasoning: "high" });
-    expect(parse("  off  ").answer).toEqual({ reasoning: "off" });
-    expect(parse("turbo").answer).toBeUndefined();
-    expect(parse(1).answer).toBeUndefined();
-    expect(
-      parseClientConfig({
-        version: 1,
-        model: defaultClientConfig().model,
-        answer: { reasoning: "max", providerOptions: { thinking: { type: "disabled" } } },
-      }).answer,
-    ).toEqual({ reasoning: "max", providerOptions: { thinking: { type: "disabled" } } });
+    expect(parse("high").model.reasoning).toBe("high");
+    expect(parse("  off  ").model.reasoning).toBe("off");
+    expect(parse("turbo").model).not.toHaveProperty("reasoning");
+    expect(parse(1).model).not.toHaveProperty("reasoning");
+  });
+
+  it("migrates legacy answer.reasoning into model.reasoning and keeps providerOptions", () => {
+    const config = parseClientConfig({
+      version: 1,
+      model: defaultClientConfig().model,
+      answer: { reasoning: "max", providerOptions: { thinking: { type: "disabled" } } },
+    });
+
+    expect(config.model.reasoning).toBe("max");
+    // 旧字段只在读取时接受，解析结果里不再保留第二份真相。
+    expect(config.answer).toEqual({ providerOptions: { thinking: { type: "disabled" } } });
+  });
+
+  it("prefers model.reasoning over the legacy answer field", () => {
+    const config = parseClientConfig({
+      version: 1,
+      model: { ...defaultClientConfig().model, reasoning: "low" },
+      answer: { reasoning: "high" },
+    });
+
+    expect(config.model.reasoning).toBe("low");
+    expect(config.answer).toBeUndefined();
   });
 
   it("infers the provider from the endpoint when the file has no provider id", async () => {

@@ -5,11 +5,11 @@
  * 本组件不缓存、不写日志。
  */
 import {
-  answerReasoningOptions,
   CHAT_PROVIDER_CATALOG,
   type ChatProviderPreset,
   CUSTOM_CHAT_PROVIDER_ID,
   findChatProviderPreset,
+  reasoningOptions,
 } from "@answra/shared";
 import { Eye, EyeOff } from "lucide-react";
 import {
@@ -125,15 +125,15 @@ export function ChatProviderForm({
         <span>推理强度</span>
         <Select
           ariaLabel="推理强度"
-          onChange={(value) => update({ answerReasoning: value })}
+          onChange={(value) => update({ reasoning: value })}
           options={[
-            { value: "", label: "默认（低）" },
-            ...answerReasoningOptions(form.providerId).map((option) => ({
+            { value: "", label: "默认（厂商决定）" },
+            ...reasoningOptions(form.providerId).map((option) => ({
               value: option.level,
               label: option.label,
             })),
           ]}
-          value={form.answerReasoning}
+          value={form.reasoning}
         />
       </div>
       <div className="setting-field">

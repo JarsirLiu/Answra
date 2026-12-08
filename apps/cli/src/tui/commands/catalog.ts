@@ -17,6 +17,7 @@ export type TuiCommandKind =
   | "exit"
   | "model"
   | "provider"
+  | "effort"
   | "login"
   | "logout"
   | "status"
@@ -150,6 +151,21 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     access: idleOnly("切换模型厂商"),
     availability: "any",
     requires: "model-saved",
+  },
+  {
+    kind: "effort",
+    name: "effort",
+    summary: "设置推理强度（聊天与答题共用）",
+    argumentHint: "[档位|default]",
+    helpUsage: "/effort [档位|default]",
+    helpDetails: [
+      { usage: "/effort", summary: "显示当前档位与当前厂商支持的档位" },
+      { usage: "/effort <档位>", summary: "保存并立即生效" },
+      { usage: "/effort default", summary: "恢复为厂商默认（不发送参数）" },
+    ],
+    access: idleOnly("设置推理强度"),
+    availability: "local",
+    requires: "model-settings",
   },
   {
     kind: "login",

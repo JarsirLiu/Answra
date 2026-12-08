@@ -11,7 +11,12 @@ const USAGE = {
   updatedAt: "2026-11-16T00:00:00.000Z",
 };
 
-async function renderStatusLine(model: string, contextUsage: ContextUsage = USAGE) {
+async function renderStatusLine(
+  model: string,
+  contextUsage: ContextUsage = USAGE,
+  reasoning?: string,
+  workspaceRoot = "D:\\codespace\\exam-assistant\\apps\\cli",
+) {
   const stdout = new CursorProbeStdout();
   const instance = render(
     <StatusLine
@@ -19,7 +24,8 @@ async function renderStatusLine(model: string, contextUsage: ContextUsage = USAG
       contextUsage={contextUsage}
       model={model}
       phase="idle"
-      workspaceRoot="D:\\codespace\\exam-assistant\\apps\\cli"
+      reasoning={reasoning}
+      workspaceRoot={workspaceRoot}
     />,
     {
       stdout: stdout as unknown as NodeJS.WriteStream,
@@ -60,5 +66,18 @@ describe("status line", () => {
 
     expect(compacted).toContain("ctx 45k/256k");
     expect(estimated).not.toContain("ctx 45k/256k");
+  });
+
+  it("appends the effective reasoning level after the model name", async () => {
+    const frame = await renderStatusLine("m1", USAGE, "高", "app");
+
+    expect(frame).toContain("coding.engineer · m1 · 高");
+  });
+
+  it("omits the reasoning segment when no level is in effect", async () => {
+    const frame = await renderStatusLine("m1", USAGE, undefined, "app");
+
+    expect(frame).toContain("coding.engineer · m1");
+    expect(frame).not.toContain("· 高");
   });
 });

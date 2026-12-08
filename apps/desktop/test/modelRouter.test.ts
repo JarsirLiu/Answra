@@ -51,6 +51,7 @@ function createFakeStore(
         baseUrl: settings.baseUrl,
         model: settings.model,
         answerModel: settings.answerModel,
+        ...(settings.reasoning === undefined ? {} : { reasoning: settings.reasoning }),
       };
     }),
     clear: vi.fn(async () => {
@@ -107,7 +108,6 @@ describe("model router source selection", () => {
           baseUrl: "http://127.0.0.1:1234/v1",
           model: "answer-model",
           auth: "local",
-          providerOptions: { reasoningEffort: "low" },
         },
       },
       accessToken: "local-key",
@@ -156,10 +156,7 @@ describe("model router source selection", () => {
     await expect(router.resolve()).resolves.toEqual({
       config: {
         chat: shared.cloudConfig?.chat,
-        answer: {
-          ...shared.cloudConfig?.answer,
-          providerOptions: { reasoningEffort: "low" },
-        },
+        answer: shared.cloudConfig?.answer,
       },
       accessToken: "cloud-token",
     });
@@ -190,7 +187,6 @@ describe("model router source selection", () => {
     expect(resolved.config.answer.providerOptions).toEqual({
       max_completion_tokens: 4096,
       thinking: { type: "enabled" },
-      reasoningEffort: "low",
     });
     expect(resolved.config.chat).not.toHaveProperty("providerOptions");
   });
@@ -210,52 +206,70 @@ describe("model router source selection", () => {
 
     expect(resolved.config.answer.providerOptions).toEqual({
       thinking: { type: "enabled" },
-      reasoningEffort: "low",
     });
     expect(resolved.config.chat).not.toHaveProperty("providerOptions");
   });
 
-  it("maps the answer reasoning level to the current vendor's request fields", async () => {
+  it("maps the reasoning level to both chat and answer", async () => {
     const store = createFakeStore({
       source: "local",
       providerId: "deepseek",
       baseUrl: "https://api.deepseek.com/v1",
       model: "deepseek-chat",
-      answerReasoning: "off",
+      reasoning: "off",
     });
     const resolved = await createRouter(store).resolve();
 
     expect(resolved.config.answer.providerOptions).toEqual({
       thinking: { type: "disabled" },
     });
-    expect(resolved.config.chat).not.toHaveProperty("providerOptions");
+    expect(resolved.config.chat.providerOptions).toEqual({
+      thinking: { type: "disabled" },
+    });
   });
 
-  it("lets manual answer provider options override the derived level", async () => {
+  it("lets manual answer provider options override the derived level without changing chat", async () => {
     const store = createFakeStore({
       source: "local",
       providerId: "qwen",
       baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       model: "qwen-plus",
-      answerReasoning: "off",
+      reasoning: "off",
       answerProviderOptions: { enable_thinking: true },
     });
     const resolved = await createRouter(store).resolve();
 
     expect(resolved.config.answer.providerOptions).toEqual({ enable_thinking: true });
+    expect(resolved.config.chat.providerOptions).toEqual({ enable_thinking: false });
   });
 
-  it("uses the OpenAI-compatible mapping for cloud answers regardless of the local provider", async () => {
+  it("uses the OpenAI-compatible mapping for cloud when reasoning is set", async () => {
     const store = createFakeStore({
       source: "cloud",
       providerId: "deepseek",
       baseUrl: "https://api.deepseek.com/v1",
       model: "deepseek-chat",
-      answerReasoning: "off",
+      reasoning: "off",
     });
     const resolved = await createRouter(store).resolve();
 
+    expect(resolved.config.chat.providerOptions).toEqual({ reasoningEffort: "none" });
     expect(resolved.config.answer.providerOptions).toEqual({ reasoningEffort: "none" });
+  });
+
+  it("sends nothing when the stored level is not supported by the current provider", async () => {
+    const store = createFakeStore({
+      source: "local",
+      providerId: "zhipu",
+      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+      model: "glm-5",
+      // 旧配置里可能是 openai 的 off，切到智谱后不得把不支持的档位发出去。
+      reasoning: "off",
+    });
+    const resolved = await createRouter(store).resolve();
+
+    expect(resolved.config.chat).not.toHaveProperty("providerOptions");
+    expect(resolved.config.answer).not.toHaveProperty("providerOptions");
   });
 
   it("rejects cloud calls without a session using the shared auth-required code", async () => {
@@ -381,6 +395,16 @@ describe("model settings validation", () => {
 
   it("defaults an unknown source to cloud", () => {
     expect(validateModelSettings({ source: "other", baseUrl: "", model: "" }).source).toBe("cloud");
+  });
+
+  it("normalizes the unified reasoning level", () => {
+    expect(
+      validateModelSettings({ source: "cloud", baseUrl: "", model: "", reasoning: " high " })
+        .reasoning,
+    ).toBe("high");
+    expect(
+      validateModelSettings({ source: "cloud", baseUrl: "", model: "", reasoning: "turbo" }),
+    ).not.toHaveProperty("reasoning");
   });
 
   it("keeps a catalog provider id and folds an unknown one into custom", () => {

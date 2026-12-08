@@ -274,14 +274,18 @@ describe("ModelSettingsStore", () => {
     await expect(store.revealApiKey()).resolves.toBeNull();
   });
 
-  it("loads answer reasoning and provider options and preserves both when saving from the UI", async () => {
+  it("loads the unified reasoning level and preserves it when saving from the UI", async () => {
     const paths = await createPaths();
     await mkdir(path.dirname(paths.configPath), { recursive: true });
     await writeFile(
       paths.configPath,
       JSON.stringify({
         version: 1,
-        model: { source: "cloud", local: { baseUrl: "", chatModel: "" } },
+        model: {
+          source: "local",
+          providerId: "openai",
+          local: { baseUrl: "https://api.openai.com/v1", chatModel: "gpt-5" },
+        },
         answer: {
           reasoning: "high",
           providerOptions: { thinking: { type: "enabled" } },
@@ -292,26 +296,55 @@ describe("ModelSettingsStore", () => {
 
     await store.init();
 
-    expect((await store.snapshot()).answerReasoning).toBe("high");
+    // 旧配置的 answer.reasoning 读进 model.reasoning。
+    expect((await store.snapshot()).reasoning).toBe("high");
     expect((await store.snapshot()).answerProviderOptions).toEqual({
       thinking: { type: "enabled" },
     });
     await store.save({
-      source: "cloud",
-      baseUrl: "",
-      model: "",
-      answerReasoning: "off",
+      source: "local",
+      providerId: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5",
+      reasoning: "off",
     });
     const raw = JSON.parse(await readFile(paths.configPath, "utf8"));
-    expect(raw.answer).toEqual({
-      reasoning: "off",
-      providerOptions: { thinking: { type: "enabled" } },
-    });
+    expect(raw.model.reasoning).toBe("off");
+    expect(raw.answer).toEqual({ providerOptions: { thinking: { type: "enabled" } } });
 
     // 再次保存时不带档位：只清 reasoning，手工 providerOptions 必须保留。
-    await store.save({ source: "cloud", baseUrl: "", model: "" });
+    await store.save({
+      source: "local",
+      providerId: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5",
+    });
     const cleared = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(cleared.model).not.toHaveProperty("reasoning");
     expect(cleared.answer).toEqual({ providerOptions: { thinking: { type: "enabled" } } });
+  });
+
+  it("drops a level the new provider does not support when saving", async () => {
+    const paths = await createPaths();
+    const store = createStore(paths, createCredentials());
+    await store.save({
+      source: "local",
+      providerId: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-5",
+      reasoning: "off",
+    });
+    await store.save({
+      source: "local",
+      providerId: "zhipu",
+      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+      model: "glm-5",
+      reasoning: "off",
+    });
+
+    const raw = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(raw.model).not.toHaveProperty("reasoning");
+    expect((await store.snapshot()).reasoning).toBeUndefined();
   });
 
   it("keeps the shared local endpoint and key when switching to cloud", async () => {

@@ -51,6 +51,8 @@ export interface TuiState {
   queuedPrompts: readonly TuiQueuedPrompt[];
   modelLabel: string;
   modelConfigured: boolean;
+  /** 统一推理强度的展示名；缺省表示未指定/远程未暴露。 */
+  reasoningLabel?: string;
   authAvailable: boolean;
   authSignedIn: boolean;
   authAccount?: string;
@@ -247,6 +249,12 @@ export class TuiViewStore {
   setModelConfigured(modelConfigured: boolean): void {
     if (this.state.modelConfigured === modelConfigured) return;
     this.setState({ ...this.state, modelConfigured });
+  }
+
+  /** 状态行推理强度；传 undefined 表示未指定或该目标不暴露。 */
+  setReasoningLabel(reasoningLabel: string | undefined): void {
+    if (this.state.reasoningLabel === reasoningLabel) return;
+    this.setState({ ...this.state, reasoningLabel });
   }
 
   setAuthAvailable(authAvailable: boolean): void {

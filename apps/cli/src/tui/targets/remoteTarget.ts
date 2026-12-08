@@ -155,6 +155,8 @@ export async function connectRemoteTarget({
       async activate() {
         store.setTarget(info);
         store.setModelLabel(model.chat.model);
+        // 推理强度归 host，当前协议未暴露；不拿 controller 本地值冒充远端状态。
+        store.setReasoningLabel(undefined);
         store.setModelConfigured(settingsSnapshot.configured);
         store.setSetupStep(undefined);
         const snapshot = firstActivation ? initialSnapshot : await session.refresh();

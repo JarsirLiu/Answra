@@ -8,6 +8,7 @@ function settingsFor(config: ConversationModelConfig): ModelSettings {
     resolve: async () => config,
     addLocal: async () => config,
     switchChatModel: async () => config,
+    setReasoning: async () => config,
     snapshot: async () => ({
       source: "local",
       local: { baseUrl: "", chatModel: "" },

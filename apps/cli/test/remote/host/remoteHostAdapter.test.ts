@@ -32,6 +32,13 @@ function createSettings(): ModelSettings {
       snapshot = { ...snapshot, local: { ...snapshot.local, chatModel } };
       return MODEL;
     }),
+    setReasoning: vi.fn(async (level) => {
+      snapshot = {
+        ...snapshot,
+        ...(level === undefined ? { reasoning: undefined } : { reasoning: level }),
+      };
+      return MODEL;
+    }),
     clearLocal: vi.fn(async () => {
       snapshot = { source: "cloud", local: { baseUrl: "", chatModel: "" }, configured: false };
     }),

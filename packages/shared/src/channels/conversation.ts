@@ -117,8 +117,9 @@ export interface ConversationCapabilityEndpoint {
    */
   contextWindow?: number;
   /**
-   * 厂商扩展请求参数（非 secret），由本地 `config.json` 的 `answer.providerOptions`
-   * 注入，例如 MiMo 的 `thinking` 或 Qwen 的 `enable_thinking` / `thinking_budget`。
+   * 厂商扩展请求参数（非 secret）。聊天与答题都由 `model.reasoning` 按当前 provider
+   * 翻译后注入；答题端点额外合并本地 `config.json` 的 `answer.providerOptions` 手工覆盖，
+   * 例如 MiMo 的 `thinking` 或 Qwen 的 `enable_thinking` / `thinking_budget`。
    * Agent 按原样并入请求体；只允许配置明确支持这些字段的模型，客户端不做兼容性猜测。
    */
   providerOptions?: Readonly<Record<string, unknown>>;

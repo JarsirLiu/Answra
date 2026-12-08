@@ -1,7 +1,7 @@
 /** 用 host 的模型设置驱动现有 TUI `/model`，不在 controller 本地读写配置。 */
 import type { LocalModelConfig } from "@answra/config";
 import type { HostModelSettingsPort } from "@answra/remote";
-import type { ConversationModelConfig, SavedModelTarget } from "@answra/shared";
+import type { ConversationModelConfig, ReasoningLevel, SavedModelTarget } from "@answra/shared";
 import type { RemoteModelSettingsView } from "@answra/shared/schema";
 import type {
   LocalModelInput,
@@ -24,6 +24,10 @@ export function createRemoteModelSettings(settings: HostModelSettingsPort): Mode
     },
     async switchChatModel(chatModel: string) {
       return toConversationModelConfig(await settings.switchChatModel(chatModel));
+    },
+    async setReasoning(_level: ReasoningLevel | undefined): Promise<ConversationModelConfig> {
+      // `/effort` 只在本机目标可用：远程推理强度归 host，当前协议尚未暴露读写。
+      throw new Error("远程 host 未暴露推理强度设置，请在 host 本机运行 /effort。");
     },
     async clearLocal() {
       await settings.clearLocal();

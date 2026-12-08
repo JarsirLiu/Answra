@@ -4,6 +4,7 @@ import type { SessionFrame } from "@answra/shared";
 import { REMOTE_CAPABILITIES } from "@answra/shared/schema";
 import type { ModelCatalog } from "../../model/catalog";
 import type { ModelSettings, ProviderKeyStore } from "../../model/ports";
+import { reasoningStatusLabel } from "../../model/reasoning";
 import type { CodingSession } from "../../session/codingSession";
 import type { TuiViewStore } from "../app/viewStore";
 import type { TuiSessionFactory } from "../runController";
@@ -69,7 +70,9 @@ export function createLocalTarget({
         store.clearConversation();
         return;
       }
+      const settings = await modelSettings.snapshot();
       store.setModelLabel(session.modelConfig.chat.model);
+      store.setReasoningLabel(reasoningStatusLabel(settings));
       store.switchConversation(await session.refresh());
     },
     async dispose() {

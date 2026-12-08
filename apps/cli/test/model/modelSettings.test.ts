@@ -259,6 +259,97 @@ describe("ModelSettingsService persistence", () => {
   });
 });
 
+describe("ModelSettingsService reasoning", () => {
+  const deepseek = {
+    providerId: "deepseek",
+    baseUrl: "https://api.deepseek.com/v1",
+    chatModel: "deepseek-chat",
+  };
+
+  function configWithReasoning(reasoning?: ClientConfig["model"]["reasoning"]): ClientConfig {
+    return {
+      version: 1,
+      model: {
+        source: "local",
+        local: deepseek,
+        ...(reasoning === undefined ? {} : { reasoning }),
+      },
+    };
+  }
+
+  it("sends the shared level on both chat and answer endpoints", async () => {
+    const { settings } = createSettings(configWithReasoning("high"));
+
+    const model = await settings.resolve([]);
+
+    expect(model.chat.providerOptions).toEqual({ reasoningEffort: "high" });
+    expect(model.answer.providerOptions).toEqual({ reasoningEffort: "high" });
+  });
+
+  it("sends nothing when the level is unset or unsupported by the provider", async () => {
+    const unset = createSettings(configWithReasoning()).settings;
+    const unsupported = createSettings(configWithReasoning("medium")).settings;
+
+    await expect(unset.resolve([])).resolves.toEqual({
+      chat: { baseUrl: deepseek.baseUrl, model: "deepseek-chat", auth: "local" },
+      answer: { baseUrl: deepseek.baseUrl, model: "deepseek-chat", auth: "local" },
+    });
+    // deepseek 没有 medium：不发参数，也不做就近映射。
+    expect((await unsupported.resolve([])).chat).not.toHaveProperty("providerOptions");
+  });
+
+  it("persists a supported level and applies it immediately", async () => {
+    const { settings, read } = createSettings(configWithReasoning());
+
+    const model = await settings.setReasoning("max");
+
+    expect(read()?.model.reasoning).toBe("max");
+    expect(model.chat.providerOptions).toEqual({ reasoningEffort: "max" });
+    await expect(settings.snapshot()).resolves.toMatchObject({ reasoning: "max" });
+  });
+
+  it("rejects a level the current provider does not support without writing", async () => {
+    const { settings, read } = createSettings(configWithReasoning());
+
+    await expect(settings.setReasoning("minimal")).rejects.toThrow(
+      "当前厂商不支持推理强度 minimal",
+    );
+    expect(read()?.model).not.toHaveProperty("reasoning");
+  });
+
+  it("clears the stored level so the provider default applies", async () => {
+    const { settings, read } = createSettings(configWithReasoning("high"));
+
+    const model = await settings.setReasoning(undefined);
+
+    expect(read()?.model).not.toHaveProperty("reasoning");
+    expect(model.chat).not.toHaveProperty("providerOptions");
+    await expect(settings.snapshot()).resolves.not.toHaveProperty("reasoning");
+  });
+
+  it("keeps the level when only the model changes inside the same provider", async () => {
+    const { settings, read } = createSettings(configWithReasoning("high"));
+
+    await settings.switchChatModel("deepseek-reasoner");
+
+    expect(read()?.model).toMatchObject({
+      reasoning: "high",
+      local: { chatModel: "deepseek-reasoner" },
+    });
+  });
+
+  it("drops the level when the newly activated provider does not support it", async () => {
+    const { settings, read } = createSettings(configWithReasoning("medium"));
+
+    await settings.addLocal({
+      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+      chatModel: "glm-5",
+    });
+
+    expect(read()?.model).not.toHaveProperty("reasoning");
+  });
+});
+
 describe("ModelSettingsService saved models", () => {
   const deepseekLocal = {
     providerId: "deepseek",

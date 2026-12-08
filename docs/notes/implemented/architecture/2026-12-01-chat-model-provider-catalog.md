@@ -89,15 +89,15 @@ OpenCode 有两条计费通道，base URL 不同：按量付费（Console Models
 - 旧 account `local-model-api-key` 与旧 safeStorage 密文只在首次加载时复制到当前 provider 的 account；已有 Key 不被覆盖，迁移失败保留旧文件。
 - CLI 与桌面共用 `model-api-key:<providerId>` account：CLI 按配置里的 `providerId` 取 Key，旧 `local-model-api-key` 只作读取回退。见 `../proposed/architecture/2026-12-01-unify-model-credentials-across-hosts.md`。
 
-### 6. 答题推理档位必须逐家显式
+### 6. 推理档位必须逐家显式
 
-`shared/model/answerReasoning.ts` 的档位表原本只有首批六家；新增 `zhipu` / `mimo` / `opencode` 后若不补，`answerReasoningOptions` 会静默回落到 `custom` 的全档位，把厂商不接受的档位发给上游：
+2026-12-08 起档位表迁到 `shared/model/reasoning.ts`，改名为 `reasoningOptions` / `reasoningForProvider` / `reasoningProviderOptions` / `hasExplicitReasoningPolicy`，聊天与答题共用（见 [统一推理强度](../feature/2026-12-08-unified-reasoning-level.md)）。该更新之前档位表只有首批六家；新增 `zhipu` / `mimo` / `opencode` 后若不补，`reasoningOptions` 会静默回落到 `custom` 的全档位，把厂商不接受的档位发给上游：
 
-- `zhipu`：只展示 `low / high / max`。GLM-5.x 的 `reasoning_effort` 只认这三档，其它值回落 `max`；`off` 需要 `thinking.type=disabled`，未逐档位验证，先不展示，旧配置里的 `off` 会被 `answerReasoningForProvider` 丢弃并回落到默认 `low`。
+- `zhipu`：只展示 `low / high / max`。GLM-5.x 的 `reasoning_effort` 只认这三档，其它值回落 `max`；`off` 需要 `thinking.type=disabled`，未逐档位验证，先不展示，旧配置里的 `off` 会被 `reasoningForProvider` 丢弃，按未设置处理（不发参数）。
 - `mimo`：展示 `off / low / medium / high`。`off` 走 `thinking.type=disabled`，其余走 `reasoning_effort`；MiMo 的 `reasoning_effort` 只接受 `low / medium / high`，`none` 返回 400、`minimal` 返回 500。
 - `opencode`：显式列出全部七档。OpenCode Go 网关实测 `none / minimal / low / xhigh / max` 均返回 200，`off` 映射成 `none` 可接受。
 
-`hasExplicitAnswerReasoningPolicy` 供测试遍历 `CHAT_PROVIDER_CATALOG`，新增供应商漏配档位时直接失败，不再依赖“别处也这么写”。
+`hasExplicitReasoningPolicy` 供测试遍历 `CHAT_PROVIDER_CATALOG`，新增供应商漏配档位时直接失败，不再依赖“别处也这么写”。
 
 证据边界：智谱与 MiMo 的对话链路已由用户在 CLI 内用真实 Key 发消息实测通过（端到端可用）；两家的答题推理档位仍按厂商文档与第三方对真实端点的探测收敛，未逐档位实测 `off` / 边界值，因此智谱暂不展示 `off`、MiMo 的 `off` 走厂商原生 `thinking.type=disabled`，而不是 `reasoning_effort`。
 
@@ -136,7 +136,7 @@ OpenCode 有两条计费通道，base URL 不同：按量付费（Console Models
 - UI 测试：选择 DeepSeek 后端点锁定、模型清空、「获取 API Key」跳转、保存载荷带 `providerId`。
 - 主题守卫（`packages/ui/test/themeCss.test.ts`）：五家品牌标必须绑定 `--brand-*`，OpenAI/Kimi/智谱/OpenCode 必须走 `--ink`，且每个感知令牌都由 `tokens.css` 的原始色按 `--fade` 合成。
 - 2026-12-08 扩充：`shared` 目录精确列表、CLI `/provider` 的行顺序与「未配置」行数（9 家目录 + 自定义）同步更新；新增 `zhipu` / `mimo` 与 Go 通道的 `opencode` 后两端仍读同一份 `CHAT_PROVIDER_CATALOG`。
-- 覆盖守卫（`packages/shared/test/model/answerReasoning.test.ts`）：遍历目录断言每家都有显式档位策略，并断言 `zhipu` / `mimo` / `opencode` 的档位与 `off` 映射；`zhipu` 的 `off`/`medium` 回落默认 `low`。
+- 覆盖守卫（`packages/shared/test/model/reasoning.test.ts`）：遍历目录断言每家都有显式档位策略，并断言 `zhipu` / `mimo` / `opencode` 的档位与 `off` 映射；`zhipu` 的 `off`/`medium` 视为未设置、不发送参数。
 - 覆盖守卫（`packages/ui/test/guards/providerCoverage.test.ts`）：遍历目录断言每家都有品牌图标与 `data-vendor-icon` 颜色规则，缺一家即失败。
 - 2026-12-08：智谱与 MiMo 在 CLI 内用真实 Key 发消息实测通过，对话链路端到端可用。
 - 门禁：`architecture:check`、`tokens:check`、`notes:check` 通过。

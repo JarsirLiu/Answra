@@ -10,6 +10,7 @@ const LOCAL_ONLY: readonly TuiCommandKind[] = [
   "remote",
   "connect",
   "mcp",
+  "effort",
 ];
 /** 只在远程目标下允许执行的命令。 */
 const REMOTE_ONLY: readonly TuiCommandKind[] = ["disconnect"];

@@ -1,5 +1,5 @@
 /** 共享客户端配置契约：只放桌面与 CLI 都可复用的非 secret 字段。 */
-import type { AnswerReasoningLevel, AsrProtocol, ModelSource, TtsProtocol } from "@answra/shared";
+import type { AsrProtocol, ModelSource, ReasoningLevel, TtsProtocol } from "@answra/shared";
 
 export const CLIENT_CONFIG_VERSION = 1 as const;
 export const CLIENT_CONFIG_FILE = "config.json";
@@ -19,12 +19,15 @@ export interface ClientModelConfig {
   readonly local: LocalModelConfig;
   /** 其它已保存的配置，不含当前生效这份；目录厂商身份由 providerId + baseUrl 决定，`custom` 只有一条。 */
   readonly saved?: readonly LocalModelConfig[];
+  /**
+   * 统一推理强度，聊天与答题共用；缺省表示不发送参数、由厂商决定。
+   * 属于全局设置：切换 current 或 saved 条目时原样保留。
+   */
+  readonly reasoning?: ReasoningLevel;
 }
 
-/** 截图答题的本地扩展参数；不区分来源，云端与本地端点共用。 */
+/** 答题的手工扩展参数；不区分来源，云端与本地端点共用。 */
 export interface ClientAnswerConfig {
-  /** 答题推理强度；缺省按 low 处理，映射规则在 `@answra/shared`。 */
-  readonly reasoning?: AnswerReasoningLevel;
   readonly providerOptions?: Readonly<Record<string, unknown>>;
 }
 

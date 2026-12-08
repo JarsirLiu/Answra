@@ -5,8 +5,9 @@ import path from "node:path";
 import {
   CUSTOM_CHAT_PROVIDER_ID,
   inferChatProviderId,
-  normalizeAnswerReasoningLevel,
   normalizeChatProviderId,
+  normalizeReasoningLevel,
+  type ReasoningLevel,
 } from "@answra/shared";
 import { parseClientAsrConfig } from "./asr";
 import { normalizeBaseUrl } from "./baseUrl";
@@ -66,7 +67,8 @@ export function parseClientConfig(input: unknown): ClientConfig {
     throw new Error(`不支持的共享配置版本：${String(input.version)}。`);
   }
   if (!isRecord(input.model)) throw new Error("共享配置缺少 model。");
-  const model = parseClientModel(input.model);
+  // 旧版把推理强度放在 answer 段；读时并入 model，下一次写入只保留新位置。
+  const model = parseClientModel(input.model, legacyAnswerReasoning(input.answer));
   const answer = parseAnswerConfig(input.answer);
   const tts = parseClientTtsConfig(input.tts);
   const asr = parseClientAsrConfig(input.asr);
@@ -79,12 +81,21 @@ export function parseClientConfig(input: unknown): ClientConfig {
   };
 }
 
-function parseClientModel(input: Record<string, unknown>): ClientModelConfig {
+function parseClientModel(
+  input: Record<string, unknown>,
+  legacyReasoning: ReasoningLevel | undefined,
+): ClientModelConfig {
   const source = input.source === "local" ? "local" : "cloud";
   if (!isRecord(input.local)) throw new Error("共享配置缺少 model.local。");
   const local = parseLocalModel(input.local);
   const saved = parseSavedLocalModels(input.saved, local);
-  return { source, local, ...(saved.length === 0 ? {} : { saved }) };
+  const reasoning = normalizeReasoningLevel(input.reasoning) ?? legacyReasoning;
+  return {
+    source,
+    local,
+    ...(saved.length === 0 ? {} : { saved }),
+    ...(reasoning === undefined ? {} : { reasoning }),
+  };
 }
 
 /**
@@ -114,13 +125,14 @@ function parseSavedLocalModels(
 
 function parseAnswerConfig(value: unknown): ClientAnswerConfig | undefined {
   if (!isRecord(value)) return undefined;
-  const reasoning = normalizeAnswerReasoningLevel(value.reasoning);
   const providerOptions = readProviderOptions(value.providerOptions);
-  if (reasoning === undefined && providerOptions === undefined) return undefined;
-  return {
-    ...(reasoning === undefined ? {} : { reasoning }),
-    ...(providerOptions === undefined ? {} : { providerOptions }),
-  };
+  return providerOptions === undefined ? undefined : { providerOptions };
+}
+
+/** 旧版 `answer.reasoning` 的读取入口；不进入返回值，迁移后不再写回。 */
+function legacyAnswerReasoning(value: unknown): ReasoningLevel | undefined {
+  if (!isRecord(value)) return undefined;
+  return normalizeReasoningLevel(value.reasoning);
 }
 
 function parseLocalModel(input: Record<string, unknown>): LocalModelConfig {

@@ -1,7 +1,4 @@
 import {
-  ANSWER_REASONING_DEFAULT,
-  type AnswerReasoningLevel,
-  answerReasoningProviderOptions,
   authRequiredError,
   type ConversationModelConfig,
   CUSTOM_CHAT_PROVIDER_ID,
@@ -9,6 +6,7 @@ import {
   MODEL_REQUIRED_NOTICE,
   type ModelSettings,
   type ModelSettingsView,
+  reasoningProviderOptions,
   withChatProviderProfile,
 } from "@answra/shared";
 import { type StoredModelSettings, toView, validateModelSettings } from "./modelSettings";
@@ -111,12 +109,11 @@ export class ModelRouter {
   async resolve(options?: { forceRefresh?: boolean }): Promise<ResolvedModel> {
     const settings = await this.deps.store.snapshot();
     const view = toView(settings, this.deps.localAvailable);
-    // 云端端点没有本地厂商身份；只按 OpenAI 兼容的默认字段发 low，不改词典。
-    const answerProviderOptions = answerOptionsFor(
-      view.source === "local" ? view.providerId : CUSTOM_CHAT_PROVIDER_ID,
-      settings.answerReasoning,
-      settings.answerProviderOptions,
-    );
+    // 聊天与答题共用同一个档位；云端端点没有本地厂商身份，按 OpenAI 兼容默认字段翻译。
+    const providerId = view.source === "local" ? view.providerId : CUSTOM_CHAT_PROVIDER_ID;
+    const reasoningOptions = reasoningProviderOptions(providerId, settings.reasoning);
+    // 答题手工 providerOptions 只覆盖答题段，聊天仍用同一档位。
+    const answerOptions = mergeProviderOptions(reasoningOptions, settings.answerProviderOptions);
     if (view.source === "local") {
       if (!view.configured) throw new Error(MODEL_REQUIRED_NOTICE);
       const chat = withChatProviderProfile(
@@ -128,45 +125,64 @@ export class ModelRouter {
         { userAgent: this.deps.clientUserAgent },
       );
       return {
-        config: withAnswerProviderOptions({ chat, answer }, answerProviderOptions),
+        config: withProviderOptions(
+          { chat, answer },
+          { chat: reasoningOptions, answer: answerOptions },
+        ),
         accessToken: (await this.deps.store.revealApiKey()) ?? "",
       };
     }
     const config = this.deps.cloud.modelConfig();
     if (!config) throw authRequiredError();
     return {
-      config: withAnswerProviderOptions(config, answerProviderOptions),
+      config: withProviderOptions(config, {
+        chat: reasoningOptions,
+        answer: answerOptions,
+      }),
       accessToken: await this.deps.cloud.accessToken(options),
     };
   }
 }
 
-/** 答题端点参数：先按当前 provider 翻译档位，再让手工 providerOptions 覆盖。 */
-function answerOptionsFor(
-  providerId: string,
-  level: AnswerReasoningLevel | undefined,
+/** 手工覆盖只在答题段生效；两边都空时不制造空 providerOptions。 */
+function mergeProviderOptions(
+  derived: Readonly<Record<string, unknown>> | undefined,
   manual: Readonly<Record<string, unknown>> | undefined,
-): Readonly<Record<string, unknown>> {
-  return {
-    ...answerReasoningProviderOptions(providerId, level ?? ANSWER_REASONING_DEFAULT),
-    ...(manual ?? {}),
-  };
+): Readonly<Record<string, unknown>> | undefined {
+  if (derived === undefined) return manual;
+  if (manual === undefined) return derived;
+  return { ...derived, ...manual };
 }
 
-/**
- * 本地 `config.json` 的答题扩展参数覆盖云端端点声明；只作用于 answer，
- * 不改 chat 或本地端点地址。
- */
-function withAnswerProviderOptions(
+interface EndpointProviderOptions {
+  readonly chat?: Readonly<Record<string, unknown>>;
+  readonly answer?: Readonly<Record<string, unknown>>;
+}
+
+/** 把推理参数并入端点：保留端点已声明的 providerOptions，只覆盖同名键。 */
+function withProviderOptions(
   config: ConversationModelConfig,
-  providerOptions: Readonly<Record<string, unknown>> | undefined,
+  options: EndpointProviderOptions,
 ): ConversationModelConfig {
-  if (providerOptions === undefined) return config;
+  const { chat, answer } = options;
+  if (chat === undefined && answer === undefined) return config;
   return {
     ...config,
-    answer: {
-      ...config.answer,
-      providerOptions: { ...config.answer.providerOptions, ...providerOptions },
-    },
+    ...(chat === undefined
+      ? {}
+      : {
+          chat: {
+            ...config.chat,
+            providerOptions: { ...config.chat.providerOptions, ...chat },
+          },
+        }),
+    ...(answer === undefined
+      ? {}
+      : {
+          answer: {
+            ...config.answer,
+            providerOptions: { ...config.answer.providerOptions, ...answer },
+          },
+        }),
   };
 }

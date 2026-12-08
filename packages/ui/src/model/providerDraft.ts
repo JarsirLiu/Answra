@@ -1,13 +1,13 @@
 /** 设置 →「模型」本地分支的表单状态；纯函数，不读盘、不发请求。 */
 import {
-  type AnswerReasoningLevel,
-  answerReasoningForProvider,
   CHAT_PROVIDER_CATALOG,
   type ChatProviderPreset,
   CUSTOM_CHAT_PROVIDER_ID,
   type ModelSettings,
   type ModelSettingsView,
   type ModelSource,
+  type ReasoningLevel,
+  reasoningForProvider,
 } from "@answra/shared";
 
 export interface ModelProviderFormState {
@@ -15,8 +15,8 @@ export interface ModelProviderFormState {
   readonly providerId: string;
   readonly baseUrl: string;
   readonly model: string;
-  /** 答题推理强度；空字符串表示默认（低）。 */
-  readonly answerReasoning: AnswerReasoningLevel | "";
+  /** 统一推理强度；空字符串表示不指定，由厂商决定。 */
+  readonly reasoning: ReasoningLevel | "";
   /** 只在渲染层内存中；保存后由主进程写 keychain。 */
   readonly apiKey: string;
 }
@@ -33,7 +33,7 @@ export function applyPreset(
     providerId: preset.id,
     baseUrl: preset.baseUrl,
     model: "",
-    answerReasoning: answerReasoningForProvider(preset.id, form.answerReasoning) ?? "",
+    reasoning: reasoningForProvider(preset.id, form.reasoning) ?? "",
     apiKey: "",
   };
 }
@@ -44,8 +44,8 @@ export function selectCustom(form: ModelProviderFormState): ModelProviderFormSta
   return {
     ...form,
     providerId: CUSTOM_CHAT_PROVIDER_ID,
-    answerReasoning:
-      answerReasoningForProvider(CUSTOM_CHAT_PROVIDER_ID, form.answerReasoning) ?? "",
+    // 旧档位不被自定义端点支持时清空，回到「不指定」，不静默映射。
+    reasoning: reasoningForProvider(CUSTOM_CHAT_PROVIDER_ID, form.reasoning) ?? "",
     apiKey: "",
   };
 }
@@ -55,7 +55,7 @@ export function formOfView(view: ModelSettingsView): ModelProviderFormState {
     providerId: view.providerId,
     baseUrl: view.baseUrl,
     model: view.model,
-    answerReasoning: answerReasoningForProvider(view.providerId, view.answerReasoning) ?? "",
+    reasoning: reasoningForProvider(view.providerId, view.reasoning) ?? "",
     apiKey: "",
   };
 }
@@ -68,14 +68,14 @@ export function blankForm(): ModelProviderFormState {
       providerId: CUSTOM_CHAT_PROVIDER_ID,
       baseUrl: "",
       model: "",
-      answerReasoning: "",
+      reasoning: "",
       apiKey: "",
     };
   return {
     providerId: first.id,
     baseUrl: first.baseUrl,
     model: "",
-    answerReasoning: "",
+    reasoning: "",
     apiKey: "",
   };
 }
@@ -90,7 +90,7 @@ export function draftOfForm(form: ModelProviderFormState, source: ModelSource): 
     providerId: form.providerId,
     baseUrl: form.baseUrl.trim(),
     model: form.model.trim(),
-    ...(form.answerReasoning === "" ? {} : { answerReasoning: form.answerReasoning }),
+    ...(form.reasoning === "" ? {} : { reasoning: form.reasoning }),
     ...(apiKey === "" ? {} : { apiKey }),
   };
 }

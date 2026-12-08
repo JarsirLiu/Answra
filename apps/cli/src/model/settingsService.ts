@@ -13,6 +13,9 @@ import {
   type ConversationModelConfig,
   inferChatProviderId,
   normalizeChatProviderId,
+  type ReasoningLevel,
+  reasoningForProvider,
+  reasoningOptions,
   type SavedModelSummary,
   type SavedModelTarget,
 } from "@answra/shared";
@@ -25,6 +28,7 @@ import type {
   SavedModelList,
 } from "./ports";
 import { resolveLocalModel } from "./precedence";
+import { reasoningProviderId } from "./reasoning";
 import { selectChatModel, selectLocalModel } from "./selection";
 
 export class ModelSettingsService implements ModelSettings {
@@ -32,7 +36,7 @@ export class ModelSettingsService implements ModelSettings {
 
   async resolve(overrides: readonly ModelOverrides[]): Promise<ConversationModelConfig> {
     const config = await this.load();
-    return resolveLocalModel(overrides, config.model.local);
+    return resolveLocalModel(overrides, config.model.local, config.model.reasoning);
   }
 
   async snapshot(): Promise<ModelSettingsSnapshot> {
@@ -40,14 +44,15 @@ export class ModelSettingsService implements ModelSettings {
     return {
       source: config.model.source,
       local: config.model.local,
+      ...(config.model.reasoning === undefined ? {} : { reasoning: config.model.reasoning }),
       configured: isConfigured(config),
     };
   }
 
   async addLocal(input: LocalModelInput): Promise<ConversationModelConfig> {
     const local = selectLocalModel(input);
-    await this.writeModel("local", local);
-    return resolveLocalModel([], local);
+    const model = await this.writeModel("local", local);
+    return resolveLocalModel([], model.local, model.reasoning);
   }
 
   async switchChatModel(chatModel: string): Promise<ConversationModelConfig> {
@@ -62,8 +67,31 @@ export class ModelSettingsService implements ModelSettings {
       chatModel: selectChatModel(chatModel),
       ...(config.model.local.answerModel ? { answerModel: config.model.local.answerModel } : {}),
     });
-    await this.writeModel("local", local);
-    return resolveLocalModel([], local);
+    const model = await this.writeModel("local", local);
+    return resolveLocalModel([], model.local, model.reasoning);
+  }
+
+  async setReasoning(level: ReasoningLevel | undefined): Promise<ConversationModelConfig> {
+    const config = await this.load();
+    if (!isConfigured(config)) throw new Error("尚未配置本地模型，请先运行 `answra config set`。");
+    const providerId = reasoningProviderId(config.model.local);
+    const next = reasoningForProvider(providerId, level);
+    if (level !== undefined && next === undefined) {
+      throw new Error(
+        `当前厂商不支持推理强度 ${level}；可选：${reasoningOptions(providerId)
+          .map((option) => option.level)
+          .join(" / ")}。`,
+      );
+    }
+    const updated = await this.store.update((current) => {
+      const base = current ?? defaultClientConfig();
+      const { reasoning: _previous, ...rest } = base.model;
+      return {
+        ...base,
+        model: { ...rest, ...(next === undefined ? {} : { reasoning: next }) },
+      };
+    });
+    return resolveLocalModel([], updated.model.local, updated.model.reasoning);
   }
 
   async clearLocal(): Promise<void> {
@@ -83,23 +111,32 @@ export class ModelSettingsService implements ModelSettings {
     const config = await this.load();
     const entry = findSavedLocalModel(config.model.saved ?? [], target);
     if (entry === undefined) throw new Error("未找到该模型配置，请重新填写并保存");
-    await this.writeModel("local", entry);
-    return resolveLocalModel([], entry);
+    const model = await this.writeModel("local", entry);
+    return resolveLocalModel([], model.local, model.reasoning);
   }
 
   /**
    * 只替换 `model` 段：桌面与 CLI 共用同一个 config.json，整份覆盖会把
-   * 桌面的 tts / asr / answer 一起抹掉。换端点时旧配置由 `activateLocalModel`
+   * 桌面的 tts / asr 一起抹掉。换端点时旧配置由 `activateLocalModel`
    * 保留到 `saved`，桌面列表里仍能切回来。
+   *
+   * 推理强度是全局值：换到不支持的厂商时清空为「不指定」，不把旧档位写进新厂商。
    */
   private async writeModel(
     source: ClientConfig["model"]["source"],
     local: LocalModelConfig,
-  ): Promise<void> {
-    await this.store.update((current) => {
+  ): Promise<ClientModelConfig> {
+    const config = await this.store.update((current) => {
       const base = current ?? defaultClientConfig();
-      return { ...base, model: activateLocalModel(base.model, source, local) };
+      const activated = activateLocalModel(base.model, source, local);
+      const reasoning = reasoningForProvider(reasoningProviderId(local), activated.reasoning);
+      const { reasoning: _previous, ...rest } = activated;
+      return {
+        ...base,
+        model: { ...rest, ...(reasoning === undefined ? {} : { reasoning }) },
+      };
     });
+    return config.model;
   }
 
   private async load(): Promise<ClientConfig> {

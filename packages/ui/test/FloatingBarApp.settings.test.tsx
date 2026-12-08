@@ -99,7 +99,7 @@ describe("floating bar settings", () => {
     );
   });
 
-  it("saves the answer reasoning chosen for the provider", async () => {
+  it("saves the unified reasoning chosen for the provider", async () => {
     const bridge = {
       ...createConversationBridge(),
       getModelSettings: vi.fn().mockResolvedValue({
@@ -119,7 +119,7 @@ describe("floating bar settings", () => {
         baseUrl: settings.baseUrl,
         model: settings.model,
         answerModel: settings.answerModel ?? "",
-        answerReasoning: settings.answerReasoning,
+        reasoning: settings.reasoning,
         configured: Boolean(settings.baseUrl && settings.model),
       })),
       openExternal: vi.fn(),
@@ -129,7 +129,7 @@ describe("floating bar settings", () => {
     await screen.findByRole("heading", { name: "模型" });
 
     const reasoning = screen.getByRole("button", { name: "推理强度" });
-    expect(reasoning).toHaveTextContent("默认（低）");
+    expect(reasoning).toHaveTextContent("默认（厂商决定）");
 
     fireEvent.click(reasoning);
     // DeepSeek 文档只有三档强度，不展示「中」。
@@ -143,7 +143,7 @@ describe("floating bar settings", () => {
 
     await waitFor(() =>
       expect(bridge.saveModelSettings).toHaveBeenCalledWith(
-        expect.objectContaining({ answerReasoning: "off" }),
+        expect.objectContaining({ reasoning: "off" }),
       ),
     );
   });

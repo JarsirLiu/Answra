@@ -58,6 +58,8 @@ export function activateLocalModel(
     source,
     local: target,
     ...(nextSaved.length === 0 ? {} : { saved: nextSaved }),
+    // 推理强度是全局设置，不跟随 current/saved 条目移动；换厂商由写入方按新 provider 归一。
+    ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
   };
 }
 

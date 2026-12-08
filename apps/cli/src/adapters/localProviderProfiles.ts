@@ -13,6 +13,7 @@ export function withLocalProviderProfiles(settings: ModelSettings): ModelSetting
     resolve: async (overrides) => applyProfiles(await settings.resolve(overrides)),
     addLocal: async (input) => applyProfiles(await settings.addLocal(input)),
     switchChatModel: async (chatModel) => applyProfiles(await settings.switchChatModel(chatModel)),
+    setReasoning: async (level) => applyProfiles(await settings.setReasoning(level)),
     snapshot: () => settings.snapshot(),
     clearLocal: () => settings.clearLocal(),
     savedModels: () => settings.savedModels(),

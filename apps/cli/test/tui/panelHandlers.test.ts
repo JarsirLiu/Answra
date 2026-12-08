@@ -78,6 +78,7 @@ function createHandlers({
     snapshot: vi.fn(snapshot),
     addLocal: vi.fn(async () => MODEL),
     switchChatModel: vi.fn(async () => MODEL),
+    setReasoning: vi.fn(async () => MODEL),
     clearLocal: vi.fn(async () => {}),
     savedModels: vi.fn(savedModels),
     activateSaved: vi.fn(activateSaved),
