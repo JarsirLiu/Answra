@@ -15,6 +15,10 @@ export interface ContextCheckpoint {
   messageCount: number;
   /** 摘要后仍以原始消息投影的最近用户消息；旧 checkpoint 没有该字段。 */
   retainedUserMessages?: ConversationMessage[];
+  /** 因摘要输入预算未进入 prompt 的更旧消息数；旧 checkpoint 没有该字段。 */
+  omittedMessages?: number;
+  /** 最新消息本身超预算，摘要输入被截断。 */
+  summaryInputTruncated?: boolean;
   /** 手动压缩附带的一次性摘要指令；自动压缩不产生。 */
   instructions?: string;
 }

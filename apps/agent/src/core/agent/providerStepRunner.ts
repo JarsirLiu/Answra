@@ -8,6 +8,7 @@ import {
   type PendingImageBatch,
   takePendingImages,
 } from "../attachment/pendingImages";
+import { ContextLimitExceededError } from "../context/budget";
 import { RequestBudgetGate, type RequestGate } from "../context/requestGate";
 import type { StepContextManager } from "../context/stepContextManager";
 import { isContextOverflowError } from "../model/contextOverflow";
@@ -145,6 +146,14 @@ export class ProviderStepRunner implements StepRunner {
     } catch (error) {
       // 请求准备失败时不能把这一轮读到的图片留给下一个 step。
       clearPendingImages(step.sessionId);
+      // 闸门/裁剪判定请求无法再缩小：这是可观察的终态，不再伪装成任意异常。
+      if (error instanceof ContextLimitExceededError) {
+        return {
+          outcome: "failed",
+          failureReason: "context-exhausted",
+          errorText: error.message,
+        };
+      }
       throw error;
     }
     if (signal.aborted) {
@@ -257,20 +266,20 @@ export class ProviderStepRunner implements StepRunner {
       return { outcome: "aborted" };
     }
 
-    if (
-      failure !== undefined &&
-      !attempt.hasContent &&
-      this.contextManager !== undefined &&
-      isContextOverflowError(failure.error)
-    ) {
+    let contextExhausted = false;
+    if (failure !== undefined && !attempt.hasContent && isContextOverflowError(failure.error)) {
+      contextExhausted = true;
       try {
-        const recovered = await this.contextManager.recover({
-          conversationId: step.sessionId,
-          getAccessToken: context.runtime.getAccessToken,
-          modelRequest,
-          rebuild: prepareModelRequest,
-          signal,
-        });
+        const recovered =
+          this.contextManager === undefined
+            ? undefined
+            : await this.contextManager.recover({
+                conversationId: step.sessionId,
+                getAccessToken: context.runtime.getAccessToken,
+                modelRequest,
+                rebuild: prepareModelRequest,
+                signal,
+              });
         if (recovered !== undefined && !signal.aborted) {
           attempt.discard();
           return { outcome: "completed", continuation: "context-recovered" };
@@ -281,6 +290,8 @@ export class ProviderStepRunner implements StepRunner {
           errorText: `上下文压缩恢复失败：${errorText(recoveryError)}`,
         };
       }
+      // 没有可重试的请求：给出可读终态，而不是把 provider 原文当成唯一线索。
+      failure = { ...failure, errorText: "上下文超限，自动压缩未能缩小请求。" };
     }
 
     if (signal.aborted) {
@@ -291,11 +302,13 @@ export class ProviderStepRunner implements StepRunner {
 
     await flush(liveOutput, attempt);
     clearPendingImages(step.sessionId);
-    await context.events.append({
-      type: "error",
-      errorText: failure?.errorText ?? "模型流未提供终态",
-    });
-    return { outcome: "failed", errorText: failure?.errorText ?? "模型流未提供终态" };
+    const finalErrorText = failure?.errorText ?? "模型流未提供终态";
+    await context.events.append({ type: "error", errorText: finalErrorText });
+    return {
+      outcome: "failed",
+      errorText: finalErrorText,
+      ...(contextExhausted ? { failureReason: "context-exhausted" as const } : {}),
+    };
   }
 
   private async finish(

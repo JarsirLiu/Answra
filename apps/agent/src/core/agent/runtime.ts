@@ -73,10 +73,12 @@ export class AgentRuntime {
   /** 内部文本任务（上下文摘要等）：复用鉴权与重试，但不注册 Agent、不产生 run 事件。 */
   async generateText({
     prompt,
+    maxOutputTokens,
     accessToken,
     signal,
   }: {
     prompt: string;
+    maxOutputTokens: number;
     accessToken: string;
     signal?: AbortSignal;
   }): Promise<string> {
@@ -89,6 +91,7 @@ export class AgentRuntime {
         ...(this.tokenProvider === undefined ? {} : { tokenProvider: this.tokenProvider }),
       },
       prompt,
+      maxOutputTokens,
       ...(signal === undefined ? {} : { signal }),
     });
   }

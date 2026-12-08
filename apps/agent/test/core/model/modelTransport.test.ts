@@ -49,7 +49,7 @@ describe("modelTransport", () => {
   });
 
   it("passes the conversation session to generateText", async () => {
-    await generateModelText({ transport, prompt: "hi" });
+    await generateModelText({ transport, prompt: "hi", maxOutputTokens: 512 });
 
     expect(generateTextSdk).toHaveBeenCalledWith(
       expect.objectContaining({

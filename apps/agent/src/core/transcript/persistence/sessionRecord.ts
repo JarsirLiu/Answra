@@ -29,6 +29,8 @@ const checkpointSchema = z.strictObject({
   createdAt: z.string().datetime(),
   messageCount: z.number().int().nonnegative(),
   retainedUserMessages: z.array(retainedUserMessageSchema).optional(),
+  omittedMessages: z.number().int().nonnegative().optional(),
+  summaryInputTruncated: z.boolean().optional(),
   instructions: z.string().optional(),
 });
 

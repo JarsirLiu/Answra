@@ -59,8 +59,10 @@ export interface ContextCompactionRequest {
   measuredTokens?: number;
   /** 最终模型请求已清理的 toolCallId；摘要渲染必须应用同一水印。 */
   prunedToolCallIds: readonly string[];
-  /** 摘要输出上限；缺省使用 256k 窗口的基准值。 */
+  /** 摘要输出上限；缺省使用基准值。 */
   summaryMaxTokens?: number;
+  /** 摘要 prompt 的输入 token 上限；由 ContextPreparation 按 inputLimit 传入。 */
+  summaryInputLimit: number;
   /** 手动压缩跳过触发点判断；只要 checkpoint 之后仍有消息就允许压缩。 */
   force?: boolean;
   /** 手动压缩的一次性摘要偏好；自动与超限兜底不传。 */
@@ -91,6 +93,7 @@ export class ContextCompactor {
     reason,
     triggerTokens,
     retainedUserTokens,
+    summaryInputLimit,
     finalRequestTokens,
     estimatedTokens,
     measuredTokens,
@@ -119,6 +122,7 @@ export class ContextCompactor {
         state,
         triggerTokens,
         retainedUserTokens,
+        summaryInputLimit,
         force: force === true,
         ...(summaryMaxTokens === undefined ? {} : { summaryMaxTokens }),
         ...(instructions === undefined ? {} : { instructions }),

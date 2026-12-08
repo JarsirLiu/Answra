@@ -75,10 +75,12 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 export async function generateModelText({
   transport,
   prompt,
+  maxOutputTokens,
   signal,
 }: {
   transport: ModelTransportOptions;
   prompt: string;
+  maxOutputTokens: number;
   signal?: AbortSignal;
 }): Promise<string> {
   const provider = createProvider(transport);
@@ -86,6 +88,7 @@ export async function generateModelText({
   const result = await generateTextSdk({
     model: provider(transport.endpoint.model),
     prompt,
+    maxOutputTokens,
     ...(headers === undefined ? {} : { headers }),
     ...(signal === undefined ? {} : { abortSignal: signal }),
     maxRetries: 0,

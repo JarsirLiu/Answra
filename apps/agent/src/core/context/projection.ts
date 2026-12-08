@@ -20,12 +20,20 @@ export function projectContextMessages({
     ...project(retained),
     {
       role: "user",
-      content: [{ type: "text", text: summaryMessageText(checkpoint.summary) }],
+      content: [{ type: "text", text: summaryMessageText(checkpoint) }],
     },
     ...project(tail),
   ];
 }
 
-function summaryMessageText(summary: string): string {
-  return `以下是之前会话的摘要。基于摘要继续，不要重复已完成的工作；尤其不要重做已完成的写文件、提交、发消息或运行命令等有副作用的操作，需要时先做只读验证，不要臆测摘要未包含的细节。\n\n${summary}`;
+function summaryMessageText(checkpoint: ContextCheckpoint): string {
+  const loss: string[] = [];
+  if ((checkpoint.omittedMessages ?? 0) > 0) {
+    loss.push(`更早的 ${checkpoint.omittedMessages} 条消息未纳入本次摘要。`);
+  }
+  if (checkpoint.summaryInputTruncated) {
+    loss.push("摘要输入曾因长度限制被截断。");
+  }
+  const lossText = loss.length > 0 ? `${loss.join("")}\n\n` : "";
+  return `以下是之前会话的摘要。基于摘要继续，不要重复已完成的工作；尤其不要重做已完成的写文件、提交、发消息或运行命令等有副作用的操作，需要时先做只读验证，不要臆测摘要未包含的细节。\n\n${lossText}${checkpoint.summary}`;
 }

@@ -302,6 +302,28 @@ describe("SessionTurnExecutor", () => {
     });
   });
 
+  it("maps a context-exhausted step failure to the terminal reason", async () => {
+    const stepExecutor = new ScriptedStepExecutor({
+      stepId: "step-1" as StepResult["stepId"],
+      outcome: "failed",
+      failureReason: "context-exhausted",
+      errorText: "上下文超限，自动压缩未能缩小请求。",
+    });
+    const executor = new SessionTurnExecutor({
+      recorder: new RecordingTurnRecorder(),
+      stepExecutor,
+      createMessageId: () => "m",
+    });
+
+    const finish = await executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal);
+
+    expect(finish).toMatchObject({
+      outcome: "failed",
+      reason: "context-exhausted",
+      errorText: "上下文超限，自动压缩未能缩小请求。",
+    });
+  });
+
   it("maps a provider error finish reason to model-error", async () => {
     const stepExecutor = new ScriptedStepExecutor({
       stepId: "step-1" as StepResult["stepId"],

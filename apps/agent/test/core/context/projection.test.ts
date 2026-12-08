@@ -80,6 +80,26 @@ describe("context projection", () => {
     ]);
   });
 
+  it("marks omitted and truncated summary input in the projected summary", () => {
+    const messages = [message("m1", "旧问题"), message("m2", "新问题")];
+    const compacted: ContextCheckpoint = {
+      ...checkpoint("m1", "旧摘要正文"),
+      omittedMessages: 3,
+      summaryInputTruncated: true,
+    };
+
+    const projected = projectContextMessages({
+      messages,
+      checkpoint: compacted,
+      project: projectText,
+    });
+    const summary = projected[0];
+
+    expect(JSON.stringify(summary)).toContain("更早的 3 条消息未纳入本次摘要。");
+    expect(JSON.stringify(summary)).toContain("摘要输入曾因长度限制被截断。");
+    expect(JSON.stringify(summary)).toContain("旧摘要正文");
+  });
+
   it("projects all messages when there is no checkpoint", () => {
     const messages = [message("m1", "问题一"), message("m2", "问题二")];
 

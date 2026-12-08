@@ -1,10 +1,10 @@
 # Note：上下文超限与压缩的收敛实施方案
 
-状态：提案
+状态：已实施
 
-> 状态说明：待评审；通过后按 P0 → P2 实施。
+> 状态说明：P0-0 至 P0-4 已实施；P2 工具输入边界仍待产品确认。
 
-> 本文把此前的问题清单与候选方向收敛为**一套可实施、可验收的方案**。工具侧的单次结果预算已单独成文并实施：[单次工具输出的统一字节预算](../../implemented/architecture/2026-12-08-tool-output-budget.md)。本文不重复工具结果预算。
+> 本文把此前的问题清单与候选方向收敛为**一套可实施、可验收的方案**。工具侧的单次结果预算已单独成文并实施：[单次工具输出的统一字节预算](./2026-12-08-tool-output-budget.md)。本文不重复工具结果预算。
 
 ## 问题
 
@@ -38,7 +38,7 @@
 - 正常长会话在到达硬上限之前触发压缩，压缩失败时仍有可发送的中间状态。
 - 任何一条降级路径都不会因为“最新一条消息太大”而无路可走。
 - 每次 provider 往返都有明确上限，不出现 100 次逐条丢消息的重试。
-- provider 已明确报超限时，允许一次有界恢复；恢复次数按 Turn 计数，耗尽后给出可读的 `context-exhausted`。
+- provider 已明确报超限时，允许一次有界恢复：每个请求最多恢复一次，恢复必须让请求确实变小；再超限才给出可读的 `context-exhausted`。
 - 信息损失可见：摘要省略、当前请求截断都写入 checkpoint 或请求提示，不静默越过。
 
 非目标（本次不做）：
@@ -65,7 +65,7 @@
   → 发送；发送前不再追加/修改任何 message 或 tool
 
 provider 报超限（recover）
-  → 若本 Turn 还有恢复额度：强制压缩（可越过熔断）
+  → 强制压缩（可越过熔断），每个请求最多一次
   → 压缩成功，或裁剪确实减少了 token：重跑该 Step
   → 没有减少：不再重试，落 context-exhausted
   → 额度耗尽后再超限：直接 context-exhausted
@@ -119,7 +119,7 @@ postCompactTarget  = max(floor(modelCapacityTokens * 16 / 256_000),
 
 `compactAt` 提前的代价是更早触发摘要、更早损失细节；换来压缩失败时仍有 `inputLimit - compactAt` 的可发送空间（256k 容量下约 21.6k token）。8k 容量只剩约 675 token 余量，属于“可运行但不推荐”的下限；不承诺 4k 级容量。
 
-## 决策清单
+## 决定
 
 ### D0：每个 Step 只有一个最后的预算闸门
 
@@ -191,16 +191,16 @@ return prepared.compaction.status === "compacted" || after < before
 ### D6：provider 超限允许一次越过熔断
 
 - 决定：`recoverRequest` 传 `bypassFailureBreaker: true`。阈值触发的自动压缩仍受熔断约束；只有“provider 已明确报超限”这一外部证据可以越过。
-- 理由：熔断本意是避免连续烧钱失败；“provider 报超限”与“本地估算到阈值”不是同一个信号。叠加 D7 的每 Turn 上限后，越过次数有界。
-- 替代方案：新增独立的 provider-overflow 熔断计数器。舍弃原因：每 Turn 最多一次已经足够，新增持久化状态只会扩大恢复语义。
+- 理由：熔断本意是避免连续烧钱失败；“provider 报超限”与“本地估算到阈值”不是同一个信号。结合 D7 的“每个请求最多一次且必须变小”，越过次数有界。
+- 替代方案：新增独立的 provider-overflow 熔断计数器。舍弃原因：每个请求最多一次且必须变小已经足够，新增持久化状态只会扩大恢复语义。
 - 影响：`preparation.ts`、`compactor.ts` 的注释与测试（手动压缩的绕过语义不变）。
 
-### D7：每 Turn 最多一次超限恢复
+### D7：每个请求最多一次超限恢复
 
-- 决定：`turnExecutor` 维护 `contextRecoveries`；`StepStart` 增加 `allowContextRecovery?: boolean`，只有 `contextRecoveries < 1` 时为 `true`。`turnExecutor` 收到 `continuation === "context-recovered"` 时 `contextRecoveries += 1` 并进入下一 Step。`providerStepRunner` 在“不允许恢复且仍超限”或“恢复没有进展”时返回 `failureReason: "context-exhausted"`，`StepExecutor` 对 `ContextLimitExceededError` 同样映射为该原因。
-- 理由：恢复次数属于 Turn 的 step 循环，不属于 `RunRegistry`（后者只登记取消，不持久化）。显式上限让最坏成本可计算。
-- 替代方案：继续依赖 `MAX_TOOL_STEPS = 20` 间接限制。舍弃原因：20 次摘要请求的代价不可接受，且用户看到的只是最终失败。
-- 影响：`contracts.ts`（`StepStart` 增加 `allowContextRecovery`；`StepRunnerResult`、`StepResult` 增加可选 `failureReason`）、`turnExecutor.ts`（计数与终态映射）、`providerStepRunner.ts`（消费许可）、`stepExecutor.ts`（异常映射）、`turnExecutor.test.ts`。`allowContextRecovery` 缺省视为允许，避免未接线的领域 StepRunner 被误伤。
+- 决定：不引入 Turn 级恢复计数。`ProviderStepRunner` 对一次 provider 明确超限最多调用一次 `recover`；只有 D5 判定“已完成压缩或请求确实变小”才通过 `continuation` 进入下一 Step。没有进展时立即返回 `failureReason: "context-exhausted"` 与可读错误文本。下一 Step 是新的模型请求，重新走完整预算闸门。
+- 理由：要限制的是“同一个请求被拒绝后重试几次”，不是“每 Turn 压缩几次”。恢复前必须证明请求变小，保证不会重复同一份超限请求；每个新请求仍有独立的一次机会。
+- 替代方案：每 Turn 固定 1 次恢复。舍弃原因：同一 Turn 的长工具循环会产生多个不同请求，按 Turn 计数会让后续请求在遇到 provider 估算偏差时直接失败。另一替代：无上限重试。舍弃原因：provider 端错误可能重复，必须先证明请求变小。
+- 影响：`preparation.ts`（D5/D6）、`providerStepRunner.ts`、`contracts.ts`（`StepFailureReason`）、`turnExecutor.ts`（终态映射）、`providerStepRunner.test.ts`、`turnExecutor.test.ts`、`preparation.test.ts`。
 
 ### D8：当前回合降级
 
@@ -239,7 +239,7 @@ return prepared.compaction.status === "compacted" || after < before
 - `core/context/compaction/*` 持有“选哪些消息、摘要输入如何裁剪、checkpoint 如何写”的决策；不读 transcript 之外的 store 状态，不发送主请求。
 - `core/context/preparation.ts` 是唯一编排入口：清理 → 压缩 → 重建 → 裁剪 → 状态写入；`recoverRequest` 只回答“重跑是否有进展”，不直接发送请求；`assertWithinLimit` 是发送前的纯校验，不再改写请求。
 - `core/agent/providerStepRunner.ts` 负责把本轮 pending images 与模型工具集在预算层之前组装进请求；预算层之后只允许 token 中性的 SDK 投影，并在 `stream` 前做最后断言。
-- `core/session/turnExecutor.ts` 持有每 Turn 的恢复次数；`core/agent/providerStepRunner.ts` 只消费 `StepStart.allowContextRecovery`，不自己决定次数。
+- `core/agent/providerStepRunner.ts` 持有“每个请求最多一次恢复”的边界：只有恢复确实让请求变小才继续；`core/session/turnExecutor.ts` 只消费 `failureReason`，不维护恢复次数。
 - `core/transcript/*` 只持久化 checkpoint 与投影；省略标记是事实字段，不是 UI 文案推演。
 - 不把恢复次数放进 `RunRegistry`（它只登记取消，不持久化），也不把压缩策略下沉到 `worker` 线协议或 desktop。
 
@@ -248,7 +248,7 @@ return prepared.compaction.status === "compacted" || after < before
 - **只调大 `compactionBuffer`：** 能让 `compactAt < inputLimit`，但该字段与 `maxOutput + safety + fixed` 同源，默认策略下仍可能算出相等；且无法表达“触发点是输入上限的比例”。舍弃，改用显式比例项。
 - **只修改 `dropOldestSummaryMessage` 的粒度：** 能减少 provider 往返，但摘要输入仍无预算，最新消息仍无法处理；仍要靠 provider 报错来驱动。舍弃，改为本地预裁剪 + 有界兜底。
 - **`recoverRequest` 直接返回并发送裁剪后的请求：** 能绕过“算出来又丢掉”，但会绕过 Step 的领域重建、事件投影与工具调用一致性。舍弃，改为“有进展则重跑 Step”。
-- **恢复次数挂在 `RunRegistry`：** 实现简单，但 run 不持久化、不跨客户端，Turn 结束即丢。舍弃，放在 `turnExecutor` 的 step 循环。
+- **恢复次数挂在 `RunRegistry` 或 Turn：** 实现简单，但 run 不持久化、跨客户端不一致，且限制的是 Turn 而不是请求。舍弃，改为每个请求最多一次且必须变小。
 - **压缩失败时永远丢弃旧回合继续：** 能让本轮不失败，但会静默丢掉大量上下文且不写 checkpoint。舍弃，要求摘要省略与截断必须有标记。
 - **缩小 `EDIT_FILE_MAX_BYTES`：** 能限制工具输入，但会同时砍掉读取/编辑大文件的能力。舍弃，改为限制模型提供的 patch 输入（P2）。
 
@@ -261,8 +261,8 @@ return prepared.compaction.status === "compacted" || after < before
 | 压缩失败且无法再裁剪 | `ContextLimitExceededError`，本轮失败 | 明确错误：估算 / 上限 / 建议 |
 | 摘要输入超限 | 本地丢最旧消息；最多 2 次 provider 兜底 | 摘要 + 省略标记，不长时间卡住 |
 | 最新消息本身超限 | 截断当前消息文本或丢当前回合交换单元 | 请求内截断标记 |
-| provider 报超限，本 Turn 未恢复过 | 强制压缩（可越过熔断）；有进展则重跑 Step | 一次自动恢复 |
-| provider 再报超限，本 Turn 已恢复过 | 不再恢复 | `context-exhausted` 终态 |
+| provider 报超限，恢复让请求变小 | 强制压缩（可越过熔断）；重跑 Step | 一次自动恢复 |
+| provider 报超限，恢复没有进展 | 不再重试 | `context-exhausted` 终态 |
 | 熔断打开，阈值触发 | 跳过压缩，走裁剪 | 裁剪后的请求或明确失败 |
 | 手动 `/compact` | 仍强制、仍可越过熔断 | 与现在一致 |
 
@@ -270,7 +270,7 @@ return prepared.compaction.status === "compacted" || after < before
 
 每个步骤单独可编译、可测试；P0 全部完成后才把本 Note 转为 implemented，并拆出两篇实施记录（超限恢复、压缩预算）。
 
-进度：P0-0、P0-1、P0-2 已完成；P0-3、P0-4 未开始。
+进度：P0-0 至 P0-4 已完成；P2 工具输入边界待产品确认。
 
 ### P0-0 每个 Step 的最终请求闸门
 
@@ -293,29 +293,29 @@ return prepared.compaction.status === "compacted" || after < before
 
 ### P0-3 摘要输入预算与输出上限
 
-- 新增 `compaction/summaryInput.ts`；改 `transcript.ts` 暴露渲染块。
-- 改 `compact.ts`：使用预算化输入、2 次兜底、`maxOutputTokens`。
-- 改 `compactor.ts` / `runtime.ts` / `modelTransport.ts` / `sessionAssembly.ts`：透传输出上限。
-- 改 checkpoint 字段与持久化 / 投影。
-- 测试：`compact.test.ts`、`transcript.test.ts`、`sessionRecord.test.ts`、`projection.test.ts`。
+- 新增 `compaction/summaryInput.ts`；`transcript.ts` 暴露单条消息渲染块。（已完成）
+- 改 `compact.ts`：使用预算化输入、2 次兜底、`maxOutputTokens`。（已完成）
+- 改 `compactor.ts` / `runtime.ts` / `modelTransport.ts` / `sessionAssembly.ts`：透传输出上限。（已完成）
+- 改 checkpoint 字段与持久化 / 投影。（已完成）
+- 测试：`compact.test.ts`、`transcript.test.ts`、`sessionRecord.test.ts`、`projection.test.ts`、`summaryInput.test.ts`。
 
-### P0-4 恢复语义、熔断与每 Turn 上限
+### P0-4 恢复语义、熔断与每请求上限
 
-- 改 `preparation.ts`：D5/D6。
-- 改 `contracts.ts` / `stepExecutor.ts` / `turnExecutor.ts` / `providerStepRunner.ts`：D7 与 `failureReason`。
-- 测试：`preparation.test.ts` 增加“压缩失败但裁剪成功”“没有变小返回 undefined”“熔断打开仍恢复一次”；`turnExecutor.test.ts` 增加恢复上限与 `context-exhausted`。
+- 改 `preparation.ts`：D5/D6。（已完成）
+- 改 `contracts.ts` / `turnExecutor.ts` / `providerStepRunner.ts`：D7 与 `failureReason`。（已完成）
+- 测试：`preparation.test.ts` 增加“压缩失败但裁剪成功”“没有变小返回 undefined”“熔断打开仍恢复一次”；`providerStepRunner.test.ts` 覆盖超限无进展；`turnExecutor.test.ts` 覆盖 `context-exhausted` 终态映射。
 
 ### P2 工具输入边界
 
 - 改工具执行入口与工具描述；测试超限输入返回可操作的失败结果。
 - 评估是否追加“每步工具调用数上限”，不在本次承诺。
 
-## 验收标准
+## 验证
 
 可观察结果：
 
 - 长会话在到达硬上限之前触发一次压缩，成功后 usage 为 `compaction`。
-- provider 超限后最多自动恢复一次；第二次超限得到 `context-exhausted`，错误文本包含估算与上限。
+- provider 超限后最多自动恢复一次；恢复没有让请求变小就得到 `context-exhausted`，错误文本包含估算与上限。
 - 最新消息本身超限时，请求内出现截断标记，或给出明确错误，不再静默失败。
 - 摘要省略的最旧消息数与截断状态出现在 checkpoint 与摘要提示中。
 
@@ -327,7 +327,7 @@ return prepared.compaction.status === "compacted" || after < before
 - `trim.test.ts`：当前回合保留起始 user 消息；交换单元可丢到零组或只剩最后一组；tool-call/tool-result 不拆散；文本截断后估算低于目标；无解时错误包含估算与上限。
 - `compact.test.ts`：摘要输入选择从新到旧；最旧消息计入 `omittedMessages`；`summarizedMessages` 等于实际进入摘要的消息数；最新块超限被截断；provider 超限最多 2 次兜底；`maxOutputTokens` 出现在两次生成调用。
 - `preparation.test.ts`：压缩失败但裁剪成功时 `recoverRequest` 返回请求；没有变小返回 `undefined`；熔断打开时 provider-overflow 仍尝试一次；手动压缩语义不变。
-- `turnExecutor.test.ts`：本 Turn 第二次超限不再恢复，终态为 `context-exhausted`，错误文本可读。
+- `turnExecutor.test.ts`：`context-exhausted` 终态原因与错误文本可读。
 - 持久化：新 checkpoint 字段 round-trip；旧记录（无字段）可读。
 
 端到端（本地假 provider，CI 可跑）：
@@ -343,7 +343,7 @@ return prepared.compaction.status === "compacted" || after < before
 - 检查：代理日志中压缩摘要请求、恢复后请求、最终请求的 token 都低于设定窗口；会话正常完成；第二次强制超限得到 `context-exhausted`。
 - 这样验证的是完整链路（AI SDK、错误识别、压缩、重试），而不是依赖真实模型窗口被塞满。
 
-## 风险
+## 后果与防回退
 
 - 压缩更早发生：长会话会多一次摘要、更早损失细节。这是为了避免整轮失败必须付的成本。
 - token 估算仍保守但不精确；provider 仍可能在估算之下报超限。D3 的 2 次兜底与 D7 的一次恢复是最后防线，不能承诺 100% 自动恢复。
@@ -352,10 +352,10 @@ return prepared.compaction.status === "compacted" || after < before
 - 图片按 2k token 估算，大量图片仍可能压爆；本次不引入图片丢弃策略，保留为后续项。
 - `postCompactTarget` 是软目标：受保护前缀（保留用户消息 + 摘要）可能使它无法达到；验收标准是最终请求 `< inputLimit`，不是一定达到目标。
 
-## 需要评审确认的点
+## 仍需确认的点
 
 1. 触发比例取 0.9 是否可接受？更早（0.85）更安全但摘要更频繁。
-2. 每 Turn 只恢复 1 次是否足够？工具循环密集的 Turn 可能需要在同一 Turn 内恢复 2 次。
+2. 恢复次数按“每个请求最多一次、必须变小”控制是否足够？若同一 Turn 内多个请求都需要恢复，会各自获得一次机会。
 3. 当前回合降级允许丢弃中间交换单元，是否接受模型看不到自己刚拿到的旧工具结果（带提示）？
 4. 摘要输入上限直接复用 `inputLimit`（不为摘要输出单独放宽）是否接受？
 5. P2 的 `TOOL_INPUT_MAX_CHARS = 64k` 是否会误伤大文件创建/整体替换？需要产品确认可接受的单次 patch 上限。

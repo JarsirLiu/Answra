@@ -241,6 +241,9 @@ export interface StepStart {
   handoff?: StepHandoff;
 }
 
+/** Step 失败的可观察归因；缺省由 TurnExecutor 按 finishReason 推导。 */
+export type StepFailureReason = "context-exhausted";
+
 /** StepExecutor 的完成结果；handoff 只由 TurnExecutor 消费。 */
 export interface StepResult {
   stepId: StepId;
@@ -250,6 +253,8 @@ export interface StepResult {
   continuation?: "context-recovered";
   usage?: AgentUsage;
   errorText?: string;
+  /** 失败原因；`context-exhausted` 表示请求无法再缩小。 */
+  failureReason?: StepFailureReason;
   handoff?: TurnHandoff;
 }
 
@@ -281,6 +286,8 @@ export interface StepRunnerResult {
   /** provider 逐请求的输入量；缺失表示这条链路没有报告，不推演。 */
   requestTokens?: StepRequestTokens;
   errorText?: string;
+  /** 失败原因；`context-exhausted` 表示请求无法再缩小。 */
+  failureReason?: StepFailureReason;
   handoff?: TurnHandoff;
 }
 

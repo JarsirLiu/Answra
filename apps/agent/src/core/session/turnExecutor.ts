@@ -227,7 +227,7 @@ function failedFinish(
 ): TurnFinish {
   return done(
     "failed",
-    result.finishReason === "error" ? "model-error" : "unknown",
+    result.failureReason ?? (result.finishReason === "error" ? "model-error" : "unknown"),
     result.errorText,
   );
 }

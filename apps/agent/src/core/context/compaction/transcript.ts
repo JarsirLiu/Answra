@@ -19,17 +19,20 @@ export function renderMessagesForSummary({
   prunedToolCallIds: ReadonlySet<string>;
 }): string {
   return messages
-    .map((message) => renderMessage(message, prunedToolCallIds))
-    .filter(hasContent)
-    .map((message) => [message.heading, ...message.body, ...message.tools].join("\n"))
+    .map((message) => renderMessageForSummary(message, prunedToolCallIds))
+    .filter((block) => block.length > 0)
     .join("\n\n");
 }
 
-/** 摘要请求超限时丢弃最旧的一条消息；只剩一条时返回 undefined。 */
-export function dropOldestSummaryMessage(
-  messages: readonly ConversationMessage[],
-): ConversationMessage[] | undefined {
-  return messages.length <= 1 ? undefined : messages.slice(1);
+/** 单条消息的摘要渲染块；摘要输入预算按块选择，避免重复渲染整段 transcript。 */
+export function renderMessageForSummary(
+  message: ConversationMessage,
+  prunedToolCallIds: ReadonlySet<string>,
+): string {
+  const rendered = renderMessage(message, prunedToolCallIds);
+  return hasContent(rendered)
+    ? [rendered.heading, ...rendered.body, ...rendered.tools].join("\n")
+    : "";
 }
 
 function renderMessage(

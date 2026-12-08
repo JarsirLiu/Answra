@@ -65,7 +65,7 @@
   - 模型可见文本改变（统一标记）；结构化 `output` 原样保留。
   - 不新增 schema 字段、不新增 IPC、不新增用户配置、不落盘、不改 transcript。
 - 不在本决定范围：
-  - 压缩触发点、压缩请求预算、provider 超限后的恢复阶梯，单独记录在 [上下文压缩与超限恢复的现状](../../proposed/architecture/2026-12-08-context-overflow-and-compaction-failures.md)。
+  - 压缩触发点、压缩请求预算、provider 超限后的恢复阶梯，单独记录在 [上下文压缩与超限恢复的现状](./2026-12-08-context-overflow-and-compaction-failures.md)。
 - 相关 Note：
   - [工具输出预算与过期 measuredTokens](../bug-fix/2026-12-08-tool-output-budget-and-stale-measured-tokens.md)
   - [256k 上下文预算与旧工具结果清理](2026-11-13-context-budget-and-tool-result-clearing.md)

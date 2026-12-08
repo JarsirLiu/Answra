@@ -195,6 +195,7 @@ export class ContextPreparation {
       getAccessToken,
       triggerTokens: budget.compactAt,
       retainedUserTokens: budget.retainedUserTokens,
+      summaryInputLimit: budget.inputLimit,
       finalRequestTokens: decisionTokens,
       estimatedTokens: decisionEstimate.tokens,
       ...(measuredTokens === undefined ? {} : { measuredTokens }),
@@ -299,18 +300,23 @@ export class ContextPreparation {
   }
 
   /**
-   * provider 超限后的唯一兜底入口：强制压缩并按软目标裁剪。
-   * 只有真正完成压缩才返回可重试请求；熔断、失败、取消都返回 undefined。
+   * provider 超限后的唯一兜底入口：强制压缩并越过失败熔断。
+   * 只有“重跑可能取得进展”（完成压缩，或请求确实变小）才返回可重试请求。
    */
   async recoverRequest(
     request: Omit<ContextPreparationRequest, "forceCompact">,
   ): Promise<ContextModelRequest | undefined> {
+    const before = estimateContextRequestTokens(request.modelRequest);
     const prepared = await this.prepare({
       ...request,
       forceCompact: true,
       reason: "provider-overflow",
+      bypassFailureBreaker: true,
     });
-    return prepared.compaction.status === "compacted" ? prepared.request : undefined;
+    const after = estimateContextRequestTokens(prepared.request);
+    return prepared.compaction.status === "compacted" || after < before
+      ? prepared.request
+      : undefined;
   }
 
   /** 每次 provider 响应后立即刷新展示用量；只接收已归一化的上下文输入量，不改变 Turn 校准锚点。 */

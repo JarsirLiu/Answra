@@ -11,11 +11,16 @@ import { DEFAULT_SUMMARY_MAX_TOKENS } from "../budget";
 import { estimateTextTokens, truncateTextToTokenBudget } from "../tokenEstimate";
 import { type CompactionSkipReason, decideCompaction } from "./plan";
 import { buildSummaryPrompt, buildSummaryShorteningPrompt } from "./prompt";
-import { dropOldestSummaryMessage, renderMessagesForSummary } from "./transcript";
+import { planSummaryInput } from "./summaryInput";
 import type { CompactionView } from "./view";
+
+/** 摘要输入因 provider 报超限而缩小的次数上限；仍失败才向调用方抛错。 */
+const SUMMARY_INPUT_RETRIES = 2;
 
 export interface SummaryGeneratorInput {
   prompt: string;
+  /** 单次摘要输出上限；与输入预算分开，避免模型先产出超长摘要。 */
+  maxOutputTokens: number;
   signal?: AbortSignal;
 }
 
@@ -35,6 +40,7 @@ export async function compactContext({
   state,
   triggerTokens,
   retainedUserTokens,
+  summaryInputLimit,
   force = false,
   instructions,
   summaryMaxTokens = DEFAULT_SUMMARY_MAX_TOKENS,
@@ -48,6 +54,8 @@ export async function compactContext({
   triggerTokens: number;
   /** 压缩后以原始消息保留的最近用户消息 token 预算。 */
   retainedUserTokens: number;
+  /** 摘要 prompt 允许占用的输入 token 上限（含固定提示开销）。 */
+  summaryInputLimit: number;
   /** 手动压缩跳过触发点判断。 */
   force?: boolean;
   /** 摘要输出上限；超过时先请求模型缩短，再确定性截断。 */
@@ -70,28 +78,49 @@ export async function compactContext({
   if (decision.status === "skip") return { status: "skipped", reason: decision.reason };
   const plan = decision.plan;
   await onStarted?.();
-  let messagesToSummarize = [...plan.messagesToSummarize];
-  let omittedMessages = 0;
+
+  // 固定提示开销（含旧摘要、手动指令）先扣掉，剩余才是 transcript 预算。
+  const promptOverhead = estimateTextTokens(
+    buildSummaryPrompt({
+      ...(previous ? { previousSummary: previous.summary } : {}),
+      transcript: "",
+      omittedMessages: 0,
+      ...(instructions ? { instructions } : {}),
+    }),
+  );
+  let transcriptTokens = Math.max(1, summaryInputLimit - promptOverhead);
+  let summaryInput = planSummaryInput({
+    messages: plan.messagesToSummarize,
+    prunedToolCallIds: view.prunedToolCallIds,
+    transcriptTokens,
+  });
   let summary: string;
-  for (;;) {
+  for (let attempt = 0; ; attempt += 1) {
     const prompt = buildSummaryPrompt({
       ...(previous ? { previousSummary: previous.summary } : {}),
-      transcript: renderMessagesForSummary({
-        messages: messagesToSummarize,
-        prunedToolCallIds: view.prunedToolCallIds,
-      }),
-      omittedMessages,
+      transcript: summaryInput.transcript,
+      omittedMessages: summaryInput.omittedMessages,
       ...(instructions ? { instructions } : {}),
     });
     try {
-      summary = (await generate({ prompt, ...(signal ? { signal } : {}) })).trim();
+      summary = (
+        await generate({
+          prompt,
+          maxOutputTokens: summaryMaxTokens,
+          ...(signal ? { signal } : {}),
+        })
+      ).trim();
       break;
     } catch (error) {
       if (!isContextOverflowError(error)) throw error;
-      const truncated = dropOldestSummaryMessage(messagesToSummarize);
-      if (!truncated) throw error;
-      omittedMessages += 1;
-      messagesToSummarize = truncated;
+      // provider 仍报超限：有界缩小 transcript 预算后重试，不再逐条丢消息。
+      if (attempt >= SUMMARY_INPUT_RETRIES) throw error;
+      transcriptTokens = Math.max(1, Math.floor(transcriptTokens * 0.7));
+      summaryInput = planSummaryInput({
+        messages: plan.messagesToSummarize,
+        prunedToolCallIds: view.prunedToolCallIds,
+        transcriptTokens,
+      });
     }
   }
   if (!summary) throw new Error("上下文摘要为空");
@@ -106,6 +135,8 @@ export async function compactContext({
     previous,
     summarized: plan.messagesToSummarize,
     retainedUserMessages: plan.retainedUserMessages,
+    omittedMessages: summaryInput.omittedMessages,
+    summaryInputTruncated: summaryInput.truncatedNewest,
     ...(view.activeMessageId === undefined ? {} : { activeMessageId: view.activeMessageId }),
     ...(instructions ? { instructions } : {}),
     now,
@@ -118,7 +149,7 @@ export async function compactContext({
       ...base,
       checkpoints: [...base.checkpoints, checkpoint],
     },
-    summarizedMessages: plan.messagesToSummarize.length,
+    summarizedMessages: summaryInput.includedMessages,
     retainedUserMessages: plan.retainedUserMessages.length,
   };
 }
@@ -141,6 +172,7 @@ async function enforceSummaryBudget({
     const shortened = (
       await generate({
         prompt: buildSummaryShorteningPrompt({ summary, maxTokens }),
+        maxOutputTokens: maxTokens,
         ...(signal ? { signal } : {}),
       })
     ).trim();
@@ -166,6 +198,8 @@ function createCheckpoint({
   previous,
   summarized,
   retainedUserMessages,
+  omittedMessages,
+  summaryInputTruncated,
   activeMessageId,
   instructions,
   now,
@@ -174,6 +208,10 @@ function createCheckpoint({
   previous: ContextCheckpoint | undefined;
   summarized: readonly ConversationMessage[];
   retainedUserMessages: readonly ConversationMessage[];
+  /** 因摘要输入预算未进入 prompt 的更旧消息数。 */
+  omittedMessages: number;
+  /** 最新消息本身超预算、摘要输入被截断。 */
+  summaryInputTruncated: boolean;
   /** 压缩时仍在流式写入的消息：边界必须显示在它之前，否则会钉在 transcript 末尾。 */
   activeMessageId?: string;
   instructions?: string;
@@ -189,6 +227,8 @@ function createCheckpoint({
     createdAt: now().toISOString(),
     messageCount: (previous?.messageCount ?? 0) + summarized.length,
     ...(retainedUserMessages.length > 0 ? { retainedUserMessages: [...retainedUserMessages] } : {}),
+    ...(omittedMessages > 0 ? { omittedMessages } : {}),
+    ...(summaryInputTruncated ? { summaryInputTruncated: true } : {}),
     ...(instructions ? { instructions } : {}),
   });
 }

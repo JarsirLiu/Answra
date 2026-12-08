@@ -14,7 +14,6 @@ import {
   enqueuePendingImages,
   takePendingImages,
 } from "../../../src/core/attachment/pendingImages";
-import { ContextLimitExceededError } from "../../../src/core/context/budget";
 import type { StepContextManager } from "../../../src/core/context/stepContextManager";
 import type {
   StepEventRecorder,
@@ -418,22 +417,25 @@ describe("ProviderStepRunner", () => {
     expect(takePendingImages(TEST_SESSION_ID)).toEqual({ images: [], dropped: 0 });
   });
 
-  it("rejects a request that the final gate estimates over the input limit", async () => {
+  it("declines the request at the final gate instead of streaming it", async () => {
     const { context } = eventSink();
     const { stream, options } = scriptedStream([completedParts("不应发送")]);
 
-    await expect(
-      createRunner({
-        endpoint: {
-          baseUrl: "http://127.0.0.1:1234/v1",
-          model: "test.chat",
-          contextWindow: 2_000,
-        },
-        prepare: async () => ({ system: "x".repeat(8_000), messages: [] }),
-        stream,
-      }).run(stepStart(), context, new AbortController().signal),
-    ).rejects.toBeInstanceOf(ContextLimitExceededError);
+    const result = await createRunner({
+      endpoint: {
+        baseUrl: "http://127.0.0.1:1234/v1",
+        model: "test.chat",
+        contextWindow: 2_000,
+      },
+      prepare: async () => ({ system: "x".repeat(8_000), messages: [] }),
+      stream,
+    }).run(stepStart(), context, new AbortController().signal);
 
+    expect(result).toMatchObject({
+      outcome: "failed",
+      failureReason: "context-exhausted",
+    });
+    expect(result.errorText).toContain("超过输入上限");
     expect(options).toHaveLength(0);
   });
 
@@ -445,17 +447,19 @@ describe("ProviderStepRunner", () => {
     const { context } = eventSink();
     const { stream, options } = scriptedStream([completedParts("不应发送")]);
 
-    await expect(
-      createRunner({
-        endpoint: {
-          baseUrl: "http://127.0.0.1:1234/v1",
-          model: "test.chat",
-          contextWindow: 2_000,
-        },
-        stream,
-      }).run({ ...stepStart(), index: 1, toolStepIndex: 1 }, context, new AbortController().signal),
-    ).rejects.toBeInstanceOf(ContextLimitExceededError);
+    const result = await createRunner({
+      endpoint: {
+        baseUrl: "http://127.0.0.1:1234/v1",
+        model: "test.chat",
+        contextWindow: 2_000,
+      },
+      stream,
+    }).run({ ...stepStart(), index: 1, toolStepIndex: 1 }, context, new AbortController().signal);
 
+    expect(result).toMatchObject({
+      outcome: "failed",
+      failureReason: "context-exhausted",
+    });
     expect(options).toHaveLength(0);
     expect(takePendingImages(TEST_SESSION_ID)).toEqual({ images: [], dropped: 0 });
   });
@@ -811,6 +815,31 @@ describe("ProviderStepRunner", () => {
     expect(contextManager.recover).toHaveBeenCalledOnce();
     expect(options).toHaveLength(1);
     expect(events.some((event) => event.type === "error")).toBe(false);
+  });
+
+  it("fails with context-exhausted when recovery cannot shrink the request", async () => {
+    const { context, events } = eventSink();
+    const { stream } = scriptedStream([
+      [{ type: "error", error: new Error("maximum context length exceeded") }],
+    ]);
+    const contextManager: StepContextManager = {
+      prepare: vi.fn(async (input) => input.modelRequest),
+      recover: vi.fn(async () => undefined),
+      assertWithinLimit: vi.fn(),
+    };
+
+    const result = await createRunner({ contextManager, stream }).run(
+      stepStart(),
+      context,
+      new AbortController().signal,
+    );
+
+    expect(result).toMatchObject({
+      outcome: "failed",
+      failureReason: "context-exhausted",
+    });
+    expect(result.errorText).toContain("自动压缩未能缩小请求");
+    expect(events.some((event) => event.type === "error")).toBe(true);
   });
 
   it("uses the turn runtime access token for the provider request", async () => {

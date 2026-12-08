@@ -11,13 +11,14 @@ const TRIGGER_TOKENS = 1;
 
 type CompactContextInput = Omit<
   Parameters<typeof compactContextUseCase>[0],
-  "view" | "retainedUserTokens"
+  "view" | "retainedUserTokens" | "summaryInputLimit"
 > & {
   messages: readonly ConversationMessage[];
   finalRequestTokens?: number;
   prunedToolCallIds?: readonly string[];
   activeMessageId?: string;
   retainedUserTokens?: number;
+  summaryInputLimit?: number;
 };
 
 function compactContext({
@@ -30,6 +31,7 @@ function compactContext({
   return compactContextUseCase({
     ...input,
     retainedUserTokens: input.retainedUserTokens ?? 20_000,
+    summaryInputLimit: input.summaryInputLimit ?? 100_000,
     view: {
       messages,
       ...(activeMessageId === undefined ? {} : { activeMessageId }),
@@ -281,7 +283,7 @@ describe("context compaction", () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it("drops the oldest message when the summary request overflows", async () => {
+  it("retries with a smaller transcript when the summary request overflows", async () => {
     const generate = vi
       .fn<(input: SummaryGeneratorInput) => Promise<string>>()
       .mockRejectedValueOnce(new Error("prompt is too long: 200000 tokens > 128000 maximum"))
@@ -289,22 +291,22 @@ describe("context compaction", () => {
 
     const result = await compactContext({
       messages: [
-        message("m1", "最早需求"),
-        message("m2", "第一轮回复", "assistant"),
-        message("m3", "第二轮"),
-        message("m4", "第二轮回复", "assistant"),
-        message("m5", "保留消息"),
+        message("m1", `最早需求${"x".repeat(4_000)}`),
+        message("m2", `第一轮回复${"x".repeat(4_000)}`, "assistant"),
+        message("m3", `第二轮${"x".repeat(4_000)}`),
+        message("m4", `第二轮回复${"x".repeat(4_000)}`, "assistant"),
+        message("m5", `保留消息${"x".repeat(4_000)}`),
       ],
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
+      summaryInputLimit: 4_000,
       generate,
     });
 
     expect(generate).toHaveBeenCalledTimes(2);
+    const firstPrompt = generate.mock.calls[0]?.[0]?.prompt ?? "";
     const retryPrompt = generate.mock.calls[1]?.[0]?.prompt ?? "";
-    expect(retryPrompt).toContain("已省略最早的 1 条消息");
-    expect(retryPrompt).not.toContain("最早需求");
-    expect(retryPrompt).toContain("第一轮回复");
+    expect(retryPrompt.length).toBeLessThan(firstPrompt.length);
     if (result.status !== "compacted") throw new Error("expected compaction");
     expect(result.state.checkpoints.at(-1)?.summary).toBe("截断后的摘要");
   });
@@ -371,7 +373,7 @@ describe("context compaction", () => {
     expect(result.state.checkpoints.at(-1)?.summary).toContain("[摘要因长度限制已截断]");
   });
 
-  it("drops messages until one remains, then fails on overflow", async () => {
+  it("stops retrying after the bounded summary-input attempts", async () => {
     const generate = vi.fn<(input: SummaryGeneratorInput) => Promise<string>>(async () => {
       throw new Error("prompt is too long");
     });
@@ -392,9 +394,36 @@ describe("context compaction", () => {
       }),
     ).rejects.toThrow("prompt is too long");
 
-    expect(generate).toHaveBeenCalledTimes(6);
-    const lastPrompt = generate.mock.calls.at(-1)?.[0]?.prompt ?? "";
-    expect(lastPrompt).toContain("已省略最早的 5 条消息");
+    // 初次尝试 + 2 次缩小预算的重试，不再逐条丢消息。
+    expect(generate).toHaveBeenCalledTimes(3);
+  });
+
+  it("records omitted summary input and passes the output budget to both calls", async () => {
+    const generate = vi
+      .fn<(input: SummaryGeneratorInput) => Promise<string>>()
+      .mockResolvedValueOnce("x".repeat(1_000))
+      .mockResolvedValueOnce("缩短后的摘要");
+
+    const result = await compactContext({
+      messages: [
+        message("m1", "一".repeat(2_000)),
+        message("m2", "二".repeat(2_000)),
+        message("m3", "三".repeat(2_000)),
+      ],
+      state: undefined,
+      triggerTokens: TRIGGER_TOKENS,
+      summaryMaxTokens: 50,
+      summaryInputLimit: 200,
+      generate,
+    });
+
+    expect(generate.mock.calls[0]?.[0]?.maxOutputTokens).toBe(50);
+    expect(generate.mock.calls[1]?.[0]?.maxOutputTokens).toBe(50);
+    if (result.status !== "compacted") throw new Error("expected compaction");
+    const checkpoint = result.state.checkpoints.at(-1);
+    expect(checkpoint?.omittedMessages).toBe(2);
+    expect(checkpoint?.summaryInputTruncated).toBe(true);
+    expect(result.summarizedMessages).toBe(1);
   });
 
   it("fails closed when the model returns an empty summary", async () => {

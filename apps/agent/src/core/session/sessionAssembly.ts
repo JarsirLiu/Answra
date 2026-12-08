@@ -86,9 +86,10 @@ export function assembleSession(options: SessionAssemblyOptions): SessionAssembl
 
   const contextCompactor = new ContextCompactor({
     store,
-    generate: ({ prompt, accessToken, signal }) =>
+    generate: ({ prompt, maxOutputTokens, accessToken, signal }) =>
       agentRuntime.generateText({
         prompt,
+        maxOutputTokens,
         accessToken,
         ...(signal ? { signal } : {}),
       }),

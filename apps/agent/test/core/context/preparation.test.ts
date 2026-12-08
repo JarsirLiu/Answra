@@ -1359,7 +1359,7 @@ describe("ContextPreparation", () => {
     });
   });
 
-  it("declines provider recovery when the automatic failure breaker is open", async () => {
+  it("bypasses the automatic failure breaker for provider recovery", async () => {
     const store = await preparedStore();
     const retryAt = "2026-11-14T10:05:00.000Z";
     await store.saveContextState("conversation-1", {
@@ -1367,7 +1367,7 @@ describe("ContextPreparation", () => {
       compactionFailureCount: 3,
       compactionRetryAt: retryAt,
     });
-    const generate = vi.fn(async () => "不应调用");
+    const generate = vi.fn(async () => "恢复后的摘要");
 
     const result = await preparation(store, {
       generate,
@@ -1379,8 +1379,32 @@ describe("ContextPreparation", () => {
       rebuild: async () => ({ system: "small", messages: [] }),
     });
 
-    expect(result).toBeUndefined();
-    expect(generate).not.toHaveBeenCalled();
+    expect(generate).toHaveBeenCalledOnce();
+    expect(result).toBeDefined();
+  });
+
+  it("returns the trimmed request when compaction fails but the request shrank", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn(async () => {
+      throw new Error("摘要失败");
+    });
+    const messages: ModelMessage[] = [
+      { role: "user", content: "a".repeat(4_000) },
+      { role: "assistant", content: "b".repeat(4_000) },
+      { role: "user", content: "current" },
+    ];
+
+    const result = await preparation(store, {
+      budget: SMALL_BUDGET,
+      generate,
+    }).recoverRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages },
+      rebuild: async () => ({ system: "", messages }),
+    });
+
+    expect(result?.messages).toEqual([{ role: "user", content: "current" }]);
   });
 
   it("declines provider recovery and counts the failure when compaction fails", async () => {
