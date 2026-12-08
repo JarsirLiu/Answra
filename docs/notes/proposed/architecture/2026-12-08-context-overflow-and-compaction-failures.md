@@ -115,9 +115,9 @@ postCompactTarget  = max(floor(modelCapacityTokens * 16 / 256_000),
 | 256k | 216,000 | 194,400 | 172,000 | 20,000 | 4,000 | 24,001 |
 | 128k | 108,000 | 97,200 | 86,000 | 10,800 | 2,000 | 12,801 |
 | 32k | 27,000 | 24,300 | 21,500 | 2,700 | 1,000 | 3,701 |
-| 8k | 6,912 | 6,220 | 5,504 | 691 | 1,000 | 1,692 |
+| 8k | 6,750 | 6,075 | 5,375 | 675 | 1,000 | 1,676 |
 
-`compactAt` 提前的代价是更早触发摘要、更早损失细节；换来压缩失败时仍有 `inputLimit - compactAt` 的可发送空间（256k 容量下约 21.6k token）。8k 容量只剩约 692 token 余量，属于“可运行但不推荐”的下限；不承诺 4k 级容量。
+`compactAt` 提前的代价是更早触发摘要、更早损失细节；换来压缩失败时仍有 `inputLimit - compactAt` 的可发送空间（256k 容量下约 21.6k token）。8k 容量只剩约 675 token 余量，属于“可运行但不推荐”的下限；不承诺 4k 级容量。
 
 ## 决策清单
 
@@ -270,7 +270,7 @@ return prepared.compaction.status === "compacted" || after < before
 
 每个步骤单独可编译、可测试；P0 全部完成后才把本 Note 转为 implemented，并拆出两篇实施记录（超限恢复、压缩预算）。
 
-进度：P0-0 已完成；P0-1 的预算命名（`maxInputTokens` / `modelCapacityTokens`）、`compactAt = floor(inputLimit * 0.9)` 与校验已完成，保留预算 / 摘要预算 / `postCompactTarget` 待做；P0-2 至 P0-4 未开始。
+进度：P0-0、P0-1 已完成；P0-2 至 P0-4 未开始。
 
 ### P0-0 每个 Step 的最终请求闸门
 
@@ -281,9 +281,9 @@ return prepared.compaction.status === "compacted" || after < before
 ### P0-1 预算与触发点
 
 - 改 `budget.ts`：删除 `compactionBuffer`，`ContextBudgetPolicy` 改用 `maxInputTokens` + 显式 `compactAt`；`contextBudgetPolicyForModel` 只在这里把厂商总容量换算成输入侧预算。（已完成）
-- 改 `budget.ts`：保留预算、摘要预算、`postCompactTarget`、校验。
-- 改 `plan.ts`：`retainedUserTokenBudget` 参数化。
-- 改 `preparation.ts`：向 compactor 传 `retainedUserTokens`、`summaryInputTokens`。
+- 改 `budget.ts`：保留预算、摘要预算、`postCompactTarget`、校验；新增 `DEFAULT_TOOL_OUTPUT_TARGET_TOKENS`，让工具输出预算不再被 `postCompactTarget` 连带放大。（已完成）
+- 改 `plan.ts`：`retainedUserTokenBudget` 参数化。（已完成）
+- 改 `preparation.ts`：向 compactor 传 `retainedUserTokens`、`summaryInputTokens`。（`retainedUserTokens` 已传；`summaryInputTokens` 属 P0-3）
 - 测试：`budget.test.ts`、`plan.test.ts`、`preparation.test.ts` 的预算断言。
 
 ### P0-2 当前回合降级

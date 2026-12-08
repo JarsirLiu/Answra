@@ -28,6 +28,7 @@ const SMALL_BUDGET: ContextBudgetPolicy = {
   pruneTarget: 100,
   minPruneSaving: 400,
   postCompactTarget: 800,
+  retainedUserTokens: 200,
   summaryMaxTokens: 200,
 };
 
@@ -52,6 +53,7 @@ const PRUNE_ONLY_BUDGET: ContextBudgetPolicy = {
   pruneTarget: 100,
   minPruneSaving: 400,
   postCompactTarget: 2_000,
+  retainedUserTokens: 200,
   summaryMaxTokens: 500,
 };
 
@@ -65,6 +67,7 @@ const REBUILD_BUDGET: ContextBudgetPolicy = {
   pruneTarget: 100,
   minPruneSaving: 400,
   postCompactTarget: 2_000,
+  retainedUserTokens: 200,
   summaryMaxTokens: 500,
 };
 
@@ -78,6 +81,7 @@ const CLEAR_TAIL_BUDGET: ContextBudgetPolicy = {
   pruneTarget: 10,
   minPruneSaving: 400,
   postCompactTarget: 40,
+  retainedUserTokens: 200,
   summaryMaxTokens: 500,
 };
 
@@ -92,6 +96,7 @@ const REAL_CONTEXT_BUDGET: ContextBudgetPolicy = {
   pruneTarget: 40_000,
   minPruneSaving: 1,
   postCompactTarget: 100_000,
+  retainedUserTokens: 20_000,
   summaryMaxTokens: 20_000,
 };
 

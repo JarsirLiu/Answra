@@ -194,6 +194,7 @@ export class ContextPreparation {
       conversationId,
       getAccessToken,
       triggerTokens: budget.compactAt,
+      retainedUserTokens: budget.retainedUserTokens,
       finalRequestTokens: decisionTokens,
       estimatedTokens: decisionEstimate.tokens,
       ...(measuredTokens === undefined ? {} : { measuredTokens }),

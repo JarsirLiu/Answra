@@ -18,7 +18,8 @@ describe("context budget", () => {
       pruneAt: 172_000,
       pruneTarget: 40_000,
       minPruneSaving: 132_000,
-      postCompactTarget: 16_000,
+      postCompactTarget: 24_001,
+      retainedUserTokens: 20_000,
       summaryMaxTokens: 4_000,
     });
   });
@@ -36,10 +37,20 @@ describe("context budget", () => {
       pruneAt: 86_000,
       pruneTarget: 20_000,
       minPruneSaving: 66_000,
-      postCompactTarget: 8_000,
+      postCompactTarget: 12_801,
+      retainedUserTokens: 10_800,
       summaryMaxTokens: 2_000,
     });
     expect(budget.compactAt).toBeLessThan(budget.inputLimit);
+  });
+
+  it("keeps retained and summary budgets inside the input limit at small capacities", () => {
+    for (const capacity of [8_000, 32_000, 128_000, 256_000]) {
+      const budget = resolveContextBudget(contextBudgetPolicyForModel(capacity));
+      expect(budget.pruneAt).toBeLessThan(budget.compactAt);
+      expect(budget.compactAt).toBeLessThan(budget.inputLimit);
+      expect(budget.retainedUserTokens + budget.summaryMaxTokens).toBeLessThan(budget.inputLimit);
+    }
   });
 
   it("rejects a compaction trigger that is not below the input limit", () => {
@@ -58,6 +69,15 @@ describe("context budget", () => {
         pruneAt: 194_400,
       }),
     ).toThrow("工具结果清理触发点必须低于摘要压缩触发点");
+  });
+
+  it("rejects retained and summary budgets that leave no input space", () => {
+    expect(() =>
+      resolveContextBudget({
+        ...DEFAULT_CONTEXT_BUDGET_POLICY,
+        retainedUserTokens: 214_000,
+      }),
+    ).toThrow("保留用户消息与摘要预算之和必须低于输入上限");
   });
 
   it("rejects invalid allocation instead of silently truncating", () => {

@@ -11,9 +11,7 @@ import {
 } from "../tokenEstimate";
 import type { CompactionView } from "./view";
 
-/** 压缩后以原始消息保留的用户消息总 token 预算；与 Codex 的默认量级对齐。 */
-export const RETAINED_USER_MESSAGE_TOKEN_BUDGET = 20_000;
-
+/** 压缩后以原始消息保留的用户消息总 token 预算由上下文预算按模型容量派生，不在这里固定。 */
 const TRUNCATED_USER_MESSAGE_MARKER = "\n\n[用户消息因压缩预算截断]";
 
 export interface CompactionPlan {
@@ -36,6 +34,8 @@ interface CompactionPlanInput {
   view: CompactionView;
   checkpoint: ContextCheckpoint | undefined;
   triggerTokens: number;
+  /** 压缩后以原始消息保留的最近用户消息 token 预算；由 resolved budget 传入。 */
+  retainedUserTokens: number;
   /** 手动压缩跳过触发点判断；只要 checkpoint 之后仍有消息就允许压缩。 */
   force?: boolean;
 }
@@ -54,7 +54,7 @@ export function decideCompaction(input: CompactionPlanInput): CompactionPlanDeci
       messagesToSummarize: pending,
       // 摘要覆盖到当前最后一条消息，因此保留范围可以跨过旧 checkpoint；
       // 这样长工具循环没有新的用户消息时，原始任务仍不会从投影中消失。
-      retainedUserMessages: selectRecentUserMessages(input.view.messages),
+      retainedUserMessages: selectRecentUserMessages(input.view.messages, input.retainedUserTokens),
     },
   };
 }
@@ -65,9 +65,12 @@ export function planCompaction(input: CompactionPlanInput): CompactionPlan | und
 }
 
 /** 从新到旧选择用户消息，总预算内保持原始时间顺序；超预算时截断最新一条并停止。 */
-function selectRecentUserMessages(messages: readonly ConversationMessage[]): ConversationMessage[] {
+function selectRecentUserMessages(
+  messages: readonly ConversationMessage[],
+  retainedUserTokens: number,
+): ConversationMessage[] {
   const retained: ConversationMessage[] = [];
-  let remaining = RETAINED_USER_MESSAGE_TOKEN_BUDGET;
+  let remaining = retainedUserTokens;
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
     if (message?.role !== "user") continue;

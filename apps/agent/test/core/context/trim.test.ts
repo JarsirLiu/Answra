@@ -14,6 +14,7 @@ const BUDGET = resolveContextBudget({
   pruneTarget: 100,
   minPruneSaving: 400,
   postCompactTarget: 1_200,
+  retainedUserTokens: 200,
   summaryMaxTokens: 200,
 });
 

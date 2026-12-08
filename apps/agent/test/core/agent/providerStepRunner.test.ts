@@ -427,7 +427,7 @@ describe("ProviderStepRunner", () => {
         endpoint: {
           baseUrl: "http://127.0.0.1:1234/v1",
           model: "test.chat",
-          contextWindow: 1_000,
+          contextWindow: 2_000,
         },
         prepare: async () => ({ system: "x".repeat(8_000), messages: [] }),
         stream,
@@ -450,7 +450,7 @@ describe("ProviderStepRunner", () => {
         endpoint: {
           baseUrl: "http://127.0.0.1:1234/v1",
           model: "test.chat",
-          contextWindow: 1_000,
+          contextWindow: 2_000,
         },
         stream,
       }).run({ ...stepStart(), index: 1, toolStepIndex: 1 }, context, new AbortController().signal),

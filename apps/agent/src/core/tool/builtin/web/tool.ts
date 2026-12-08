@@ -1,6 +1,9 @@
 /** 免 Key 的联网工具：WebSearch（公开搜索结果）与 WebFetch（公开网页正文）。 */
 import type { JSONSchema7 } from "ai";
-import { DEFAULT_CONTEXT_BUDGET_POLICY } from "../../../context/budget";
+import {
+  DEFAULT_CONTEXT_BUDGET_POLICY,
+  DEFAULT_TOOL_OUTPUT_TARGET_TOKENS,
+} from "../../../context/budget";
 import {
   defineTool,
   type ToolContext,
@@ -26,15 +29,13 @@ export const WEB_QUERY_MAX_CHARS = 200;
 export const WEB_URL_MAX_CHARS = 2048;
 export const WEB_FETCH_MIN_CHARS = 1000;
 /**
- * 单次抓取的正文预算直接挂在上下文预算上，而不是拍一个固定数。
- * 256k 窗口下压缩后软目标为 16000 token，中文按最坏 1 token/字折算：默认取一半（8000 字符），
- * 连续抓两个页面约占压缩后目标，不会一次把上下文吃满；硬上限对齐其他工具的 20k house budget。
+ * 单次抓取的正文预算直接挂在预算上，而不是拍一个固定数。
+ * 256k 容量下单次工具输出软目标为 16000 token，中文按最坏 1 token/字折算：默认取一半（8000 字符），
+ * 连续抓两个页面约占软目标，不会一次把上下文吃满；硬上限与软目标加摘要预算对齐。
  */
-export const WEB_FETCH_DEFAULT_MAX_CHARS = Math.floor(
-  DEFAULT_CONTEXT_BUDGET_POLICY.postCompactTarget / 2,
-);
+export const WEB_FETCH_DEFAULT_MAX_CHARS = Math.floor(DEFAULT_TOOL_OUTPUT_TARGET_TOKENS / 2);
 export const WEB_FETCH_MAX_CHARS =
-  DEFAULT_CONTEXT_BUDGET_POLICY.postCompactTarget + DEFAULT_CONTEXT_BUDGET_POLICY.summaryMaxTokens;
+  DEFAULT_TOOL_OUTPUT_TARGET_TOKENS + DEFAULT_CONTEXT_BUDGET_POLICY.summaryMaxTokens;
 
 /** WebFetch 的单次请求超时；它只发一次请求，沿用原预算。 */
 const WEB_FETCH_TIMEOUT_MS = 25_000;

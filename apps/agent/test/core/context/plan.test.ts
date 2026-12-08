@@ -1,13 +1,10 @@
 import type { ConversationMessage } from "@answra/shared";
 import { describe, expect, it } from "vitest";
-import {
-  decideCompaction,
-  planCompaction,
-  RETAINED_USER_MESSAGE_TOKEN_BUDGET,
-} from "../../../src/core/context/compaction/plan";
+import { decideCompaction, planCompaction } from "../../../src/core/context/compaction/plan";
 import type { ContextCheckpoint } from "../../../src/core/transcript/contextCheckpoint";
 
 const TRIGGER_TOKENS = 10;
+const RETAINED_USER_TOKENS = 20_000;
 
 function message(
   id: string,
@@ -40,6 +37,7 @@ function plan(
     triggerTokens?: number;
     finalRequestTokens?: number;
     force?: boolean;
+    retainedUserTokens?: number;
   } = {},
 ) {
   return planCompaction({
@@ -50,6 +48,7 @@ function plan(
     },
     checkpoint: options.checkpoint,
     triggerTokens: options.triggerTokens ?? TRIGGER_TOKENS,
+    retainedUserTokens: options.retainedUserTokens ?? RETAINED_USER_TOKENS,
     ...(options.force ? { force: true } : {}),
   });
 }
@@ -143,7 +142,7 @@ describe("context compaction plan", () => {
   it("truncates the newest user message and drops older ones when the retention budget is exhausted", () => {
     const messages = [
       message("m1", "旧任务"),
-      message("m2", "x".repeat(RETAINED_USER_MESSAGE_TOKEN_BUDGET * 4 + 4)),
+      message("m2", "x".repeat(RETAINED_USER_TOKENS * 4 + 4)),
     ];
 
     const result = plan(messages);
@@ -152,6 +151,16 @@ describe("context compaction plan", () => {
     expect(result?.retainedUserMessages[0]?.id).toBe("m2");
     expect(result?.retainedUserMessages[0]?.text).toContain("[用户消息因压缩预算截断]");
     expect(result?.retainedUserMessages[0]?.images).toEqual([]);
+  });
+
+  it("uses the supplied retention budget instead of a fixed default", () => {
+    const messages = [message("m1", "x".repeat(2_000))];
+
+    const tight = plan(messages, { retainedUserTokens: 100 });
+    const wide = plan(messages, { retainedUserTokens: 1_000 });
+
+    expect(tight?.retainedUserMessages[0]?.text).toContain("[用户消息因压缩预算截断]");
+    expect(wide?.retainedUserMessages[0]?.text).toBe("x".repeat(2_000));
   });
 
   it("refuses to compact when the checkpoint no longer exists", () => {
@@ -175,6 +184,7 @@ describe("context compaction plan", () => {
         },
         checkpoint: checkpoint("m1"),
         triggerTokens: TRIGGER_TOKENS,
+        retainedUserTokens: RETAINED_USER_TOKENS,
         force: true,
       }),
     ).toEqual({ status: "skip", reason: "insufficient-messages" });

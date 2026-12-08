@@ -34,6 +34,7 @@ export async function compactContext({
   view,
   state,
   triggerTokens,
+  retainedUserTokens,
   force = false,
   instructions,
   summaryMaxTokens = DEFAULT_SUMMARY_MAX_TOKENS,
@@ -45,6 +46,8 @@ export async function compactContext({
   view: CompactionView;
   state: ContextState | undefined;
   triggerTokens: number;
+  /** 压缩后以原始消息保留的最近用户消息 token 预算。 */
+  retainedUserTokens: number;
   /** 手动压缩跳过触发点判断。 */
   force?: boolean;
   /** 摘要输出上限；超过时先请求模型缩短，再确定性截断。 */
@@ -61,6 +64,7 @@ export async function compactContext({
     view,
     checkpoint: previous,
     triggerTokens,
+    retainedUserTokens,
     force,
   });
   if (decision.status === "skip") return { status: "skipped", reason: decision.reason };

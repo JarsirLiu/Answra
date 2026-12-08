@@ -49,6 +49,8 @@ export interface ContextCompactionRequest {
   operationId?: string;
   /** 摘要压缩触发点；由 ContextPreparation 按真实模型请求预算传入。 */
   triggerTokens: number;
+  /** 压缩后以原始消息保留的最近用户消息 token 预算；由 resolved budget 传入。 */
+  retainedUserTokens: number;
   /** 清理后的最终模型请求 token；有 provider 实报下界时取估算与实报的较大值。 */
   finalRequestTokens: number;
   /** 触发判定的本地估算；与 `finalRequestTokens` 可能被 provider 实报下界抬高。 */
@@ -88,6 +90,7 @@ export class ContextCompactor {
     trigger = "auto",
     reason,
     triggerTokens,
+    retainedUserTokens,
     finalRequestTokens,
     estimatedTokens,
     measuredTokens,
@@ -115,6 +118,7 @@ export class ContextCompactor {
         view,
         state,
         triggerTokens,
+        retainedUserTokens,
         force: force === true,
         ...(summaryMaxTokens === undefined ? {} : { summaryMaxTokens }),
         ...(instructions === undefined ? {} : { instructions }),

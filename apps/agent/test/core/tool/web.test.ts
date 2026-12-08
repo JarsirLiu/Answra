@@ -46,7 +46,7 @@ function fetchOutput(value: WebFetchOutput | ToolHandlerFailure): WebFetchOutput
 
 describe("web tools", () => {
   it("ties the fetch budget to the context budget instead of a fixed number", () => {
-    // 256k 窗口：压缩后目标 16000 token，默认取一半，硬上限与其他工具的 20k house budget 对齐。
+    // 256k 容量：单次工具输出软目标 16000 token，默认取一半，硬上限再加摘要预算。
     expect(WEB_FETCH_DEFAULT_MAX_CHARS).toBe(8_000);
     expect(WEB_FETCH_MAX_CHARS).toBe(20_000);
   });

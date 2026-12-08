@@ -9,11 +9,15 @@ import { PRUNED_TOOL_RESULT_TEXT } from "../../../src/core/context/pruning/clear
 
 const TRIGGER_TOKENS = 1;
 
-type CompactContextInput = Omit<Parameters<typeof compactContextUseCase>[0], "view"> & {
+type CompactContextInput = Omit<
+  Parameters<typeof compactContextUseCase>[0],
+  "view" | "retainedUserTokens"
+> & {
   messages: readonly ConversationMessage[];
   finalRequestTokens?: number;
   prunedToolCallIds?: readonly string[];
   activeMessageId?: string;
+  retainedUserTokens?: number;
 };
 
 function compactContext({
@@ -25,6 +29,7 @@ function compactContext({
 }: CompactContextInput) {
   return compactContextUseCase({
     ...input,
+    retainedUserTokens: input.retainedUserTokens ?? 20_000,
     view: {
       messages,
       ...(activeMessageId === undefined ? {} : { activeMessageId }),
