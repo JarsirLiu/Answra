@@ -1,5 +1,6 @@
 /** 跨领域工具系统的公开入口：契约、静态注册表、执行器与内置工具装配。 */
 
+export { createToolCallRepair } from "./aliases";
 export { createBuiltinToolRegistry } from "./builtin";
 export {
   describeShellSyntax,
@@ -17,7 +18,9 @@ export {
   isModelToolExecution,
   isToolHandlerFailure,
   MODEL_TOOL_NAME_PATTERN,
+  type ModelToolCall,
   type ModelToolExecution,
+  type ToolAuthorization,
   type ToolContext,
   type ToolEntry,
   type ToolFailure,
@@ -28,12 +31,15 @@ export {
   type ToolResult,
   type ToolResultBudget,
   type ToolResultFailure,
+  type ToolSessionContext,
   type ToolSideEffectScope,
   type ToolSuccess,
   type ToolWorkerPaths,
   toolId,
+  unknownToolFailure,
 } from "./contracts";
 export { executeToolCall } from "./executor/executeToolCall";
+export { resolveToolCall, type ToolCallResolution } from "./executor/resolveToolCall";
 export { ToolExecutionError } from "./executor/result";
 export {
   createMcpToolCatalog,
@@ -45,4 +51,5 @@ export {
   type McpToolCatalogOptions,
   mcpServerDefinitionKey,
 } from "./mcp";
-export { type ToolAuthorization, ToolRegistry, type ToolSessionContext } from "./registry";
+export { ToolRegistry } from "./registry";
+export { createAuthorizedToolSet } from "./toolSet";

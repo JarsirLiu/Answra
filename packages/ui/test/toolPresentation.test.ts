@@ -206,6 +206,38 @@ describe("tool presentation", () => {
     expect(count.details[0]).toMatchObject({ text: "a.ts:2\nb.ts:1" });
   });
 
+  it("presents Glob with the Grep search summary", () => {
+    const output = {
+      type: "files_with_matches" as const,
+      files: ["src/a.ts"],
+      truncated: false,
+    };
+
+    expect(
+      presentToolCall({
+        toolName: "Glob",
+        state: "completed",
+        input: { pattern: "**/*.ts", path: "src" },
+        output,
+      }),
+    ).toMatchObject({
+      action: "search",
+      category: "search",
+      primary: "**/*.ts",
+      secondary: "src",
+      resultLine: "Found 1 file",
+    });
+
+    expect(
+      presentToolCall({
+        toolName: "workspace.glob",
+        state: "completed",
+        input: { pattern: "**/*.ts" },
+        output,
+      }),
+    ).toMatchObject({ action: "search", primary: "**/*.ts" });
+  });
+
   it("falls back to legacy Grep text", () => {
     const presentation = presentToolCall({
       toolName: "Grep",

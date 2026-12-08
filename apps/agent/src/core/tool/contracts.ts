@@ -71,7 +71,8 @@ export type ToolFailureCode =
   | "handler-failed"
   | "operation-failed"
   | "output-too-large"
-  | "unsupported-budget";
+  | "unsupported-budget"
+  | "unknown-tool";
 
 /** handler 或 validateInput 主动报告的业务失败；基础设施错误仍向上抛。 */
 export interface ToolHandlerFailure {
@@ -87,6 +88,39 @@ export interface ToolHandlerFailure {
 export interface ToolResultFailure {
   readonly code: ToolFailureCode;
   readonly message: string;
+}
+
+/** 模型返回的一次工具调用；只描述 wire 形状，不携带工具实现。 */
+export interface ModelToolCall {
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly input: unknown;
+}
+
+/**
+ * 模型调用了本次请求没有下发的工具。
+ * 文案与 Claude Code 的 `tool_use_error` 一致；调用照常结束，不终止 Turn。
+ */
+export function unknownToolFailure(toolName: string): ToolResultFailure {
+  return { code: "unknown-tool", message: `No such tool available: ${toolName}` };
+}
+
+/** 一次 ToolSet 授权所需的会话上下文；只带执行所需事实，不持有注册表。 */
+export interface ToolSessionContext {
+  readonly signal: AbortSignal;
+  readonly workspaceRoot: string | null;
+  readonly runId: string;
+  readonly sessionId: string;
+  readonly workerPaths?: ToolWorkerPaths;
+  /** 单次工具调用的增量输出回调；由 Agent 层接到事件日志。 */
+  readonly onToolOutput?: (toolCallId: string, delta: string) => void;
+}
+
+/** 工具授权选择：显式区分“必须存在”的工具与“允许为空”的组。 */
+export interface ToolAuthorization {
+  readonly tools: readonly ToolId[];
+  /** 允许展开为空的组（如运行期才发现的 MCP server）；未声明的组为空仍视为配置错误。 */
+  readonly optionalGroups?: readonly ToolId[];
 }
 
 export interface ToolSuccess<Output = unknown> {

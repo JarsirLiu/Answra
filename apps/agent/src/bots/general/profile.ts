@@ -20,6 +20,7 @@ export const CHAT_PROFILES = {
     includeHistory: true,
     tools: [
       toolId("workspace.read"),
+      toolId("workspace.glob"),
       toolId("workspace.grep"),
       toolId("workspace.edit"),
       toolId("workspace.run-command"),

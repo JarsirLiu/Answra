@@ -15,6 +15,8 @@ const ALIASES: Readonly<Record<string, CanonicalToolName>> = {
   grep: "Grep",
   search: "Grep",
   "workspace.grep": "Grep",
+  glob: "Grep",
+  "workspace.glob": "Grep",
   edit: "Edit",
   update: "Edit",
   "workspace.edit": "Edit",

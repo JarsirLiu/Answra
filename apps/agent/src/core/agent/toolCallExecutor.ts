@@ -2,13 +2,12 @@
 import type { AgentStreamEvent } from "@answra/shared/schema";
 import type { ModelMessage, ToolSet } from "ai";
 import type { StepEventSink } from "../session/contracts";
-import { isModelToolExecution, type ModelToolExecution } from "../tool";
-
-export interface ModelToolCall {
-  toolCallId: string;
-  toolName: string;
-  input: unknown;
-}
+import {
+  isModelToolExecution,
+  type ModelToolCall,
+  type ModelToolExecution,
+  resolveToolCall,
+} from "../tool";
 
 export interface ToolCallExecutionOptions {
   tools: ToolSet | undefined;
@@ -29,8 +28,22 @@ export async function executeModelToolCalls({
 }: ToolCallExecutionOptions): Promise<"completed" | "aborted"> {
   for (const call of calls) {
     if (signal.aborted) return "aborted";
-    const definition = tools?.[call.toolName];
     const startedAt = Date.now();
+    const resolution = resolveToolCall(tools, call);
+
+    // 未下发或没有本地执行器：写成一次失败结果，不终止本轮。
+    if (resolution.status === "unavailable") {
+      await appendToolFinish(events, call, {
+        execution: {
+          success: false,
+          modelContent: resolution.failure.message,
+          error: resolution.failure,
+        },
+        durationMs: Date.now() - startedAt,
+      });
+      continue;
+    }
+
     await events.append({
       type: "tool-execution-started",
       toolCallId: call.toolCallId,
@@ -38,12 +51,9 @@ export async function executeModelToolCalls({
       input: call.input,
     });
 
-    if (definition?.execute === undefined)
-      throw new Error(`工具没有已授权的本地执行器：${call.toolName}`);
-
     let output: unknown;
     try {
-      output = await definition.execute(call.input, {
+      output = await resolution.execute(call.input, {
         toolCallId: call.toolCallId,
         messages,
         abortSignal: signal,

@@ -90,6 +90,22 @@ export async function resolveToolTarget(
   };
 }
 
+/** 工具结果里的展示路径：工作区内用 `/` 分隔的相对路径，工作区外保留绝对路径。 */
+export function toDisplayPath(
+  searchRoot: string,
+  workspaceRoot: string | null,
+  filePath: string,
+): string {
+  const absolute = path.resolve(searchRoot, filePath);
+  if (workspaceRoot) {
+    const relative = path.relative(path.resolve(workspaceRoot), absolute);
+    if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) {
+      return relative.split(path.sep).join("/");
+    }
+  }
+  return absolute.split(path.sep).join("/");
+}
+
 function resolveInputPath(root: string | null, inputPath: string): string {
   if (!inputPath || inputPath.length > 1024)
     throw new ToolExecutionError("invalid-input", "文件路径无效");

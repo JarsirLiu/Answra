@@ -1,10 +1,9 @@
 /** 使用 WASI ripgrep 做正则搜索，并投影为结构化结果。 */
 
-import path from "node:path";
 import { defineTool, type ToolContext, toolId } from "../../contracts";
 import { ToolExecutionError } from "../../executor/result";
 import { GREP_TOOL_NAME } from "../../names";
-import { resolveToolTarget } from "../../workspace";
+import { resolveToolTarget, toDisplayPath } from "../../workspace";
 import {
   formatGrepOutput,
   GREP_DEFAULT_HEAD_LIMIT,
@@ -104,7 +103,7 @@ function withDisplayPaths(
   searchRoot: string,
   workspaceRoot: string | null,
 ): GrepOutput {
-  const display = (filePath: string) => displayPath(searchRoot, workspaceRoot, filePath);
+  const display = (filePath: string) => toDisplayPath(searchRoot, workspaceRoot, filePath);
   switch (output.type) {
     case "files_with_matches":
       return { ...output, files: output.files.map(display) };
@@ -125,16 +124,6 @@ function withDisplayPaths(
         })),
       };
   }
-}
-
-function displayPath(searchRoot: string, workspaceRoot: string | null, filePath: string): string {
-  const absolute = path.resolve(searchRoot, filePath);
-  if (workspaceRoot) {
-    const relative = path.relative(path.resolve(workspaceRoot), absolute);
-    if (relative && !relative.startsWith("..") && !path.isAbsolute(relative))
-      return relative.split(path.sep).join("/");
-  }
-  return absolute.split(path.sep).join("/");
 }
 
 function normalizeContext(value: number | undefined): number {

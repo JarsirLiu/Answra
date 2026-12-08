@@ -5,6 +5,9 @@ import type { GrepInput } from "../schema";
 
 const VCS_DIRS = [".git", ".svn", ".hg", ".bzr", ".jj", ".sl"] as const;
 
+/** 文件搜索与内容搜索共用的版本库排除规则。 */
+export const VCS_DIR_GLOBS = VCS_DIRS.flatMap((directory) => ["--glob", `!**/${directory}/**`]);
+
 const TYPE_GLOBS: Readonly<Record<string, string>> = {
   c: "*.{c,h}",
   cpp: "*.{cc,cpp,cxx,h,hpp,hxx}",
@@ -48,7 +51,7 @@ export function buildRipgrepArgs(
     "--color",
     "never",
     // --max-columns/--max-columns-preview 对 --json 输出无效；行长度统一由 output.ts 截断。
-    ...VCS_DIRS.flatMap((directory) => ["--glob", `!**/${directory}/**`]),
+    ...VCS_DIR_GLOBS,
   ];
   if (input.glob) args.push("--glob", input.glob);
   if (input.type) args.push("--glob", typeToGlob(input.type));

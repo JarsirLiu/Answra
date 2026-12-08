@@ -14,6 +14,7 @@ import { formatReadOutput } from "../../../src/core/tool/builtin/read/output";
 import { executeRead, readTool } from "../../../src/core/tool/builtin/read/tool";
 import {
   EDIT_TOOL_NAME,
+  GLOB_TOOL_NAME,
   GREP_TOOL_NAME,
   READ_TOOL_NAME,
   RUN_COMMAND_TOOL_NAME,
@@ -63,6 +64,7 @@ describe("builtin workspace tools", () => {
 
     expect(registry.list().map(({ id, metadata }) => [id, metadata.name])).toEqual([
       ["workspace.read", READ_TOOL_NAME],
+      ["workspace.glob", GLOB_TOOL_NAME],
       ["workspace.grep", GREP_TOOL_NAME],
       ["workspace.edit", EDIT_TOOL_NAME],
       ["workspace.run-command", RUN_COMMAND_TOOL_NAME],

@@ -3,6 +3,7 @@ import type { SkillCatalog } from "../../skill/catalog";
 import type { ToolWorkerPaths } from "../contracts";
 import { ToolRegistry } from "../registry";
 import { editTool } from "./edit/tool";
+import { globTool } from "./glob/tool";
 import { grepTool } from "./grep/tool";
 import { readTool } from "./read/tool";
 import { createShellTools } from "./runCommand/tool";
@@ -25,6 +26,7 @@ export function createBuiltinToolRegistry(
     options.hasBrowserTool === undefined ? {} : { hasBrowserTool: options.hasBrowserTool },
   );
   registry.register(readTool);
+  registry.register(globTool);
   registry.register(grepTool);
   registry.register(editTool);
   registry.register(shell.runCommand);

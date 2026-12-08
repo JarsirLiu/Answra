@@ -203,6 +203,133 @@ describe("ProviderStepRunner", () => {
     );
   });
 
+  it("keeps the turn alive when the model calls an unauthorized tool alongside a valid one", async () => {
+    const execute = vi.fn(async ({ query }: { query: string }) => `found:${query}`);
+    const tools: ToolSet = {
+      lookup: tool({
+        description: "Lookup a value",
+        inputSchema: z.object({ query: z.string() }),
+        execute,
+      }),
+    };
+    const model = new MockLanguageModelV3({
+      doStream: {
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({
+              type: "tool-call",
+              toolCallId: "call-unknown",
+              toolName: "NotARealTool",
+              input: JSON.stringify({ query: "x" }),
+            });
+            controller.enqueue({
+              type: "tool-call",
+              toolCallId: "call-lookup",
+              toolName: "lookup",
+              input: JSON.stringify({ query: "step" }),
+            });
+            controller.enqueue({
+              type: "finish",
+              finishReason: { unified: "tool-calls", raw: "tool_calls" },
+              usage: {
+                inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 2, text: 2, reasoning: 0 },
+              },
+            });
+            controller.close();
+          },
+        }),
+      },
+    });
+    let sdkOptions: Record<string, unknown> | undefined;
+    const stream: NonNullable<ProviderStepRunnerOptions["stream"]> = ({ options }) => {
+      sdkOptions = options as Record<string, unknown>;
+      return streamText({ model, ...options }).fullStream;
+    };
+    const { context, events } = eventSink();
+
+    const result = await createRunner({
+      prepare: async () => ({ ...MODEL_REQUEST, tools }),
+      stream,
+    }).run(stepStart(), context, new AbortController().signal);
+
+    expect(result).toMatchObject({ outcome: "completed", finishReason: "tool-calls" });
+    expect(sdkOptions?.experimental_repairToolCall).toEqual(expect.any(Function));
+    expect(execute).toHaveBeenCalledOnce();
+    expect(events.filter((event) => event.type === "tool-error")).toEqual([
+      expect.objectContaining({
+        toolCallId: "call-unknown",
+        errorText: "No such tool available: NotARealTool",
+      }),
+    ]);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "tool-execution-finished",
+        toolCallId: "call-lookup",
+        result: { success: true, output: "found:step" },
+      }),
+    );
+    expect(
+      events.some(
+        (event) => event.type === "tool-execution-finished" && event.toolCallId === "call-unknown",
+      ),
+    ).toBe(false);
+  });
+
+  it("completes a turn that only contains an unauthorized tool call", async () => {
+    const execute = vi.fn(async () => "never");
+    const tools: ToolSet = {
+      lookup: tool({
+        description: "Lookup a value",
+        inputSchema: z.object({ query: z.string() }),
+        execute,
+      }),
+    };
+    const model = new MockLanguageModelV3({
+      doStream: {
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({
+              type: "tool-call",
+              toolCallId: "call-unknown",
+              toolName: "NotARealTool",
+              input: JSON.stringify({ query: "x" }),
+            });
+            controller.enqueue({
+              type: "finish",
+              finishReason: { unified: "tool-calls", raw: "tool_calls" },
+              usage: {
+                inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+                outputTokens: { total: 2, text: 2, reasoning: 0 },
+              },
+            });
+            controller.close();
+          },
+        }),
+      },
+    });
+    const stream: NonNullable<ProviderStepRunnerOptions["stream"]> = ({ options }) =>
+      streamText({ model, ...options }).fullStream;
+    const { context, events } = eventSink();
+
+    const result = await createRunner({
+      prepare: async () => ({ ...MODEL_REQUEST, tools }),
+      stream,
+    }).run(stepStart(), context, new AbortController().signal);
+
+    expect(result).toMatchObject({ outcome: "completed", finishReason: "tool-calls" });
+    expect(execute).not.toHaveBeenCalled();
+    expect(events.filter((event) => event.type === "tool-error")).toEqual([
+      expect.objectContaining({
+        toolCallId: "call-unknown",
+        errorText: "No such tool available: NotARealTool",
+      }),
+    ]);
+    expect(events.some((event) => event.type === "tool-execution-finished")).toBe(false);
+  });
+
   it("prepares context, streams model events and returns finish facts", async () => {
     const { context, events } = eventSink();
     const { stream, options } = scriptedStream([completedParts("hello")]);

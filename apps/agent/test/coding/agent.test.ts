@@ -46,6 +46,7 @@ describe("coding Agent", () => {
     expect(modelRequest.system).toContain("# 运行环境");
     expect(Object.keys(modelRequest.tools ?? {})).toEqual([
       "Read",
+      "Glob",
       "Grep",
       "Edit",
       "RunCommand",

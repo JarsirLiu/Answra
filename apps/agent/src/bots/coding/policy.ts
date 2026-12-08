@@ -24,6 +24,7 @@ export const CODING_POLICY = {
   includeHistory: true,
   tools: [
     toolId("workspace.read"),
+    toolId("workspace.glob"),
     toolId("workspace.grep"),
     toolId("workspace.edit"),
     toolId("workspace.run-command"),

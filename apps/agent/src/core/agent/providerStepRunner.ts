@@ -24,11 +24,12 @@ import type {
   StepStart,
   TurnHandoff,
 } from "../session/contracts";
+import { createToolCallRepair, type ModelToolCall, unknownToolFailure } from "../tool";
 import type { AgentModelRequest, AgentToolOutputEmitter } from "./definition";
 import { createLiveToolOutputRelay } from "./liveToolOutput";
 import { consumeModelAttempt, createModelAttemptSink } from "./modelAttempt";
 import { modelToolSet } from "./modelToolSet";
-import { executeModelToolCalls, type ModelToolCall } from "./toolCallExecutor";
+import { executeModelToolCalls } from "./toolCallExecutor";
 
 type StepModelStream = (input: {
   transport: ModelTransportOptions;
@@ -155,16 +156,24 @@ export class ProviderStepRunner implements StepRunner {
     let finished: { finishReason: AgentFinishReason; usage?: AgentUsage } | undefined;
     const requestTokens: { firstInputTokens?: number } = {};
     const toolCalls: ModelToolCall[] = [];
+    /** toolCallId → 模型给出的名字；用于把未下发工具的 SDK 错误改写成统一文案。 */
+    const toolNamesById = new Map<string, string>();
+    /** 已由 SDK 判定并写入结果的调用（未知工具 / 输入非法），不再交给本地执行器。 */
+    const resolvedToolCallIds = new Set<string>();
     const attempt = createModelAttemptSink({
       append: async (event) => {
         const streamEvent = asModelStreamEvent(event);
         if (streamEvent === undefined) return;
         if (streamEvent.type === "tool-call") {
+          toolNamesById.set(streamEvent.toolCallId, streamEvent.toolName);
           toolCalls.push({
             toolCallId: streamEvent.toolCallId,
             toolName: streamEvent.toolName,
             input: streamEvent.input,
           });
+        }
+        if (streamEvent.type === "tool-result" || streamEvent.type === "tool-error") {
+          resolvedToolCallIds.add(streamEvent.toolCallId);
         }
         if (streamEvent.type === "finish") {
           finished = {
@@ -172,7 +181,9 @@ export class ProviderStepRunner implements StepRunner {
             ...(streamEvent.usage === undefined ? {} : { usage: streamEvent.usage }),
           };
         }
-        await context.events.append(scopePartId(streamEvent));
+        await context.events.append(
+          scopePartId(normalizeUnknownToolError(streamEvent, modelRequest.tools, toolNamesById)),
+        );
       },
     });
     const transport: ModelTransportOptions = {
@@ -193,6 +204,7 @@ export class ProviderStepRunner implements StepRunner {
           options: {
             ...modelRequest,
             tools: modelToolSet(modelRequest.tools),
+            experimental_repairToolCall: createToolCallRepair(modelRequest.tools),
             prepareStep: undefined,
             onStepFinish: async (event) => {
               const usage = normalizeModelUsage(event.usage);
@@ -215,7 +227,7 @@ export class ProviderStepRunner implements StepRunner {
         if (finished?.finishReason === "tool-calls") {
           const toolOutcome = await executeModelToolCalls({
             tools: modelRequest.tools,
-            calls: toolCalls,
+            calls: toolCalls.filter((call) => !resolvedToolCallIds.has(call.toolCallId)),
             messages: modelRequest.messages,
             signal,
             events: context.events,
@@ -339,6 +351,21 @@ async function flush(
 /** AI SDK 内部的 step framing 属于 provider 流，不进入 Session 的 step-*；SessionStepExecutor 独占这些事件。 */
 function asModelStreamEvent(event: AgentStreamEvent): AgentStreamEvent | undefined {
   return event;
+}
+
+/**
+ * 未下发工具的 SDK 错误改写成 `No such tool available: <name>`。
+ * SDK 原文会列出全部可用工具；展示与模型上下文只需要稳定、可断言的失败原因。
+ */
+function normalizeUnknownToolError(
+  event: AgentStreamEvent,
+  tools: ToolSet | undefined,
+  toolNamesById: ReadonlyMap<string, string>,
+): AgentStreamEvent {
+  if (event.type !== "tool-error") return event;
+  const toolName = toolNamesById.get(event.toolCallId);
+  if (toolName === undefined || tools?.[toolName] !== undefined) return event;
+  return { ...event, errorText: unknownToolFailure(toolName).message };
 }
 
 function errorText(error: unknown): string {
