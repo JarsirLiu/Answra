@@ -10,7 +10,7 @@
 
 `resolveContextBudget` 的默认值（256k 窗口）：输出 20k + 安全 12k + 固定开销 8k = 40k，于是 `inputLimit = 216,000`；而 `compactAt = min(contextWindow - compactionBuffer, inputLimit)` 也算出 216,000。`pruneAt = 172,000`，`pruneTarget = 40,000`，`postCompactTarget = 16,000`，`summaryMaxTokens = 4,000`。
 
-后果：只有请求已经顶到“不能再发”的那条线才会开始压缩。压缩一旦失败，没有可发送的中间状态。
+后果：只有请求已经顶到“不能再发”的那条线才会开始压缩。压缩一旦失败，没有可发送的中间状态。这不是某一组默认值的巧合：`compactionBuffer` 恰好等于 `maxOutputTokens + safetyTokens + fixedOverheadTokens`，三项都按同一比例缩放，因此**默认策略下对任意窗口都有 `compactAt == inputLimit`**。
 
 ### 2. 压缩请求自己也会超限，而重试只丢一条消息
 
@@ -39,6 +39,49 @@
 - `MAX_TOOL_STEPS = 20`：`toolStepIndex` 达到 20 后强制 `toolChoice: "none"` 做纯文本收尾。
 
 另外，本仓库的 `run` 是 `core/run/registry.ts` 里的 `RunRegistry`：只登记 `runId` + `AbortController`，负责进程内取消与完成等待，**不持有上下文事实、不持久化、进程重启不恢复**。把“恢复次数”挂在 run 上会放错层：Turn 结束就丢，且 CLI/desktop 无法共享。要做次数上限，应该显式放在 Turn 的 step 循环里，而不是借用 run 概念。
+
+### 6. provider 超限恢复会丢掉“已经裁剪成功”的请求（P0）
+
+`recoverRequest` 只返回 `compaction.status === "compacted"` 的结果：
+
+```ts
+return prepared.compaction.status === "compacted" ? prepared.request : undefined;
+```
+
+但 `prepare` 在压缩失败或熔断跳过时，仍会执行 `trimContextRequest(initial.request, budget)` 并得到一个低于 `inputLimit` 的 `final`。也就是说：**请求已经被裁剪到可以发送，恢复入口却把它丢掉，最终仍把 provider 的原始超限错误落成终态。** 证据会话里“失败后请求只剩 14.6k token”正好落在这条路径上。
+
+这不是理论问题：`ContextPreparation.prepare` 已经 `savePreparedStatus()` 并 `stage()` 了这个最终请求，`recoverRequest` 却返回 `undefined`。裁剪水印和状态可能已经被写入，但请求从未发出。
+
+### 7. 最新一条消息无法被缩小（P0）
+
+- `dropOldestSummaryMessage` 在只剩一条消息时返回 `undefined`，摘要请求循环随即抛错；
+- `trimContextRequest` 的 `dropOldestTurn` 只丢“第一轮到下一轮 user 之间”的完整旧回合，**永不丢当前回合**。
+
+因此，如果最新一条消息本身就超过窗口（用户粘贴大段文本、模型回显大段内容作为工具输入），两条降级路径都会失败。`retainedUserMessages` 里对用户消息的 20k 截断帮不上忙，因为摘要循环根本不走到“丢弃当前消息、用截断副本继续”的分支。
+
+### 8. 小窗口下固定保留预算会直接压爆（P0）
+
+`RETAINED_USER_MESSAGE_TOKEN_BUDGET = 20_000` 是固定值，不随 `inputLimit` 缩放。`contextWindow = 32k` 时 `inputLimit` 约 27k，摘要 + 保留用户消息的受保护前缀已经约 22k；`trimContextRequest` 又通过 `preserveLeadingMessages` 禁止裁掉这段前缀，剩余空间不足以容纳当前回合时直接抛 `ContextLimitExceededError`。8k 窗口更不可能成立。
+
+### 9. 摘要输入没有预算，超限重试是逐条 provider 往返（P1）
+
+摘要输入由整段待压缩 transcript 渲染，调用前不做 token 预算。每次 provider 报超限，只丢最旧一条消息，再发一次完整摘要请求。100 条待压缩消息就可能产生 100 次往返；每次都可能很慢，期间没有进度，最终还可能因为只剩最新消息而失败。
+
+### 10. 摘要输出没有传 `maxOutputTokens`（P1）
+
+`ContextCompactor` 调用的 `generateText` 不传 `maxOutputTokens`；`summaryMaxTokens = 4,000` 只在生成之后由 `enforceSummaryBudget` 检查。模型可以先产出超长摘要，再触发第二次“缩短”请求，最后才确定性截断。两次请求都可能计入成本与延迟。
+
+### 11. 丢消息后 checkpoint 仍然覆盖被丢消息（P1）
+
+`compactContext` 在摘要输入超限时把 `messagesToSummarize` 逐条丢掉，但 `createCheckpoint` 使用的是原始 `plan.messagesToSummarize`，`throughMessageId` 仍然指向原始最后一条消息。被丢掉、从未进入摘要的消息就这样被“边界越过”；目前只有 prompt 里一句“已省略最早的 N 条消息，请在摘要中标注不完整”，没有任何持久化标记。模型若忽略该指令，信息损失不可见。
+
+### 12. 恢复次数没有上限（P1）
+
+恢复成功后 `turnExecutor` 只 `index += 1`。如果压缩成功但估算仍不准、provider 下一步继续报超限，就会再次完整压缩；一个 Turn 最多可以重复到 `MAX_TOOL_STEPS`（20 次），每次都产生一次摘要请求。应显式限制每 Turn 的恢复次数，并在耗尽后给出明确错误。
+
+### 13. 工具调用输入本身没有预算（P1）
+
+刚实施的单次工具结果预算只约束 `modelContent`；transcript 投影与摘要输入还会读取 `part.input`（`tool-call` 参数），这部分没有统一上界。`edit` 的 schema 允许 `old_string` / `new_string` 各 1 MiB，用户消息文本也没有上限。它们会进入模型请求和摘要请求，可能再次触发同一套“摘要超限 → 丢消息 → 只剩最新消息 → 失败”的链条。工具结果有界不等于上下文输入有界。
 
 ### 证据
 
@@ -74,10 +117,15 @@
 **本文不提交实施。** 下面只是候选方向，需要先确认取舍，再单独写实施 Note。
 
 - **方向 A：把触发点提前，留出可发送的中间状态。** `compactAt` 从 `inputLimit` 解耦，改成 `inputLimit` 的 85%–90%（Codex 是 90%/95%）。压缩失败时仍有低于硬上限的请求可以发。
-- **方向 B：压缩请求自己也要有预算。** 摘要输入超限时，先按现有 `pruneOldToolResults` 清理旧工具结果，再按回合丢最旧，而不是只丢一条消息；仍超限才失败。
+- **方向 B：压缩请求自己也要有预算。** 调用摘要前先用本地 token 估算把输入裁到预算内（优先清旧工具结果，再按回合丢最旧，必要时按消息截断），把 provider 超限降级为“估算失准时的兜底”，而不是主路径；每次压缩最多允许少量 provider 重试。
 - **方向 C：provider 报超限时允许一次绕过熔断的强制压缩。** 熔断本意是避免连续烧钱失败，但“provider 已明确报超限”与“阈值触发失败”不是同一个信号。
 - **方向 D：在 Turn 内显式限制恢复次数（例如 1 次），不再依赖熔断和 20 步工具上限间接约束。**
-- **方向 E：压缩失败后的无摘要降级。** 省略当前请求里的旧工具结果 + 丢最旧回合，目标 `postCompactTarget`；仍超限则失败。代价是丢旧上下文，但会话可继续。
+- **方向 E：压缩失败后的无摘要降级。** 省略当前请求里的旧工具结果 + 丢最旧回合，目标 `postCompactTarget`；仍超限则失败。**最小修复：`recoverRequest` 在压缩失败/熔断但 `trimContextRequest` 已成功时返回这个裁剪后的请求，而不是丢弃它。**
+- **方向 F：让“保留用户消息”预算随窗口缩放。** `RETAINED_USER_MESSAGE_TOKEN_BUDGET` 改为按 `inputLimit` 的比例计算，并让 `trimContextRequest` 在必要时允许裁掉保留副本，而不是把受保护前缀做成不可压缩的硬块。
+- **方向 G：给最新消息一条降级路径。** 摘要输入只剩一条仍超限时，允许按 token 预算截断该条消息（带明确省略标记）后完成摘要；正常请求侧同样需要一个“当前回合被截断”的显式结果，而不是直接抛 `ContextLimitExceededError`。
+- **方向 H：压缩输出显式限长。** `generateText` 传 `maxOutputTokens: summaryMaxTokens`，缩短请求同样限长；`enforceSummaryBudget` 只作为最后兜底。
+- **方向 I：把省略记录写进 checkpoint。** 摘要输入丢弃消息时，checkpoint 至少持久化 omission 数/ID，并把它注入摘要正文或投影提示；不要让 `throughMessageId` 在没有任何标记的情况下越过未摘要内容。
+- **方向 J：给工具输入与用户消息加边界。** 至少对 `edit` 的输入做写入前的上下文预算校验，并把超大用户消息标成显式错误或截断副本；不能只约束工具结果。
 
 需要确认的问题：
 
@@ -85,7 +133,11 @@
 2. 压缩请求超限时，先清工具结果还是先丢最旧回合？两者都会改变摘要覆盖范围。
 3. 熔断打开时，是否接受“每次 provider 超限允许一次绕过熔断的强制压缩”？
 4. 是否要显式限制每 Turn 的恢复次数？如果要，放在 `turnExecutor` 的 step 循环里，不放在 `RunRegistry`。
-5. 是否接受 E 的代价：压缩失败时丢旧回合，但本轮继续。
+5. 是否接受方向 E 的代价：压缩失败时返回裁剪后的请求，丢掉部分旧上下文，但本轮继续？
+6. 最新一条消息本身超限时，是拒绝输入、截断当前消息，还是只允许用户手动处理？这决定了方向 G 的边界。
+7. 固定 20k 的保留用户消息预算是否改成按窗口比例缩放？缩放比例多少？
+8. 工具调用输入（尤其 `edit`）是否也要纳入统一上下文预算？如果纳入，是拒绝超大调用还是截断？
+9. 摘要省略的消息是否必须写入 checkpoint（而非只依赖模型在摘要里自述）？
 
 ## 模块边界
 
@@ -110,12 +162,18 @@
 - 可观察结果：
   - 正常长会话在到达硬上限**之前**触发一次压缩，成功后 usage 为 `compaction`。
   - 摘要请求自身超限时能按选定粒度降级；降级后请求低于 `inputLimit` 并成功发送。
+  - 压缩失败但 `trimContextRequest` 已得到可发送请求时，按选定策略返回该请求或明确失败，不出现“已经裁剪好却丢弃”的路径。
   - 熔断打开且 provider 报超限时，按选定策略继续或给出明确错误，不出现“跳过压缩后直接失败”的含糊路径。
-  - 单个最新回合本身就超过 `inputLimit` 时，错误文本包含估算值与上限，且可在 TUI 中查看与复制。
+  - 单个最新回合/超大用户消息本身就超过 `inputLimit` 时，按方向 G 得到截断结果或明确错误，不静默失败。
+  - 小窗口（32k）下保留用户消息 + 摘要前缀不会独占输入预算。
+  - 单个 Turn 的恢复次数有明确上限，耗尽后错误可读。
+  - 错误文本包含估算值与上限，且可在 TUI 中查看与复制。
 - 自动化验证：
-  - `apps/agent/test/core/context/preparation.test.ts`：压缩成功、跳过、失败、熔断四条路径；恢复后的 usage `source` 语义。
-  - `apps/agent/test/core/context/compaction/*`：摘要输入超限的丢最旧粒度；只剩一条时的终止。
-  - `apps/agent/test/core/session/turnExecutor.test.ts`：若引入次数上限，验证恢复一次后不再循环。
+  - `apps/agent/test/core/context/preparation.test.ts`：压缩成功、跳过、失败、熔断四条路径；**压缩失败但裁剪成功时 `recoverRequest` 的返回值**；恢复后的 usage `source` 语义。
+  - `apps/agent/test/core/context/compaction/*`：摘要输入超限的预裁剪粒度、单次压缩的 provider 调用次数上限、只剩一条时的截断/终止、checkpoint omission 标记、`maxOutputTokens` 传递。
+  - `apps/agent/test/core/context/trim.test.ts`：最新回合超限、保留前缀不可压缩、32k 窗口保留预算。
+  - `apps/agent/test/core/session/turnExecutor.test.ts`：恢复次数上限，恢复一次后不再循环。
+  - `apps/agent/test/core/context/budget.test.ts`：触发点低于硬上限的比例与派生关系。
 - 实机验证：
   - 一个真实长会话跨过触发点，确认压缩成功率与失败后的可恢复性。
 
