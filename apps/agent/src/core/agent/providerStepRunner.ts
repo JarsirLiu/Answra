@@ -331,6 +331,7 @@ export class ProviderStepRunner implements StepRunner {
         finishReason: "length",
         failureReason: "output-truncated",
         errorText: "模型输出达到输出上限被截断，本轮未完成；请把任务拆成更小步骤后重试。",
+        ...telemetry(finished, requestTokens),
       };
     }
     const handoff =
@@ -340,13 +341,23 @@ export class ProviderStepRunner implements StepRunner {
     return {
       outcome: "completed",
       finishReason: finished.finishReason,
-      ...(finished.usage === undefined ? {} : { usage: finished.usage }),
-      ...(requestTokens.firstInputTokens === undefined
-        ? {}
-        : { requestTokens: { firstInputTokens: requestTokens.firstInputTokens } }),
+      ...telemetry(finished, requestTokens),
       ...(handoff === undefined ? {} : { handoff }),
     };
   }
+}
+
+/** provider 已报告的用量事实；截断的 Step 也真实产生了输入/输出 token，不能丢。 */
+function telemetry(
+  finished: { usage?: AgentUsage },
+  requestTokens: { firstInputTokens?: number },
+): Pick<StepRunnerResult, "usage" | "requestTokens"> {
+  return {
+    ...(finished.usage === undefined ? {} : { usage: finished.usage }),
+    ...(requestTokens.firstInputTokens === undefined
+      ? {}
+      : { requestTokens: { firstInputTokens: requestTokens.firstInputTokens } }),
+  };
 }
 
 function retryEvent(retry: RetryAttempt): AgentStreamEvent {

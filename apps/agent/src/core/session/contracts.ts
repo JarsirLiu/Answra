@@ -241,8 +241,11 @@ export interface StepStart {
   handoff?: StepHandoff;
 }
 
-/** Step 失败的可观察归因；缺省由 TurnExecutor 按 finishReason 推导。 */
-export type StepFailureReason = "context-exhausted" | "output-truncated";
+/**
+ * Step 失败的可观察归因；缺省由 TurnExecutor 按 finishReason 推导。
+ * 词汇唯一来源是 shared 的 `TurnFinishReason`，这里只允许能由 Step 产生的子集。
+ */
+export type StepFailureReason = Extract<TurnFinishReason, "context-exhausted" | "output-truncated">;
 
 /** StepExecutor 的完成结果；handoff 只由 TurnExecutor 消费。 */
 export interface StepResult {

@@ -67,7 +67,7 @@ export interface ContextCompactionRequest {
   force?: boolean;
   /** 手动压缩的一次性摘要偏好；自动与超限兜底不传。 */
   instructions?: string;
-  /** 手动操作可越过失败熔断；自动与超限兜底不得越过。 */
+  /** 手动压缩与 provider-overflow 恢复可越过失败熔断；阈值触发的自动压缩不得越过。 */
   bypassFailureBreaker?: boolean;
 }
 

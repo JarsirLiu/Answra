@@ -10,7 +10,6 @@ import {
 import type { TurnOutcome } from "@answra/shared/schema";
 import {
   type ContextBudgetPolicy,
-  ContextLimitExceededError,
   type ContextModelRequest,
   contextBudgetPolicyForModel,
   type ResolvedContextBudget,
@@ -27,6 +26,7 @@ import {
   mergePrunedToolCallIds,
   pruneOldToolResults,
 } from "./pruning/prune";
+import { assertRequestWithinLimit } from "./requestGate";
 import {
   estimateContextRequestTokens,
   estimateContextRequestTokensWithAnchor,
@@ -59,7 +59,7 @@ export interface ContextPreparationRequest {
   operationId?: string;
   /** provider 已报上下文超限时强制压缩，跳过普通触发阈值。 */
   forceCompact?: boolean;
-  /** 手动操作可越过失败熔断；自动与 provider 超限恢复不得越过。 */
+  /** 手动压缩与 provider-overflow 恢复可越过失败熔断；阈值触发的自动压缩不得越过。 */
   bypassFailureBreaker?: boolean;
   /** 手动 `/compact` 的一次性摘要偏好；自动与恢复路径不传。 */
   compactionInstructions?: string;
@@ -115,14 +115,7 @@ export class ContextPreparation {
 
   /** 发送前的最后断言：请求已由 prepare 处理过，这里只验证未被后续步骤改变。 */
   assertWithinLimit(request: ContextModelRequest): void {
-    const budget = this.resolveBudget();
-    const estimatedTokens = estimateContextRequestTokens(request);
-    if (estimatedTokens >= budget.inputLimit) {
-      throw new ContextLimitExceededError({
-        estimatedTokens,
-        inputLimit: budget.inputLimit,
-      });
-    }
+    assertRequestWithinLimit(request, this.resolveBudget());
   }
 
   /** 手动压缩：强制触发、绕过失败熔断，并在压缩后刷新 usage。 */
@@ -300,11 +293,11 @@ export class ContextPreparation {
   }
 
   /**
-   * provider 超限后的唯一兜底入口：强制压缩并越过失败熔断。
+   * provider 超限后的唯一兜底入口：强制压缩、标记 reason 并越过失败熔断。
    * 只有“重跑可能取得进展”（完成压缩，或请求确实变小）才返回可重试请求。
    */
   async recoverRequest(
-    request: Omit<ContextPreparationRequest, "forceCompact">,
+    request: Omit<ContextPreparationRequest, "forceCompact" | "bypassFailureBreaker" | "reason">,
   ): Promise<ContextModelRequest | undefined> {
     const before = estimateContextRequestTokens(request.modelRequest);
     const prepared = await this.prepare({

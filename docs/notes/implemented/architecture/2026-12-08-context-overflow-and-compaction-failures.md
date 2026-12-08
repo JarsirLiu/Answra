@@ -240,6 +240,7 @@ return prepared.compaction.status === "compacted" || after < before
 
 - 决定：`finishReason === "length"` 时本 Step 失败，`failureReason: "output-truncated"`；不执行工具调用，不触发 handoff，错误文本提示拆成更小步骤。每个 Turn 不自动续写。
 - 理由：一个输入对应一个结果，没有重试状态机；截断时不执行可能半截的工具调用；已持久化的未完成 tool-call 由 Turn 收口补一条 error 结果，投影仍然成对。codex 同样把 `ResponseIncomplete` 归为 terminal。
+- 失败结果仍保留 provider 已上报的 `usage` 与 `requestTokens`：截断的请求真实消耗了 token，不能从 turn-end 与用量锚点里消失。
 - 替代方案：claude-code 的 8k→64k escalate + 最多 3 次续写。舍弃原因：那是为交互式 REPL 保持连续工作设计的，需要 override、计数与合成消息第二套状态；本产品 Turn 是显式的，用户回一句“继续”即可。
 - 影响：`packages/shared/src/schema/status.ts`、`core/session/{contracts,turnExecutor}.ts`、`core/agent/providerStepRunner.ts`、测试。
 
@@ -351,7 +352,7 @@ return prepared.compaction.status === "compacted" || after < before
 - `compact.test.ts`：摘要输入选择从新到旧；最旧消息计入 `omittedMessages`；`summarizedMessages` 等于实际进入摘要的消息数；最新块超限被截断；provider 超限最多 2 次兜底；`maxOutputTokens` 出现在两次生成调用。
 - `preparation.test.ts`：压缩失败但裁剪成功时 `recoverRequest` 返回请求；没有变小返回 `undefined`；熔断打开时 provider-overflow 仍尝试一次；手动压缩语义不变。
 - `turnExecutor.test.ts`：`context-exhausted` 与 `output-truncated` 终态原因与错误文本可读。
-- `providerStepRunner.test.ts`：`finishReason: "length"` 返回 `output-truncated`，工具执行器与 handoff 均未被调用。
+- `providerStepRunner.test.ts`：`finishReason: "length"` 返回 `output-truncated` 且保留 provider usage，工具执行器与 handoff 均未被调用。
 - 持久化：新 checkpoint 字段 round-trip；旧记录（无字段）可读。
 
 端到端（本地假 provider，CI 可跑）：

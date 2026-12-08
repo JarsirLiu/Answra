@@ -79,12 +79,13 @@ export async function compactContext({
   const plan = decision.plan;
   await onStarted?.();
 
-  // 固定提示开销（含旧摘要、手动指令）先扣掉，剩余才是 transcript 预算。
+  // 固定提示开销（含旧摘要、手动指令与「已省略 N 条」段落）先扣掉，剩余才是 transcript 预算。
+  // 省略段落的字数随 N 增长，这里用可能的最大消息数做上界，避免实际 prompt 比预算多一截。
   const promptOverhead = estimateTextTokens(
     buildSummaryPrompt({
       ...(previous ? { previousSummary: previous.summary } : {}),
       transcript: "",
-      omittedMessages: 0,
+      omittedMessages: plan.messagesToSummarize.length,
       ...(instructions ? { instructions } : {}),
     }),
   );

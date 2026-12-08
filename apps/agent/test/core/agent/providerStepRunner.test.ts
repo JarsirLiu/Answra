@@ -802,6 +802,7 @@ describe("ProviderStepRunner", () => {
       outcome: "failed",
       finishReason: "length",
       failureReason: "output-truncated",
+      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
     });
     expect(result.errorText).toContain("输出上限");
     expect(execute).not.toHaveBeenCalled();
