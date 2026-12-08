@@ -9,6 +9,7 @@ import {
   ContextCompactor,
   type ContextSummaryGenerator,
 } from "../../../src/core/context/compaction/compactor";
+import { buildCurrentTimeContext } from "../../../src/core/context/currentTime";
 import { ContextPreparation } from "../../../src/core/context/preparation";
 import type { ToolResultPruningPolicy } from "../../../src/core/context/pruning/policy";
 import { PRUNED_TOOL_RESULT_TEXT } from "../../../src/core/context/pruning/prune";
@@ -403,6 +404,37 @@ describe("ContextPreparation", () => {
     ).rejects.toBeInstanceOf(ContextLimitExceededError);
 
     expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("fails closed instead of sending a reminder-only request when compaction fails", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn(async () => {
+      throw new Error("prompt has 1244745 tokens");
+    });
+    const messages: ModelMessage[] = [
+      { role: "user", content: `先看这段历史。${"a".repeat(8_000)}` },
+      { role: "assistant", content: "b".repeat(8_000) },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: buildCurrentTimeContext({ now: new Date(0), timeZone: "UTC" }) },
+        ],
+      },
+    ];
+
+    // 压缩失败后不能把时间提醒当成下一轮边界、只留下提醒发给模型。
+    await expect(
+      preparation(store, { generate }).prepareRequest({
+        conversationId: "conversation-1",
+        getAccessToken: async () => "token",
+        modelRequest: { system: "sys", messages },
+        rebuild: async () => {
+          throw new Error("摘要失败时不应重建");
+        },
+      }),
+    ).rejects.toBeInstanceOf(ContextLimitExceededError);
+
+    expect(generate).toHaveBeenCalledOnce();
   });
 
   it("prunes old tool results before compaction and skips rebuild below the compaction line", async () => {
@@ -1256,7 +1288,7 @@ describe("ContextPreparation", () => {
     expect(result).toMatchObject({
       status: "failed",
       errorText: "模型不支持 temperature",
-      usage: { usedTokens: originalEstimate },
+      usage: { usedTokens: originalEstimate, source: "estimate" },
     });
     expect((await store.loadContextState("conversation-1"))?.checkpoints).toHaveLength(0);
     expect(generate).toHaveBeenCalledOnce();

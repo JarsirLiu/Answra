@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createBuiltinToolRegistry,
   type ToolContext,
+  ToolExecutionContractError,
   type ToolSessionContext,
   toolId,
 } from "../../../src/core/tool";
@@ -340,7 +341,7 @@ describe("builtin workspace tools", () => {
     await expect(executeGrep(context(null), { pattern: "secret" })).rejects.toThrow("绝对路径");
   });
 
-  it("exposes structured builtin outputs while keeping the model text unchanged", () => {
+  it("exposes structured outputs for the UI and only forwards the executor's model text", () => {
     const registry = createBuiltinToolRegistry();
     const tools = registry.authorize(
       {
@@ -356,84 +357,27 @@ describe("builtin workspace tools", () => {
 
     expect(registry.list().every((entry) => entry.exposeOutput === true)).toBe(true);
 
-    const readOutput = {
-      type: "text" as const,
-      filePath: "a.ts",
-      content: "hello",
-      numLines: 1,
-      startLine: 1,
-      totalLines: 1,
-    };
+    // 模型文本是执行器给出的 `modelContent`；各工具的格式化细节由各自的 output 测试覆盖。
     expect(
-      tools.Read?.toModelOutput?.({ toolCallId: "read", input: {}, output: readOutput }),
+      tools.Read?.toModelOutput?.({
+        toolCallId: "read",
+        input: {},
+        output: {
+          success: true,
+          output: { type: "text", filePath: "a.ts", content: "hello" },
+          modelContent: "1\thello",
+        },
+      }),
     ).toEqual({ type: "text", value: "1\thello" });
 
-    const grepOutput = {
-      type: "files_with_matches" as const,
-      files: ["a.ts"],
-      truncated: false,
-    };
-    expect(
-      tools.Grep?.toModelOutput?.({ toolCallId: "grep", input: {}, output: grepOutput }),
-    ).toEqual({ type: "text", value: "a.ts" });
-
-    const editOutput = {
-      type: "edited" as const,
-      filePath: "a.ts",
-      replacements: 1,
-      replaceAll: false,
-      lineEndings: "lf" as const,
-      sizeBytes: 1,
-      diff: {
-        hunks: [
-          {
-            oldStart: 1,
-            oldLines: 1,
-            newStart: 1,
-            newLines: 1,
-            lines: [{ kind: "added" as const, text: "x" }],
-          },
-        ],
-        additions: 1,
-        deletions: 0,
-        truncated: false,
-      },
-    };
-    expect(
-      tools.Edit?.toModelOutput?.({ toolCallId: "edit", input: {}, output: editOutput }),
-    ).toEqual({
-      type: "text",
-      value:
-        "The file a.ts has been updated successfully. Replaced 1 occurrence. No need to read it again to verify.",
-    });
-
-    const runOutput = {
-      kind: "result" as const,
-      result: {
-        stdout: "ok",
-        stderr: "",
-        outcome: { type: "exit" as const, exitCode: 0 },
-      },
-    };
-    expect(
-      tools.RunCommand?.toModelOutput?.({ toolCallId: "run", input: {}, output: runOutput }),
-    ).toEqual({ type: "text", value: "Exit code: 0\nok" });
-
-    const snapshot = {
-      status: "completed",
-      sessionId: "shell-1",
-      stdout: "ok",
-      stderr: "",
-      exitCode: 0,
-      outputTruncated: false,
-    };
-    expect(
-      tools.RunCommand?.toModelOutput?.({
-        toolCallId: "session",
+    // 裸结构化输出没有经过结果预算，必须失败而不是在这里二次推导。
+    expect(() =>
+      tools.Grep?.toModelOutput?.({
+        toolCallId: "grep",
         input: {},
-        output: { kind: "session" as const, snapshot },
+        output: { type: "files_with_matches", files: ["a.ts"], truncated: false },
       }),
-    ).toEqual({ type: "text", value: JSON.stringify(snapshot) });
+    ).toThrow(ToolExecutionContractError);
   });
 
   async function createRoot(): Promise<string> {

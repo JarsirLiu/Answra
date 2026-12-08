@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   defineTool,
   type ToolEntry,
+  ToolExecutionContractError,
   type ToolMetadata,
   ToolRegistry,
   type ToolSessionContext,
@@ -146,6 +147,16 @@ describe("tool registry", () => {
       type: "text",
       value: "ok",
     });
+  });
+
+  it("fails closed when toModelOutput receives a value outside the executor contract", () => {
+    const registry = new ToolRegistry();
+    registry.register(testTool("test.plain", "Plain"));
+    const plain = registry.authorize({ tools: [toolId("test.plain")] }, sessionContext()).Plain;
+
+    expect(() =>
+      plain?.toModelOutput?.({ toolCallId: "call-1", input: {}, output: "raw output" }),
+    ).toThrow(ToolExecutionContractError);
   });
 
   it("rejects two authorized tools that share the same model name", () => {

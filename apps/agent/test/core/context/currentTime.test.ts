@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   appendCurrentTimeContext,
   buildCurrentTimeContext,
+  isCurrentTimeReminderMessage,
 } from "../../../src/core/context/currentTime";
 
 const FIXED_TIME = {
@@ -129,5 +130,50 @@ describe("current time context", () => {
       role: "user",
       content: [{ type: "text", text: buildCurrentTimeContext(FIXED_TIME) }],
     });
+  });
+
+  it("recognizes a reminder-only user message but not a real request carrying one", () => {
+    const reminderOnly = appendCurrentTimeContext(
+      [{ role: "assistant", content: "稍等" }],
+      FIXED_TIME,
+    )[1];
+    const withRequest = appendCurrentTimeContext(
+      [{ role: "user", content: "现在几点？" }],
+      FIXED_TIME,
+    )[0];
+
+    expect(reminderOnly && isCurrentTimeReminderMessage(reminderOnly)).toBe(true);
+    expect(withRequest && isCurrentTimeReminderMessage(withRequest)).toBe(false);
+  });
+
+  it("does not treat an assistant or plain string user message as a reminder", () => {
+    expect(isCurrentTimeReminderMessage({ role: "assistant", content: "稍等" })).toBe(false);
+    expect(isCurrentTimeReminderMessage({ role: "user", content: "<system-reminder>" })).toBe(
+      false,
+    );
+  });
+
+  it("recognizes a message that only contains repeated time reminders", () => {
+    const first = appendCurrentTimeContext([{ role: "assistant", content: "稍等" }], FIXED_TIME)[1];
+    const second = first && appendCurrentTimeContext([first], FIXED_TIME)[0];
+
+    expect(second && isCurrentTimeReminderMessage(second)).toBe(true);
+  });
+
+  it("does not treat an image-carrying user message as a reminder", () => {
+    const message = appendCurrentTimeContext(
+      [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "看看这张图" },
+            { type: "image", image: new Uint8Array([1, 2, 3]), mediaType: "image/png" },
+          ],
+        },
+      ],
+      FIXED_TIME,
+    )[0];
+
+    expect(message && isCurrentTimeReminderMessage(message)).toBe(false);
   });
 });

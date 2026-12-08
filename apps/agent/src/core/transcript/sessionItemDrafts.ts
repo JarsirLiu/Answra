@@ -9,6 +9,7 @@ import type { ConversationMessage, ConversationMessagePart } from "@answra/share
 import type { AgentStreamEvent } from "@answra/shared/schema";
 import { toolResultItemId } from "@answra/shared/schema";
 import type { SessionItemDraft } from "./itemStore";
+import { boundedToolOutputText } from "./toolOutputText";
 
 /** 条目的路由字段；`turnId` 缺省表示没有 Turn 归属（面试转写、迁移历史）。 */
 export interface ItemDraftContext {
@@ -100,11 +101,14 @@ export function streamItemDrafts(
       return toolResultDrafts(event.toolCallId, context, hasItem, {
         outcome: "output",
         output: event.output,
+        // SDK 自行结算的结果也必须带模型可见文本，避免落库条目回退到未预算的原始输出。
+        modelContent: boundedToolOutputText(event.output),
       });
     case "tool-error":
       return toolResultDrafts(event.toolCallId, context, hasItem, {
         outcome: "error",
         errorText: event.errorText,
+        modelContent: event.errorText,
       });
     case "tool-output-denied":
       return toolResultDrafts(event.toolCallId, context, hasItem, { outcome: "denied" });

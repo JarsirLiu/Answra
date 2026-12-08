@@ -314,10 +314,14 @@ describe("streamItemDrafts", () => {
       existing("call-1"),
     );
 
-    expect(payloadOf(output[0] as SessionItemDraft)).toMatchObject({ outcome: "output" });
+    expect(payloadOf(output[0] as SessionItemDraft)).toMatchObject({
+      outcome: "output",
+      modelContent: JSON.stringify({ ok: true }),
+    });
     expect(payloadOf(error[0] as SessionItemDraft)).toMatchObject({
       outcome: "error",
       errorText: "超时",
+      modelContent: "超时",
     });
     expect(payloadOf(denied[0] as SessionItemDraft)).toMatchObject({
       outcome: "denied",
@@ -335,6 +339,21 @@ describe("streamItemDrafts", () => {
         existing(),
       ),
     ).toEqual([]);
+  });
+
+  it("bounds the model text of an SDK-settled oversized tool result", () => {
+    const drafts = streamItemDrafts(
+      assistant([toolPart()]),
+      { type: "tool-result", toolCallId: "call-1", output: "x".repeat(60_000) },
+      context,
+      existing("call-1"),
+    );
+
+    const payload = payloadOf(drafts[0] as SessionItemDraft);
+    expect(payload).toMatchObject({ kind: "tool-result", outcome: "output" });
+    const modelContent = payload.kind === "tool-result" ? payload.modelContent : undefined;
+    expect(modelContent).toContain("[工具输出过长");
+    expect((modelContent ?? "").length).toBeLessThan(60_000);
   });
 });
 

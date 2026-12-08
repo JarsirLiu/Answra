@@ -12,6 +12,7 @@ import { SelectableText } from "./SelectableText";
 export function Transcript({
   view,
   localError,
+  compactionError,
   workspaceRoot,
   modelConfigured = true,
   setupStep,
@@ -21,6 +22,7 @@ export function Transcript({
 }: {
   view: ConversationView;
   localError?: string;
+  compactionError?: string;
   workspaceRoot: string;
   modelConfigured?: boolean;
   setupStep?: TuiSetupStep;
@@ -47,7 +49,12 @@ export function Transcript({
             message={message}
           />
         ))}
-        <TranscriptTail expanded={expanded} localError={localError} view={view} />
+        <TranscriptTail
+          compactionError={compactionError}
+          expanded={expanded}
+          localError={localError}
+          view={view}
+        />
       </Box>
     </MarkdownColumnsContext.Provider>
   );
@@ -96,16 +103,19 @@ export function Welcome({
 export function TranscriptTail({
   view,
   localError,
+  compactionError,
   expanded = false,
 }: {
   view: ConversationView;
   localError?: string;
+  compactionError?: string;
   expanded?: boolean;
 }) {
   // 失败原因已归位到具体消息时不再画会话尾注，避免同一条错误出现两次。
   const messageHasError = view.messages.some((message) => message.errorText !== undefined);
   return (
     <ModelErrorNotice
+      compactionError={compactionError}
       error={messageHasError ? undefined : view.error}
       expanded={expanded}
       localError={localError}

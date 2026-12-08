@@ -10,6 +10,7 @@ import {
   type ToolWorkerPaths,
 } from "./contracts";
 import { executeToolCall } from "./executor/executeToolCall";
+import { ToolExecutionContractError } from "./executor/result";
 
 export interface AuthorizedToolSetInput {
   readonly entries: readonly AnyToolEntry[];
@@ -96,14 +97,12 @@ function createModelTool(
         error: result.error,
       };
     },
-    toModelOutput: ({ output }) => ({
-      type: "text",
-      value: isModelToolExecution(output) ? output.modelContent : modelOutput(entry, output),
-    }),
+    toModelOutput: ({ output }) => ({ type: "text", value: modelTextOf(entry, output) }),
   });
 }
 
-function modelOutput(entry: AnyToolEntry, output: unknown): string {
-  if (typeof output === "string") return output;
-  return entry.formatModelContent?.(output) ?? JSON.stringify(output) ?? String(output);
+/** 模型文本只来自执行器返回的 `ModelToolExecution`；二次推导会绕过 `resultBudget`。 */
+function modelTextOf(entry: AnyToolEntry, output: unknown): string {
+  if (!isModelToolExecution(output)) throw new ToolExecutionContractError(entry.metadata.name);
+  return output.modelContent;
 }

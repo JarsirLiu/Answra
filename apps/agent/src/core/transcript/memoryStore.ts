@@ -17,6 +17,7 @@ import type {
   HandoffMessageInput,
   SessionTurnStartInput,
 } from "./store";
+import { boundedToolOutputText } from "./toolOutputText";
 
 export interface ConversationSessionRecord {
   snapshot: ConversationSnapshot;
@@ -661,7 +662,13 @@ function applyTranscriptEvent(
     case "tool-result": {
       const current = findPart(parts, event.toolCallId, "tool");
       if (!current) return undefined;
-      return upsertPart(message, parts, { ...current, state: "completed", output: event.output });
+      return upsertPart(message, parts, {
+        ...current,
+        state: "completed",
+        output: event.output,
+        // SDK 结算的结果同样要固化模型文本，否则下一步投影会回退到原始输出。
+        modelContent: boundedToolOutputText(event.output),
+      });
     }
     case "tool-error": {
       const current = findPart(parts, event.toolCallId, "tool");
@@ -670,6 +677,7 @@ function applyTranscriptEvent(
         ...current,
         state: "failed",
         errorText: event.errorText,
+        modelContent: event.errorText,
       });
     }
     case "tool-output-denied": {

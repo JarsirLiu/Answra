@@ -40,7 +40,7 @@ export {
 } from "./contracts";
 export { executeToolCall } from "./executor/executeToolCall";
 export { resolveToolCall, type ToolCallResolution } from "./executor/resolveToolCall";
-export { ToolExecutionError } from "./executor/result";
+export { ToolExecutionContractError, ToolExecutionError } from "./executor/result";
 export {
   createMcpToolCatalog,
   MCP_SERVER_ERROR_MAX_CHARS,

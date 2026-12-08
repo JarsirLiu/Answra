@@ -1,10 +1,11 @@
 /** 工具结果进入模型上下文的文本：新条目复用执行器预算，旧条目按固定上限回退。 */
 
 /**
- * 旧条目没有 `modelContent` 时的回退上限。
+ * 没有执行器预算的工具文本：旧条目回退，以及 SDK 自行结算的 tool-result。
  *
- * 新条目的长度由各工具的 `resultBudget` 决定；这里只为修复前写入的历史兜底，
- * 避免一条超大的结构化输出（例如压缩包里的单行 minified JS）再次进入请求。
+ * 新条目的长度由各工具的 `resultBudget` 决定；这里只为修复前写入的历史和
+ * 不经 `executeToolCall` 的 SDK 结果兜底，避免一条超大的结构化输出
+ * （例如压缩包里的单行 minified JS）再次进入请求。
  */
 export const TOOL_OUTPUT_FALLBACK_MAX_CHARS = 50_000;
 

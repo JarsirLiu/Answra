@@ -31,6 +31,12 @@ const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60 * MS_PER_SECOND;
 const MINUTES_PER_HOUR = 60;
 
+/** 当前时间提醒的包裹标签；`isCurrentTimeReminderMessage` 用它识别 synthetic user 消息。 */
+const CURRENT_TIME_REMINDER_TAG = "system-reminder";
+
+const REMINDER_OPEN = `<${CURRENT_TIME_REMINDER_TAG}>`;
+const REMINDER_CLOSE = `</${CURRENT_TIME_REMINDER_TAG}>`;
+
 function formatUtcOffset(now: Date, timeZone: string): string {
   // 不解析 ICU 的 timeZoneName：同一 UTC 时区在 Windows 上输出 "UTC"，在 Linux/macOS 上输出
   // "GMT+00:00"，按字符串替换会得到两种结果。用同一时刻的本地墙上时间减 UTC 时刻算出偏移，
@@ -70,12 +76,12 @@ export function buildCurrentTimeContext({
 }: CurrentTimeContextOptions = {}): string {
   const localTime = formatLocalTime(now, timeZone);
   const offset = formatUtcOffset(now, timeZone);
-  return `<system-reminder>
+  return `<${CURRENT_TIME_REMINDER_TAG}>
 # currentTime
 Current local time: ${localTime} (${timeZone}, ${offset})
 Current UTC time: ${now.toISOString()}
 This is the current turn time. Use it as the reference for today/yesterday/tomorrow; older messages may be from earlier times. Do not infer how long ago earlier messages were sent from message order.
-</system-reminder>`;
+</${CURRENT_TIME_REMINDER_TAG}>`;
 }
 
 export function appendCurrentTimeContext(
@@ -88,6 +94,23 @@ export function appendCurrentTimeContext(
     return [...messages, { role: "user", content: [{ type: "text", text: reminder }] }];
   }
   return [...messages.slice(0, -1), appendText(last, reminder)];
+}
+
+/**
+ * 仅由当前时间提醒构成的消息（没有携带真实用户请求）。
+ * 合并进用户消息的提醒不满足该形状，仍按真实用户回合处理。
+ * 允许同一消息里有多个提示部分：重复追加提醒时依然是 synthetic，不是用户回合。
+ */
+export function isCurrentTimeReminderMessage(message: ModelMessage): boolean {
+  if (message.role !== "user" || typeof message.content === "string") return false;
+  const parts = message.content;
+  if (parts.length === 0) return false;
+  return parts.every((part) => part.type === "text" && isReminderText(part.text));
+}
+
+function isReminderText(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.startsWith(REMINDER_OPEN) && trimmed.endsWith(REMINDER_CLOSE);
 }
 
 function appendText(message: Extract<ModelMessage, { role: "user" }>, text: string): ModelMessage {

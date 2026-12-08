@@ -7,6 +7,7 @@ import {
   type ModelToolCall,
   type ModelToolExecution,
   resolveToolCall,
+  ToolExecutionContractError,
 } from "../tool";
 
 export interface ToolCallExecutionOptions {
@@ -66,7 +67,7 @@ export async function executeModelToolCalls({
 
     await flushOutput();
     await appendToolFinish(events, call, {
-      execution: toModelExecution(output),
+      execution: toModelExecution(output, call.toolName),
       durationMs: Date.now() - startedAt,
     });
   }
@@ -74,10 +75,10 @@ export async function executeModelToolCalls({
   return "completed";
 }
 
-function toModelExecution(value: unknown): ModelToolExecution {
-  // ToolSet 也可能由宿主或测试直接构造；注册表之外按裸输出视为成功。
+function toModelExecution(value: unknown, toolName: string): ModelToolExecution {
+  // 注册表工具经 executeToolCall 一定返回 ModelToolExecution；裸值只可能来自绕过注册表的 ToolSet。
   if (isModelToolExecution(value)) return value;
-  return { success: true, output: value, modelContent: "" };
+  throw new ToolExecutionContractError(toolName);
 }
 
 async function appendToolFinish(
@@ -92,15 +93,14 @@ async function appendToolFinish(
     input: call.input,
     durationMs: Math.max(0, Math.round(result.durationMs)),
   };
-  const modelContent =
-    result.execution.modelContent.length > 0 ? { modelContent: result.execution.modelContent } : {};
   const event: AgentStreamEvent = result.execution.success
     ? {
         ...common,
         result: {
           success: true,
           output: result.execution.output,
-          ...modelContent,
+          // 始终写回模型可见文本：省略字段会让落库条目回退到未预算的原始 output。
+          modelContent: result.execution.modelContent,
         },
       }
     : {
@@ -113,7 +113,7 @@ async function appendToolFinish(
               ? result.execution.modelContent || result.execution.error.message
               : result.execution.error.message,
           ...(result.execution.output === undefined ? {} : { output: result.execution.output }),
-          ...modelContent,
+          modelContent: result.execution.modelContent,
         },
       };
   await events.append(event);

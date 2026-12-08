@@ -2,6 +2,7 @@ import { render as inkRender } from "ink";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "../../../src/tui/app/App";
 import { TuiViewStore } from "../../../src/tui/app/viewStore";
+import { TuiSelectionStore } from "../../../src/tui/interaction/selectionStore";
 import { CursorProbeStdin, CursorProbeStdout, nextFrame, PANEL_HANDLERS } from "../tuiTestHarness";
 
 describe("TUI compaction", () => {
@@ -317,6 +318,70 @@ describe("TUI compaction", () => {
     store.beginRun();
     const stdout = new CursorProbeStdout();
     const stdin = new CursorProbeStdin();
+    const selectionStore = new TuiSelectionStore();
+    const instance = inkRender(
+      <App
+        botName="coding.engineer"
+        onCancel={vi.fn()}
+        onSubmit={vi.fn()}
+        selectionStore={selectionStore}
+        store={store}
+        panelHandlers={PANEL_HANDLERS}
+        workspaceRoot="D:\\workspace"
+      />,
+      {
+        stdout: stdout as unknown as NodeJS.WriteStream,
+        stdin: stdin as unknown as NodeJS.ReadStream,
+        interactive: true,
+        alternateScreen: true,
+        exitOnCtrlC: false,
+        patchConsole: false,
+        incrementalRendering: true,
+        maxFps: 60,
+      },
+    );
+    await nextFrame();
+    await instance.waitUntilRenderFlush();
+
+    const frame = stdout.chunks.join("");
+    expect(frame).toContain("Error compacting conversation");
+    expect(frame).toContain("provider unavailable");
+    expect(frame).toContain("esc to interrupt");
+
+    // 失败原因在 transcript 选中区里，Ctrl+Shift+A / 复制能拿到原始报错。
+    selectionStore.commitFrame();
+    selectionStore.selectAll();
+    expect(selectionStore.getSelectedText()).toContain("provider unavailable");
+
+    instance.unmount();
+    store.dispose();
+  });
+
+  it("keeps the compaction failure visible after the run ends", async () => {
+    const store = new TuiViewStore();
+    store.initialize({
+      conversationId: "conversation-1",
+      lastSeq: 0,
+      messages: [
+        {
+          id: "message-1",
+          role: "user",
+          text: "question",
+          images: [],
+          status: "complete",
+        },
+      ],
+      contextCompaction: {
+        state: "failed",
+        trigger: "auto",
+        startedAt: "2026-11-14T10:00:00.000Z",
+        updatedAt: "2026-11-14T10:00:01.000Z",
+        finishedAt: "2026-11-14T10:00:01.000Z",
+        errorText: "prompt has 1244745 tokens",
+      },
+    });
+    const stdout = new CursorProbeStdout();
+    const stdin = new CursorProbeStdin();
     const instance = inkRender(
       <App
         botName="coding.engineer"
@@ -340,9 +405,59 @@ describe("TUI compaction", () => {
     await nextFrame();
     await instance.waitUntilRenderFlush();
 
-    const frame = stdout.chunks.join("");
-    expect(frame).toContain("Error compacting conversation");
-    expect(frame).toContain("esc to interrupt");
+    expect(stdout.chunks.join("")).toContain("prompt has 1244745 tokens");
+    instance.unmount();
+    store.dispose();
+  });
+
+  it("falls back to the generic label when the failure has no provider text", async () => {
+    const store = new TuiViewStore();
+    store.initialize({
+      conversationId: "conversation-1",
+      lastSeq: 0,
+      messages: [
+        {
+          id: "message-1",
+          role: "user",
+          text: "question",
+          images: [],
+          status: "complete",
+        },
+      ],
+      contextCompaction: {
+        state: "failed",
+        trigger: "auto",
+        startedAt: "2026-11-14T10:00:00.000Z",
+        updatedAt: "2026-11-14T10:00:01.000Z",
+        finishedAt: "2026-11-14T10:00:01.000Z",
+      },
+    });
+    const stdout = new CursorProbeStdout();
+    const stdin = new CursorProbeStdin();
+    const instance = inkRender(
+      <App
+        botName="coding.engineer"
+        onCancel={vi.fn()}
+        onSubmit={vi.fn()}
+        store={store}
+        panelHandlers={PANEL_HANDLERS}
+        workspaceRoot="D:\\workspace"
+      />,
+      {
+        stdout: stdout as unknown as NodeJS.WriteStream,
+        stdin: stdin as unknown as NodeJS.ReadStream,
+        interactive: true,
+        alternateScreen: true,
+        exitOnCtrlC: false,
+        patchConsole: false,
+        incrementalRendering: true,
+        maxFps: 60,
+      },
+    );
+    await nextFrame();
+    await instance.waitUntilRenderFlush();
+
+    expect(stdout.chunks.join("")).toContain("Error compacting conversation");
     instance.unmount();
     store.dispose();
   });

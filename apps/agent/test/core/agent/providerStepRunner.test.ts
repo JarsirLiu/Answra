@@ -135,7 +135,11 @@ function multiRequestStream(usages: readonly number[]): ProviderStepRunnerOption
 
 describe("ProviderStepRunner", () => {
   it("makes one SDK request, then executes its tool call in the project step", async () => {
-    const execute = vi.fn(async ({ query }: { query: string }) => `found:${query}`);
+    const execute = vi.fn(async ({ query }: { query: string }) => ({
+      success: true as const,
+      output: `found:${query}`,
+      modelContent: `found:${query}`,
+    }));
     const tools: ToolSet = {
       lookup: tool({
         description: "Lookup a value",
@@ -198,13 +202,17 @@ describe("ProviderStepRunner", () => {
       expect.objectContaining({
         type: "tool-execution-finished",
         toolCallId: "call-project-loop",
-        result: { success: true, output: "found:step" },
+        result: { success: true, output: "found:step", modelContent: "found:step" },
       }),
     );
   });
 
   it("keeps the turn alive when the model calls an unauthorized tool alongside a valid one", async () => {
-    const execute = vi.fn(async ({ query }: { query: string }) => `found:${query}`);
+    const execute = vi.fn(async ({ query }: { query: string }) => ({
+      success: true as const,
+      output: `found:${query}`,
+      modelContent: `found:${query}`,
+    }));
     const tools: ToolSet = {
       lookup: tool({
         description: "Lookup a value",
@@ -267,7 +275,7 @@ describe("ProviderStepRunner", () => {
       expect.objectContaining({
         type: "tool-execution-finished",
         toolCallId: "call-lookup",
-        result: { success: true, output: "found:step" },
+        result: { success: true, output: "found:step", modelContent: "found:step" },
       }),
     );
     expect(
@@ -508,7 +516,11 @@ describe("ProviderStepRunner", () => {
               path: "chart.png",
             },
           ]);
-          return "已读取 chart.png";
+          return {
+            success: true as const,
+            output: "已读取 chart.png",
+            modelContent: "已读取 chart.png",
+          };
         },
       }),
     };
@@ -647,6 +659,56 @@ describe("ProviderStepRunner", () => {
     expect(execute).toHaveBeenCalledOnce();
     expect(events).not.toContainEqual(
       expect.objectContaining({ type: "tool-execution-finished", toolCallId: "call-failing-tool" }),
+    );
+  });
+
+  it("fails the project step when a bypassed ToolSet returns a bare value", async () => {
+    const execute = vi.fn(async ({ query }: { query: string }) => `found:${query}`);
+    const tools: ToolSet = {
+      lookup: tool({
+        description: "Lookup a value",
+        inputSchema: z.object({ query: z.string() }),
+        execute,
+      }),
+    };
+    const { stream } = scriptedStream([
+      [
+        { type: "start" },
+        { type: "start-step", warnings: [] },
+        {
+          type: "tool-call",
+          toolCallId: "call-bare",
+          toolName: "lookup",
+          input: { query: "step" },
+        },
+        {
+          type: "finish-step",
+          finishReason: "tool-calls",
+          usage: { inputTokens: 10, outputTokens: 1 },
+        },
+        {
+          type: "finish",
+          finishReason: "tool-calls",
+          totalUsage: { inputTokens: 10, outputTokens: 1 },
+        },
+      ],
+      completedParts("unused"),
+    ]);
+    const { context, events } = eventSink();
+    const runner = createRunner({ prepare: async () => ({ ...MODEL_REQUEST, tools }), stream });
+
+    const result = await runner.run(stepStart(), context, new AbortController().signal);
+
+    expect(result).toMatchObject({
+      outcome: "failed",
+      errorText: "工具 lookup 的 execute 未返回 ModelToolExecution",
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "tool-execution-started", toolCallId: "call-bare" }),
+    );
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ type: "tool-execution-finished", toolCallId: "call-bare" }),
     );
   });
 

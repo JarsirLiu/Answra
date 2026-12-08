@@ -82,19 +82,19 @@ export function App({
   const compaction = state.view.contextCompaction;
   const compacting = state.compactionActive || compaction?.state === "started";
   const busy = state.phase !== "idle" || compacting || state.view.activeTurnId !== undefined;
-  const compactionFailed = compaction?.state === "failed";
+  // 压缩失败的 provider 原始错误必须进入 transcript 选中区；只有失败状态但没有错误文本时才用兜底文案。
+  const compactionErrorText = compaction?.errorText?.trim();
+  const compactionError =
+    compaction?.state === "failed"
+      ? compactionErrorText
+        ? `${COMPACTION_FAILURE_TEXT}: ${compactionErrorText}`
+        : COMPACTION_FAILURE_TEXT
+      : undefined;
   const [transcriptMode, setTranscriptMode] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const activity =
-    busy || compactionFailed || state.view.contextPruning ? (
+    busy || state.view.contextPruning ? (
       <Box flexDirection="column">
-        {compactionFailed ? (
-          <Box paddingX={1}>
-            <Text color={TUI_THEME.error} wrap="truncate">
-              {COMPACTION_FAILURE_TEXT}
-            </Text>
-          </Box>
-        ) : null}
         {!busy && state.view.contextPruning ? (
           <ContextPruningNotice status={state.view.contextPruning} />
         ) : null}
@@ -167,6 +167,7 @@ export function App({
         <Box flexDirection="column" height={frameHeight} width="100%">
           <VirtualTranscript
             compactionBoundaries={state.compactionBoundaries}
+            compactionError={compactionError}
             transcriptMode={transcriptMode}
             localError={state.localError}
             modelConfigured={state.modelConfigured}

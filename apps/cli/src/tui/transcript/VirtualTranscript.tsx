@@ -57,6 +57,7 @@ export function VirtualTranscript({
   view,
   compactionBoundaries = [],
   localError,
+  compactionError,
   workspaceRoot,
   modelConfigured,
   setupStep,
@@ -67,6 +68,7 @@ export function VirtualTranscript({
   view: ConversationView;
   compactionBoundaries?: readonly TuiCompactionBoundary[];
   localError?: string;
+  compactionError?: string;
   workspaceRoot: string;
   modelConfigured?: boolean;
   setupStep?: TuiSetupStep;
@@ -94,10 +96,17 @@ export function VirtualTranscript({
       {
         kind: "tail",
         id: "__tail__",
-        node: <TranscriptTail expanded={transcriptMode} localError={localError} view={view} />,
+        node: (
+          <TranscriptTail
+            compactionError={compactionError}
+            expanded={transcriptMode}
+            localError={localError}
+            view={view}
+          />
+        ),
       },
     ];
-  }, [view, compactionBoundaries, localError, transcriptMode]);
+  }, [view, compactionBoundaries, localError, compactionError, transcriptMode]);
 
   const lastThinkingMessageId = useMemo(() => lastThinkingId(view.messages), [view.messages]);
   const heights = useMemo(
@@ -251,7 +260,12 @@ export function VirtualTranscript({
             setupStep={setupStep}
             workspaceRoot={workspaceRoot}
           />
-          <TranscriptTail expanded={transcriptMode} localError={localError} view={view} />
+          <TranscriptTail
+            compactionError={compactionError}
+            expanded={transcriptMode}
+            localError={localError}
+            view={view}
+          />
         </Box>
       </MarkdownColumnsContext.Provider>
     );
@@ -287,7 +301,7 @@ export function VirtualTranscript({
                     ? `${columns}:${transcriptMode}:${expandedKey}:${showReasoning}:${messageMeasureKey(item.message)}`
                     : item.kind === "compaction-boundary"
                       ? `compaction-boundary:${columns}:${transcriptMode}:${item.boundary.summary?.length ?? 0}:${item.boundary.summarizedMessages ?? 0}:${item.boundary.instructions?.length ?? 0}`
-                      : tailMeasureKey(view, localError, columns, transcriptMode)
+                      : tailMeasureKey(view, localError, compactionError, columns, transcriptMode)
                 }
                 onMeasure={handleMeasure}
               >
@@ -392,6 +406,7 @@ function pageStep(viewportHeight: number): number {
 function tailMeasureKey(
   view: ConversationView,
   localError: string | undefined,
+  compactionError: string | undefined,
   columns: number,
   expanded: boolean,
 ): string {
@@ -399,7 +414,7 @@ function tailMeasureKey(
     view.retry === undefined
       ? ""
       : `${view.retry.kind}:${view.retry.attempt}:${view.retry.maxRetries}:${view.retry.statusCode ?? ""}`;
-  return `tail:${columns}:${expanded}:${view.error?.length ?? 0}:${localError?.length ?? 0}:${retry}`;
+  return `tail:${columns}:${expanded}:${view.error?.length ?? 0}:${localError?.length ?? 0}:${compactionError?.length ?? 0}:${retry}`;
 }
 
 function lastThinkingId(messages: readonly ConversationViewMessage[]): string | undefined {

@@ -16,15 +16,17 @@ const EXPAND_HINT = "(ctrl+o to expand)";
 export function ModelErrorNotice({
   error,
   localError,
+  compactionError,
   retry,
   expanded = false,
 }: {
   error?: string;
   localError?: string;
+  compactionError?: string;
   retry?: ConversationRetry;
   expanded?: boolean;
 }) {
-  const text = joinErrors(error, localError);
+  const text = joinErrors(error, localError, compactionError);
   if (text === undefined) {
     return retry === undefined ? null : (
       <Box flexDirection="column" marginTop={1}>
