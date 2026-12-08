@@ -1,4 +1,4 @@
-/** 命令候选行的显示宽度计算：只做文本截断与补齐，不读取终端或组件状态。 */
+/** 面板与命令候选行共用的显示宽度计算：截断、补齐与定高折行，不读取终端或组件状态。 */
 import stringWidth from "string-width";
 
 const ELLIPSIS = "…";
@@ -23,6 +23,36 @@ export function truncateToWidth(text: string, maxWidth: number): string {
 
 export function padToWidth(text: string, width: number): string {
   return `${text}${" ".repeat(Math.max(0, width - stringWidth(text)))}`;
+}
+
+/**
+ * 按显示宽度硬折行，固定返回 `lineCount` 行；不足补空串，超出部分在末行以省略号收尾。
+ * 用于详情区等高度固定的位置，避免随文本长短改变面板高度。
+ */
+export function wrapToLines(text: string, width: number, lineCount: number): string[] {
+  const columns = Math.max(1, width);
+  const limit = Math.max(1, lineCount);
+  const lines: string[] = [];
+  let line = "";
+  let lineWidth = 0;
+  for (const { segment } of graphemeSegmenter.segment(text)) {
+    const segmentWidth = stringWidth(segment);
+    if (lineWidth + segmentWidth > columns) {
+      if (lines.length === limit - 1) {
+        lines.push(truncateToWidth(`${line}${segment}`, columns));
+        while (lines.length < limit) lines.push("");
+        return lines;
+      }
+      lines.push(line);
+      line = "";
+      lineWidth = 0;
+    }
+    line += segment;
+    lineWidth += segmentWidth;
+  }
+  lines.push(line);
+  while (lines.length < limit) lines.push("");
+  return lines;
 }
 
 export function commandUsageColumn(usages: readonly string[], availableColumns: number): number {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { CodingSkillSummary } from "../../session/codingSession";
 import { PanelFrame } from "../chrome/PanelFrame";
 import { POINTER, TUI_THEME } from "../chrome/theme";
-import { padToWidth, truncateToWidth } from "../commands/paletteLayout";
+import { padToWidth, truncateToWidth, wrapToLines } from "../commands/paletteLayout";
 import type { SkillsPanelData } from "./panel";
 
 /** 分组顺序按覆盖优先级：工作区最高，内置最低。 */
@@ -29,7 +29,7 @@ const POINTER_COLUMNS = 2;
 const MIN_VISIBLE_ROWS = 4;
 /** 标题、来源分组、详情与 footer 的固定开销；给可见列表留出不会撑出视口的高度。 */
 const RESERVED_ROWS = 17;
-/** 详情只摘要两行，完整正文由 transcript 的 Skill 卡片展开查看。 */
+/** 详情固定摘要两行（不足补空行），完整正文由 transcript 的 Skill 卡片展开查看。 */
 const DETAIL_DESCRIPTION_LINES = 2;
 const NAME_COLUMN_RATIO = 0.35;
 const MIN_NAME_COLUMNS = 12;
@@ -76,6 +76,8 @@ export function SkillsPanel({ load, close }: { load(): Promise<SkillsPanelData>;
   const visibleRows = rows.slice(windowStart, windowStart + visibleRowCount);
   const above = windowStart;
   const below = rows.length - windowStart - visibleRows.length;
+  /** 列表可滚动时上下标记行始终占位，否则滚动过程中面板高度会随标记出现/消失而跳动。 */
+  const scrollable = rows.length > visibleRowCount;
 
   const contentColumns = Math.max(20, columns - PANEL_CONTENT_PADDING_COLUMNS - POINTER_COLUMNS);
   const nameColumns = Math.min(
@@ -132,7 +134,7 @@ export function SkillsPanel({ load, close }: { load(): Promise<SkillsPanelData>;
             </Text>
           </Box>
         ) : null}
-        {above > 0 ? <Text dimColor> ↑ {above} more…</Text> : null}
+        {scrollable ? <Text dimColor>{above > 0 ? ` ↑ ${above} more…` : " "}</Text> : null}
         {visibleRows.map((row) =>
           row.kind === "group" ? (
             <Box key={`group-${row.label}`}>
@@ -150,7 +152,7 @@ export function SkillsPanel({ load, close }: { load(): Promise<SkillsPanelData>;
             />
           ),
         )}
-        {below > 0 ? <Text dimColor> ↓ {below} more…</Text> : null}
+        {scrollable ? <Text dimColor>{below > 0 ? ` ↓ ${below} more…` : " "}</Text> : null}
         {focused === undefined ? null : (
           <SkillDetail contentColumns={contentColumns} skill={focused} />
         )}
@@ -193,14 +195,20 @@ function SkillDetail({
   skill: CodingSkillSummary;
   contentColumns: number;
 }) {
+  // 折行后补齐到固定行数，描述长短不改变面板高度。
+  const description = wrapToLines(
+    oneLine(skill.description),
+    contentColumns,
+    DETAIL_DESCRIPTION_LINES,
+  )
+    .map((line) => (line === "" ? " " : line))
+    .join("\n");
   return (
     <Box flexDirection="column" marginTop={1}>
       <Text bold color={TUI_THEME.suggestion} wrap="truncate">
         {truncateToWidth(`${skill.name} · ${SOURCE_LABELS[skill.source]}`, contentColumns)}
       </Text>
-      <Text wrap="wrap">
-        {truncateToWidth(oneLine(skill.description), contentColumns * DETAIL_DESCRIPTION_LINES)}
-      </Text>
+      <Text wrap="truncate">{description}</Text>
       <Text dimColor wrap="truncate">
         {truncateToWidth(skill.directory, contentColumns)}
       </Text>

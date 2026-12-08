@@ -47,7 +47,7 @@ describe("SkillsPanel", () => {
     instance.unmount();
   });
 
-  it("keeps the focused row visible while scrolling", async () => {
+  it("keeps the focused row visible and the frame height stable while scrolling", async () => {
     const skills = Array.from({ length: 16 }, (_, index) => ({
       name: `skill-${String(index).padStart(2, "0")}`,
       description: `description ${index}`,
@@ -57,13 +57,48 @@ describe("SkillsPanel", () => {
     const instance = render(<SkillsPanel close={vi.fn()} load={async () => ({ skills })} />);
 
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("↓ 10 more…"));
+    const frameHeight = (instance.lastFrame() ?? "").split("\n").length;
     for (let index = 0; index < 15; index += 1) {
       instance.stdin.write("\u001b[B");
       await tick();
+      expect((instance.lastFrame() ?? "").split("\n").length).toBe(frameHeight);
     }
 
     expect(instance.lastFrame()).toContain("↑ 10 more…");
     expect(instance.lastFrame()).toContain("skill-15 · 项目");
+    instance.unmount();
+  });
+
+  it("keeps the detail block height fixed across short and long descriptions", async () => {
+    const skills: readonly CodingSkillSummary[] = [
+      {
+        name: "short-skill",
+        description: "短描述",
+        source: "workspace",
+        directory: "D:/repo/.agents/skills/short-skill",
+      },
+      {
+        name: "long-skill",
+        description: "很长的描述".repeat(30),
+        source: "workspace",
+        directory: "D:/repo/.agents/skills/long-skill",
+      },
+    ];
+    const instance = render(<SkillsPanel close={vi.fn()} load={async () => ({ skills })} />);
+
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("short-skill · 项目"));
+    const shortFrame = instance.lastFrame() ?? "";
+
+    instance.stdin.write("\u001b[B");
+    await tick();
+    const longFrame = instance.lastFrame() ?? "";
+    expect(longFrame).toContain("long-skill · 项目");
+    expect(longFrame.split("\n").length).toBe(shortFrame.split("\n").length);
+
+    const lines = longFrame.split("\n");
+    const titleIndex = lines.findIndex((line) => line.includes("long-skill · 项目"));
+    const directoryIndex = lines.findIndex((line) => line.includes("/skills/long-skill"));
+    expect(directoryIndex - titleIndex - 1).toBe(2);
     instance.unmount();
   });
 
