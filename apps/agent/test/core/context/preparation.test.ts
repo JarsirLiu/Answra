@@ -414,7 +414,7 @@ describe("ContextPreparation", () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it("fails closed instead of sending a reminder-only request when compaction fails", async () => {
+  it("truncates the current user message instead of sending a reminder-only request", async () => {
     const store = await preparedStore();
     const generate = vi.fn(async () => {
       throw new Error("prompt has 1244745 tokens");
@@ -430,19 +430,20 @@ describe("ContextPreparation", () => {
       },
     ];
 
-    // 压缩失败后不能把时间提醒当成下一轮边界、只留下提醒发给模型。
-    await expect(
-      preparation(store, { generate }).prepareRequest({
-        conversationId: "conversation-1",
-        getAccessToken: async () => "token",
-        modelRequest: { system: "sys", messages },
-        rebuild: async () => {
-          throw new Error("摘要失败时不应重建");
-        },
-      }),
-    ).rejects.toBeInstanceOf(ContextLimitExceededError);
+    // 压缩失败后仍要保住当前用户消息；时间提醒不能变成唯一的内容。
+    const result = await preparation(store, { generate }).prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "sys", messages },
+      rebuild: async () => {
+        throw new Error("摘要失败时不应重建");
+      },
+    });
 
     expect(generate).toHaveBeenCalledOnce();
+    expect(result.messages[0]?.role).toBe("user");
+    expect(JSON.stringify(result.messages[0])).toContain("[内容因上下文上限被截断]");
+    expect(result.system).toContain("[上下文超限：已省略或截断较早内容");
   });
 
   it("prunes old tool results before compaction and skips rebuild below the compaction line", async () => {

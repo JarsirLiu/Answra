@@ -66,13 +66,19 @@ describe("context trimming", () => {
     expect(result.messages).toEqual([message("user", "summary"), message("user", "current")]);
   });
 
-  it("fails closed when the current request alone exceeds the input limit", () => {
+  it("truncates the newest user message with a marker instead of failing", () => {
     const request = {
       system: "",
       messages: [message("user", "a".repeat(12_000))],
     };
 
-    expect(() => trimContextRequest(request, BUDGET)).toThrow(ContextLimitExceededError);
+    const result = trimContextRequest(request, BUDGET);
+
+    expect(result.messages).toHaveLength(1);
+    const [current] = result.messages;
+    expect(typeof current?.content).toBe("string");
+    expect(current?.content).toContain("[内容因上下文上限被截断]");
+    expect(result.system).toContain("[上下文超限：已省略或截断较早内容");
   });
 
   it("keeps the original request when it already fits", () => {
@@ -84,7 +90,7 @@ describe("context trimming", () => {
     expect(trimContextRequest(request, BUDGET)).toBe(request);
   });
 
-  it("fails closed instead of deleting the only turn when a time reminder trails the request", () => {
+  it("drops the current turn's own exchange units when no older turn remains", () => {
     const request = {
       system: "",
       messages: [
@@ -94,8 +100,10 @@ describe("context trimming", () => {
       ],
     };
 
-    // 时间提醒不是回合起点；不能把它当成「下一轮」，把整段当前对话删光。
-    expect(() => trimContextRequest(request, BUDGET)).toThrow(ContextLimitExceededError);
+    const result = trimContextRequest(request, BUDGET);
+
+    expect(result.messages).toEqual([message("user", "a".repeat(8_000)), timeReminder()]);
+    expect(result.system).toContain("[上下文超限：已省略或截断较早内容");
   });
 
   it("drops only the oldest real turn when a time reminder trails the current turn", () => {
@@ -112,6 +120,78 @@ describe("context trimming", () => {
     const result = trimContextRequest(request, BUDGET);
 
     expect(result.messages).toEqual([message("user", "c".repeat(4_000)), timeReminder()]);
+  });
+
+  it("drops an assistant tool call together with its tool result", () => {
+    const toolCall: ModelMessage = {
+      role: "assistant",
+      content: [
+        { type: "tool-call", toolCallId: "call-1", toolName: "read", input: { path: "a.ts" } },
+      ],
+    };
+    const toolResult: ModelMessage = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          toolName: "read",
+          output: { type: "text", value: "x".repeat(16_000) },
+        },
+      ],
+    };
+    const request = {
+      system: "",
+      messages: [message("user", "当前需求"), toolCall, toolResult, message("assistant", "done")],
+    };
+
+    const result = trimContextRequest(request, BUDGET);
+
+    expect(result.messages).toEqual([message("user", "当前需求"), message("assistant", "done")]);
+  });
+
+  it("truncates a protected tool result when the prefix cannot be dropped", () => {
+    const request = {
+      system: "",
+      messages: [
+        {
+          role: "tool" as const,
+          content: [
+            {
+              type: "tool-result" as const,
+              toolCallId: "call-1",
+              toolName: "read",
+              output: { type: "text" as const, value: "y".repeat(16_000) },
+            },
+          ],
+        },
+      ],
+    };
+
+    const result = trimContextRequest(request, BUDGET, { preserveLeadingMessages: 1 });
+
+    const [only] = result.messages;
+    expect(only?.role).toBe("tool");
+    expect(JSON.stringify(only)).toContain("[内容因上下文上限被截断]");
+  });
+
+  it("fails closed when non-text payloads alone exceed the input limit", () => {
+    const request = {
+      system: "",
+      messages: [
+        {
+          role: "user" as const,
+          content: [
+            { type: "image" as const, image: "AAAA", mediaType: "image/png" },
+            { type: "image" as const, image: "BBBB", mediaType: "image/png" },
+            { type: "image" as const, image: "CCCC", mediaType: "image/png" },
+            { type: "image" as const, image: "DDDD", mediaType: "image/png" },
+          ],
+        },
+      ],
+    };
+
+    expect(() => trimContextRequest(request, BUDGET)).toThrow(ContextLimitExceededError);
   });
 
   it("treats a real user message with an appended time reminder as a turn start", () => {

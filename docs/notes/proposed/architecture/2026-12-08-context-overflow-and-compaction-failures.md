@@ -211,7 +211,7 @@ return prepared.compaction.status === "compacted" || after < before
   4. 仍超限才抛 `ContextLimitExceededError`。
 - 优先丢交换单元而不是截断 user 文本：丢失模型自己的旧动作比丢失用户意图更可恢复；两者都发生时有 system 提示。
 - 不截断 `tool-call.input`：它是 JSON 结构，截断会破坏 schema；必要时整组丢弃。
-- 发生任何丢弃或截断时，在请求 system 末尾追加 `[上下文超限：已省略或截断部分较早内容；不要重复已执行的写文件、命令等有副作用操作，需要时先做只读验证。]`。用 system 而不是插入 synthetic user 消息，避免连续 user 消息在部分 provider 上的角色约束。
+- 发生任何丢弃或截断时，在请求 system 末尾追加 `[上下文超限：已省略或截断较早内容；勿重复写文件、命令等有副作用操作。]`。用 system 而不是插入 synthetic user 消息，避免连续 user 消息在部分 provider 上的角色约束。
 - 理由：这是“最新一条消息本身超限”的唯一确定性出口；也覆盖用户粘贴超大文本、单次工具调用输入过大。
 - 替代方案：直接拒绝当前回合。舍弃原因：用户无法继续，且错误不可操作。
 - 影响：`trim.ts`、`trim.test.ts`；`preparation.ts` 的压缩失败分支自动受益。
@@ -270,7 +270,7 @@ return prepared.compaction.status === "compacted" || after < before
 
 每个步骤单独可编译、可测试；P0 全部完成后才把本 Note 转为 implemented，并拆出两篇实施记录（超限恢复、压缩预算）。
 
-进度：P0-0、P0-1 已完成；P0-2 至 P0-4 未开始。
+进度：P0-0、P0-1、P0-2 已完成；P0-3、P0-4 未开始。
 
 ### P0-0 每个 Step 的最终请求闸门
 
@@ -288,7 +288,7 @@ return prepared.compaction.status === "compacted" || after < before
 
 ### P0-2 当前回合降级
 
-- 改 `trim.ts`：交换单元丢弃、文本截断、system 提示。
+- 改 `trim.ts`：交换单元丢弃、文本截断、system 提示。（已完成）
 - 测试：`trim.test.ts`（保留 tool-call/tool-result 配对、只保留最后一组、当前 user 消息截断、无解时抛错）。
 
 ### P0-3 摘要输入预算与输出上限
