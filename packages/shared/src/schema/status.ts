@@ -25,6 +25,7 @@ export const turnFinishReasonSchema = z.enum([
   "interrupted",
   "handoff-failed",
   "context-exhausted",
+  "output-truncated",
   "model-error",
   "tool-error",
   "cancelled",

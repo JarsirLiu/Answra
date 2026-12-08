@@ -242,7 +242,7 @@ export interface StepStart {
 }
 
 /** Step 失败的可观察归因；缺省由 TurnExecutor 按 finishReason 推导。 */
-export type StepFailureReason = "context-exhausted";
+export type StepFailureReason = "context-exhausted" | "output-truncated";
 
 /** StepExecutor 的完成结果；handoff 只由 TurnExecutor 消费。 */
 export interface StepResult {
@@ -253,7 +253,7 @@ export interface StepResult {
   continuation?: "context-recovered";
   usage?: AgentUsage;
   errorText?: string;
-  /** 失败原因；`context-exhausted` 表示请求无法再缩小。 */
+  /** 失败原因；`context-exhausted` 表示请求无法再缩小，`output-truncated` 表示模型输出被上限截断。 */
   failureReason?: StepFailureReason;
   handoff?: TurnHandoff;
 }
@@ -286,7 +286,7 @@ export interface StepRunnerResult {
   /** provider 逐请求的输入量；缺失表示这条链路没有报告，不推演。 */
   requestTokens?: StepRequestTokens;
   errorText?: string;
-  /** 失败原因；`context-exhausted` 表示请求无法再缩小。 */
+  /** 失败原因；`context-exhausted` 表示请求无法再缩小，`output-truncated` 表示模型输出被上限截断。 */
   failureReason?: StepFailureReason;
   handoff?: TurnHandoff;
 }

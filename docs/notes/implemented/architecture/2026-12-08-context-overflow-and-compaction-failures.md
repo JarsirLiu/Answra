@@ -2,7 +2,7 @@
 
 状态：已实施
 
-> 状态说明：P0-0 至 P0-4 已实施；P2 工具输入边界仍待产品确认。
+> 状态说明：P0-0 至 P0-4 与输出截断终态已实施；经复核，P2 按工具设输入上限的方案已否决。
 
 > 本文把此前的问题清单与候选方向收敛为**一套可实施、可验收的方案**。工具侧的单次结果预算已单独成文并实施：[单次工具输出的统一字节预算](./2026-12-08-tool-output-budget.md)。本文不重复工具结果预算。
 
@@ -18,7 +18,7 @@
 6. `turnExecutor` 对 `context-recovered` 没有次数上限。
 7. 摘要生成没有传 `maxOutputTokens`；摘要输入丢弃消息后 checkpoint 仍无标记地越过被丢内容。
 8. `RETAINED_USER_MESSAGE_TOKEN_BUDGET` 固定 20k，不随模型容量缩放。
-9. 工具调用输入（尤其 `edit` 的 `old_string`/`new_string`）与用户消息文本没有上下文边界。
+9. 工具调用输入（尤其 `edit` 的 `old_string`/`new_string`）曾被误认为需要单独设输入上限；复核后确认它属于模型输出轴，由 provider 输出上限约束，不是输入预算的一部分。
 10. `prepare` 返回后，`providerStepRunner` 仍会把 pending images 追加到请求；这些内容没有经过本次预算/裁剪，因此“每个请求都严格过预算层”目前并不成立。
 
 证据会话 `43d45def-895c-4a15-8320-26b483fda3a8`：seq 480/481 工具结果 1,299,410 / 1,879,891 字符；provider 报 `prompt has 1244745 tokens`；压缩失败记录 `estimatedTokens=859668`、`measuredTokens=62298`、`triggerTokens=216000`；失败后本地请求只有 14.6k token。最后一条正是第 4 条“算出来又丢掉”的直接证据。
@@ -46,7 +46,7 @@
 - 不引入第二套 tokenizer；继续使用现有保守估算。
 - 不改 IPC / 远程协议 / renderer；不新增用户可配置项。
 - 不做 durable 压缩任务或后台重试；压缩仍是当前 Turn 内的同步步骤。
-- 不解决“单步并行工具调用数量”本身的上限；只给单次工具输入加边界（P2），并把它列为残留风险。
+- 不解决“单步并行工具调用数量”本身的上限；也不为任何工具单独设输入上限——工具输入属于模型输出轴，由 provider 输出上限约束，截断按 D11 处理。
 
 ## 最终策略
 
@@ -83,7 +83,7 @@ provider 报超限（recover）
 `ContextBudgetPolicy` 不新增用户配置；预算全部用输入 token 表达。厂商声明的总容量只换算一次，之后不再参与任何判定：
 
 ```ts
-maxInputTokens     = modelCapacityTokens - maxOutputTokens
+maxInputTokens     = modelCapacityTokens - outputReserveTokens
 inputLimit         = maxInputTokens - safetyTokens - fixedOverheadTokens
 compactAt          = floor(inputLimit * 0.9)
 retainedUserTokens = clamp(floor(inputLimit * 0.10), 512, 20_000)
@@ -134,7 +134,7 @@ postCompactTarget  = max(floor(modelCapacityTokens * 16 / 256_000),
 
 - 决定：删除 `compactionBuffer`；`ContextBudgetPolicy` 用输入 token 直接声明 `compactAt`，`contextBudgetPolicyForModel` 按 `floor(inputLimit * 0.9)` 设置默认值。自定义策略可显式给值，但必须 `< inputLimit`。
 - 理由：压缩失败后必须有一个低于硬上限的请求可以发；否则熔断、摘要失败、估算偏高都会直接变成整轮失败。
-- 替代方案：保留并调大 `compactionBuffer`。舍弃原因：它恰好等于 `maxOutputTokens + safetyTokens + fixedOverheadTokens`，与 `inputLimit` 同源，默认策略下必然算出相等；比例项才是显式约束，也避免“按总容量算”的歧义。
+- 替代方案：保留并调大 `compactionBuffer`。舍弃原因：它恰好等于 `outputReserveTokens + safetyTokens + fixedOverheadTokens`，与 `inputLimit` 同源，默认策略下必然算出相等；比例项才是显式约束，也避免“按总容量算”的歧义。
 - 影响：`budget.ts`、`budget.test.ts`、所有手写 policy 的测试；`pruneAt` 必须继续低于新的 `compactAt`。
 
 ### D2：保留用户消息预算随窗口缩放
@@ -224,13 +224,31 @@ return prepared.compaction.status === "compacted" || after < before
 - 替代方案：把边界回退到实际进入摘要的最后一条。舍弃原因：下次压缩会重复摘要这部分，且 `retainedUserMessages` / 展示边界会抖动。
 - 影响：`contextCheckpoint.ts`、`compact.ts`、`projection.ts`、`sessionRecord.ts`、`sessionRecord.test.ts`、`projection.test.ts`。
 
-### D10：工具输入与用户文本的边界
+### D10：上下文收敛的三条轴，工具不参与压缩
 
-- 决定（P2，独立提交）：在工具执行入口加 `TOOL_INPUT_MAX_CHARS = 64 * 1024` 的统一字符上限（对所有工具输入 JSON 估算），超限直接返回失败结果：“工具输入过大，请拆分为更小的调用”。`edit` 的大文件修改因此需要分段提交。
-- 理由：`edit` 的 schema 允许 `old_string` / `new_string` 各 1 MiB；1 MiB ASCII 约 250k token，单次调用就能超过 256k 窗口。工具结果有界不等于工具输入有界。
-- 替代方案：缩小 `EDIT_FILE_MAX_BYTES`。舍弃原因：它同时约束读取与写入文件的大小，会把“编辑大文件”整类能力砍掉；限制模型提供的 patch 更准确。
-- 残余：单步并行工具调用数量仍无上限，N 个 64k 输入仍可能超限；由 D8 的当前回合降级兜底，后续再评估每步调用数上限。
-- 影响：`core/tool/executor/executeToolCall.ts` 或 `providerStepRunner` 的调用前校验、工具描述、测试。
+- 决定：不设任何按工具或按 patch 的输入字符上限。上下文收敛固定为三条轴，每条只有一个 owner：
+  1. 输入预算：`core/context/*`，只看整条消息列表能否放进 `inputLimit`；
+  2. 工具结果：`core/tool/executor/executeToolCall` + `outputBound`，统一按字节裁剪，所有工具一视同仁；
+  3. 模型输出：`core/agent/providerStepRunner` → `core/session/turnExecutor`，只在一个地方把 `finishReason` 翻译成终态。
+- 理由：工具调用的参数由模型生成，属于输出 token；超过输出上限时会被截断，而不是进入输入预算。把工具输入接进压缩/预算，会让单个工具反过来影响全局策略。codex 没有 patch 上限，claude-code 也没有按工具设输入上限，二者都只保留上述三条轴。
+- `EDIT_FILE_MAX_BYTES` 仍保留，但它只是文件读写安全上限，不参与任何预算或压缩判定。
+- 替代方案：`TOOL_INPUT_MAX_CHARS = 64k`（原 P2）。舍弃原因：20k 输出预留下，64k ASCII 字符约在可生成边缘，中文又远达不到；它既不是输出闸门也不是输入闸门，还会误伤大 patch。
+- 后果：单次 edit 的真实边界是 provider 输出上限；被截断时按 D11 失败，不执行半截调用。
+- 影响：无代码改动；原计划的 `executeToolCall` / 工具描述改动取消。
+
+### D11：模型输出截断是终态，不做自动续写
+
+- 决定：`finishReason === "length"` 时本 Step 失败，`failureReason: "output-truncated"`；不执行工具调用，不触发 handoff，错误文本提示拆成更小步骤。每个 Turn 不自动续写。
+- 理由：一个输入对应一个结果，没有重试状态机；截断时不执行可能半截的工具调用；已持久化的未完成 tool-call 由 Turn 收口补一条 error 结果，投影仍然成对。codex 同样把 `ResponseIncomplete` 归为 terminal。
+- 替代方案：claude-code 的 8k→64k escalate + 最多 3 次续写。舍弃原因：那是为交互式 REPL 保持连续工作设计的，需要 override、计数与合成消息第二套状态；本产品 Turn 是显式的，用户回一句“继续”即可。
+- 影响：`packages/shared/src/schema/status.ts`、`core/session/{contracts,turnExecutor}.ts`、`core/agent/providerStepRunner.ts`、测试。
+
+### D12：`outputReserveTokens` 只做容量换算
+
+- 决定：`ContextBudgetPolicy` / `ResolvedContextBudget` 的 `maxOutputTokens` 改名为 `outputReserveTokens`，注释明确它只参与 `maxInputTokens = 总容量 - 预留`，不作为请求参数下发。
+- 理由：旧注释声称“同时作为每次请求的 maxOutputTokens”，与实现不符，是把输出上限和压缩预算混淆的直接来源。请求级输出上限跟随 provider 默认值，不新增参数，避免推理模型兼容风险。
+- 替代方案：流式请求显式下发 `maxOutputTokens`。舍弃原因：会对推理模型的 thinking token 造成不可预期的截断；codex 与 claude-code 也依赖默认值。
+- 影响：`core/context/budget.ts` 与三个预算测试文件，无外部消费者。
 
 ## 模块边界
 
@@ -250,7 +268,9 @@ return prepared.compaction.status === "compacted" || after < before
 - **`recoverRequest` 直接返回并发送裁剪后的请求：** 能绕过“算出来又丢掉”，但会绕过 Step 的领域重建、事件投影与工具调用一致性。舍弃，改为“有进展则重跑 Step”。
 - **恢复次数挂在 `RunRegistry` 或 Turn：** 实现简单，但 run 不持久化、跨客户端不一致，且限制的是 Turn 而不是请求。舍弃，改为每个请求最多一次且必须变小。
 - **压缩失败时永远丢弃旧回合继续：** 能让本轮不失败，但会静默丢掉大量上下文且不写 checkpoint。舍弃，要求摘要省略与截断必须有标记。
-- **缩小 `EDIT_FILE_MAX_BYTES`：** 能限制工具输入，但会同时砍掉读取/编辑大文件的能力。舍弃，改为限制模型提供的 patch 输入（P2）。
+- **缩小 `EDIT_FILE_MAX_BYTES`：** 能限制工具输入，但会同时砍掉读取/编辑大文件的能力。舍弃，且不再用任何按工具的输入上限替代。
+- **给工具输入设统一字符上限（`TOOL_INPUT_MAX_CHARS`）：** 想用 64k 字符兜住“巨大 patch”。舍弃原因：工具输入属于模型输出，64k 既可能达不到、也可能因 tokenizer 差异被突破；它挡不住真正的输出截断，还会误伤大 patch。
+- **对输出截断做自动续写：** claude-code 用 escalate + 最多 3 次续写保持连续工作。舍弃原因：引入 override、计数与合成消息第二套状态；本产品 Turn 显式，用户可自行继续。
 
 ## 失败路径矩阵
 
@@ -263,6 +283,8 @@ return prepared.compaction.status === "compacted" || after < before
 | 最新消息本身超限 | 截断当前消息文本或丢当前回合交换单元 | 请求内截断标记 |
 | provider 报超限，恢复让请求变小 | 强制压缩（可越过熔断）；重跑 Step | 一次自动恢复 |
 | provider 报超限，恢复没有进展 | 不再重试 | `context-exhausted` 终态 |
+| 模型输出达到上限 | Step 失败；不执行工具、不交接 | `output-truncated` 终态 + 拆小建议 |
+| 截断前已产生完整 tool-call | 不执行；Turn 收口补 error 结果 | 下个请求仍是成对的 tool-call / tool-result |
 | 熔断打开，阈值触发 | 跳过压缩，走裁剪 | 裁剪后的请求或明确失败 |
 | 手动 `/compact` | 仍强制、仍可越过熔断 | 与现在一致 |
 
@@ -270,7 +292,7 @@ return prepared.compaction.status === "compacted" || after < before
 
 每个步骤单独可编译、可测试；P0 全部完成后才把本 Note 转为 implemented，并拆出两篇实施记录（超限恢复、压缩预算）。
 
-进度：P0-0 至 P0-4 已完成；P2 工具输入边界待产品确认。
+进度：P0-0 至 P0-4、输出截断终态、预算字段改名均已完成；P2 按工具设输入上限已否决（见 D10）。
 
 ### P0-0 每个 Step 的最终请求闸门
 
@@ -305,10 +327,10 @@ return prepared.compaction.status === "compacted" || after < before
 - 改 `contracts.ts` / `turnExecutor.ts` / `providerStepRunner.ts`：D7 与 `failureReason`。（已完成）
 - 测试：`preparation.test.ts` 增加“压缩失败但裁剪成功”“没有变小返回 undefined”“熔断打开仍恢复一次”；`providerStepRunner.test.ts` 覆盖超限无进展；`turnExecutor.test.ts` 覆盖 `context-exhausted` 终态映射。
 
-### P2 工具输入边界
+### P2 工具输入边界（已否决）
 
-- 改工具执行入口与工具描述；测试超限输入返回可操作的失败结果。
-- 评估是否追加“每步工具调用数上限”，不在本次承诺。
+- 不再实现任何按工具或按 patch 的输入字符上限；原因与替代方案见 D10。
+- 单步并行工具调用数量仍无上限，保留为后续独立评估项，不影响本方案的验收。
 
 ## 验证
 
@@ -316,6 +338,7 @@ return prepared.compaction.status === "compacted" || after < before
 
 - 长会话在到达硬上限之前触发一次压缩，成功后 usage 为 `compaction`。
 - provider 超限后最多自动恢复一次；恢复没有让请求变小就得到 `context-exhausted`，错误文本包含估算与上限。
+- 模型输出达到上限时，本轮以 `output-truncated` 失败，错误文本可读；截断后的工具调用不会执行，也不会触发交接。
 - 最新消息本身超限时，请求内出现截断标记，或给出明确错误，不再静默失败。
 - 摘要省略的最旧消息数与截断状态出现在 checkpoint 与摘要提示中。
 
@@ -327,7 +350,8 @@ return prepared.compaction.status === "compacted" || after < before
 - `trim.test.ts`：当前回合保留起始 user 消息；交换单元可丢到零组或只剩最后一组；tool-call/tool-result 不拆散；文本截断后估算低于目标；无解时错误包含估算与上限。
 - `compact.test.ts`：摘要输入选择从新到旧；最旧消息计入 `omittedMessages`；`summarizedMessages` 等于实际进入摘要的消息数；最新块超限被截断；provider 超限最多 2 次兜底；`maxOutputTokens` 出现在两次生成调用。
 - `preparation.test.ts`：压缩失败但裁剪成功时 `recoverRequest` 返回请求；没有变小返回 `undefined`；熔断打开时 provider-overflow 仍尝试一次；手动压缩语义不变。
-- `turnExecutor.test.ts`：`context-exhausted` 终态原因与错误文本可读。
+- `turnExecutor.test.ts`：`context-exhausted` 与 `output-truncated` 终态原因与错误文本可读。
+- `providerStepRunner.test.ts`：`finishReason: "length"` 返回 `output-truncated`，工具执行器与 handoff 均未被调用。
 - 持久化：新 checkpoint 字段 round-trip；旧记录（无字段）可读。
 
 端到端（本地假 provider，CI 可跑）：
@@ -348,7 +372,8 @@ return prepared.compaction.status === "compacted" || after < before
 - 压缩更早发生：长会话会多一次摘要、更早损失细节。这是为了避免整轮失败必须付的成本。
 - token 估算仍保守但不精确；provider 仍可能在估算之下报超限。D3 的 2 次兜底与 D7 的一次恢复是最后防线，不能承诺 100% 自动恢复。
 - 8k 级容量余量很小；4k 级容量不在支持范围。
-- 单步并行工具调用数量没有上限；D10 只约束单次输入大小，N 次调用仍可能超限，由当前回合降级兜底。
+- 单步并行工具调用数量没有上限；D10 明确不为工具输入设界，N 次调用仍可能把请求推高，由当前回合降级与工具结果预算兜底。
+- 输出截断没有自动续写：本轮以 `output-truncated` 结束，需要用户再发一句或让模型把任务拆小；这是用一次明确失败换掉恢复状态机的取舍。
 - 图片按 2k token 估算，大量图片仍可能压爆；本次不引入图片丢弃策略，保留为后续项。
 - `postCompactTarget` 是软目标：受保护前缀（保留用户消息 + 摘要）可能使它无法达到；验收标准是最终请求 `< inputLimit`，不是一定达到目标。
 
@@ -358,4 +383,3 @@ return prepared.compaction.status === "compacted" || after < before
 2. 恢复次数按“每个请求最多一次、必须变小”控制是否足够？若同一 Turn 内多个请求都需要恢复，会各自获得一次机会。
 3. 当前回合降级允许丢弃中间交换单元，是否接受模型看不到自己刚拿到的旧工具结果（带提示）？
 4. 摘要输入上限直接复用 `inputLimit`（不为摘要输出单独放宽）是否接受？
-5. P2 的 `TOOL_INPUT_MAX_CHARS = 64k` 是否会误伤大文件创建/整体替换？需要产品确认可接受的单次 patch 上限。

@@ -324,6 +324,29 @@ describe("SessionTurnExecutor", () => {
     });
   });
 
+  it("maps an output-truncated step failure to the terminal reason", async () => {
+    const stepExecutor = new ScriptedStepExecutor({
+      stepId: "step-1" as StepResult["stepId"],
+      outcome: "failed",
+      finishReason: "length",
+      failureReason: "output-truncated",
+      errorText: "模型输出达到输出上限被截断，本轮未完成；请把任务拆成更小步骤后重试。",
+    });
+    const executor = new SessionTurnExecutor({
+      recorder: new RecordingTurnRecorder(),
+      stepExecutor,
+      createMessageId: () => "m",
+    });
+
+    const finish = await executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal);
+
+    expect(finish).toMatchObject({
+      outcome: "failed",
+      reason: "output-truncated",
+      errorText: "模型输出达到输出上限被截断，本轮未完成；请把任务拆成更小步骤后重试。",
+    });
+  });
+
   it("maps a provider error finish reason to model-error", async () => {
     const stepExecutor = new ScriptedStepExecutor({
       stepId: "step-1" as StepResult["stepId"],

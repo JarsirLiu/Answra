@@ -322,6 +322,17 @@ export class ProviderStepRunner implements StepRunner {
     if (finished.finishReason === "error") {
       return { outcome: "failed", finishReason: "error", errorText: "模型返回错误" };
     }
+    // 输出达到上限：这是可观察的失败，不是正常完成；也不能在这里触发交接。
+    // 本 Step 没有执行工具（工具只在 finishReason === "tool-calls" 时执行），
+    // 未完成的 tool-call 由 Turn 收口补一条 error 结果，投影仍然成对。
+    if (finished.finishReason === "length") {
+      return {
+        outcome: "failed",
+        finishReason: "length",
+        failureReason: "output-truncated",
+        errorText: "模型输出达到输出上限被截断，本轮未完成；请把任务拆成更小步骤后重试。",
+      };
+    }
     const handoff =
       this.resolveHandoff === undefined || finished.finishReason === "tool-calls"
         ? undefined

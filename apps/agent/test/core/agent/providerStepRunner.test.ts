@@ -761,6 +761,53 @@ describe("ProviderStepRunner", () => {
     );
   });
 
+  it("fails with output-truncated when the model hits the output limit", async () => {
+    const { context } = eventSink();
+    const execute = vi.fn(async () => "不应执行");
+    const tools: ToolSet = {
+      lookup: tool({
+        description: "Lookup a value",
+        inputSchema: z.object({ query: z.string() }),
+        execute,
+      }),
+    };
+    const resolveHandoff = vi.fn(async () => ({ toAgentId: "intake", task: "不应交接" }));
+    const { stream } = scriptedStream([
+      [
+        { type: "start-step", warnings: [] },
+        { type: "text-start", id: "text-1" },
+        { type: "text-delta", id: "text-1", text: "半截输出" },
+        { type: "tool-call", toolCallId: "call-cut", toolName: "lookup", input: { query: "x" } },
+        {
+          type: "finish-step",
+          finishReason: "length",
+          usage: { inputTokens: 10, outputTokens: 5 },
+        },
+        {
+          type: "finish",
+          finishReason: "length",
+          totalUsage: { inputTokens: 10, outputTokens: 5 },
+        },
+      ],
+    ]);
+    const runner = createRunner({
+      prepare: async () => ({ ...MODEL_REQUEST, tools }),
+      resolveHandoff,
+      stream,
+    });
+
+    const result = await runner.run(stepStart(), context, new AbortController().signal);
+
+    expect(result).toMatchObject({
+      outcome: "failed",
+      finishReason: "length",
+      failureReason: "output-truncated",
+    });
+    expect(result.errorText).toContain("输出上限");
+    expect(execute).not.toHaveBeenCalled();
+    expect(resolveHandoff).not.toHaveBeenCalled();
+  });
+
   it("returns a handoff only for a non-tool-call terminal answer", async () => {
     const { context } = eventSink();
     const resolveHandoff = vi.fn(async () => ({

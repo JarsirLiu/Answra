@@ -40,5 +40,6 @@
 - 不要用 renderer 传入的 prompt/工具覆盖静态注册。
 - 不要在 UI 里解析工具输出；用 `@answra/ui/tool-presentation`。
 - 不要在 system prompt 里写工具名、场景或用法：场景、步骤、失败退路只写在工具的 `description` 或对应 skill 的描述/正文里；`apps/agent/test/core/skill/toolGuidance.test.ts` 锁住这条边界。
+- 不要给单个工具加“上下文/压缩”相关的输入上限：工具输入属于模型输出轴，由 provider 输出上限约束。上下文收敛只有三条轴——输入预算（`core/context/*`）、工具结果预算（`executeToolCall`/`outputBound`）、模型输出终态（`ProviderStepRunner` → `TurnExecutor`）；`finishReason === "length"` 映射为 `output-truncated`，不执行截断后的工具调用。详见 [上下文超限与压缩 Note](../../../docs/notes/implemented/architecture/2026-12-08-context-overflow-and-compaction-failures.md)。
 
 相关：`events.md`（工具事实）、`projection.md`（工具展示）。
