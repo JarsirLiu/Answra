@@ -25,6 +25,7 @@ export const PANEL_ACTION_ACCESS = {
   resumeSession: ALWAYS_AVAILABLE,
   deleteSession: idleOnly("删除会话", "active"),
   selectModel: idleOnly("切换模型"),
+  setReasoning: idleOnly("设置推理强度"),
   activateProvider: idleOnly("切换模型厂商"),
   saveProvider: idleOnly("修改模型配置"),
 } as const;

@@ -108,6 +108,7 @@ describe("model router source selection", () => {
           baseUrl: "http://127.0.0.1:1234/v1",
           model: "answer-model",
           auth: "local",
+          providerOptions: { reasoningEffort: "low" },
         },
       },
       accessToken: "local-key",
@@ -156,7 +157,10 @@ describe("model router source selection", () => {
     await expect(router.resolve()).resolves.toEqual({
       config: {
         chat: shared.cloudConfig?.chat,
-        answer: shared.cloudConfig?.answer,
+        answer: {
+          ...shared.cloudConfig?.answer,
+          providerOptions: { reasoningEffort: "low" },
+        },
       },
       accessToken: "cloud-token",
     });
@@ -187,6 +191,8 @@ describe("model router source selection", () => {
     expect(resolved.config.answer.providerOptions).toEqual({
       max_completion_tokens: 4096,
       thinking: { type: "enabled" },
+      // 答题固定 low，手工参数合并之后仍然保留。
+      reasoningEffort: "low",
     });
     expect(resolved.config.chat).not.toHaveProperty("providerOptions");
   });
@@ -206,11 +212,12 @@ describe("model router source selection", () => {
 
     expect(resolved.config.answer.providerOptions).toEqual({
       thinking: { type: "enabled" },
+      reasoningEffort: "low",
     });
     expect(resolved.config.chat).not.toHaveProperty("providerOptions");
   });
 
-  it("maps the reasoning level to both chat and answer", async () => {
+  it("maps the chat level to the chat endpoint and fixes answer at low", async () => {
     const store = createFakeStore({
       source: "local",
       providerId: "deepseek",
@@ -220,30 +227,45 @@ describe("model router source selection", () => {
     });
     const resolved = await createRouter(store).resolve();
 
-    expect(resolved.config.answer.providerOptions).toEqual({
-      thinking: { type: "disabled" },
-    });
     expect(resolved.config.chat.providerOptions).toEqual({
       thinking: { type: "disabled" },
     });
+    // 答题不读取设置，固定 low。
+    expect(resolved.config.answer.providerOptions).toEqual({ reasoningEffort: "low" });
   });
 
-  it("lets manual answer provider options override the derived level without changing chat", async () => {
+  it("sends low to answer even when chat has no reasoning setting", async () => {
+    const store = createFakeStore({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+    });
+    const resolved = await createRouter(store).resolve();
+
+    expect(resolved.config.chat).not.toHaveProperty("providerOptions");
+    expect(resolved.config.answer.providerOptions).toEqual({ reasoningEffort: "low" });
+  });
+
+  it("lets manual answer provider options override the fixed low without changing chat", async () => {
     const store = createFakeStore({
       source: "local",
       providerId: "qwen",
       baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
       model: "qwen-plus",
       reasoning: "off",
-      answerProviderOptions: { enable_thinking: true },
+      answerProviderOptions: { enable_thinking: false },
     });
     const resolved = await createRouter(store).resolve();
 
-    expect(resolved.config.answer.providerOptions).toEqual({ enable_thinking: true });
+    expect(resolved.config.answer.providerOptions).toEqual({
+      enable_thinking: false,
+      thinking_budget: 4096,
+    });
     expect(resolved.config.chat.providerOptions).toEqual({ enable_thinking: false });
   });
 
-  it("uses the OpenAI-compatible mapping for cloud when reasoning is set", async () => {
+  it("uses the OpenAI-compatible mapping for cloud: chat from settings, answer low", async () => {
     const store = createFakeStore({
       source: "cloud",
       providerId: "deepseek",
@@ -254,10 +276,10 @@ describe("model router source selection", () => {
     const resolved = await createRouter(store).resolve();
 
     expect(resolved.config.chat.providerOptions).toEqual({ reasoningEffort: "none" });
-    expect(resolved.config.answer.providerOptions).toEqual({ reasoningEffort: "none" });
+    expect(resolved.config.answer.providerOptions).toEqual({ reasoningEffort: "low" });
   });
 
-  it("sends nothing when the stored level is not supported by the current provider", async () => {
+  it("sends nothing to chat when the stored level is unsupported, but keeps answer at low", async () => {
     const store = createFakeStore({
       source: "local",
       providerId: "zhipu",
@@ -269,7 +291,7 @@ describe("model router source selection", () => {
     const resolved = await createRouter(store).resolve();
 
     expect(resolved.config.chat).not.toHaveProperty("providerOptions");
-    expect(resolved.config.answer).not.toHaveProperty("providerOptions");
+    expect(resolved.config.answer.providerOptions).toEqual({ reasoningEffort: "low" });
   });
 
   it("rejects cloud calls without a session using the shared auth-required code", async () => {

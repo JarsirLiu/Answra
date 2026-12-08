@@ -23,7 +23,12 @@ export interface ModelProviderFormState {
 
 export const CUSTOM_PROVIDER_LABEL = "自定义";
 
-/** 套用目录项：端点跟厂商走，模型与 Key 属于具体厂商，一律清空。 */
+/**
+ * 套用目录项：端点跟厂商走，模型、Key 与推理强度都属于具体模型，一律清空。
+ *
+ * 推理强度按「厂商 + 模型」存储；换厂商就是换存储键，把旧值带过去等于替目标模型
+ * 猜一个用户没选过的强度，保存后还会覆盖它自己的记录。
+ */
 export function applyPreset(
   preset: ChatProviderPreset,
   form: ModelProviderFormState,
@@ -33,21 +38,26 @@ export function applyPreset(
     providerId: preset.id,
     baseUrl: preset.baseUrl,
     model: "",
-    reasoning: reasoningForProvider(preset.id, form.reasoning) ?? "",
+    reasoning: "",
     apiKey: "",
   };
 }
 
-/** 切到自定义：保留当前端点作为起点，清空 Key。 */
+/** 切到自定义：保留当前端点作为起点，清空 Key；推理强度同样回到默认。 */
 export function selectCustom(form: ModelProviderFormState): ModelProviderFormState {
   if (form.providerId === CUSTOM_CHAT_PROVIDER_ID) return form;
   return {
     ...form,
     providerId: CUSTOM_CHAT_PROVIDER_ID,
-    // 旧档位不被自定义端点支持时清空，回到「不指定」，不静默映射。
-    reasoning: reasoningForProvider(CUSTOM_CHAT_PROVIDER_ID, form.reasoning) ?? "",
+    reasoning: "",
     apiKey: "",
   };
+}
+
+/** 模型 ID 变化后档位跟着回到默认：旧值属于上一个模型的键，不能写给新模型。 */
+export function withModelId(form: ModelProviderFormState, model: string): ModelProviderFormState {
+  if (form.model === model) return form;
+  return { ...form, model, reasoning: "" };
 }
 
 export function formOfView(view: ModelSettingsView): ModelProviderFormState {

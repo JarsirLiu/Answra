@@ -1,6 +1,8 @@
 /** TUI 面板契约：面板种类与 `/model`、`/provider`、`/mcp` 的窄宿主端口；不持有 store 或会话实现。 */
 import type {
   ConversationSessionSummary,
+  ReasoningLevel,
+  ReasoningOption,
   SavedModelSummary,
   SavedModelTarget,
 } from "@answra/shared";
@@ -12,12 +14,31 @@ import type {
   ProviderSaveInput,
 } from "./provider/providerFormModel";
 
-export type TuiPanel = "model" | "provider" | "status" | "sessions" | "skills" | "mcp" | "help";
+export type TuiPanel =
+  | "model"
+  | "provider"
+  | "effort"
+  | "status"
+  | "sessions"
+  | "skills"
+  | "mcp"
+  | "help";
 
 export interface ModelPickerData {
   readonly current: string;
   readonly models: readonly string[];
   readonly error?: string;
+}
+
+/** `/effort` 面板数据：候选只来自 `reasoningOptions(providerId)`，默认项由界面补。 */
+export interface EffortPickerData {
+  /** 当前 chat 模型 ID；面板只用于确认这次改动落在哪个模型上。 */
+  readonly model: string;
+  /** 当前模型实际生效的档位；`undefined` 表示默认（不发送参数）。 */
+  readonly current?: ReasoningLevel;
+  /** 已保存但当前厂商不支持的旧档位；只用于提示，不参与选择。 */
+  readonly unsupported?: ReasoningLevel;
+  readonly options: readonly ReasoningOption[];
 }
 
 /** 厂商面板数据：当前项、其它已保存配置，以及本机可查到的 Key 状态；不含 Key 本身。 */
@@ -48,6 +69,9 @@ export interface SkillsPanelData {
 export interface TuiPanelHandlers {
   loadModels(): Promise<ModelPickerData>;
   selectModel(model: string): Promise<void>;
+  /** `/effort` 面板：当前模型档位与该厂商支持的档位。 */
+  loadEffort(): Promise<EffortPickerData>;
+  selectEffort(level: ReasoningLevel | undefined): Promise<void>;
   loadProviders(): Promise<ProviderPickerData>;
   activateProvider(target: SavedModelTarget): Promise<void>;
   /** 读取某个厂商的表单初值；`saved` 会先切换，保证保存后立即生效。 */

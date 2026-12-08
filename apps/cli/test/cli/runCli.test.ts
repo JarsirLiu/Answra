@@ -302,6 +302,7 @@ describe("runCli", () => {
         baseUrl: "http://127.0.0.1:1234/v1",
         model: "shared-answer",
         auth: "local",
+        providerOptions: { reasoningEffort: "low" },
       },
     });
     expect(deps.output).toMatchObject({ stdout: "hi\n", stderr: "" });

@@ -7,7 +7,10 @@ import {
   findSavedLocalModel,
   isEmptyLocalModel,
   type LocalModelConfig,
+  localModelReasoningKey,
+  modelReasoning,
   normalizeLocalModel,
+  withModelReasoning,
 } from "@answra/config";
 import {
   type ConversationModelConfig,
@@ -36,15 +39,16 @@ export class ModelSettingsService implements ModelSettings {
 
   async resolve(overrides: readonly ModelOverrides[]): Promise<ConversationModelConfig> {
     const config = await this.load();
-    return resolveLocalModel(overrides, config.model.local, config.model.reasoning);
+    return resolveLocalModel(overrides, config.model.local, this.reasoningOf(config.model));
   }
 
   async snapshot(): Promise<ModelSettingsSnapshot> {
     const config = await this.load();
+    const reasoning = this.reasoningOf(config.model);
     return {
       source: config.model.source,
       local: config.model.local,
-      ...(config.model.reasoning === undefined ? {} : { reasoning: config.model.reasoning }),
+      ...(reasoning === undefined ? {} : { reasoning }),
       configured: isConfigured(config),
     };
   }
@@ -52,7 +56,7 @@ export class ModelSettingsService implements ModelSettings {
   async addLocal(input: LocalModelInput): Promise<ConversationModelConfig> {
     const local = selectLocalModel(input);
     const model = await this.writeModel("local", local);
-    return resolveLocalModel([], model.local, model.reasoning);
+    return this.resolveStored(model);
   }
 
   async switchChatModel(chatModel: string): Promise<ConversationModelConfig> {
@@ -68,7 +72,7 @@ export class ModelSettingsService implements ModelSettings {
       ...(config.model.local.answerModel ? { answerModel: config.model.local.answerModel } : {}),
     });
     const model = await this.writeModel("local", local);
-    return resolveLocalModel([], model.local, model.reasoning);
+    return this.resolveStored(model);
   }
 
   async setReasoning(level: ReasoningLevel | undefined): Promise<ConversationModelConfig> {
@@ -85,13 +89,19 @@ export class ModelSettingsService implements ModelSettings {
     }
     const updated = await this.store.update((current) => {
       const base = current ?? defaultClientConfig();
+      // 键按磁盘最新的当前模型计算：CLI/桌面可能刚切过模型。
+      const reasoning = withModelReasoning(
+        base.model.reasoning,
+        localModelReasoningKey(base.model.local, base.model.local.chatModel),
+        next,
+      );
       const { reasoning: _previous, ...rest } = base.model;
       return {
         ...base,
-        model: { ...rest, ...(next === undefined ? {} : { reasoning: next }) },
+        model: { ...rest, ...(reasoning === undefined ? {} : { reasoning }) },
       };
     });
-    return resolveLocalModel([], updated.model.local, updated.model.reasoning);
+    return this.resolveStored(updated.model);
   }
 
   async clearLocal(): Promise<void> {
@@ -112,7 +122,7 @@ export class ModelSettingsService implements ModelSettings {
     const entry = findSavedLocalModel(config.model.saved ?? [], target);
     if (entry === undefined) throw new Error("未找到该模型配置，请重新填写并保存");
     const model = await this.writeModel("local", entry);
-    return resolveLocalModel([], model.local, model.reasoning);
+    return this.resolveStored(model);
   }
 
   /**
@@ -120,7 +130,7 @@ export class ModelSettingsService implements ModelSettings {
    * 桌面的 tts / asr 一起抹掉。换端点时旧配置由 `activateLocalModel`
    * 保留到 `saved`，桌面列表里仍能切回来。
    *
-   * 推理强度是全局值：换到不支持的厂商时清空为「不指定」，不把旧档位写进新厂商。
+   * 推理强度按模型存：切条目只换当前模型，其它模型的值不动。
    */
   private async writeModel(
     source: ClientConfig["model"]["source"],
@@ -128,15 +138,18 @@ export class ModelSettingsService implements ModelSettings {
   ): Promise<ClientModelConfig> {
     const config = await this.store.update((current) => {
       const base = current ?? defaultClientConfig();
-      const activated = activateLocalModel(base.model, source, local);
-      const reasoning = reasoningForProvider(reasoningProviderId(local), activated.reasoning);
-      const { reasoning: _previous, ...rest } = activated;
-      return {
-        ...base,
-        model: { ...rest, ...(reasoning === undefined ? {} : { reasoning }) },
-      };
+      return { ...base, model: activateLocalModel(base.model, source, local) };
     });
     return config.model;
+  }
+
+  /** 读取某个模型条目的当前 chat 模型档位；未设置或旧数据无效时为 `undefined`。 */
+  private reasoningOf(model: ClientModelConfig): ReasoningLevel | undefined {
+    return modelReasoning(model.reasoning, model.local, model.local.chatModel);
+  }
+
+  private resolveStored(model: ClientModelConfig): ConversationModelConfig {
+    return resolveLocalModel([], model.local, this.reasoningOf(model));
   }
 
   private async load(): Promise<ClientConfig> {

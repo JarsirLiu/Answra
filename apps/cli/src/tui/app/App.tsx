@@ -13,6 +13,7 @@ import type { PointerSource } from "../interaction/pointerInput";
 import type { TuiSelectionStore } from "../interaction/selectionStore";
 import type { TuiSetupStep } from "../modelSetup";
 import { NotificationLine } from "../notices/NotificationLine";
+import { EffortPicker } from "../panels/EffortPicker";
 import { HelpPanel } from "../panels/HelpPanel";
 import { McpPanel } from "../panels/McpPanel";
 import { ModelPicker } from "../panels/ModelPicker";
@@ -197,6 +198,12 @@ export function App({
               load={panelHandlers.loadProviders}
               openForm={panelHandlers.loadProviderForm}
               save={panelHandlers.saveProvider}
+            />
+          ) : state.panel === "effort" ? (
+            <EffortPicker
+              close={() => panelHandlers.close()}
+              load={panelHandlers.loadEffort}
+              select={panelHandlers.selectEffort}
             />
           ) : state.panel === "sessions" ? (
             <SessionsPanel

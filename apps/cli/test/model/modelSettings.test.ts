@@ -1,5 +1,5 @@
 import type { ClientConfig } from "@answra/config";
-import { AI_SERVICE_BASE_URL, CLI_MODEL } from "@answra/shared";
+import { AI_SERVICE_BASE_URL, ANSWER_REASONING_LEVEL, CLI_MODEL } from "@answra/shared";
 import { describe, expect, it } from "vitest";
 import type { ModelSettingsStore } from "../../src/model/ports";
 import { ModelSettingsService } from "../../src/model/settingsService";
@@ -51,7 +51,12 @@ describe("ModelSettingsService.resolve", () => {
 
     expect(model).toEqual({
       chat: { baseUrl: "http://127.0.0.1:1234/v1", model: "local-model", auth: "local" },
-      answer: { baseUrl: "http://127.0.0.1:1234/v1", model: "local-model", auth: "local" },
+      answer: {
+        baseUrl: "http://127.0.0.1:1234/v1",
+        model: "local-model",
+        auth: "local",
+        providerOptions: { reasoningEffort: "low" },
+      },
     });
   });
 
@@ -92,6 +97,7 @@ describe("ModelSettingsService.resolve", () => {
         baseUrl: "http://127.0.0.1:1234/v1",
         model: "shared-answer",
         auth: "local",
+        providerOptions: { reasoningEffort: "low" },
       },
     });
   });
@@ -102,7 +108,12 @@ describe("ModelSettingsService.resolve", () => {
 
     expect(model).toEqual({
       chat: { baseUrl: "http://127.0.0.1:1234/v1", model: "option-model", auth: "local" },
-      answer: { baseUrl: "http://127.0.0.1:1234/v1", model: "option-model", auth: "local" },
+      answer: {
+        baseUrl: "http://127.0.0.1:1234/v1",
+        model: "option-model",
+        auth: "local",
+        providerOptions: { reasoningEffort: "low" },
+      },
     });
   });
 
@@ -277,33 +288,38 @@ describe("ModelSettingsService reasoning", () => {
     };
   }
 
-  it("sends the shared level on both chat and answer endpoints", async () => {
-    const { settings } = createSettings(configWithReasoning("high"));
+  it("sends the current model's level to chat and fixes answer at low", async () => {
+    const { settings } = createSettings(configWithReasoning({ "deepseek/deepseek-chat": "high" }));
 
     const model = await settings.resolve([]);
 
     expect(model.chat.providerOptions).toEqual({ reasoningEffort: "high" });
-    expect(model.answer.providerOptions).toEqual({ reasoningEffort: "high" });
+    expect(model.answer.providerOptions).toEqual({
+      reasoningEffort: ANSWER_REASONING_LEVEL,
+    });
   });
 
-  it("sends nothing when the level is unset or unsupported by the provider", async () => {
+  it("sends nothing to chat when unset or unsupported, but answer keeps low", async () => {
     const unset = createSettings(configWithReasoning()).settings;
-    const unsupported = createSettings(configWithReasoning("medium")).settings;
+    const unsupported = createSettings(
+      configWithReasoning({ "deepseek/deepseek-chat": "medium" }),
+    ).settings;
 
-    await expect(unset.resolve([])).resolves.toEqual({
-      chat: { baseUrl: deepseek.baseUrl, model: "deepseek-chat", auth: "local" },
-      answer: { baseUrl: deepseek.baseUrl, model: "deepseek-chat", auth: "local" },
+    const unsetModel = await unset.resolve([]);
+    expect(unsetModel.chat).not.toHaveProperty("providerOptions");
+    expect(unsetModel.answer.providerOptions).toEqual({
+      reasoningEffort: ANSWER_REASONING_LEVEL,
     });
     // deepseek 没有 medium：不发参数，也不做就近映射。
     expect((await unsupported.resolve([])).chat).not.toHaveProperty("providerOptions");
   });
 
-  it("persists a supported level and applies it immediately", async () => {
+  it("persists a supported level for the current model and applies it immediately", async () => {
     const { settings, read } = createSettings(configWithReasoning());
 
     const model = await settings.setReasoning("max");
 
-    expect(read()?.model.reasoning).toBe("max");
+    expect(read()?.model.reasoning).toEqual({ "deepseek/deepseek-chat": "max" });
     expect(model.chat.providerOptions).toEqual({ reasoningEffort: "max" });
     await expect(settings.snapshot()).resolves.toMatchObject({ reasoning: "max" });
   });
@@ -317,36 +333,46 @@ describe("ModelSettingsService reasoning", () => {
     expect(read()?.model).not.toHaveProperty("reasoning");
   });
 
-  it("clears the stored level so the provider default applies", async () => {
-    const { settings, read } = createSettings(configWithReasoning("high"));
+  it("clears only the current model's key so the provider default applies", async () => {
+    const { settings, read } = createSettings(
+      configWithReasoning({
+        "deepseek/deepseek-chat": "high",
+        "deepseek/deepseek-reasoner": "max",
+      }),
+    );
 
     const model = await settings.setReasoning(undefined);
 
-    expect(read()?.model).not.toHaveProperty("reasoning");
+    expect(read()?.model.reasoning).toEqual({ "deepseek/deepseek-reasoner": "max" });
     expect(model.chat).not.toHaveProperty("providerOptions");
     await expect(settings.snapshot()).resolves.not.toHaveProperty("reasoning");
   });
 
-  it("keeps the level when only the model changes inside the same provider", async () => {
-    const { settings, read } = createSettings(configWithReasoning("high"));
+  it("keeps each model's level independent when switching models and providers", async () => {
+    const { settings, read } = createSettings(
+      configWithReasoning({ "deepseek/deepseek-chat": "high" }),
+    );
 
-    await settings.switchChatModel("deepseek-reasoner");
+    const reasoner = await settings.switchChatModel("deepseek-reasoner");
+    // 新模型没有自己的记录，不继承 chat 的 high。
+    expect(reasoner.chat).not.toHaveProperty("providerOptions");
 
-    expect(read()?.model).toMatchObject({
-      reasoning: "high",
-      local: { chatModel: "deepseek-reasoner" },
+    await settings.setReasoning("max");
+    expect(read()?.model.reasoning).toEqual({
+      "deepseek/deepseek-chat": "high",
+      "deepseek/deepseek-reasoner": "max",
     });
-  });
 
-  it("drops the level when the newly activated provider does not support it", async () => {
-    const { settings, read } = createSettings(configWithReasoning("medium"));
-
-    await settings.addLocal({
+    const glm = await settings.addLocal({
       baseUrl: "https://open.bigmodel.cn/api/paas/v4",
       chatModel: "glm-5",
     });
-
-    expect(read()?.model).not.toHaveProperty("reasoning");
+    // 切到智谱：旧记录保留，但新模型按未设置处理。
+    expect(glm.chat).not.toHaveProperty("providerOptions");
+    expect(read()?.model.reasoning).toEqual({
+      "deepseek/deepseek-chat": "high",
+      "deepseek/deepseek-reasoner": "max",
+    });
   });
 });
 

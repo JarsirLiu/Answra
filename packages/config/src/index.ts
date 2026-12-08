@@ -21,6 +21,10 @@ export {
   findSavedLocalModel,
   isEmptyLocalModel,
   localModelIdentity,
+  localModelReasoningKey,
+  modelReasoning,
+  reasoningKey,
+  withModelReasoning,
 } from "./modelPresets";
 export {
   type DefaultConfigDirOptions,

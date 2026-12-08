@@ -274,7 +274,7 @@ describe("ModelSettingsStore", () => {
     await expect(store.revealApiKey()).resolves.toBeNull();
   });
 
-  it("loads the unified reasoning level and preserves it when saving from the UI", async () => {
+  it("stores reasoning per model and keeps answer providerOptions", async () => {
     const paths = await createPaths();
     await mkdir(path.dirname(paths.configPath), { recursive: true });
     await writeFile(
@@ -296,8 +296,8 @@ describe("ModelSettingsStore", () => {
 
     await store.init();
 
-    // 旧配置的 answer.reasoning 读进 model.reasoning。
-    expect((await store.snapshot()).reasoning).toBe("high");
+    // 答题固定 low，不再从配置读取档位；旧 answer.reasoning 被忽略。
+    expect((await store.snapshot()).reasoning).toBeUndefined();
     expect((await store.snapshot()).answerProviderOptions).toEqual({
       thinking: { type: "enabled" },
     });
@@ -309,10 +309,10 @@ describe("ModelSettingsStore", () => {
       reasoning: "off",
     });
     const raw = JSON.parse(await readFile(paths.configPath, "utf8"));
-    expect(raw.model.reasoning).toBe("off");
+    expect(raw.model.reasoning).toEqual({ "openai/gpt-5": "off" });
     expect(raw.answer).toEqual({ providerOptions: { thinking: { type: "enabled" } } });
 
-    // 再次保存时不带档位：只清 reasoning，手工 providerOptions 必须保留。
+    // 再次保存时不带档位：只清当前模型的键，手工 providerOptions 必须保留。
     await store.save({
       source: "local",
       providerId: "openai",
@@ -324,7 +324,45 @@ describe("ModelSettingsStore", () => {
     expect(cleared.answer).toEqual({ providerOptions: { thinking: { type: "enabled" } } });
   });
 
-  it("drops a level the new provider does not support when saving", async () => {
+  it("keeps a separate level per model on the same endpoint", async () => {
+    const paths = await createPaths();
+    const store = createStore(paths, createCredentials());
+
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      reasoning: "low",
+    });
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-reasoner",
+      reasoning: "high",
+    });
+
+    expect((await store.snapshot()).reasoning).toBe("high");
+    const raw = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(raw.model.reasoning).toEqual({
+      "deepseek/deepseek-chat": "low",
+      "deepseek/deepseek-reasoner": "high",
+    });
+
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+    });
+    // 清掉当前模型自己的键，不影响同一端点的另一个模型。
+    expect((await store.snapshot()).reasoning).toBeUndefined();
+    const afterClear = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(afterClear.model.reasoning).toEqual({ "deepseek/deepseek-reasoner": "high" });
+  });
+
+  it("does not store a level the provider does not support and keeps other models", async () => {
     const paths = await createPaths();
     const store = createStore(paths, createCredentials());
     await store.save({
@@ -343,7 +381,8 @@ describe("ModelSettingsStore", () => {
     });
 
     const raw = JSON.parse(await readFile(paths.configPath, "utf8"));
-    expect(raw.model).not.toHaveProperty("reasoning");
+    // 智谱不认 off：只丢弃这一条，OpenAI 的档位原样保留。
+    expect(raw.model.reasoning).toEqual({ "openai/gpt-5": "off" });
     expect((await store.snapshot()).reasoning).toBeUndefined();
   });
 

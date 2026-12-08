@@ -148,6 +148,104 @@ describe("floating bar settings", () => {
     );
   });
 
+  it("resets the reasoning choice when the provider changes", async () => {
+    const saved: unknown[] = [];
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue({
+        source: "local",
+        localAvailable: true,
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        model: "deepseek-chat",
+        answerModel: "",
+        reasoning: "high",
+        configured: true,
+      }),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+      saveModelSettings: vi.fn().mockImplementation(async (settings) => {
+        saved.push(settings);
+        return {
+          source: settings.source,
+          localAvailable: true,
+          providerId: settings.providerId ?? "custom",
+          baseUrl: settings.baseUrl,
+          model: settings.model,
+          answerModel: settings.answerModel ?? "",
+          configured: Boolean(settings.baseUrl && settings.model),
+        };
+      }),
+      openExternal: vi.fn(),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+    expect(screen.getByRole("button", { name: "推理强度" })).toHaveTextContent("高");
+
+    fireEvent.click(screen.getByRole("button", { name: "模型供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "智谱 GLM" }));
+
+    // 换厂商就是换存储键：旧档位不能带给目标模型。
+    expect(screen.getByRole("button", { name: "推理强度" })).toHaveTextContent("默认（厂商决定）");
+
+    fireEvent.change(screen.getByPlaceholderText("必填"), { target: { value: "glm-5" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(bridge.saveModelSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ providerId: "zhipu", model: "glm-5" }),
+      ),
+    );
+    expect(saved.at(-1)).not.toHaveProperty("reasoning");
+  });
+
+  it("resets the reasoning choice when the model id changes", async () => {
+    const saved: unknown[] = [];
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue({
+        source: "local",
+        localAvailable: true,
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+        model: "deepseek-chat",
+        answerModel: "",
+        reasoning: "high",
+        configured: true,
+      }),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+      saveModelSettings: vi.fn().mockImplementation(async (settings) => {
+        saved.push(settings);
+        return {
+          source: settings.source,
+          localAvailable: true,
+          providerId: settings.providerId ?? "custom",
+          baseUrl: settings.baseUrl,
+          model: settings.model,
+          answerModel: settings.answerModel ?? "",
+          configured: Boolean(settings.baseUrl && settings.model),
+        };
+      }),
+      openExternal: vi.fn(),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+
+    fireEvent.change(screen.getByPlaceholderText("必填"), {
+      target: { value: "deepseek-reasoner" },
+    });
+
+    expect(screen.getByRole("button", { name: "推理强度" })).toHaveTextContent("默认（厂商决定）");
+
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(bridge.saveModelSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ model: "deepseek-reasoner" }),
+      ),
+    );
+    expect(saved.at(-1)).not.toHaveProperty("reasoning");
+  });
+
   it("picks a catalog provider, locks the endpoint, and saves the provider id", async () => {
     const bridge = {
       ...createConversationBridge(),

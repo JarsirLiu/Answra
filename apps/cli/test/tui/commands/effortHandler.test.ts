@@ -28,6 +28,7 @@ function createDeps(current: ModelSettingsSnapshot = snapshot()) {
   const store = new TuiViewStore();
   const setReasoning = vi.fn(async () => MODEL);
   const setModel = vi.fn();
+  const openPanel = vi.fn();
   const modelSettings: ModelSettings = {
     resolve: vi.fn(async () => MODEL),
     snapshot: vi.fn(async () => current),
@@ -43,41 +44,19 @@ function createDeps(current: ModelSettingsSnapshot = snapshot()) {
     modelSettings,
     getSession: () => ({ setModel }) as unknown as CodingSession,
     configureSession: vi.fn(async () => {}),
-    openPanel: vi.fn(),
+    openPanel,
   };
-  return { deps, store, setReasoning, setModel };
+  return { deps, store, setReasoning, setModel, openPanel };
 }
 
 describe("handleEffort", () => {
-  it("reports the current level and the provider's options without arguments", async () => {
-    const { deps, store, setReasoning } = createDeps(snapshot({ reasoning: "high" }));
+  it("opens the effort panel without arguments", async () => {
+    const { deps, setReasoning, openPanel } = createDeps(snapshot({ reasoning: "high" }));
 
     await handleEffort([], deps);
 
-    const notice = store.getSnapshot().notifications.current;
-    expect(notice?.text).toContain("当前推理强度：高（high）");
-    expect(notice?.text).toContain("可选：off / low / high / max");
+    expect(openPanel).toHaveBeenCalledWith("effort");
     expect(setReasoning).not.toHaveBeenCalled();
-  });
-
-  it("warns when the stored level no longer exists on the current provider", async () => {
-    const { deps, store } = createDeps(
-      snapshot({
-        reasoning: "medium",
-        local: {
-          providerId: "zhipu",
-          baseUrl: "https://open.bigmodel.cn/api/paas/v4",
-          chatModel: "glm-5",
-        },
-      }),
-    );
-
-    await handleEffort([], deps);
-
-    const notice = store.getSnapshot().notifications.current;
-    expect(notice?.text).toContain("旧档位 medium 不被当前厂商支持");
-    expect(notice?.text).toContain("当前推理强度：默认（不发送参数，由厂商决定）");
-    expect(notice?.text).toContain("可选：low / high / max");
   });
 
   it("persists the level and applies it to the active session", async () => {

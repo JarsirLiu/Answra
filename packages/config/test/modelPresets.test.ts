@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { ClientModelConfig, LocalModelConfig } from "../src/contracts";
-import { activateLocalModel, findSavedLocalModel, localModelIdentity } from "../src/modelPresets";
+import {
+  activateLocalModel,
+  findSavedLocalModel,
+  localModelIdentity,
+  localModelReasoningKey,
+  modelReasoning,
+  reasoningKey,
+  withModelReasoning,
+} from "../src/modelPresets";
 import { parseClientConfig } from "../src/store";
 
 const deepseek: LocalModelConfig = {
@@ -25,6 +33,33 @@ function modelOf(local: LocalModelConfig, saved?: readonly LocalModelConfig[]): 
   return { source: "local", local, ...(saved === undefined ? {} : { saved }) };
 }
 
+describe("reasoning map helpers", () => {
+  it("keys by normalized provider and trimmed model id", () => {
+    expect(localModelReasoningKey(deepseek, " deepseek-reasoner ")).toBe(
+      "deepseek/deepseek-reasoner",
+    );
+    // 目录外端点收敛到 custom，与 Key 的 account 规则一致。
+    expect(reasoningKey("not-a-provider", "m")).toBe("custom/m");
+  });
+
+  it("writes and deletes one model entry without touching others", () => {
+    const map = { "deepseek/deepseek-chat": "low" as const };
+
+    expect(withModelReasoning(map, "deepseek/deepseek-reasoner", "high")).toEqual({
+      "deepseek/deepseek-chat": "low",
+      "deepseek/deepseek-reasoner": "high",
+    });
+    expect(withModelReasoning(map, "deepseek/deepseek-chat", undefined)).toBeUndefined();
+  });
+
+  it("reads the value for the requested model only", () => {
+    const map = { "deepseek/deepseek-chat": "low" as const };
+
+    expect(modelReasoning(map, deepseek, "deepseek-chat")).toBe("low");
+    expect(modelReasoning(map, deepseek, "deepseek-reasoner")).toBeUndefined();
+  });
+});
+
 describe("activateLocalModel", () => {
   it("moves the previous config into saved when the endpoint changes", () => {
     const next = activateLocalModel(modelOf(deepseek), "local", qwen);
@@ -33,15 +68,12 @@ describe("activateLocalModel", () => {
     expect(next.saved).toEqual([deepseek]);
   });
 
-  it("keeps the global reasoning level when switching providers", () => {
-    const next = activateLocalModel(
-      { source: "local", local: deepseek, reasoning: "high" },
-      "local",
-      qwen,
-    );
+  it("keeps per-model reasoning entries when switching providers", () => {
+    const reasoning = { "deepseek/deepseek-chat": "high" as const };
+    const next = activateLocalModel({ source: "local", local: deepseek, reasoning }, "local", qwen);
 
     expect(next.local).toEqual(qwen);
-    expect(next.reasoning).toBe("high");
+    expect(next.reasoning).toEqual(reasoning);
   });
 
   it("updates in place without duplicating when only the model id changes", () => {

@@ -14,6 +14,12 @@ import { CUSTOM_CHAT_PROVIDER_ID } from "./catalog";
 
 export type ReasoningLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
+/**
+ * 答题端点的固定推理强度：答题不参与用户设置，始终按 `low` 发送。
+ * 只在这里定义一次；桌面答题端点与 CLI 都读取它，不另写常量。
+ */
+export const ANSWER_REASONING_LEVEL: ReasoningLevel = "low";
+
 export interface ReasoningOption {
   readonly level: ReasoningLevel;
   readonly label: string;

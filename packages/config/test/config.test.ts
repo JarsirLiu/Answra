@@ -102,40 +102,45 @@ describe("shared client config", () => {
     });
   });
 
-  it("reads the unified reasoning level from model and drops unknown values", () => {
+  it("reads per-model reasoning and migrates a legacy scalar to the current model", () => {
+    const local = {
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    };
     const parse = (reasoning: unknown) =>
       parseClientConfig({
         version: 1,
-        model: { ...defaultClientConfig().model, reasoning },
+        model: { ...defaultClientConfig().model, local, reasoning },
       });
 
-    expect(parse("high").model.reasoning).toBe("high");
-    expect(parse("  off  ").model.reasoning).toBe("off");
+    // 旧版全局标量：读时落到当前 chat 模型，答题不再读取它。
+    expect(parse("high").model.reasoning).toEqual({ "deepseek/deepseek-chat": "high" });
+    expect(
+      parse({ "deepseek/deepseek-chat": "high", "zhipu/glm-5": "  off  ", "": "low", bad: "turbo" })
+        .model.reasoning,
+    ).toEqual({ "deepseek/deepseek-chat": "high", "zhipu/glm-5": "off" });
     expect(parse("turbo").model).not.toHaveProperty("reasoning");
     expect(parse(1).model).not.toHaveProperty("reasoning");
+    // 没有当前模型时旧标量无处安放，不生成 `provider/` 这种空模型键。
+    expect(
+      parseClientConfig({
+        version: 1,
+        model: { ...defaultClientConfig().model, reasoning: "high" },
+      }).model,
+    ).not.toHaveProperty("reasoning");
   });
 
-  it("migrates legacy answer.reasoning into model.reasoning and keeps providerOptions", () => {
+  it("drops legacy answer.reasoning but keeps providerOptions", () => {
     const config = parseClientConfig({
       version: 1,
       model: defaultClientConfig().model,
       answer: { reasoning: "max", providerOptions: { thinking: { type: "disabled" } } },
     });
 
-    expect(config.model.reasoning).toBe("max");
-    // 旧字段只在读取时接受，解析结果里不再保留第二份真相。
+    // 答题固定 low，不再从配置读取档位；手工 providerOptions 仍然保留。
+    expect(config.model).not.toHaveProperty("reasoning");
     expect(config.answer).toEqual({ providerOptions: { thinking: { type: "disabled" } } });
-  });
-
-  it("prefers model.reasoning over the legacy answer field", () => {
-    const config = parseClientConfig({
-      version: 1,
-      model: { ...defaultClientConfig().model, reasoning: "low" },
-      answer: { reasoning: "high" },
-    });
-
-    expect(config.model.reasoning).toBe("low");
-    expect(config.answer).toBeUndefined();
   });
 
   it("infers the provider from the endpoint when the file has no provider id", async () => {

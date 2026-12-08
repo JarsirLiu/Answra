@@ -31,7 +31,7 @@ export interface LocalModelInput {
 export interface ModelSettingsSnapshot {
   readonly source: ModelSource;
   readonly local: LocalModelConfig;
-  /** 统一推理强度；缺省表示不发送参数、由厂商决定。 */
+  /** 当前 chat 模型的推理强度；缺省表示不发送参数、由厂商决定。 */
   readonly reasoning?: ReasoningLevel;
   readonly configured: boolean;
 }

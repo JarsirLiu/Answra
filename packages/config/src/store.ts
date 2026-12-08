@@ -18,7 +18,7 @@ import {
   type ClientModelConfig,
   type LocalModelConfig,
 } from "./contracts";
-import { isEmptyLocalModel, localModelIdentity } from "./modelPresets";
+import { isEmptyLocalModel, localModelIdentity, localModelReasoningKey } from "./modelPresets";
 import { readProviderOptions } from "./providerOptions";
 import { parseClientTtsConfig } from "./tts";
 
@@ -67,8 +67,8 @@ export function parseClientConfig(input: unknown): ClientConfig {
     throw new Error(`不支持的共享配置版本：${String(input.version)}。`);
   }
   if (!isRecord(input.model)) throw new Error("共享配置缺少 model。");
-  // 旧版把推理强度放在 answer 段；读时并入 model，下一次写入只保留新位置。
-  const model = parseClientModel(input.model, legacyAnswerReasoning(input.answer));
+  // 推理强度按模型存；旧版 `answer.reasoning` 不再迁移（答题固定 low）。
+  const model = parseClientModel(input.model);
   const answer = parseAnswerConfig(input.answer);
   const tts = parseClientTtsConfig(input.tts);
   const asr = parseClientAsrConfig(input.asr);
@@ -81,21 +81,41 @@ export function parseClientConfig(input: unknown): ClientConfig {
   };
 }
 
-function parseClientModel(
-  input: Record<string, unknown>,
-  legacyReasoning: ReasoningLevel | undefined,
-): ClientModelConfig {
+function parseClientModel(input: Record<string, unknown>): ClientModelConfig {
   const source = input.source === "local" ? "local" : "cloud";
   if (!isRecord(input.local)) throw new Error("共享配置缺少 model.local。");
   const local = parseLocalModel(input.local);
   const saved = parseSavedLocalModels(input.saved, local);
-  const reasoning = normalizeReasoningLevel(input.reasoning) ?? legacyReasoning;
+  const reasoning = parseModelReasoning(input.reasoning, local);
   return {
     source,
     local,
     ...(saved.length === 0 ? {} : { saved }),
     ...(reasoning === undefined ? {} : { reasoning }),
   };
+}
+
+/**
+ * 推理强度是按模型存的映射：键为条目身份 + 模型 ID。
+ * 旧版是全局标量，读时迁移到当前 chat 模型；答题固定 `low`，不参与迁移。
+ */
+function parseModelReasoning(
+  value: unknown,
+  local: LocalModelConfig,
+): Readonly<Record<string, ReasoningLevel>> | undefined {
+  if (typeof value === "string") {
+    const level = normalizeReasoningLevel(value);
+    // 没有当前模型时旧标量无处安放：不要留下 `provider/` 这种空模型键。
+    if (level === undefined || local.chatModel.trim() === "") return undefined;
+    return { [localModelReasoningKey(local, local.chatModel)]: level };
+  }
+  if (!isRecord(value)) return undefined;
+  const entries = Object.entries(value).flatMap(([key, raw]): Array<[string, ReasoningLevel]> => {
+    const level = normalizeReasoningLevel(raw);
+    const trimmed = key.trim();
+    return trimmed === "" || level === undefined ? [] : [[trimmed, level]];
+  });
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
 /**
@@ -127,12 +147,6 @@ function parseAnswerConfig(value: unknown): ClientAnswerConfig | undefined {
   if (!isRecord(value)) return undefined;
   const providerOptions = readProviderOptions(value.providerOptions);
   return providerOptions === undefined ? undefined : { providerOptions };
-}
-
-/** 旧版 `answer.reasoning` 的读取入口；不进入返回值，迁移后不再写回。 */
-function legacyAnswerReasoning(value: unknown): ReasoningLevel | undefined {
-  if (!isRecord(value)) return undefined;
-  return normalizeReasoningLevel(value.reasoning);
 }
 
 function parseLocalModel(input: Record<string, unknown>): LocalModelConfig {

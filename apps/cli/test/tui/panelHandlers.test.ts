@@ -374,3 +374,80 @@ describe("panel handlers /provider", () => {
     expect(set).not.toHaveBeenCalled();
   });
 });
+
+describe("panel handlers / reasoning", () => {
+  it("reads the status label from the newly selected model", async () => {
+    const { handlers, store } = createHandlers({
+      snapshot: async () => ({
+        source: "local",
+        local: {
+          providerId: "deepseek",
+          baseUrl: "https://api.deepseek.com/v1",
+          chatModel: "deepseek-chat",
+        },
+        configured: true,
+        reasoning: "high",
+      }),
+    });
+
+    await handlers.selectModel("deepseek-reasoner");
+
+    expect(store.getSnapshot().reasoningLabel).toBe("高");
+  });
+
+  it("clears the label and stays silent when the target model has no level", async () => {
+    const { handlers, store } = createHandlers();
+
+    await handlers.selectModel("next-model");
+
+    expect(store.getSnapshot().reasoningLabel).toBeUndefined();
+    expect(notificationTexts(store)).not.toContainEqual(expect.stringContaining("不支持"));
+  });
+
+  it("warns only when the stored level is unsupported by the current provider", async () => {
+    const { handlers, store } = createHandlers({
+      snapshot: async () => ({
+        source: "local",
+        local: {
+          providerId: "zhipu",
+          baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+          chatModel: "glm-5",
+        },
+        configured: true,
+        // 旧配置可能存着智谱没有的档位：这才是兼容性提示。
+        reasoning: "medium",
+      }),
+    });
+
+    await handlers.selectModel("glm-5");
+
+    expect(store.getSnapshot().reasoningLabel).toBeUndefined();
+    expect(notificationTexts(store)).toContainEqual(expect.stringContaining("不被当前厂商支持"));
+  });
+
+  it("applies the picked level to the active session and status line", async () => {
+    const { handlers, store, activeSession } = createHandlers({
+      snapshot: async () => ({
+        source: "local",
+        local: {
+          providerId: "deepseek",
+          baseUrl: "https://api.deepseek.com/v1",
+          chatModel: "deepseek-chat",
+        },
+        configured: true,
+        reasoning: "max",
+      }),
+    });
+
+    await handlers.selectEffort("max");
+
+    expect(activeSession?.setModel).toHaveBeenCalledWith(MODEL);
+    expect(store.getSnapshot().reasoningLabel).toBe("最高");
+  });
+});
+
+/** 当前与排队中的通知文本；用于断言没有误报。 */
+function notificationTexts(store: TuiViewStore): string[] {
+  const state = store.getSnapshot().notifications;
+  return [state.current, ...state.queue].flatMap((item) => (item === null ? [] : [item.text]));
+}

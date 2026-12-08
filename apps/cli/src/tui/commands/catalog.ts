@@ -155,12 +155,12 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
   {
     kind: "effort",
     name: "effort",
-    summary: "设置推理强度（聊天与答题共用）",
+    summary: "设置当前模型的推理强度（答题固定 low）",
     argumentHint: "[档位|default]",
     helpUsage: "/effort [档位|default]",
     helpDetails: [
-      { usage: "/effort", summary: "显示当前档位与当前厂商支持的档位" },
-      { usage: "/effort <档位>", summary: "保存并立即生效" },
+      { usage: "/effort", summary: "打开档位选择面板（只列出当前厂商支持的档位）" },
+      { usage: "/effort <档位>", summary: "保存并立即生效，只影响当前模型" },
       { usage: "/effort default", summary: "恢复为厂商默认（不发送参数）" },
     ],
     access: idleOnly("设置推理强度"),

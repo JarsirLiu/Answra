@@ -20,10 +20,11 @@ export interface ClientModelConfig {
   /** 其它已保存的配置，不含当前生效这份；目录厂商身份由 providerId + baseUrl 决定，`custom` 只有一条。 */
   readonly saved?: readonly LocalModelConfig[];
   /**
-   * 统一推理强度，聊天与答题共用；缺省表示不发送参数、由厂商决定。
-   * 属于全局设置：切换 current 或 saved 条目时原样保留。
+   * 每个模型各自的推理强度；键由 `reasoningKey(local, model)` 生成。
+   * 没有当前模型的键表示不发送参数、由厂商决定。
+   * 答题固定 `low`，不读取这里。
    */
-  readonly reasoning?: ReasoningLevel;
+  readonly reasoning?: Readonly<Record<string, ReasoningLevel>>;
 }
 
 /** 答题的手工扩展参数；不区分来源，云端与本地端点共用。 */

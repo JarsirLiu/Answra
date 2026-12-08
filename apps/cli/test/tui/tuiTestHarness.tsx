@@ -49,6 +49,8 @@ class ProbeEmitter {
 export const PANEL_HANDLERS: TuiPanelHandlers = {
   loadModels: async () => ({ current: "", models: [] }),
   selectModel: async () => {},
+  loadEffort: async () => ({ model: "", options: [] }),
+  selectEffort: async () => {},
   loadProviders: async () => ({ saved: [], canEditKeys: false }),
   activateProvider: async () => {},
   loadProviderForm: async (request) => ({

@@ -9,6 +9,7 @@ import {
   inferChatProviderId,
   type ModelSource,
   normalizeChatProviderId,
+  type ReasoningLevel,
   type SavedModelTarget,
 } from "@answra/shared";
 import type { ClientModelConfig, LocalModelConfig } from "./contracts";
@@ -20,10 +21,49 @@ import { normalizeLocalModel } from "./localModel";
  * 自定义端点共用 `model-api-key:custom` 一把 Key，存两条只会「切过去用错 Key」，
  * 因此按厂商收敛成一条：保存新端点即替换旧条目，和「要改就再改这个供应商」一致。
  */
-export function localModelIdentity(local: LocalModelConfig): string {
+export function localModelIdentity(
+  local: Pick<LocalModelConfig, "providerId" | "baseUrl">,
+): string {
   const providerId = local.providerId ?? inferChatProviderId(local.baseUrl);
   if (providerId === CUSTOM_CHAT_PROVIDER_ID) return providerId;
   return `${providerId}\u0000${local.baseUrl}`;
+}
+
+/** 推理强度的存储键：厂商 id + 模型 ID；同一厂商下不同模型各记一份。 */
+export function reasoningKey(providerId: string, model: string): string {
+  return `${normalizeChatProviderId(providerId)}/${model.trim()}`;
+}
+
+/** 从模型条目推导存储键：显式 providerId 优先，否则按端点反查（与 Key 的判定一致）。 */
+export function localModelReasoningKey(
+  local: Pick<LocalModelConfig, "providerId" | "baseUrl">,
+  model: string,
+): string {
+  return reasoningKey(local.providerId ?? inferChatProviderId(local.baseUrl), model);
+}
+
+/** 读取某个模型的推理强度；没有记录时返回 `undefined`。 */
+export function modelReasoning(
+  reasoning: Readonly<Record<string, ReasoningLevel>> | undefined,
+  local: Pick<LocalModelConfig, "providerId" | "baseUrl">,
+  model: string,
+): ReasoningLevel | undefined {
+  return reasoning?.[localModelReasoningKey(local, model)];
+}
+
+/**
+ * 写入某个模型的推理强度：`level` 为 `undefined` 时删除该键；
+ * 结果为空时返回 `undefined`，不保留空对象。
+ */
+export function withModelReasoning(
+  reasoning: Readonly<Record<string, ReasoningLevel>> | undefined,
+  key: string,
+  level: ReasoningLevel | undefined,
+): Readonly<Record<string, ReasoningLevel>> | undefined {
+  const next = { ...reasoning };
+  if (level === undefined) delete next[key];
+  else next[key] = level;
+  return Object.keys(next).length === 0 ? undefined : next;
 }
 
 /** 空配置（从未填过或已清空）不进已保存列表。 */
@@ -58,7 +98,7 @@ export function activateLocalModel(
     source,
     local: target,
     ...(nextSaved.length === 0 ? {} : { saved: nextSaved }),
-    // 推理强度是全局设置，不跟随 current/saved 条目移动；换厂商由写入方按新 provider 归一。
+    // 推理强度按模型身份存：切 current/saved 不影响其它模型的值，写入方只改当前模型键。
     ...(model.reasoning === undefined ? {} : { reasoning: model.reasoning }),
   };
 }
@@ -90,7 +130,6 @@ export function findSavedLocalModel(
   const identity = localModelIdentity({
     providerId: normalizeChatProviderId(target.providerId),
     baseUrl,
-    chatModel: "",
   });
   return saved
     .map(normalizeLocalModel)

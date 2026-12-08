@@ -2,6 +2,7 @@
 import { type LocalModelConfig, normalizeBaseUrl } from "@answra/config";
 import {
   AI_SERVICE_BASE_URL,
+  ANSWER_REASONING_LEVEL,
   CLI_MODEL,
   type ConversationModelConfig,
   inferChatProviderId,
@@ -30,20 +31,21 @@ export function resolveLocalModel(
     `缺少 ${CLI_MODEL}（共享配置也没有本地模型 ID）`,
   );
   const answerModel = chatModelOverride ?? optionalText(local.answerModel) ?? chatModel;
-  // 聊天与答题共用同一个档位；厂商身份沿用 Key 的判定规则（显式 provider 优先）。
+  // 聊天用当前模型自己的档位；答题固定 low，不读取设置。
   const providerId = normalizeChatProviderId(
     local.providerId ?? inferChatProviderId(local.baseUrl),
   );
-  const providerOptions = reasoningProviderOptions(providerId, reasoning);
-  const endpoint = (model: string) => ({
+  const chatOptions = reasoningProviderOptions(providerId, reasoning);
+  const answerOptions = reasoningProviderOptions(providerId, ANSWER_REASONING_LEVEL);
+  const endpoint = (model: string, providerOptions: typeof chatOptions) => ({
     baseUrl,
     model,
     auth: "local" as const,
     ...(providerOptions === undefined ? {} : { providerOptions }),
   });
   return {
-    chat: endpoint(chatModel),
-    answer: endpoint(answerModel),
+    chat: endpoint(chatModel, chatOptions),
+    answer: endpoint(answerModel, answerOptions),
   };
 }
 

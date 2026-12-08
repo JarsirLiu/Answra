@@ -17,6 +17,7 @@ import {
   CUSTOM_PROVIDER_LABEL,
   type ModelProviderFormState,
   selectCustom,
+  withModelId,
 } from "../../model/providerDraft";
 import { ProviderVendorIcon } from "../../providerIcons";
 import { IconButton } from "../controls/IconButton";
@@ -115,7 +116,7 @@ export function ChatProviderForm({
         <span>模型 ID</span>
         <input
           autoComplete="off"
-          onChange={(event) => update({ model: event.target.value })}
+          onChange={(event) => onChange(withModelId(form, event.target.value))}
           placeholder="必填"
           spellCheck={false}
           value={form.model}

@@ -1,4 +1,5 @@
 import {
+  ANSWER_REASONING_LEVEL,
   authRequiredError,
   type ConversationModelConfig,
   CUSTOM_CHAT_PROVIDER_ID,
@@ -109,11 +110,14 @@ export class ModelRouter {
   async resolve(options?: { forceRefresh?: boolean }): Promise<ResolvedModel> {
     const settings = await this.deps.store.snapshot();
     const view = toView(settings, this.deps.localAvailable);
-    // 聊天与答题共用同一个档位；云端端点没有本地厂商身份，按 OpenAI 兼容默认字段翻译。
+    // 聊天按当前模型自己的设置翻译；云端端点没有本地厂商身份，按 OpenAI 兼容默认字段翻译。
     const providerId = view.source === "local" ? view.providerId : CUSTOM_CHAT_PROVIDER_ID;
-    const reasoningOptions = reasoningProviderOptions(providerId, settings.reasoning);
-    // 答题手工 providerOptions 只覆盖答题段，聊天仍用同一档位。
-    const answerOptions = mergeProviderOptions(reasoningOptions, settings.answerProviderOptions);
+    const chatOptions = reasoningProviderOptions(providerId, settings.reasoning);
+    // 答题固定 low，不读取用户设置；手工 answer.providerOptions 仍然覆盖答题段。
+    const answerOptions = mergeProviderOptions(
+      reasoningProviderOptions(providerId, ANSWER_REASONING_LEVEL),
+      settings.answerProviderOptions,
+    );
     if (view.source === "local") {
       if (!view.configured) throw new Error(MODEL_REQUIRED_NOTICE);
       const chat = withChatProviderProfile(
@@ -125,10 +129,7 @@ export class ModelRouter {
         { userAgent: this.deps.clientUserAgent },
       );
       return {
-        config: withProviderOptions(
-          { chat, answer },
-          { chat: reasoningOptions, answer: answerOptions },
-        ),
+        config: withProviderOptions({ chat, answer }, { chat: chatOptions, answer: answerOptions }),
         accessToken: (await this.deps.store.revealApiKey()) ?? "",
       };
     }
@@ -136,7 +137,7 @@ export class ModelRouter {
     if (!config) throw authRequiredError();
     return {
       config: withProviderOptions(config, {
-        chat: reasoningOptions,
+        chat: chatOptions,
         answer: answerOptions,
       }),
       accessToken: await this.deps.cloud.accessToken(options),

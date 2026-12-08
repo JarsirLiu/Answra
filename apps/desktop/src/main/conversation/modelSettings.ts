@@ -6,10 +6,13 @@ import {
   type ClientAnswerConfig,
   type ClientConfig,
   defaultClientConfig,
+  localModelReasoningKey,
   mergeLocalModel,
+  modelReasoning,
   parseClientConfig,
   readClientConfig,
   updateClientConfig,
+  withModelReasoning,
   writeClientConfig,
 } from "@answra/config";
 import {
@@ -48,7 +51,7 @@ export interface StoredModelSettings {
   baseUrl: string;
   model: string;
   answerModel?: string;
-  /** 统一推理强度，聊天与答题共用；缺省表示不发送参数、由厂商决定。 */
+  /** 当前 chat 模型的推理强度；其它模型的值在共享配置里各存一份。 */
   reasoning?: ReasoningLevel;
   /** 截图答题的厂商扩展参数；只从共享配置读取，不经渲染层提交。 */
   answerProviderOptions?: Readonly<Record<string, unknown>>;
@@ -183,14 +186,19 @@ export class ModelSettingsStore {
         ...(settings.answerModel === undefined ? {} : { answerModel: settings.answerModel }),
       });
       const nextModel = activateLocalModel(base.model, settings.source, local);
-      // 切厂商后旧档位可能不再被接受：写入前按新 provider 归一，不把无效值留在盘上。
-      const providerId = chatProviderAccountId(
+      // 推理强度按模型存：只改这次保存的模型键，其它模型的值原样保留。
+      const providerId = normalizeChatProviderId(
         local.providerId ?? inferChatProviderId(local.baseUrl),
       );
       const reasoning = reasoningForProvider(providerId, settings.reasoning);
+      const reasoningMap = withModelReasoning(
+        nextModel.reasoning,
+        localModelReasoningKey(local, local.chatModel),
+        reasoning,
+      );
       const { reasoning: _previousReasoning, ...activatedRest } = nextModel;
       const normalizedModel =
-        reasoning === undefined ? activatedRest : { ...activatedRest, reasoning };
+        reasoningMap === undefined ? activatedRest : { ...activatedRest, reasoning: reasoningMap };
       const nextAnswer = answerConfig(base.answer?.providerOptions);
       const { answer: _previousAnswer, ...rest } = base;
       return {
@@ -362,6 +370,11 @@ function legacyConfig(settings: StoredModelSettings): ClientConfig {
 }
 
 function storedSettings(config: ClientConfig): StoredModelSettings {
+  const reasoning = modelReasoning(
+    config.model.reasoning,
+    config.model.local,
+    config.model.local.chatModel,
+  );
   return {
     source: config.model.source,
     ...(config.model.local.providerId === undefined
@@ -370,7 +383,7 @@ function storedSettings(config: ClientConfig): StoredModelSettings {
     baseUrl: config.model.local.baseUrl,
     model: config.model.local.chatModel,
     ...(config.model.local.answerModel ? { answerModel: config.model.local.answerModel } : {}),
-    ...(config.model.reasoning === undefined ? {} : { reasoning: config.model.reasoning }),
+    ...(reasoning === undefined ? {} : { reasoning }),
     ...(config.answer?.providerOptions === undefined
       ? {}
       : { answerProviderOptions: config.answer.providerOptions }),

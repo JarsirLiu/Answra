@@ -6,11 +6,13 @@ import {
   CUSTOM_CHAT_PROVIDER_ID,
   findChatProviderPreset,
   inferChatProviderId,
+  reasoningLabel,
+  reasoningOptions,
 } from "@answra/shared";
 import type { McpPanelPort } from "../mcp/contracts";
 import type { ModelCatalog } from "../model/catalog";
 import type { ModelSettings, ProviderKeyStore, SavedModelList } from "../model/ports";
-import { reasoningStatusLabel } from "../model/reasoning";
+import { effectiveReasoning, reasoningProviderId, reasoningStatusLabel } from "../model/reasoning";
 import type { TuiViewStore } from "./app/viewStore";
 import { assertAccessAllowed, PANEL_ACTION_ACCESS } from "./commands/access";
 import type { ProviderPickerData, TuiPanelHandlers } from "./panels/panel";
@@ -51,7 +53,6 @@ export function createTuiPanelHandlers({
     model: ConversationModelConfig,
     accessToken: string | undefined,
   ): Promise<void> => {
-    const previousReasoning = store.getSnapshot().reasoningLabel;
     const runController = controller();
     const activeSession = runController.activeSession;
     if (activeSession === undefined) {
@@ -62,14 +63,17 @@ export function createTuiPanelHandlers({
     }
     store.setModelLabel(model.chat.model);
     store.setModelConfigured(true);
+    // 档位按模型存：每次切换都要按目标模型重新读，不能沿用上一个模型的展示值。
     const status = await modelSettings.snapshot();
-    const nextReasoning = reasoningStatusLabel(status);
-    store.setReasoningLabel(nextReasoning);
+    const level = effectiveReasoning(status);
+    store.setReasoningLabel(reasoningStatusLabel(status));
     store.setSetupStep(undefined);
-    if (previousReasoning !== undefined && nextReasoning === undefined) {
+    // 只有「该模型确实存了档位、但当前厂商不认」才是兼容性提示；
+    // 新模型本来就没设置不算异常，不能误报成厂商不支持。
+    if (status.reasoning !== undefined && level === undefined) {
       store.notify({
         key: "reasoning",
-        text: "新厂商不支持原推理强度，已恢复默认（不发送参数）。",
+        text: "该模型保存的推理强度不被当前厂商支持，已按默认处理（不发送参数）。",
         tone: "warning",
       });
     }
@@ -197,19 +201,39 @@ export function createTuiPanelHandlers({
       const runController = controller();
       assertAccessAllowed(PANEL_ACTION_ACCESS.selectModel, runController.runtime());
       const model = await modelSettings.switchChatModel(modelId);
-      const activeSession = runController.activeSession;
-      if (activeSession === undefined) {
-        await ensureSession(model);
-      } else {
-        activeSession.setModel(model);
-      }
+      await applyModelToSession(model, undefined);
       store.clearError();
-      store.setModelLabel(model.chat.model);
-      store.setModelConfigured(true);
-      store.setSetupStep(undefined);
       store.notify({
         key: "model",
         text: `已切换模型：${model.chat.model}`,
+        tone: "success",
+      });
+    },
+    loadEffort: async () => {
+      const snapshot = await modelSettings.snapshot();
+      if (!snapshot.configured) throw new Error("尚未配置本地模型，请先打开 /provider。");
+      const current = effectiveReasoning(snapshot);
+      return {
+        model: snapshot.local.chatModel,
+        ...(current === undefined ? {} : { current }),
+        ...(snapshot.reasoning !== undefined && current === undefined
+          ? { unsupported: snapshot.reasoning }
+          : {}),
+        options: reasoningOptions(reasoningProviderId(snapshot.local)),
+      };
+    },
+    selectEffort: async (level) => {
+      const runController = controller();
+      assertAccessAllowed(PANEL_ACTION_ACCESS.setReasoning, runController.runtime());
+      const model = await modelSettings.setReasoning(level);
+      await applyModelToSession(model, undefined);
+      store.clearError();
+      store.notify({
+        key: "reasoning",
+        text:
+          level === undefined
+            ? "推理强度已恢复为厂商默认（不发送参数）。"
+            : `推理强度已设为：${reasoningLabel(level)}（${level}）。`,
         tone: "success",
       });
     },
