@@ -1,4 +1,4 @@
-/** 上下文预算：全部判定都用输入 token 计算，不读取 store、prompt 或模型实现。 */
+﻿/** 上下文预算：全部判定都用输入 token 计算，不读取 store、prompt 或模型实现。 */
 import type { ModelMessage, ToolSet } from "ai";
 
 /**
@@ -11,8 +11,8 @@ import type { ModelMessage, ToolSet } from "ai";
 export interface ContextBudgetPolicy {
   /** 输入侧容量：模型允许进入请求的 token 上限（已扣掉输出预留）。 */
   maxInputTokens: number;
-  /** 输出预留；同时作为每次请求的 `maxOutputTokens`。 */
-  maxOutputTokens: number;
+  /** 输出预留：只参与容量换算（`maxInputTokens = 总容量 - 预留`），不作为请求参数下发。 */
+  outputReserveTokens: number;
   /** 估算误差、协议开销和 tokenizer 差异的保守预留。 */
   safetyTokens: number;
   /** 无法精确投影 system/tools 时的固定开销估算，也是校准起点。 */
@@ -38,7 +38,7 @@ export interface ResolvedContextBudget {
   /** 模型总容量，仅用于展示；判定只用输入侧数值。 */
   modelCapacityTokens: number;
   maxInputTokens: number;
-  maxOutputTokens: number;
+  outputReserveTokens: number;
   safetyTokens: number;
   fixedOverheadTokens: number;
   /** 允许进入模型的全部输入上限，包含 system、tools、历史和当前请求。 */
@@ -82,10 +82,10 @@ export const DEFAULT_TOOL_OUTPUT_TARGET_TOKENS = BASE_POST_COMPACT_TARGET;
 export function contextBudgetPolicyForModel(modelCapacityTokens: number): ContextBudgetPolicy {
   assertPositiveInteger(modelCapacityTokens, "modelCapacityTokens");
   const scale = Math.min(1, modelCapacityTokens / BASE_MODEL_CAPACITY_TOKENS);
-  const maxOutputTokens = Math.max(1, Math.floor(BASE_MAX_OUTPUT_TOKENS * scale));
+  const outputReserveTokens = Math.max(1, Math.floor(BASE_MAX_OUTPUT_TOKENS * scale));
   const safetyTokens = Math.max(0, Math.floor(BASE_SAFETY_TOKENS * scale));
   const fixedOverheadTokens = Math.max(0, Math.floor(BASE_FIXED_OVERHEAD_TOKENS * scale));
-  const maxInputTokens = modelCapacityTokens - maxOutputTokens;
+  const maxInputTokens = modelCapacityTokens - outputReserveTokens;
   if (maxInputTokens <= 0) throw new Error("模型总容量不足以预留输出 token");
   const inputLimit = maxInputTokens - safetyTokens - fixedOverheadTokens;
   if (inputLimit <= 0) throw new Error("输入预算不足以容纳安全余量与固定开销");
@@ -110,7 +110,7 @@ export function contextBudgetPolicyForModel(modelCapacityTokens: number): Contex
   );
   return {
     maxInputTokens,
-    maxOutputTokens,
+    outputReserveTokens,
     safetyTokens,
     fixedOverheadTokens,
     compactAt: Math.max(1, Math.floor(inputLimit * COMPACTION_TRIGGER_RATIO)),
@@ -143,7 +143,7 @@ export function resolveContextBudget(
   policy: ContextBudgetPolicy = DEFAULT_CONTEXT_BUDGET_POLICY,
 ): ResolvedContextBudget {
   assertPositiveInteger(policy.maxInputTokens, "maxInputTokens");
-  assertPositiveInteger(policy.maxOutputTokens, "maxOutputTokens");
+  assertPositiveInteger(policy.outputReserveTokens, "outputReserveTokens");
   assertNonNegativeInteger(policy.safetyTokens, "safetyTokens");
   assertNonNegativeInteger(policy.fixedOverheadTokens, "fixedOverheadTokens");
   assertPositiveInteger(policy.compactAt, "compactAt");
@@ -166,9 +166,9 @@ export function resolveContextBudget(
   }
 
   return {
-    modelCapacityTokens: policy.maxInputTokens + policy.maxOutputTokens,
+    modelCapacityTokens: policy.maxInputTokens + policy.outputReserveTokens,
     maxInputTokens: policy.maxInputTokens,
-    maxOutputTokens: policy.maxOutputTokens,
+    outputReserveTokens: policy.outputReserveTokens,
     safetyTokens: policy.safetyTokens,
     fixedOverheadTokens: policy.fixedOverheadTokens,
     inputLimit,

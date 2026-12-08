@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import {
   contextBudgetPolicyForModel,
   DEFAULT_CONTEXT_BUDGET_POLICY,
@@ -10,7 +10,7 @@ describe("context budget", () => {
     expect(resolveContextBudget()).toMatchObject({
       modelCapacityTokens: 256_000,
       maxInputTokens: 236_000,
-      maxOutputTokens: 20_000,
+      outputReserveTokens: 20_000,
       safetyTokens: 12_000,
       fixedOverheadTokens: 8_000,
       inputLimit: 216_000,
@@ -29,7 +29,7 @@ describe("context budget", () => {
     expect(budget).toMatchObject({
       modelCapacityTokens: 128_000,
       maxInputTokens: 118_000,
-      maxOutputTokens: 10_000,
+      outputReserveTokens: 10_000,
       safetyTokens: 6_000,
       fixedOverheadTokens: 4_000,
       inputLimit: 108_000,

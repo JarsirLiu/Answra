@@ -1,4 +1,4 @@
-import { type ConversationMessage, MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS } from "@answra/shared";
+﻿import { type ConversationMessage, MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS } from "@answra/shared";
 import type { ModelMessage } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -20,7 +20,7 @@ import { MemoryConversationStore } from "../../../src/core/transcript/memoryStor
 
 const SMALL_BUDGET: ContextBudgetPolicy = {
   maxInputTokens: 1_000,
-  maxOutputTokens: 50,
+  outputReserveTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
   compactAt: 750,
@@ -45,7 +45,7 @@ const NO_PROTECTION: ToolResultPruningPolicy = {
 
 const PRUNE_ONLY_BUDGET: ContextBudgetPolicy = {
   maxInputTokens: 2_950,
-  maxOutputTokens: 50,
+  outputReserveTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
   compactAt: 2_000,
@@ -59,7 +59,7 @@ const PRUNE_ONLY_BUDGET: ContextBudgetPolicy = {
 
 const REBUILD_BUDGET: ContextBudgetPolicy = {
   maxInputTokens: 2_950,
-  maxOutputTokens: 50,
+  outputReserveTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
   compactAt: 1_250,
@@ -73,7 +73,7 @@ const REBUILD_BUDGET: ContextBudgetPolicy = {
 
 const CLEAR_TAIL_BUDGET: ContextBudgetPolicy = {
   maxInputTokens: 2_950,
-  maxOutputTokens: 50,
+  outputReserveTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
   compactAt: 2_000,
@@ -88,7 +88,7 @@ const CLEAR_TAIL_BUDGET: ContextBudgetPolicy = {
 /** 256k 容量基准数值，用于复现 91k 误压缩场景。 */
 const REAL_CONTEXT_BUDGET: ContextBudgetPolicy = {
   maxInputTokens: 248_000,
-  maxOutputTokens: 8_000,
+  outputReserveTokens: 8_000,
   safetyTokens: 4_000,
   fixedOverheadTokens: 8_000,
   compactAt: 216_000,

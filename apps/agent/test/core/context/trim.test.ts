@@ -1,4 +1,4 @@
-import type { ModelMessage } from "ai";
+﻿import type { ModelMessage } from "ai";
 import { describe, expect, it } from "vitest";
 import { ContextLimitExceededError, resolveContextBudget } from "../../../src/core/context/budget";
 import { buildCurrentTimeContext } from "../../../src/core/context/currentTime";
@@ -6,7 +6,7 @@ import { trimContextRequest } from "../../../src/core/context/trim";
 
 const BUDGET = resolveContextBudget({
   maxInputTokens: 2_950,
-  maxOutputTokens: 50,
+  outputReserveTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
   compactAt: 2_000,
