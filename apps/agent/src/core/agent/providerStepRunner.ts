@@ -5,8 +5,10 @@ import type { TextStreamPart, ToolSet, UserModelMessage } from "ai";
 import {
   clearPendingImages,
   formatPendingImagesText,
+  type PendingImageBatch,
   takePendingImages,
 } from "../attachment/pendingImages";
+import { RequestBudgetGate, type RequestGate } from "../context/requestGate";
 import type { StepContextManager } from "../context/stepContextManager";
 import { isContextOverflowError } from "../model/contextOverflow";
 import {
@@ -48,6 +50,8 @@ export interface ProviderStepRunnerOptions {
     emitter: AgentToolOutputEmitter,
   ) => Promise<AgentModelRequest>;
   contextManager?: StepContextManager;
+  /** 发送前的预算断言；缺省时按当前端点总容量创建只断言不裁剪的闸门。 */
+  requestGate?: RequestGate;
   resolveHandoff?: (step: StepStart) => Promise<TurnHandoff | undefined>;
   tokenProvider?: (options: { forceRefresh: boolean }) => Promise<string>;
   stream?: StepModelStream;
@@ -67,6 +71,7 @@ export class ProviderStepRunner implements StepRunner {
   private readonly getEndpoint: () => ConversationCapabilityEndpoint;
   private readonly prepareRequest: ProviderStepRunnerOptions["prepare"];
   private readonly contextManager?: StepContextManager;
+  private readonly requestGate: RequestGate;
   private readonly resolveHandoff?: ProviderStepRunnerOptions["resolveHandoff"];
   private readonly tokenProvider?: ProviderStepRunnerOptions["tokenProvider"];
   private readonly stream: StepModelStream;
@@ -77,6 +82,7 @@ export class ProviderStepRunner implements StepRunner {
     getEndpoint,
     prepare,
     contextManager,
+    requestGate,
     resolveHandoff,
     tokenProvider,
     stream = streamModel,
@@ -87,6 +93,10 @@ export class ProviderStepRunner implements StepRunner {
     this.getEndpoint = getEndpoint ?? (() => endpoint as ConversationCapabilityEndpoint);
     this.prepareRequest = prepare;
     this.contextManager = contextManager;
+    this.requestGate =
+      requestGate ??
+      contextManager ??
+      new RequestBudgetGate(() => this.getEndpoint().contextWindow);
     this.resolveHandoff = resolveHandoff;
     this.tokenProvider = tokenProvider;
     this.stream = stream;
@@ -104,8 +114,13 @@ export class ProviderStepRunner implements StepRunner {
 
     const liveOutput = createLiveToolOutputRelay(context.events);
     const emitter: AgentToolOutputEmitter = { toolOutput: liveOutput.emit };
+    // 图片属于本次请求的最终内容，必须在预算层之前进入；否则会绕过估算与裁剪。
+    const pendingImages = takePendingImages(step.sessionId);
     const prepareModelRequest = async (): Promise<AgentModelRequest> =>
-      prepareForStep(await this.prepareRequest(step, signal, emitter), step.toolStepIndex);
+      withPendingImages(
+        await prepareForStep(await this.prepareRequest(step, signal, emitter), step.toolStepIndex),
+        pendingImages,
+      );
 
     let modelRequest: AgentModelRequest;
     let accessToken: string;
@@ -120,27 +135,13 @@ export class ProviderStepRunner implements StepRunner {
           signal,
         });
       }
+      // 发送前最后断言：闸门之后到 stream 之间不允许再追加内容。
+      this.requestGate.assertWithinLimit(modelRequest);
       if (signal.aborted) {
         clearPendingImages(step.sessionId);
         return { outcome: "aborted" };
       }
       accessToken = await context.runtime.getAccessToken();
-      // 工具附带的图片是临时多模态观察：只注入这次 provider 请求，不写 transcript。
-      const pendingImages = takePendingImages(step.sessionId);
-      if (pendingImages.images.length > 0) {
-        const imageContent: UserModelMessage["content"] = [
-          { type: "text", text: formatPendingImagesText(pendingImages) },
-          ...pendingImages.images.map((image) => ({
-            type: "image" as const,
-            image: image.base64,
-            mediaType: image.mediaType,
-          })),
-        ];
-        modelRequest = {
-          ...modelRequest,
-          messages: [...modelRequest.messages, { role: "user", content: imageContent }],
-        };
-      }
     } catch (error) {
       // 请求准备失败时不能把这一轮读到的图片留给下一个 step。
       clearPendingImages(step.sessionId);
@@ -374,4 +375,24 @@ function errorText(error: unknown): string {
     : typeof error === "string"
       ? error
       : "工具执行失败";
+}
+
+/** 工具附带的图片是临时多模态观察：只注入本次请求，不写 transcript。 */
+function withPendingImages(
+  request: AgentModelRequest,
+  pendingImages: PendingImageBatch,
+): AgentModelRequest {
+  if (pendingImages.images.length === 0) return request;
+  const imageContent: UserModelMessage["content"] = [
+    { type: "text", text: formatPendingImagesText(pendingImages) },
+    ...pendingImages.images.map((image) => ({
+      type: "image" as const,
+      image: image.base64,
+      mediaType: image.mediaType,
+    })),
+  ];
+  return {
+    ...request,
+    messages: [...request.messages, { role: "user", content: imageContent }],
+  };
 }

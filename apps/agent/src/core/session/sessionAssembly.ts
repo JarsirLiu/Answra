@@ -97,7 +97,7 @@ export function assembleSession(options: SessionAssemblyOptions): SessionAssembl
   const contextPreparation = new ContextPreparation({
     compactor: contextCompactor,
     contextStateStore: store,
-    contextWindow: () => agentRuntime.chatContextWindow(),
+    modelCapacityTokens: () => agentRuntime.chatContextWindow(),
   });
 
   const items = options.sessionItems ?? new MemorySessionItemStore();

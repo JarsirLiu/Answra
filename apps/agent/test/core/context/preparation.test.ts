@@ -19,11 +19,11 @@ import type { ContextCheckpoint } from "../../../src/core/transcript/contextChec
 import { MemoryConversationStore } from "../../../src/core/transcript/memoryStore";
 
 const SMALL_BUDGET: ContextBudgetPolicy = {
-  contextWindow: 1_050,
+  maxInputTokens: 1_000,
   maxOutputTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
-  compactionBuffer: 300,
+  compactAt: 750,
   pruneAt: 500,
   pruneTarget: 100,
   minPruneSaving: 400,
@@ -43,11 +43,11 @@ const NO_PROTECTION: ToolResultPruningPolicy = {
 };
 
 const PRUNE_ONLY_BUDGET: ContextBudgetPolicy = {
-  contextWindow: 3_000,
+  maxInputTokens: 2_950,
   maxOutputTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
-  compactionBuffer: 1_000,
+  compactAt: 2_000,
   pruneAt: 500,
   pruneTarget: 100,
   minPruneSaving: 400,
@@ -56,11 +56,11 @@ const PRUNE_ONLY_BUDGET: ContextBudgetPolicy = {
 };
 
 const REBUILD_BUDGET: ContextBudgetPolicy = {
-  contextWindow: 3_000,
+  maxInputTokens: 2_950,
   maxOutputTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
-  compactionBuffer: 1_750,
+  compactAt: 1_250,
   pruneAt: 500,
   pruneTarget: 100,
   minPruneSaving: 400,
@@ -69,11 +69,11 @@ const REBUILD_BUDGET: ContextBudgetPolicy = {
 };
 
 const CLEAR_TAIL_BUDGET: ContextBudgetPolicy = {
-  contextWindow: 3_000,
+  maxInputTokens: 2_950,
   maxOutputTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
-  compactionBuffer: 1_000,
+  compactAt: 2_000,
   pruneAt: 500,
   pruneTarget: 10,
   minPruneSaving: 400,
@@ -81,13 +81,13 @@ const CLEAR_TAIL_BUDGET: ContextBudgetPolicy = {
   summaryMaxTokens: 500,
 };
 
-/** 256k 基准数值，用于复现 91k 误压缩场景。 */
+/** 256k 容量基准数值，用于复现 91k 误压缩场景。 */
 const REAL_CONTEXT_BUDGET: ContextBudgetPolicy = {
-  contextWindow: 256_000,
+  maxInputTokens: 248_000,
   maxOutputTokens: 8_000,
   safetyTokens: 4_000,
   fixedOverheadTokens: 8_000,
-  compactionBuffer: 40_000,
+  compactAt: 216_000,
   pruneAt: 172_000,
   pruneTarget: 40_000,
   minPruneSaving: 1,
@@ -127,7 +127,7 @@ function preparation(
   options: {
     generate?: ContextSummaryGenerator;
     budget?: ContextBudgetPolicy;
-    contextWindow?: () => number | undefined;
+    modelCapacityTokens?: () => number | undefined;
     toolResultPruning?: ToolResultPruningPolicy;
     now?: () => Date;
   } = {},
@@ -137,12 +137,15 @@ function preparation(
     generate: options.generate ?? (async () => "压缩后的摘要"),
     ...(options.now ? { now: options.now } : {}),
   });
-  const budget = options.budget ?? (options.contextWindow === undefined ? SMALL_BUDGET : undefined);
+  const budget =
+    options.budget ?? (options.modelCapacityTokens === undefined ? SMALL_BUDGET : undefined);
   return new ContextPreparation({
     compactor,
     contextStateStore: store,
     ...(budget === undefined ? {} : { budget }),
-    ...(options.contextWindow === undefined ? {} : { contextWindow: options.contextWindow }),
+    ...(options.modelCapacityTokens === undefined
+      ? {}
+      : { modelCapacityTokens: options.modelCapacityTokens }),
     ...(options.toolResultPruning ? { toolResultPruning: options.toolResultPruning } : {}),
   });
 }
@@ -986,12 +989,12 @@ describe("ContextPreparation", () => {
     });
   });
 
-  it("uses the endpoint context window when no fixed budget is provided", async () => {
+  it("uses the endpoint model capacity when no fixed budget is provided", async () => {
     const store = await preparedStore();
     const generate = vi.fn(async () => "压缩后的摘要");
 
     const result = await preparation(store, {
-      contextWindow: () => 10_000,
+      modelCapacityTokens: () => 10_000,
       generate,
     }).prepareRequest({
       conversationId: "conversation-1",

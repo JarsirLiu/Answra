@@ -5,11 +5,11 @@ import { buildCurrentTimeContext } from "../../../src/core/context/currentTime";
 import { trimContextRequest } from "../../../src/core/context/trim";
 
 const BUDGET = resolveContextBudget({
-  contextWindow: 3_000,
+  maxInputTokens: 2_950,
   maxOutputTokens: 50,
   safetyTokens: 100,
   fixedOverheadTokens: 100,
-  compactionBuffer: 1_000,
+  compactAt: 2_000,
   pruneAt: 500,
   pruneTarget: 100,
   minPruneSaving: 400,

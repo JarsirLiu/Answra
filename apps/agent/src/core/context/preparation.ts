@@ -10,8 +10,9 @@ import {
 import type { TurnOutcome } from "@answra/shared/schema";
 import {
   type ContextBudgetPolicy,
+  ContextLimitExceededError,
   type ContextModelRequest,
-  contextBudgetPolicyForWindow,
+  contextBudgetPolicyForModel,
   type ResolvedContextBudget,
   resolveContextBudget,
 } from "./budget";
@@ -39,8 +40,8 @@ export interface ContextPreparationOptions {
   compactor: ContextCompactor;
   contextStateStore: ContextStateStore;
   budget?: ContextBudgetPolicy;
-  /** 模型端点声明的上下文窗口；优先级低于显式 budget，高于内置基准预算。 */
-  contextWindow?: () => number | undefined;
+  /** 模型端点的总容量；优先级低于显式 budget，高于内置基准预算。 */
+  modelCapacityTokens?: () => number | undefined;
   toolResultPruning?: ToolResultPruningPolicy;
   now?: () => Date;
 }
@@ -81,7 +82,7 @@ interface PreparedContext {
 export class ContextPreparation {
   private readonly compactor: ContextCompactor;
   private readonly fixedBudget?: ResolvedContextBudget;
-  private readonly contextWindow?: () => number | undefined;
+  private readonly modelCapacityTokens?: () => number | undefined;
   private readonly toolResultPruning: ToolResultPruningPolicy;
   private readonly contextState: ContextStateCoordinator;
   private readonly store: ContextStateStore;
@@ -91,14 +92,14 @@ export class ContextPreparation {
     compactor,
     contextStateStore,
     budget,
-    contextWindow,
+    modelCapacityTokens,
     toolResultPruning = DEFAULT_TOOL_RESULT_PRUNING_POLICY,
     now = () => new Date(),
   }: ContextPreparationOptions) {
     assertToolResultPruningPolicy(toolResultPruning);
     this.compactor = compactor;
     this.fixedBudget = budget === undefined ? undefined : resolveContextBudget(budget);
-    this.contextWindow = contextWindow;
+    this.modelCapacityTokens = modelCapacityTokens;
     this.toolResultPruning = toolResultPruning;
     this.store = contextStateStore;
     this.now = now;
@@ -110,6 +111,18 @@ export class ContextPreparation {
 
   async prepareRequest(input: ContextPreparationRequest): Promise<ContextModelRequest> {
     return (await this.prepare(input)).request;
+  }
+
+  /** 发送前的最后断言：请求已由 prepare 处理过，这里只验证未被后续步骤改变。 */
+  assertWithinLimit(request: ContextModelRequest): void {
+    const budget = this.resolveBudget();
+    const estimatedTokens = estimateContextRequestTokens(request);
+    if (estimatedTokens >= budget.inputLimit) {
+      throw new ContextLimitExceededError({
+        estimatedTokens,
+        inputLimit: budget.inputLimit,
+      });
+    }
   }
 
   /** 手动压缩：强制触发、绕过失败熔断，并在压缩后刷新 usage。 */
@@ -239,7 +252,7 @@ export class ContextPreparation {
 
     const rawFinalTokens = estimateContextRequestTokens(final);
     const estimatedUsage: ContextUsage = {
-      contextWindow: budget.contextWindow,
+      contextWindow: budget.modelCapacityTokens,
       usedTokens: rawFinalTokens,
       source: "estimate",
       updatedAt: this.now().toISOString(),
@@ -319,10 +332,10 @@ export class ContextPreparation {
 
   private resolveBudget(): ResolvedContextBudget {
     if (this.fixedBudget !== undefined) return this.fixedBudget;
-    const contextWindow = this.contextWindow?.();
-    return contextWindow === undefined
+    const modelCapacityTokens = this.modelCapacityTokens?.();
+    return modelCapacityTokens === undefined
       ? resolveContextBudget()
-      : resolveContextBudget(contextBudgetPolicyForWindow(contextWindow));
+      : resolveContextBudget(contextBudgetPolicyForModel(modelCapacityTokens));
   }
 
   /** 只有达到清理触发点且净节省达到门槛时才替换请求；重建后重复同一判断。 */

@@ -14,6 +14,8 @@ export interface StepContextRequest {
 export interface StepContextManager {
   prepare(input: StepContextRequest): Promise<AgentModelRequest>;
   recover(input: StepContextRequest): Promise<AgentModelRequest | undefined>;
+  /** 发送前的最后预算断言；只读请求，不再改写。 */
+  assertWithinLimit(request: AgentModelRequest): void;
 }
 
 /** 现有 ContextPreparation 的 Step 端口适配；模型请求仍由领域适配器构造。 */
@@ -26,5 +28,9 @@ export class PreparationStepContextManager implements StepContextManager {
 
   recover(input: StepContextRequest): Promise<AgentModelRequest | undefined> {
     return this.preparation.recoverRequest(input);
+  }
+
+  assertWithinLimit(request: AgentModelRequest): void {
+    this.preparation.assertWithinLimit(request);
   }
 }

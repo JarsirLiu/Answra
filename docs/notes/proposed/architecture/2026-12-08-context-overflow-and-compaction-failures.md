@@ -10,14 +10,14 @@
 
 以下为已复核的事实。
 
-1. 默认预算下对任意窗口都有 `compactAt == inputLimit`，压缩只能在“已经不能再发”的线上启动。
+1. 默认预算下对任意模型容量都有 `compactAt == inputLimit`，压缩只能在“已经不能再发”的线上启动。
 2. 摘要输入没有 token 预算；provider 报超限时每次只丢一条最旧消息，重试是逐次 provider 往返；最新消息本身超限时无路可退。
 3. `trimContextRequest` 只丢完整旧回合，永不缩小当前回合。
 4. `recoverRequest` 只在 `compaction.status === "compacted"` 时返回请求；压缩失败/熔断时即便 `trimContextRequest` 已得到可发送请求也返回 `undefined`。
 5. 压缩熔断会挡住“provider 已明确报超限”的恢复；`force` 不绕过熔断。
 6. `turnExecutor` 对 `context-recovered` 没有次数上限。
 7. 摘要生成没有传 `maxOutputTokens`；摘要输入丢弃消息后 checkpoint 仍无标记地越过被丢内容。
-8. `RETAINED_USER_MESSAGE_TOKEN_BUDGET` 固定 20k，不随窗口缩放。
+8. `RETAINED_USER_MESSAGE_TOKEN_BUDGET` 固定 20k，不随模型容量缩放。
 9. 工具调用输入（尤其 `edit` 的 `old_string`/`new_string`）与用户消息文本没有上下文边界。
 10. `prepare` 返回后，`providerStepRunner` 仍会把 pending images 追加到请求；这些内容没有经过本次预算/裁剪，因此“每个请求都严格过预算层”目前并不成立。
 
@@ -80,23 +80,26 @@ provider 报超限（recover）
 
 ## 预算与阈值（最终值）
 
-`ContextBudgetPolicy` 不新增用户配置；删除只用于 `compactAt` 的 `compactionBuffer`，只保留一个内部常量 `COMPACTION_TRIGGER_RATIO = 0.9`。
+`ContextBudgetPolicy` 不新增用户配置；预算全部用输入 token 表达。厂商声明的总容量只换算一次，之后不再参与任何判定：
 
 ```ts
-inputLimit = contextWindow - maxOutputTokens - safetyTokens - fixedOverheadTokens
-compactAt  = floor(inputLimit * 0.9)
+maxInputTokens     = modelCapacityTokens - maxOutputTokens
+inputLimit         = maxInputTokens - safetyTokens - fixedOverheadTokens
+compactAt          = floor(inputLimit * 0.9)
 retainedUserTokens = clamp(floor(inputLimit * 0.10), 512, 20_000)
-summaryMaxTokens   = clamp(floor(4_000 * min(1, contextWindow / 256_000)), 1_000, 4_000)
-postCompactTarget  = max(floor(contextWindow * 16 / 256_000),
+summaryMaxTokens   = clamp(floor(4_000 * min(1, modelCapacityTokens / 256_000)), 1_000, 4_000)
+postCompactTarget  = max(floor(modelCapacityTokens * 16 / 256_000),
                          retainedUserTokens + summaryMaxTokens + 1)
 ```
 
-为什么所有闸门都按 `inputLimit` 而不是 `contextWindow`：
+命名约定：端点上的 `contextWindow` 只是厂商声明的总容量，进入 Agent 预算层后统一叫 `modelCapacityTokens`，并且只在 `contextBudgetPolicyForModel` 里使用一次；`ContextBudgetPolicy` / `ResolvedContextBudget` 的字段全部是 `maxInputTokens`、`inputLimit`、`compactAt` 这类输入侧数值。没有 `compactionBuffer`。持久化与展示用的 `ContextUsage.contextWindow` 仍是总容量，只驱动进度条，不参与任何判定。
 
-- `contextWindow` 是模型的**总窗口**，输入和输出共享。256k 窗口允许 20k 输出，就不能再让输入占满 256k。
+为什么所有闸门都按 `inputLimit` 而不是总容量：
+
+- 总容量是输入和输出共享的。256k 容量允许 20k 输出，就不能再让输入占满 256k。
 - `inputLimit = 216k` 是“输入最多能占多少”；`compactAt = 194.4k` 是“提前多久开始压缩”。
-- 如果按窗口算闸门（例如 256k 才拦），请求会在输入接近 256k 时被放行，输出没有空间，provider 必然报超限；本地也失去了压缩失败的中间状态。
-- 所以：`contextWindow` 只用来派生预算（缩放输出/安全余量/保留与摘要上限）；**唯一允许/拒绝请求的硬线是 `inputLimit`**；`compactAt` 只是提前触发的软线。
+- 如果按总容量算闸门（例如 256k 才拦），请求会在输入接近 256k 时被放行，输出没有空间，provider 必然报超限；本地也失去了压缩失败的中间状态。
+- 所以：总容量只用来派生一次预算；**唯一允许/拒绝请求的硬线是 `inputLimit`**；`compactAt` 只是提前触发的软线。
 
 `resolveContextBudget` 新增校验：
 
@@ -107,38 +110,38 @@ postCompactTarget  = max(floor(contextWindow * 16 / 256_000),
 
 派生结果：
 
-| 窗口 | inputLimit | compactAt | pruneAt | retained | summary | postCompact |
+| 模型总容量 | inputLimit | compactAt | pruneAt | retained | summary | postCompact |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 256k | 216,000 | 194,400 | 172,000 | 20,000 | 4,000 | 24,001 |
 | 128k | 108,000 | 97,200 | 86,000 | 10,800 | 2,000 | 12,801 |
 | 32k | 27,000 | 24,300 | 21,500 | 2,700 | 1,000 | 3,701 |
 | 8k | 6,912 | 6,220 | 5,504 | 691 | 1,000 | 1,692 |
 
-`compactAt` 提前的代价是更早触发摘要、更早损失细节；换来压缩失败时仍有 `inputLimit - compactAt` 的可发送空间（256k 下约 21.6k token）。8k 窗口只剩约 692 token 余量，属于“可运行但不推荐”的下限；不承诺 4k 级窗口。
+`compactAt` 提前的代价是更早触发摘要、更早损失细节；换来压缩失败时仍有 `inputLimit - compactAt` 的可发送空间（256k 容量下约 21.6k token）。8k 容量只剩约 692 token 余量，属于“可运行但不推荐”的下限；不承诺 4k 级容量。
 
 ## 决策清单
 
 ### D0：每个 Step 只有一个最后的预算闸门
 
 - 决定：把 pending images 的注入提前到 `prepareModelRequest` 闭包内，`modelToolSet` 也在进入预算层前完成投影；`ContextPreparation` 看到的就是最终 `stream` 要发的 `system + messages + tools`。
-- `ProviderStepRunner` 增加**必需**的 `requestGate`：conversation/coding 传 `ContextPreparation`（压缩 + 裁剪 + 断言）；answer-only 传 `RequestBudgetGate`（只按 answer 端点窗口断言，不压缩、不裁剪，因为它是无历史的一次性请求）。`stream` 前调用 `requestGate.assertWithinLimit(modelRequest)`；仍 `>= inputLimit` 就抛 `ContextLimitExceededError`，禁止发送。
+- `ProviderStepRunner` 增加**必需**的 `requestGate`：conversation/coding 传 `ContextPreparation`（压缩 + 裁剪 + 断言）；未显式传入时按端点总容量创建 `RequestBudgetGate`（只断言，不压缩、不裁剪；answer-only 等一次性请求走这条）。`stream` 前调用 `requestGate.assertWithinLimit(modelRequest)`；仍 `>= inputLimit` 就抛 `ContextLimitExceededError`，禁止发送。
 - 允许的例外：`modelToolSet` 只移除 `execute`，估算不读取它，属于 token 中性投影；provider transport 的内部重试重发同一份请求，不重新组装上下文。
 - 理由：当前 `providerStepRunner` 在 `prepare` 返回后才追加 pending images，这部分内容没有经过预算和裁剪；不修掉它，“每个请求严格拦截”就是假的。
 - 替代方案：只在 `prepare` 里估算，不做发送前断言。舍弃原因：未来任何一处“prepare 后再拼一点东西”都会重新打开缺口，而断言成本远低于一次超限请求。
-- 影响：`providerStepRunner.ts`、`stepContextManager.ts`（新增 `assertWithinLimit` 端口）、`preparation.ts`、`answer/application.ts`（注册 `RequestBudgetGate`）、相关 Step 测试。
+- 影响：`providerStepRunner.ts`、`stepContextManager.ts`（新增 `assertWithinLimit` 端口）、`preparation.ts`、`requestGate.ts`、相关 Step 测试。
 
 ### D1：触发点与硬上限解耦
 
-- 决定：删除 `compactionBuffer`，按 `floor(inputLimit * 0.9)` 计算 `compactAt`，不再等于 `inputLimit`。
+- 决定：删除 `compactionBuffer`；`ContextBudgetPolicy` 用输入 token 直接声明 `compactAt`，`contextBudgetPolicyForModel` 按 `floor(inputLimit * 0.9)` 设置默认值。自定义策略可显式给值，但必须 `< inputLimit`。
 - 理由：压缩失败后必须有一个低于硬上限的请求可以发；否则熔断、摘要失败、估算偏高都会直接变成整轮失败。
-- 替代方案：保留并调大 `compactionBuffer`。舍弃原因：它恰好等于 `maxOutputTokens + safetyTokens + fixedOverheadTokens`，与 `inputLimit` 同源，默认策略下必然算出相等；比例项才是显式约束，也避免“按窗口算”的歧义。
+- 替代方案：保留并调大 `compactionBuffer`。舍弃原因：它恰好等于 `maxOutputTokens + safetyTokens + fixedOverheadTokens`，与 `inputLimit` 同源，默认策略下必然算出相等；比例项才是显式约束，也避免“按总容量算”的歧义。
 - 影响：`budget.ts`、`budget.test.ts`、所有手写 policy 的测试；`pruneAt` 必须继续低于新的 `compactAt`。
 
 ### D2：保留用户消息预算随窗口缩放
 
 - 决定：删除固定 `RETAINED_USER_MESSAGE_TOKEN_BUDGET = 20_000`，改为 `retainedUserTokens(inputLimit)`，作为 `decideCompaction` 的显式参数传入。
-- 理由：32k 窗口下 20k 保留前缀 + 4k 摘要会占掉几乎全部输入预算，`trim` 又禁止裁掉受保护前缀，必然抛错。
-- 替代方案：保留固定值但在小窗口禁用保留用户消息。舍弃原因：行为随窗口突变，且长工具循环没有新用户消息时原始任务会从投影消失。
+- 理由：32k 容量下 20k 保留前缀 + 4k 摘要会占掉几乎全部输入预算，`trim` 又禁止裁掉受保护前缀，必然抛错。
+- 替代方案：保留固定值但在小容量模型禁用保留用户消息。舍弃原因：行为随容量突变，且长工具循环没有新用户消息时原始任务会从投影消失。
 - 影响：`plan.ts`、`plan.test.ts`、`compact.ts` 的入参、`preparation.ts` 传参。
 
 ### D3：摘要输入先本地裁剪
@@ -267,16 +270,18 @@ return prepared.compaction.status === "compacted" || after < before
 
 每个步骤单独可编译、可测试；P0 全部完成后才把本 Note 转为 implemented，并拆出两篇实施记录（超限恢复、压缩预算）。
 
+进度：P0-0 已完成；P0-1 的预算命名（`maxInputTokens` / `modelCapacityTokens`）、`compactAt = floor(inputLimit * 0.9)` 与校验已完成，保留预算 / 摘要预算 / `postCompactTarget` 待做；P0-2 至 P0-4 未开始。
+
 ### P0-0 每个 Step 的最终请求闸门
 
 - 改 `providerStepRunner.ts`：pending images 与 `modelToolSet` 在预算层之前进入请求；`stream` 前调用 `requestGate.assertWithinLimit`。
-- 改 `stepContextManager.ts` / `preparation.ts`：暴露 `assertWithinLimit`；新增只断言不裁剪的 `RequestBudgetGate`。
-- 改 `answer/application.ts`：注册 `RequestBudgetGate`，让一次性答题请求也经过窗口断言。
-- 测试：pending images 单独把请求推过 `inputLimit` 时不调用 `stream`，落 `context-exhausted`；`prepare` 后不再修改 messages/tools。
+- 改 `stepContextManager.ts` / `preparation.ts`：暴露 `assertWithinLimit`；未显式传 `requestGate` 的宿主（answer-only）自动使用只断言不裁剪的 `RequestBudgetGate`。
+- 测试：pending images 单独把请求推过 `inputLimit` 时不调用 `stream` 并抛 `ContextLimitExceededError`（P0-4 再映射为 `context-exhausted`）；图片在预算层之前进入请求；`prepare` 后不再修改 messages/tools。
 
 ### P0-1 预算与触发点
 
-- 改 `budget.ts`：删除 `compactionBuffer`、比例触发、保留预算、摘要预算、`postCompactTarget`、校验。
+- 改 `budget.ts`：删除 `compactionBuffer`，`ContextBudgetPolicy` 改用 `maxInputTokens` + 显式 `compactAt`；`contextBudgetPolicyForModel` 只在这里把厂商总容量换算成输入侧预算。（已完成）
+- 改 `budget.ts`：保留预算、摘要预算、`postCompactTarget`、校验。
 - 改 `plan.ts`：`retainedUserTokenBudget` 参数化。
 - 改 `preparation.ts`：向 compactor 传 `retainedUserTokens`、`summaryInputTokens`。
 - 测试：`budget.test.ts`、`plan.test.ts`、`preparation.test.ts` 的预算断言。
@@ -342,7 +347,7 @@ return prepared.compaction.status === "compacted" || after < before
 
 - 压缩更早发生：长会话会多一次摘要、更早损失细节。这是为了避免整轮失败必须付的成本。
 - token 估算仍保守但不精确；provider 仍可能在估算之下报超限。D3 的 2 次兜底与 D7 的一次恢复是最后防线，不能承诺 100% 自动恢复。
-- 8k 级窗口余量很小；4k 级窗口不在支持范围。
+- 8k 级容量余量很小；4k 级容量不在支持范围。
 - 单步并行工具调用数量没有上限；D10 只约束单次输入大小，N 次调用仍可能超限，由当前回合降级兜底。
 - 图片按 2k token 估算，大量图片仍可能压爆；本次不引入图片丢弃策略，保留为后续项。
 - `postCompactTarget` 是软目标：受保护前缀（保留用户消息 + 摘要）可能使它无法达到；验收标准是最终请求 `< inputLimit`，不是一定达到目标。

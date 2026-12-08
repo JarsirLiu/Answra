@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 后续修正（2026-12-08）：预算字段与触发点已由 [上下文超限与压缩的收敛实施方案](../../proposed/architecture/2026-12-08-context-overflow-and-compaction-failures.md) 取代：删除 `compactionBuffer`，预算统一改为 `maxInputTokens` / `inputLimit` 输入侧口径，`compactAt = floor(inputLimit * 0.9)`。本文的清理策略与编排结构仍然有效，但文中 `compactionBuffer` / `compactAt == inputLimit` 的数值与公式已过时。
+
 > 后续修正（2026-12-03）：第三阶段的「实报/估算比例校准」已在 [91k 误触发修复](../../implemented/bug-fix/2026-12-03-context-compaction-false-trigger-at-91k.md) 中替换为「实报锚点 + 增量估算」；本文的预算数值、清理与压缩编排仍然有效。
 
 ## 问题

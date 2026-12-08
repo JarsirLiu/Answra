@@ -14,6 +14,7 @@ import {
   enqueuePendingImages,
   takePendingImages,
 } from "../../../src/core/attachment/pendingImages";
+import { ContextLimitExceededError } from "../../../src/core/context/budget";
 import type { StepContextManager } from "../../../src/core/context/stepContextManager";
 import type {
   StepEventRecorder,
@@ -345,6 +346,7 @@ describe("ProviderStepRunner", () => {
     const contextManager: StepContextManager = {
       prepare: vi.fn(async (input) => ({ ...input.modelRequest, system: "with-context" })),
       recover: vi.fn(async () => undefined),
+      assertWithinLimit: vi.fn(),
     };
 
     const result = await createRunner({
@@ -376,7 +378,7 @@ describe("ProviderStepRunner", () => {
     ]);
   });
 
-  it("injects queued tool images after context preparation without writing them to events", async () => {
+  it("injects queued tool images into the request before context preparation", async () => {
     clearPendingImages(TEST_SESSION_ID);
     enqueuePendingImages(TEST_SESSION_ID, [
       { source: "browser", mediaType: "image/jpeg", base64: "QUJD" },
@@ -386,6 +388,7 @@ describe("ProviderStepRunner", () => {
     const contextManager: StepContextManager = {
       prepare: vi.fn(async (input) => ({ ...input.modelRequest, system: "with-context" })),
       recover: vi.fn(async () => undefined),
+      assertWithinLimit: vi.fn(),
     };
 
     await createRunner({ stream, contextManager }).run(
@@ -394,7 +397,7 @@ describe("ProviderStepRunner", () => {
       new AbortController().signal,
     );
 
-    // 图片在 contextManager.prepare 之后追加，不覆盖它写入的 system。
+    // 图片在 contextManager.prepare 之前进入请求，不覆盖它写入的 system。
     expect(options[0]).toMatchObject({
       system: "with-context",
       messages: [
@@ -412,6 +415,48 @@ describe("ProviderStepRunner", () => {
       ],
     });
     expect(JSON.stringify(events)).not.toContain("QUJD");
+    expect(takePendingImages(TEST_SESSION_ID)).toEqual({ images: [], dropped: 0 });
+  });
+
+  it("rejects a request that the final gate estimates over the input limit", async () => {
+    const { context } = eventSink();
+    const { stream, options } = scriptedStream([completedParts("不应发送")]);
+
+    await expect(
+      createRunner({
+        endpoint: {
+          baseUrl: "http://127.0.0.1:1234/v1",
+          model: "test.chat",
+          contextWindow: 1_000,
+        },
+        prepare: async () => ({ system: "x".repeat(8_000), messages: [] }),
+        stream,
+      }).run(stepStart(), context, new AbortController().signal),
+    ).rejects.toBeInstanceOf(ContextLimitExceededError);
+
+    expect(options).toHaveLength(0);
+  });
+
+  it("counts queued images in the final gate instead of appending them after budget checks", async () => {
+    clearPendingImages(TEST_SESSION_ID);
+    enqueuePendingImages(TEST_SESSION_ID, [
+      { source: "browser", mediaType: "image/jpeg", base64: "QUJD" },
+    ]);
+    const { context } = eventSink();
+    const { stream, options } = scriptedStream([completedParts("不应发送")]);
+
+    await expect(
+      createRunner({
+        endpoint: {
+          baseUrl: "http://127.0.0.1:1234/v1",
+          model: "test.chat",
+          contextWindow: 1_000,
+        },
+        stream,
+      }).run({ ...stepStart(), index: 1, toolStepIndex: 1 }, context, new AbortController().signal),
+    ).rejects.toBeInstanceOf(ContextLimitExceededError);
+
+    expect(options).toHaveLength(0);
     expect(takePendingImages(TEST_SESSION_ID)).toEqual({ images: [], dropped: 0 });
   });
 
@@ -753,6 +798,7 @@ describe("ProviderStepRunner", () => {
     const contextManager: StepContextManager = {
       prepare: vi.fn(async (input) => input.modelRequest),
       recover: vi.fn(async () => ({ ...MODEL_REQUEST, system: "recovered" })),
+      assertWithinLimit: vi.fn(),
     };
 
     const result = await createRunner({ contextManager, stream }).run(
