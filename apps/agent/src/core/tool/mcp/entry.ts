@@ -10,8 +10,6 @@ import { defineTool, type ToolEntry, type ToolHandlerFailure } from "../contract
 import { mcpToolId } from "./toolName";
 
 export const MCP_TOOL_TIMEOUT_MS = 60_000;
-export const MCP_TOOL_MAX_OUTPUT_BYTES = 64 * 1024;
-export const MCP_TOOL_MODEL_MAX_CHARS = 32_000;
 
 /** 条目只依赖调用端口；连接与发现属于 catalog，便于测试与复用。 */
 export interface McpToolClient {
@@ -45,12 +43,6 @@ export function createMcpToolEntry({
       concurrentSafe: false,
       sideEffectScope: server.transport === "stdio" ? "process" : "network",
       timeoutMs: MCP_TOOL_TIMEOUT_MS,
-      maxOutputBytes: MCP_TOOL_MAX_OUTPUT_BYTES,
-      resultBudget: {
-        strategy: "truncate",
-        maxModelChars: MCP_TOOL_MODEL_MAX_CHARS,
-        maxModelBytes: MCP_TOOL_MAX_OUTPUT_BYTES,
-      },
     },
     inputSchema: tool.inputSchema as unknown as JSONSchema7,
     validateInput(input) {

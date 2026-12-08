@@ -1,15 +1,18 @@
-/** Read 的结构化文本输出、token 预算与模型可见投影；不读写文件系统。 */
+/**
+ * Read 的结构化文本输出、单页字节分页与模型可见投影；不读写文件系统。
+ *
+ * 分页与执行器共用同一个字节上界：一页必须能完整放进模型可见预算，
+ * 并且给出明确的续读 offset；不在这里维护第二套 token 估算。
+ */
 
 import { formatBytes } from "../../../image/format";
 import { type ImageMediaType, imageMediaTypeLabel } from "../../../image/mediaType";
+import { clipUtf8Prefix, TOOL_OUTPUT_MAX_BYTES } from "../../outputBound";
 import type { ReadDocumentMetadata } from "./documents/contracts";
 import type { ImageRegion } from "./image/region";
 
-const ESTIMATED_TOKEN_CHAR_DIVISOR = 3;
-
-export const READ_MAX_OUTPUT_TOKENS = 25_000;
-export const READ_DEFAULT_MAX_LINES = 2_000;
-const READ_TOKEN_BUDGET_PARTIAL_TARGET = Math.floor(READ_MAX_OUTPUT_TOKENS * 0.85);
+/** 续读提示、文档提醒与行号位数的字节预留；保证一页加上包装后仍不超过执行器上界。 */
+const READ_PAGE_NOTICE_RESERVE_BYTES = 1_024;
 const EMPTY_FILE_REMINDER = "<system-reminder>文件存在，但内容为空。</system-reminder>";
 
 export interface ReadTextOutput {
@@ -21,8 +24,8 @@ export interface ReadTextOutput {
   readonly totalLines: number;
   readonly sizeBytes?: number;
   readonly bytesRead?: number;
-  readonly truncated?: boolean;
-  readonly truncatedByTokenCap?: boolean;
+  /** 本页没有覆盖到文件末尾（或首行本身被截断）。 */
+  readonly truncated: boolean;
   readonly partialViewNotice?: string;
   readonly document?: ReadDocumentMetadata;
 }
@@ -46,18 +49,6 @@ export interface ReadImageOutput {
 
 export type ReadOutput = ReadTextOutput | ReadImageOutput;
 
-export class ReadOutputTooLargeError extends Error {
-  constructor(
-    readonly tokenCount: number,
-    readonly filePath: string,
-  ) {
-    super(
-      `文件内容约 ${tokenCount} tokens，超过单次读取上限 ${READ_MAX_OUTPUT_TOKENS}。请使用 offset 和 limit 读取指定范围，或改用文本搜索定位。`,
-    );
-    this.name = "ReadOutputTooLargeError";
-  }
-}
-
 export function createReadTextOutput(input: {
   bytesRead: number;
   filePath: string;
@@ -70,43 +61,47 @@ export function createReadTextOutput(input: {
   const lines = splitLines(input.text);
   const startLine = normalizeOffset(input.offset);
   const startIndex = startLine - 1;
-  const limit = normalizeLimit(input.limit);
-  const selected =
-    limit === undefined ? lines.slice(startIndex) : lines.slice(startIndex, startIndex + limit);
-  const content = selected.join("\n");
-  const tokenCount = estimateTokens(content);
-  const output = {
+  const base = {
     type: "text" as const,
     filePath: input.filePath,
-    content,
-    numLines: selected.length,
-    startLine,
-    totalLines: lines.length,
     sizeBytes: input.sizeBytes,
     bytesRead: input.bytesRead,
-    truncated: false,
     ...(input.document ? { document: input.document } : {}),
   };
 
-  if (tokenCount <= READ_MAX_OUTPUT_TOKENS) return output;
+  if (startIndex >= lines.length) {
+    return {
+      ...base,
+      content: "",
+      numLines: 0,
+      startLine,
+      totalLines: lines.length,
+      truncated: false,
+    };
+  }
 
-  const allowPartialFallback = startLine <= 1 && limit === undefined;
-  if (!allowPartialFallback) throw new ReadOutputTooLargeError(tokenCount, input.filePath);
-
-  const partial = createTokenCapPartialView({
-    lines: selected,
-    startLine,
-    tokenCount,
-    totalLines: lines.length,
-  });
-  if (!partial) throw new ReadOutputTooLargeError(tokenCount, input.filePath);
+  const requestedEnd = resolveRequestedEnd(lines.length, startIndex, input.limit);
+  const page = selectPage(lines, startIndex, requestedEnd);
+  const byteLimited = page.endIndex < requestedEnd;
+  const truncated = byteLimited || page.clippedContent !== undefined;
+  const selected = lines.slice(startIndex, page.endIndex);
   return {
-    type: "text",
-    filePath: input.filePath,
-    sizeBytes: input.sizeBytes,
-    bytesRead: input.bytesRead,
-    ...(input.document ? { document: input.document } : {}),
-    ...partial,
+    ...base,
+    content: page.clippedContent ?? selected.join("\n"),
+    numLines: page.clippedContent === undefined ? selected.length : 1,
+    startLine,
+    totalLines: lines.length,
+    truncated,
+    ...(truncated
+      ? {
+          partialViewNotice: buildPartialViewNotice({
+            clipped: page.clippedContent !== undefined,
+            startLine,
+            endLine: page.endIndex,
+            totalLines: lines.length,
+          }),
+        }
+      : {}),
   };
 }
 
@@ -160,86 +155,71 @@ function addReadLineNumbers(input: { content: string; startLine: number }): stri
     .join("\n");
 }
 
-function createTokenCapPartialView(input: {
-  lines: readonly string[];
-  startLine: number;
-  tokenCount: number;
-  totalLines: number;
-}): Omit<ReadTextOutput, "bytesRead" | "filePath" | "sizeBytes" | "type"> | undefined {
-  const lineCount = findLargestPrefixWithinTokenBudget(input.lines);
-  if (lineCount > 0) {
-    const content = input.lines.slice(0, lineCount).join("\n");
-    const endLine = input.startLine + lineCount - 1;
-    return {
-      content,
-      numLines: lineCount,
-      startLine: input.startLine,
-      totalLines: input.totalLines,
-      truncated: true,
-      truncatedByTokenCap: true,
-      partialViewNotice: [
-        `文件内容约 ${input.tokenCount} tokens，超过单次读取上限 ${READ_MAX_OUTPUT_TOKENS}。`,
-        `仅显示第 ${input.startLine}-${endLine} 行（共 ${input.totalLines} 行）。`,
-        `继续读取请使用 offset=${endLine + 1} 和 limit=${READ_DEFAULT_MAX_LINES}，或改用文本搜索定位。`,
-      ].join(" "),
-    };
-  }
+interface PageSelection {
+  /** 本页最后一个已选行之后的索引；等于 startIndex 表示一行都放不下。 */
+  readonly endIndex: number;
+  /** 首行本身超过预算时的截断前缀。 */
+  readonly clippedContent?: string;
+}
 
-  const charCount = findLargestPrefixCharsWithinTokenBudget(input.lines.join("\n"));
-  if (charCount <= 0) return undefined;
+/**
+ * 按模型可见字节预算选取连续行；行号前缀参与计算，保证格式化后的整页不越界。
+ * 首行独占超预算时截断该行，而不是返回空页。
+ */
+function selectPage(
+  lines: readonly string[],
+  startIndex: number,
+  requestedEnd: number,
+): PageSelection {
+  const budget = TOOL_OUTPUT_MAX_BYTES - READ_PAGE_NOTICE_RESERVE_BYTES;
+  let used = 0;
+  let endIndex = startIndex;
+  for (let index = startIndex; index < requestedEnd; index += 1) {
+    const separator = endIndex === startIndex ? 0 : 1;
+    const lineBytes = Buffer.byteLength(numberedLine(index + 1, lines[index] ?? ""), "utf8");
+    if (used + separator + lineBytes > budget) break;
+    used += separator + lineBytes;
+    endIndex += 1;
+  }
+  if (endIndex > startIndex) return { endIndex };
+
+  const prefix = `${startIndex + 1}\t`;
+  const available = Math.max(0, budget - Buffer.byteLength(prefix, "utf8"));
   return {
-    content: input.lines.join("\n").slice(0, charCount),
-    numLines: 1,
-    startLine: input.startLine,
-    totalLines: input.totalLines,
-    truncated: true,
-    truncatedByTokenCap: true,
-    partialViewNotice: [
-      `文件内容约 ${input.tokenCount} tokens，超过单次读取上限 ${READ_MAX_OUTPUT_TOKENS}。`,
-      "第一行本身超过预算，已截断。",
-      "请缩小读取范围，或改用文本搜索定位。",
-    ].join(" "),
+    endIndex: startIndex + 1,
+    clippedContent: clipUtf8Prefix(lines[startIndex] ?? "", available),
   };
 }
 
-function findLargestPrefixWithinTokenBudget(lines: readonly string[]): number {
-  let low = 0;
-  let high = lines.length;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    if (estimateTokens(lines.slice(0, mid).join("\n")) <= READ_TOKEN_BUDGET_PARTIAL_TARGET) {
-      low = mid;
-    } else {
-      high = mid - 1;
-    }
+function buildPartialViewNotice(input: {
+  clipped: boolean;
+  startLine: number;
+  endLine: number;
+  totalLines: number;
+}): string {
+  if (input.clipped) {
+    return `第 ${input.startLine} 行本身超过单页上限，已截断；如需该行其余内容，请改用文本搜索或缩小读取范围。`;
   }
-  return low;
+  return `仅显示第 ${input.startLine}-${input.endLine} 行（共 ${input.totalLines} 行）。继续读取请使用 offset=${input.endLine + 1}。`;
 }
 
-function findLargestPrefixCharsWithinTokenBudget(content: string): number {
-  let low = 0;
-  let high = content.length;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    if (estimateTokens(content.slice(0, mid)) <= READ_TOKEN_BUDGET_PARTIAL_TARGET) {
-      low = mid;
-    } else {
-      high = mid - 1;
-    }
-  }
-  return low;
-}
-
-/** 中文字符按两个字符计入，再按除数折算。 */
-function estimateTokens(text: string): number {
-  const chineseChars = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
-  const otherChars = text.length - chineseChars;
-  return Math.ceil((chineseChars * 2 + otherChars) / ESTIMATED_TOKEN_CHAR_DIVISOR);
+function numberedLine(lineNumber: number, text: string): string {
+  return `${lineNumber}\t${text}`;
 }
 
 function splitLines(text: string): string[] {
   const normalized = text.replaceAll("\r\n", "\n");
   return normalized.length === 0 ? [] : normalized.split("\n");
+}
+
+function resolveRequestedEnd(
+  lineCount: number,
+  startIndex: number,
+  limit: number | undefined,
+): number {
+  const normalizedLimit = normalizeLimit(limit);
+  if (normalizedLimit === undefined) return lineCount;
+  return Math.min(lineCount, startIndex + normalizedLimit);
 }
 
 function normalizeOffset(offset: number | undefined): number {

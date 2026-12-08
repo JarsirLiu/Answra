@@ -32,9 +32,6 @@ const MAX_STDIN_CHARS = 64_000;
 const MAX_COMMAND_TIMEOUT_MS = 600_000;
 const MAX_YIELD_TIME_MS = 300_000;
 const MAX_OUTPUT_LENGTH = 100_000;
-// 投影前允许的分段输出上限；最终模型内容再由 resultBudget 截到 20k。
-const MAX_MODEL_OUTPUT_BYTES = 256 * 1024;
-const MODEL_OUTPUT_BUDGET = 20_000;
 const RUN_COMMAND_TIMEOUT_MS = MAX_COMMAND_TIMEOUT_MS + 30_000;
 
 interface RunCommandInput {
@@ -133,12 +130,6 @@ export function createShellTools(options: ShellToolsOptions = {}): ShellTools {
         concurrentSafe: false,
         sideEffectScope: "process",
         timeoutMs: RUN_COMMAND_TIMEOUT_MS,
-        maxOutputBytes: MAX_MODEL_OUTPUT_BYTES,
-        resultBudget: {
-          strategy: "truncate",
-          maxModelChars: MODEL_OUTPUT_BUDGET,
-          maxModelBytes: MODEL_OUTPUT_BUDGET,
-        },
       },
       inputSchema: RUN_COMMAND_INPUT_SCHEMA,
       exposeOutput: true,

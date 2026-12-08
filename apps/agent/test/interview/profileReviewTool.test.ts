@@ -3,7 +3,6 @@ import { MODEL_TOOL_NAME_PATTERN, type ToolContext } from "../../src/core/tool";
 import { InterviewProfileReviewRequests } from "../../src/interview/tools/profileReviewRequests";
 import {
   createInterviewProfileReviewTool,
-  INTERVIEW_PROFILE_REVIEW_SUMMARY_MAX_CHARS,
   INTERVIEW_PROFILE_REVIEW_TOOL_ID,
   INTERVIEW_PROFILE_REVIEW_TOOL_NAME,
 } from "../../src/interview/tools/profileReviewTool";
@@ -70,8 +69,5 @@ describe("interview.request-profile-review", () => {
 
     expect(tool.metadata.description).toContain("禁止在一场进行中的演练/面试里调用");
     expect(tool.metadata.description).toContain("普通追问");
-    expect(tool.metadata.resultBudget.maxModelChars).toBeGreaterThanOrEqual(
-      INTERVIEW_PROFILE_REVIEW_SUMMARY_MAX_CHARS / 2,
-    );
   });
 });

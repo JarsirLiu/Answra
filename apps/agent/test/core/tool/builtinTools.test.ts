@@ -134,43 +134,47 @@ describe("builtin workspace tools", () => {
     expect(formatReadOutput(pastEnd)).toContain("文件只有 3 行");
   });
 
-  it("returns the whole file by default and a continuation view only over the token cap", async () => {
+  it("returns a short file whole and pages a long file by bytes", async () => {
     const root = await createRoot();
-    const fullText = Array.from({ length: 3_000 }, () => "x".repeat(20)).join("\n");
-    await fs.writeFile(path.join(root, "full.md"), fullText);
+    await fs.writeFile(
+      path.join(root, "full.md"),
+      Array.from({ length: 20 }, () => "x".repeat(20)).join("\n"),
+    );
     await fs.writeFile(
       path.join(root, "large.md"),
       Array.from({ length: 6_000 }, () => "x".repeat(20)).join("\n"),
     );
 
     const full = await executeRead(context(root), { file_path: "full.md" });
-    expect(full).toMatchObject({ type: "text", numLines: 3_000, truncated: false });
-    expect(formatReadOutput(full)).not.toContain("超过单次读取上限");
+    expect(full).toMatchObject({ type: "text", numLines: 20, truncated: false });
 
     const large = await executeRead(context(root), { file_path: "large.md" });
-    expect(large).toMatchObject({ type: "text", truncated: true, truncatedByTokenCap: true });
-    expect(formatReadOutput(large)).toContain("offset=");
+    expect(large).toMatchObject({ type: "text", truncated: true });
+    const modelContent = formatReadOutput(large);
+    expect(modelContent).toContain("offset=");
+    expect(Buffer.byteLength(modelContent, "utf8")).toBeLessThanOrEqual(16 * 1024);
   });
 
-  it("truncates a single over-budget line without inventing a continuation offset", async () => {
+  it("clips a single over-budget line and says so instead of inventing an offset", async () => {
     const root = await createRoot();
     await fs.writeFile(path.join(root, "single-line.md"), "x".repeat(100_000));
     const result = await executeRead(context(root), { file_path: "single-line.md" });
     const modelContent = formatReadOutput(result);
 
-    expect(result).toMatchObject({ type: "text", truncated: true, truncatedByTokenCap: true });
-    expect(modelContent).toContain("第一行本身超过预算");
+    expect(result).toMatchObject({ type: "text", truncated: true, numLines: 1 });
+    expect(modelContent).toContain("行本身超过单页上限");
     expect(modelContent).not.toContain("offset=");
   });
 
-  it("rejects whole-file reads above 256 KiB but allows an explicit range", async () => {
+  it("pages files above the old 256 KiB cap instead of failing", async () => {
     const root = await createRoot();
     const largeLines = Array.from({ length: 30_000 }, () => "x".repeat(10)).join("\n");
     await fs.writeFile(path.join(root, "too-large.md"), largeLines);
 
-    await expect(executeRead(context(root), { file_path: "too-large.md" })).rejects.toThrow(
-      "单次读取上限",
-    );
+    await expect(executeRead(context(root), { file_path: "too-large.md" })).resolves.toMatchObject({
+      type: "text",
+      truncated: true,
+    });
     await expect(
       executeRead(context(root), { file_path: "too-large.md", limit: 1 }),
     ).resolves.toMatchObject({ type: "text", numLines: 1, content: "x".repeat(10) });
@@ -255,13 +259,14 @@ describe("builtin workspace tools", () => {
     );
   });
 
-  it("still reports large text files as too large", async () => {
+  it("pages a large text file instead of rejecting it", async () => {
     const root = await createRoot();
     await fs.writeFile(path.join(root, "large.txt"), "line\n".repeat(80_000));
 
-    await expect(executeRead(context(root), { file_path: "large.txt" })).rejects.toThrow(
-      "超过单次读取上限",
-    );
+    await expect(executeRead(context(root), { file_path: "large.txt" })).resolves.toMatchObject({
+      type: "text",
+      truncated: true,
+    });
   });
 
   it("allows reads and searches outside the workspace while keeping VCS and binary guards", async () => {

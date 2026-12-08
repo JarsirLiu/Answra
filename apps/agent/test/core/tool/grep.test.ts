@@ -10,6 +10,7 @@ import {
 } from "../../../src/core/tool/builtin/grep/output";
 import { createRipgrepOutputCollector } from "../../../src/core/tool/builtin/grep/ripgrep/boundedOutput";
 import { executeGrep, grepTool } from "../../../src/core/tool/builtin/grep/tool";
+import { TOOL_OUTPUT_MAX_BYTES } from "../../../src/core/tool/outputBound";
 
 function context(
   workspaceRoot: string | null,
@@ -270,7 +271,7 @@ describe("Grep tool", () => {
     );
   });
 
-  it("caps model-visible output at 20,000 bytes", async () => {
+  it("caps model-visible output at the shared byte budget", async () => {
     const root = await createRoot();
     await fs.writeFile(
       path.join(root, "large.txt"),
@@ -285,8 +286,10 @@ describe("Grep tool", () => {
 
     expect(result.success).toBe(true);
     if (!result.success) return;
-    expect(result.truncated).toBe(true);
-    expect(Buffer.byteLength(result.modelContent, "utf8")).toBeLessThanOrEqual(20_100);
+    expect(result.modelContent).toContain("输出过长");
+    expect(Buffer.byteLength(result.modelContent, "utf8")).toBeLessThanOrEqual(
+      TOOL_OUTPUT_MAX_BYTES,
+    );
   });
 
   it("rejects an invalid type filter", async () => {

@@ -11,9 +11,6 @@ import { BROWSER_USE_TOOL_NAME } from "../../core/tool/names";
 import type { BrowserExecutionPort } from "../ports/browserExecutionPort";
 import { BROWSER_JS_TIMEOUT_MS, runBrowserJs } from "../sandbox/browserJsRunner";
 
-const BROWSER_JS_OUTPUT_MAX_CHARS = 42_000;
-const BROWSER_JS_OUTPUT_MAX_BYTES = 256 * 1024;
-
 interface BrowserJsInput {
   readonly code: string;
 }
@@ -66,8 +63,6 @@ export function createBrowserJsTool(
       concurrentSafe: false,
       sideEffectScope: "userInteraction",
       timeoutMs: BROWSER_JS_TIMEOUT_MS,
-      maxOutputBytes: BROWSER_JS_OUTPUT_MAX_BYTES,
-      resultBudget: { strategy: "truncate", maxModelChars: BROWSER_JS_OUTPUT_MAX_CHARS },
     },
     inputSchema: INPUT_SCHEMA,
     handler: async (input, context) => {

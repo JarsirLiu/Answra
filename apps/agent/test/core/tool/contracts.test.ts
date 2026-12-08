@@ -11,8 +11,6 @@ const entry: ToolEntry<string, string> = {
     concurrentSafe: true,
     sideEffectScope: "none",
     timeoutMs: 1_000,
-    maxOutputBytes: 1_024,
-    resultBudget: { strategy: "inline", maxModelChars: 1_024 },
   },
   inputSchema: { type: "object" },
   handler: async (input) => input,

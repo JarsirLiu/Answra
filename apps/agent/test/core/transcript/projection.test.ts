@@ -1,7 +1,7 @@
 import type { ConversationMessage } from "@answra/shared";
 import { describe, expect, it } from "vitest";
+import { TOOL_OUTPUT_MAX_BYTES } from "../../../src/core/tool/outputBound";
 import { projectConversationMessages } from "../../../src/core/transcript/projection";
-import { TOOL_OUTPUT_FALLBACK_MAX_CHARS } from "../../../src/core/transcript/toolOutputText";
 
 const messages: ConversationMessage[] = [
   {
@@ -215,8 +215,8 @@ describe("conversation projection", () => {
     if (output?.type !== "text") throw new Error("expected a text tool result");
     const value = output.value;
 
-    expect(value.length).toBeLessThan(TOOL_OUTPUT_FALLBACK_MAX_CHARS + 100);
-    expect(value.endsWith("[工具输出过长，已按回退上限截断]")).toBe(true);
+    expect(value).toContain("输出过长");
+    expect(Buffer.byteLength(value, "utf8")).toBeLessThanOrEqual(TOOL_OUTPUT_MAX_BYTES);
   });
 
   it("hides a handoff from unrelated Bots but keeps user-visible replies as text", () => {

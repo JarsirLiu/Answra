@@ -1,12 +1,12 @@
-/** 单次工具调用：输入校验、归一化、超时/取消、handler、结果预算与模型投影。 */
+/** 单次工具调用：输入校验、归一化、超时/取消、handler 与模型投影；预算只在这里应用。 */
 import {
   type AnyToolEntry,
   isToolHandlerFailure,
   type ToolContext,
   type ToolResult,
 } from "../contracts";
+import { boundToolOutput, TOOL_OUTPUT_CAPTURE_BYTES } from "../outputBound";
 import { ToolExecutionError, toFailure } from "./result";
-import { applyResultBudget } from "./resultBudget";
 import { runWithToolTimeout } from "./timeout";
 
 export async function executeToolCall(
@@ -37,29 +37,28 @@ export async function executeToolCall(
     const modelContent = entry.formatModelContent
       ? entry.formatModelContent(output)
       : defaultModelContent(output);
-    if (byteLength(modelContent) > entry.metadata.maxOutputBytes)
+    if (Buffer.byteLength(modelContent, "utf8") > TOOL_OUTPUT_CAPTURE_BYTES)
       return toFailure(
         "output-too-large",
-        `工具输出超过 ${entry.metadata.maxOutputBytes} 字节上限`,
+        `工具输出超过 ${TOOL_OUTPUT_CAPTURE_BYTES} 字节捕获上限`,
         startedAt,
       );
 
-    const budgeted = applyResultBudget(modelContent, entry.metadata.resultBudget);
+    const bounded = boundToolOutput(modelContent);
     const failure = entry.failureOf?.(output, input);
     if (failure !== undefined) {
       return {
         success: false,
         error: failure,
-        output: budgeted.modelContent,
-        modelContent: budgeted.modelContent,
+        output: bounded,
+        modelContent: bounded,
         durationMs: Date.now() - startedAt,
       };
     }
     return {
       success: true,
       output,
-      modelContent: budgeted.modelContent,
-      truncated: budgeted.truncated,
+      modelContent: bounded,
       durationMs: Date.now() - startedAt,
     };
   } catch (error) {
@@ -73,8 +72,4 @@ function defaultModelContent(output: unknown): string {
   if (typeof output === "string") return output;
   const serialized = JSON.stringify(output);
   return serialized ?? String(output);
-}
-
-function byteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
 }

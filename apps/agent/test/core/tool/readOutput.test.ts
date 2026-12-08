@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createReadTextOutput,
-  formatReadOutput,
-  ReadOutputTooLargeError,
-} from "../../../src/core/tool/builtin/read/output";
+import { createReadTextOutput, formatReadOutput } from "../../../src/core/tool/builtin/read/output";
+import { TOOL_OUTPUT_MAX_BYTES } from "../../../src/core/tool/outputBound";
 
 const BASE = { bytesRead: 10, filePath: "/tmp/a.txt", sizeBytes: 10 };
 
@@ -49,27 +46,55 @@ describe("Read output projection", () => {
     expect(formatReadOutput(output)).toContain("文件只有 2 行");
   });
 
-  it("falls back to a partial view with a continuation hint over the token cap", () => {
+  it("returns one byte-bounded page with a continuation hint for a long file", () => {
     const text = Array.from({ length: 5_000 }, () => "x".repeat(20)).join("\n");
     const output = createReadTextOutput({ ...BASE, text });
 
-    expect(output).toMatchObject({ type: "text", truncated: true, truncatedByTokenCap: true });
-    if (output.type !== "text") throw new Error("expected text output");
+    expect(output).toMatchObject({ type: "text", truncated: true });
     expect(output.numLines).toBeLessThan(output.totalLines);
     expect(output.partialViewNotice).toContain("offset=");
-    expect(formatReadOutput(output)).toContain("offset=");
+    const formatted = formatReadOutput(output);
+    expect(formatted).toContain("offset=");
+    expect(Buffer.byteLength(formatted, "utf8")).toBeLessThanOrEqual(TOOL_OUTPUT_MAX_BYTES);
   });
 
-  it("truncates a single line that exceeds the token cap on its own", () => {
+  it("pages on a continuation offset without repeating or skipping lines", () => {
+    const text = Array.from({ length: 3_000 }, (_, index) => `line-${index + 1}`).join("\n");
+    const first = createReadTextOutput({ ...BASE, text });
+    if (first.type !== "text") throw new Error("expected text output");
+    const nextOffset = first.startLine + first.numLines;
+
+    const second = createReadTextOutput({ ...BASE, text, offset: nextOffset, limit: 5 });
+
+    expect(first.truncated).toBe(true);
+    expect(second.startLine).toBe(nextOffset);
+    expect(second.content.split("\n")[0]).toBe(`line-${nextOffset}`);
+  });
+
+  it("clips a single line that exceeds the page budget", () => {
     const output = createReadTextOutput({ ...BASE, text: "x".repeat(100_000) });
 
-    expect(output).toMatchObject({ type: "text", truncatedByTokenCap: true });
-    expect(formatReadOutput(output)).toContain("第一行本身超过预算");
+    expect(output).toMatchObject({ type: "text", truncated: true, numLines: 1 });
+    expect(output.partialViewNotice).toContain("行本身超过单页上限");
+    expect(Buffer.byteLength(formatReadOutput(output), "utf8")).toBeLessThanOrEqual(
+      TOOL_OUTPUT_MAX_BYTES,
+    );
   });
 
-  it("fails for an explicit range above the token cap instead of silently trimming", () => {
-    expect(() =>
-      createReadTextOutput({ ...BASE, text: "x".repeat(100_000), offset: 1, limit: 1 }),
-    ).toThrow(ReadOutputTooLargeError);
+  it("clips a CJK line on a character boundary without replacement characters", () => {
+    const output = createReadTextOutput({ ...BASE, text: "中".repeat(20_000) });
+    const formatted = formatReadOutput(output);
+
+    expect(output).toMatchObject({ type: "text", truncated: true, numLines: 1 });
+    expect(formatted).not.toContain("\uFFFD");
+    expect(formatted).toContain("中");
+    expect(Buffer.byteLength(formatted, "utf8")).toBeLessThanOrEqual(TOOL_OUTPUT_MAX_BYTES);
+  });
+
+  it("keeps an explicit range that fits even when the file is longer", () => {
+    const output = createReadTextOutput({ ...BASE, text: "a\nb\nc", offset: 1, limit: 1 });
+
+    expect(output).toMatchObject({ content: "a", truncated: false });
+    expect(output.partialViewNotice).toBeUndefined();
   });
 });

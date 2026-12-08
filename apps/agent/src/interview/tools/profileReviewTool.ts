@@ -69,8 +69,6 @@ export function createInterviewProfileReviewTool(requests: InterviewProfileRevie
       concurrentSafe: false,
       sideEffectScope: "userInteraction",
       timeoutMs: 5_000,
-      maxOutputBytes: 4_096,
-      resultBudget: { strategy: "inline", maxModelChars: 4_096 },
     },
     inputSchema: PROFILE_REVIEW_INPUT_SCHEMA,
     handler: async (input, context) => recordReview(requests, context.sessionId, input),

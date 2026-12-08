@@ -51,17 +51,8 @@ const WEB_MAX_REDIRECTS = 5;
 const WEB_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
-/** WebSearch 的模型可见字符上限；结果条数与摘要长度都由它兜底。 */
-const WEB_SEARCH_MAX_MODEL_CHARS = 24_000;
 /** 搜索 provider 返回的是整段正文；单条摘要压到这个长度，既有可读内容又不会两页吃满预算。 */
 const SEARCH_SNIPPET_MAX_CHARS = 1_200;
-/**
- * `max_chars` 按字符计数，而执行器的 `maxOutputBytes` 与 resultBudget 按 UTF-8 字节计数。
- * 一个 UTF-16 码元最多占 4 字节（中文 3 字节），再留出前缀与截断提示的包装余量，
- * 否则长中文页面会被执行器判成 output-too-large 而不是正常截断。
- */
-const WEB_OUTPUT_BYTES_PER_CHAR = 4;
-const WEB_OUTPUT_PACKAGING_RESERVE_BYTES = 4_096;
 
 export interface WebSearchInput {
   readonly query: string;
@@ -336,12 +327,6 @@ function createWebSearchTool(runtime: WebRuntime): ToolEntry<WebSearchInput, str
       concurrentSafe: true,
       sideEffectScope: "network",
       timeoutMs: WEB_SEARCH_TOOL_TIMEOUT_MS,
-      maxOutputBytes:
-        WEB_SEARCH_MAX_MODEL_CHARS * WEB_OUTPUT_BYTES_PER_CHAR + WEB_OUTPUT_PACKAGING_RESERVE_BYTES,
-      resultBudget: {
-        strategy: "truncate",
-        maxModelChars: WEB_SEARCH_MAX_MODEL_CHARS + WEB_OUTPUT_PACKAGING_RESERVE_BYTES,
-      },
     },
     inputSchema: WEB_SEARCH_INPUT_SCHEMA,
     validateInput: validateWebSearchInput,
@@ -362,12 +347,6 @@ function createWebFetchTool(runtime: WebRuntime): ToolEntry<WebFetchInput, WebFe
       concurrentSafe: true,
       sideEffectScope: "network",
       timeoutMs: WEB_FETCH_TIMEOUT_MS,
-      maxOutputBytes:
-        WEB_FETCH_MAX_CHARS * WEB_OUTPUT_BYTES_PER_CHAR + WEB_OUTPUT_PACKAGING_RESERVE_BYTES,
-      resultBudget: {
-        strategy: "truncate",
-        maxModelChars: WEB_FETCH_MAX_CHARS + WEB_OUTPUT_PACKAGING_RESERVE_BYTES,
-      },
     },
     inputSchema: WEB_FETCH_INPUT_SCHEMA,
     validateInput: validateWebFetchInput,

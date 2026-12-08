@@ -80,7 +80,7 @@ describe("Read tool edge cases", () => {
     });
   });
 
-  it("returns the same partial view again when a large file is read twice", async () => {
+  it("returns the same first page again when a large file is read twice", async () => {
     const root = await createRoot();
     const text = Array.from({ length: 5_000 }, () => "x".repeat(20)).join("\n");
     await fs.writeFile(path.join(root, "large.md"), text, "utf8");
@@ -88,8 +88,7 @@ describe("Read tool edge cases", () => {
     const first = await executeRead(context(root), { file_path: "large.md" });
     const second = await executeRead(context(root), { file_path: "large.md" });
 
-    expect(first).toMatchObject({ type: "text", truncatedByTokenCap: true });
-    expect(second).toMatchObject({ type: "text", truncatedByTokenCap: true });
+    expect(first).toMatchObject({ type: "text", truncated: true });
     expect(second).toEqual(first);
   });
 
@@ -114,13 +113,13 @@ describe("Read tool edge cases", () => {
     expect(secondRange).toMatchObject({ type: "text", content: "b" });
   });
 
-  it("maps an over-token explicit range to output-too-large", async () => {
+  it("clips an explicit range whose only line is over the page budget", async () => {
     const root = await createRoot();
     await fs.writeFile(path.join(root, "huge.md"), "x".repeat(100_000), "utf8");
 
     await expect(
       executeRead(context(root), { file_path: "huge.md", offset: 1, limit: 1 }),
-    ).rejects.toMatchObject({ code: "output-too-large" });
+    ).resolves.toMatchObject({ type: "text", truncated: true, numLines: 1 });
   });
 
   async function createRoot(): Promise<string> {

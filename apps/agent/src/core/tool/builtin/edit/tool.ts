@@ -35,8 +35,6 @@ export interface EditOutput {
   readonly diff: EditDiffDisplay;
 }
 
-const EDIT_MAX_OUTPUT_BYTES = 20_000;
-
 const EDIT_TOOL_DESCRIPTION = [
   "Edits an existing text file by replacing exact text, or creates a new file.",
   "",
@@ -88,8 +86,6 @@ export const editTool = defineTool<EditInput, EditOutput>({
     concurrentSafe: false,
     sideEffectScope: "workspace",
     timeoutMs: 30_000,
-    maxOutputBytes: EDIT_MAX_OUTPUT_BYTES,
-    resultBudget: { strategy: "truncate", maxModelChars: EDIT_MAX_OUTPUT_BYTES },
   },
   inputSchema: EDIT_INPUT_SCHEMA,
   exposeOutput: true,

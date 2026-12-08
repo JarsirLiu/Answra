@@ -25,12 +25,6 @@ export const globTool = defineTool<GlobInput, GlobOutput>({
     concurrentSafe: true,
     sideEffectScope: "none",
     timeoutMs: 30_000,
-    maxOutputBytes: GREP_MAX_RAW_OUTPUT_BYTES,
-    resultBudget: {
-      strategy: "truncate",
-      maxModelChars: 20_000,
-      maxModelBytes: 20_000,
-    },
   },
   inputSchema: GLOB_INPUT_SCHEMA,
   exposeOutput: true,

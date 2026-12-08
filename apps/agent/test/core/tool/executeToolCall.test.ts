@@ -8,6 +8,10 @@ import {
   type ToolMetadata,
   toolId,
 } from "../../../src/core/tool";
+import {
+  TOOL_OUTPUT_CAPTURE_BYTES,
+  TOOL_OUTPUT_MAX_BYTES,
+} from "../../../src/core/tool/outputBound";
 
 const BASE_METADATA: ToolMetadata = {
   name: "Test",
@@ -17,8 +21,6 @@ const BASE_METADATA: ToolMetadata = {
   concurrentSafe: true,
   sideEffectScope: "none",
   timeoutMs: 1_000,
-  maxOutputBytes: 1_024,
-  resultBudget: { strategy: "inline", maxModelChars: 1_024 },
 };
 
 function metadata(name: string, overrides: Partial<ToolMetadata> = {}): ToolMetadata {
@@ -64,7 +66,6 @@ describe("executeToolCall", () => {
       success: true,
       output: "hello",
       modelContent: "hello",
-      truncated: false,
     });
   });
 
@@ -219,25 +220,19 @@ describe("executeToolCall", () => {
     expect(await pending).toMatchObject({ success: false, error: { code: "aborted" } });
   });
 
-  it("rejects model content above the byte budget after projection", async () => {
+  it("keeps model content that fits the shared byte budget unchanged", async () => {
     const result = await executeToolCall(
-      testTool(async () => "abcdef", {
-        metadata: metadata("Large", { maxOutputBytes: 3 }),
-      }),
+      testTool(async () => "abcdef"),
       {},
       context(),
     );
 
-    expect(result).toMatchObject({
-      success: false,
-      error: { code: "output-too-large" },
-    });
+    expect(result).toMatchObject({ success: true, modelContent: "abcdef" });
   });
 
-  it("allows structured output whose JSON exceeds the budget when its model projection fits", async () => {
+  it("allows structured output whose JSON is large when its model projection fits", async () => {
     const result = await executeToolCall(
       testTool(async () => ({ content: "x".repeat(100) }), {
-        metadata: metadata("Projected", { maxOutputBytes: 20 }),
         formatModelContent: () => "small",
       }),
       {},
@@ -247,75 +242,49 @@ describe("executeToolCall", () => {
     expect(result).toMatchObject({ success: true, modelContent: "small" });
   });
 
-  it("truncates model content to the configured character budget", async () => {
+  it("truncates over-budget model content with a head/tail marker", async () => {
+    const text = `HEAD\n${"x".repeat(TOOL_OUTPUT_MAX_BYTES)}\nTAIL`;
     const result = await executeToolCall(
-      testTool(async () => "abcdef", {
-        metadata: metadata("Trimmed", {
-          resultBudget: { strategy: "truncate", maxModelChars: 3 },
-        }),
-      }),
+      testTool(async () => text),
       {},
       context(),
     );
 
-    expect(result).toMatchObject({
-      success: true,
-      output: "abcdef",
-      modelContent: "abc\n[输出已截断]",
-      truncated: true,
-    });
+    if (!result.success) throw new Error("expected success");
+    expect(result.output).toBe(text);
+    expect(result.modelContent).toContain("HEAD");
+    expect(result.modelContent).toContain("TAIL");
+    expect(result.modelContent).toContain("输出过长");
+    expect(Buffer.byteLength(result.modelContent, "utf8")).toBeLessThanOrEqual(
+      TOOL_OUTPUT_MAX_BYTES,
+    );
   });
 
-  it("truncates model content by UTF-8 bytes without splitting characters", async () => {
+  it("truncates CJK content on a UTF-8 boundary without replacement characters", async () => {
     const result = await executeToolCall(
-      testTool(async () => "中文中文", {
-        metadata: metadata("ByteTrimmed", {
-          resultBudget: { strategy: "truncate", maxModelChars: 100, maxModelBytes: 7 },
-        }),
-      }),
+      testTool(async () => "中".repeat(10_000)),
       {},
       context(),
     );
 
-    expect(result).toMatchObject({
-      success: true,
-      modelContent: "中文\n[输出已截断]",
-      truncated: true,
-    });
-  });
-
-  it("keeps the full output under the inline budget", async () => {
-    const result = await executeToolCall(
-      testTool(async () => "abcdef", {
-        metadata: metadata("Inline", {
-          resultBudget: { strategy: "inline", maxModelChars: 3 },
-        }),
-      }),
-      {},
-      context(),
+    if (!result.success) throw new Error("expected success");
+    expect(result.modelContent).not.toContain("\uFFFD");
+    expect(result.modelContent).toContain("输出过长");
+    expect(Buffer.byteLength(result.modelContent, "utf8")).toBeLessThanOrEqual(
+      TOOL_OUTPUT_MAX_BYTES,
     );
-
-    expect(result).toMatchObject({
-      success: true,
-      modelContent: "abcdef",
-      truncated: false,
-    });
   });
 
-  it("fails explicitly when a tool asks for the unimplemented artifact budget", async () => {
+  it("fails closed when a tool produces more than the capture limit", async () => {
     const result = await executeToolCall(
-      testTool(async () => "abcdef", {
-        metadata: metadata("Artifact", {
-          resultBudget: { strategy: "artifact", maxModelChars: 10 },
-        }),
-      }),
+      testTool(async () => "x".repeat(TOOL_OUTPUT_CAPTURE_BYTES + 1)),
       {},
       context(),
     );
 
     expect(result).toMatchObject({
       success: false,
-      error: { code: "unsupported-budget" },
+      error: { code: "output-too-large", message: expect.stringContaining("捕获上限") },
     });
   });
 

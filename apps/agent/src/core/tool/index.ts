@@ -29,7 +29,6 @@ export {
   type ToolId,
   type ToolMetadata,
   type ToolResult,
-  type ToolResultBudget,
   type ToolResultFailure,
   type ToolSessionContext,
   type ToolSideEffectScope,

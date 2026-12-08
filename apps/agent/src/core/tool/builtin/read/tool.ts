@@ -1,5 +1,5 @@
 /**
- * 读取有大小/token 上限的 UTF-8/UTF-16 文本，或 PNG/JPEG/WebP/GIF 图片（可选 region 裁切）；
+ * 读取有大小上限的 UTF-8/UTF-16 文本，或 PNG/JPEG/WebP/GIF 图片（可选 region 裁切）；
  * 相对路径以当前工作区为基线。
  */
 
@@ -30,7 +30,6 @@ import {
   formatReadOutput,
   type ReadImageOutput,
   type ReadOutput,
-  ReadOutputTooLargeError,
 } from "./output";
 
 interface ReadInput {
@@ -66,7 +65,7 @@ const READ_TOOL_DESCRIPTION = [
   "",
   "- `file_path` should be an absolute path; a path relative to the workspace root is also accepted.",
   "- If you do not already know which file or line contains the target, search first; use Read only for content you have already located.",
-  "- Reads the whole file by default; long files return a partial view with continuation information.",
+  "- Returns one byte-bounded page by default; a long file returns a partial view with an offset for the next page.",
   "- Use `offset` and `limit` to read a specific line range of extracted text; they are text-only.",
   "- Results use cat -n format, with line numbers starting at 1.",
   "- PDF text is returned page by page with page markers; scanned pages without a text layer are reported as empty.",
@@ -133,8 +132,6 @@ export const readTool = defineTool<ReadInput, ReadOutput>({
     concurrentSafe: true,
     sideEffectScope: "none",
     timeoutMs: 60_000,
-    maxOutputBytes: READ_FILE_MAX_BYTES,
-    resultBudget: { strategy: "truncate", maxModelChars: READ_FILE_MAX_BYTES },
   },
   inputSchema: READ_INPUT_SCHEMA,
   exposeOutput: true,
@@ -172,15 +169,15 @@ export async function executeRead(context: ToolContext, input: ReadInput): Promi
       return output;
     }
 
-    const maxBytes = limit === undefined ? READ_FILE_MAX_BYTES : READ_SCAN_MAX_BYTES;
-    // 大文件先判二进制，避免把 .opf 这类二进制误报成“超过单次读取上限”。
+    const maxBytes = READ_SCAN_MAX_BYTES;
+    // 大文件先判二进制，避免把 .opf 这类二进制误报成“超过扫描上限”。
     if (stat.sizeBytes > READ_FILE_MAX_BYTES && (await isLikelyBinaryFile(stat.target))) {
       throw new ToolExecutionError("invalid-input", BINARY_READ_MESSAGE);
     }
     if (stat.sizeBytes > maxBytes) {
       throw new ToolExecutionError(
         "output-too-large",
-        `文件 ${stat.sizeBytes} 字节，超过单次读取上限 ${maxBytes} 字节`,
+        `文件 ${stat.sizeBytes} 字节，超过一次扫描上限 ${maxBytes} 字节；请改用文本搜索定位。`,
       );
     }
 
@@ -198,9 +195,6 @@ export async function executeRead(context: ToolContext, input: ReadInput): Promi
   } catch (error) {
     if (error instanceof ToolExecutionError) throw error;
     if (context.signal.aborted) throw new ToolExecutionError("aborted", "工具调用已取消");
-    if (error instanceof ReadOutputTooLargeError) {
-      throw new ToolExecutionError("output-too-large", error.message);
-    }
     if (isFileNotFoundError(error)) {
       throw new ToolExecutionError(
         "invalid-input",

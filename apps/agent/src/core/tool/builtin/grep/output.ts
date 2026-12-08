@@ -3,7 +3,6 @@
 import { decodeBomText, sanitizeControlCharacters } from "../../text/encoding";
 
 export const GREP_DEFAULT_HEAD_LIMIT = 250;
-export const GREP_MAX_OUTPUT_BYTES = 20_000;
 export const GREP_MAX_LINE_CHARS = 500;
 
 export type GrepOutputMode = "content" | "files_with_matches" | "count";

@@ -101,7 +101,7 @@ function createModelTool(
   });
 }
 
-/** 模型文本只来自执行器返回的 `ModelToolExecution`；二次推导会绕过 `resultBudget`。 */
+/** 模型文本只来自执行器返回的 `ModelToolExecution`；二次推导会绕过统一预算。 */
 function modelTextOf(entry: AnyToolEntry, output: unknown): string {
   if (!isModelToolExecution(output)) throw new ToolExecutionContractError(entry.metadata.name);
   return output.modelContent;

@@ -24,15 +24,6 @@ export type ToolSideEffectScope =
   | "session"
   | "userInteraction"
   | "process";
-export type ToolResultBudgetStrategy = "inline" | "truncate" | "artifact";
-
-export interface ToolResultBudget {
-  readonly strategy: ToolResultBudgetStrategy;
-  /** 模型可见内容的最大字符数；按字符而非字节，避免多字节文本被提前截断。 */
-  readonly maxModelChars: number;
-  /** 模型可见内容的字节上限；与字符上限同时生效时先裁字节。 */
-  readonly maxModelBytes?: number;
-}
 
 export interface ToolMetadata {
   /** 模型请求中使用的工具名，也是 ToolSet 的键。 */
@@ -43,9 +34,6 @@ export interface ToolMetadata {
   readonly concurrentSafe: boolean;
   readonly sideEffectScope: ToolSideEffectScope;
   readonly timeoutMs: number;
-  /** 工具模型可见内容的字节上限；执行器在 formatModelContent 投影后检查。 */
-  readonly maxOutputBytes: number;
-  readonly resultBudget: ToolResultBudget;
 }
 
 export interface ToolWorkerPaths {
@@ -71,7 +59,6 @@ export type ToolFailureCode =
   | "handler-failed"
   | "operation-failed"
   | "output-too-large"
-  | "unsupported-budget"
   | "unknown-tool";
 
 /** handler 或 validateInput 主动报告的业务失败；基础设施错误仍向上抛。 */
@@ -128,7 +115,6 @@ export interface ToolSuccess<Output = unknown> {
   readonly output: Output;
   readonly modelContent: string;
   readonly durationMs: number;
-  readonly truncated: boolean;
 }
 
 export interface ToolFailure {

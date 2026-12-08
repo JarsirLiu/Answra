@@ -28,15 +28,9 @@ interface SkillToolOutput {
 }
 
 /**
- * 工具输出完整 JSON 的字节上限。执行器在 formatModelContent 之后先按此硬性拒绝
- * （output-too-large），再用 resultBudget 二次截断。正文长度由本工具的
- * SKILL_CONTENT_MAX_CHARS 控制，这里与 resultBudget 都要容纳截断标记、
- * base directory 与文件清单的包装开销，避免第二层截断吃掉本工具的截断提示。
+ * 工具输出完整 JSON 的字节上限。正文长度由本工具的 SKILL_CONTENT_MAX_CHARS 控制，
+ * 模型可见预算由执行器统一应用；这里只保留本工具的正文截断语义。
  */
-const SKILL_OUTPUT_PACKAGING_RESERVE_BYTES = 8_192;
-const SKILL_OUTPUT_MAX_BYTES = SKILL_CONTENT_MAX_CHARS * 4 + SKILL_OUTPUT_PACKAGING_RESERVE_BYTES;
-const SKILL_OUTPUT_MAX_CHARS = SKILL_CONTENT_MAX_CHARS + SKILL_OUTPUT_PACKAGING_RESERVE_BYTES;
-
 const SKILL_TOOL_DESCRIPTION = [
   "Loads a specialized skill whose instructions are needed for the current task.",
   "",
@@ -76,8 +70,6 @@ export function createSkillTool(catalog: SkillCatalog) {
       concurrentSafe: true,
       sideEffectScope: "none",
       timeoutMs: 30_000,
-      maxOutputBytes: SKILL_OUTPUT_MAX_BYTES,
-      resultBudget: { strategy: "truncate", maxModelChars: SKILL_OUTPUT_MAX_CHARS },
     },
     inputSchema: SKILL_INPUT_SCHEMA,
     handler: (input, context) => loadSkill(catalog, input, context.signal),

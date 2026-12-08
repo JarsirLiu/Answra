@@ -1,6 +1,7 @@
 import type { ConversationMessage, ConversationMessagePart } from "@answra/shared";
 import { sessionItemSchema } from "@answra/shared/schema";
 import { describe, expect, it } from "vitest";
+import { TOOL_OUTPUT_MAX_BYTES } from "../../../src/core/tool/outputBound";
 import type { SessionItemDraft } from "../../../src/core/transcript/itemStore";
 import {
   handoffItemDraft,
@@ -352,8 +353,10 @@ describe("streamItemDrafts", () => {
     const payload = payloadOf(drafts[0] as SessionItemDraft);
     expect(payload).toMatchObject({ kind: "tool-result", outcome: "output" });
     const modelContent = payload.kind === "tool-result" ? payload.modelContent : undefined;
-    expect(modelContent).toContain("[工具输出过长");
-    expect((modelContent ?? "").length).toBeLessThan(60_000);
+    expect(modelContent).toContain("输出过长");
+    expect(Buffer.byteLength(modelContent ?? "", "utf8")).toBeLessThanOrEqual(
+      TOOL_OUTPUT_MAX_BYTES,
+    );
   });
 });
 

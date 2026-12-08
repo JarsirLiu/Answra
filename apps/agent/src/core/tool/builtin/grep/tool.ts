@@ -7,7 +7,6 @@ import { resolveToolTarget, toDisplayPath } from "../../workspace";
 import {
   formatGrepOutput,
   GREP_DEFAULT_HEAD_LIMIT,
-  GREP_MAX_OUTPUT_BYTES,
   type GrepOutput,
   parseGrepOutput,
 } from "./output";
@@ -27,12 +26,6 @@ export const grepTool = defineTool<GrepInput, GrepOutput>({
     concurrentSafe: true,
     sideEffectScope: "none",
     timeoutMs: 30_000,
-    maxOutputBytes: GREP_MAX_RAW_OUTPUT_BYTES,
-    resultBudget: {
-      strategy: "truncate",
-      maxModelChars: GREP_MAX_OUTPUT_BYTES,
-      maxModelBytes: GREP_MAX_OUTPUT_BYTES,
-    },
   },
   inputSchema: GREP_INPUT_SCHEMA,
   exposeOutput: true,
