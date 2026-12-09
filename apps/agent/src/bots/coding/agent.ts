@@ -7,7 +7,6 @@ import {
 } from "../../coding/context";
 import type { AgentDefinition, BotDiscovery, BotIdentity } from "../../core/agent/definition";
 import { agentId } from "../../core/agent/definition";
-import { createToolStepLimit } from "../../core/agent/toolStepLimit";
 import type { InstructionLoader } from "../../core/instruction";
 import { createInstructionIndex, withInstructionNotice } from "../../core/instruction";
 import type { SkillCatalog } from "../../core/skill/catalog";
@@ -103,7 +102,10 @@ export function createAgentDefinition({
       return {
         system,
         messages: toolSet ? withInstructionNotice(messages, instructionIndex.changed) : messages,
-        ...(toolSet ? { tools: toolSet, ...createToolStepLimit() } : {}),
+        // 编码任务是长任务，没有天然步数上限；不装 `createToolStepLimit`，
+        // 不因工具步数强制模型收尾。上下文预算、工具单次输出上限与用户取消
+        // 仍是兜底，但都不限制一个 Turn 能走多少步。
+        ...(toolSet ? { tools: toolSet } : {}),
       };
     },
   };

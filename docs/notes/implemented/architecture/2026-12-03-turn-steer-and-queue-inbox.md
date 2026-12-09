@@ -99,6 +99,7 @@
 
 - `SessionTurnExecutor` 不再持有 `maxSteps` 硬上限，也不因 step 数把 Turn 判为失败。对齐 opencode v2：step 循环本身不设默认上限。
 - 模型“停不下来”的风险交给领域层工具步额度：`createToolStepLimit` 在 `prepareStep` 达到 20 步时设 `toolChoice: "none"` 并追加总结提示，迫使模型收敛，而不是中断 Turn。
+- 2026-12-09 起 Coding Agent 不再安装该额度：长编码任务没有天然步数上限，Conversation 与面试演练仍保留 20 步。见 [Coding Agent 取消工具步数硬上限](../bug-fix/2026-12-09-coding-agent-unbounded-tool-steps.md)。
 - `StepStart` 同时带 `index`（Turn 内顺序，不重置）与 `toolStepIndex`（距上次输入投递的步数）。steer 投递后 `toolStepIndex` 归零，用户插入的新指令重新获得完整工具额度。
 - 崩溃或异常收口不再依赖 step 上限触发；残留 steer 一律走 idle 边界提升。
 

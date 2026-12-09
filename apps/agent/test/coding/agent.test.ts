@@ -58,6 +58,8 @@ describe("coding Agent", () => {
       "WebSearch",
       "WebFetch",
     ]);
+    // 长编码任务不能有工具步数硬上限：不安装会把模型强制收尾的 prepareStep。
+    expect(modelRequest.prepareStep).toBeUndefined();
     expect(JSON.stringify(modelRequest.messages)).toContain("读取 README 并概述结构");
     expect(JSON.stringify(modelRequest.messages)).not.toContain("通用 AI 助手");
 

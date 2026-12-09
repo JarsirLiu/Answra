@@ -97,12 +97,14 @@ export function boundToolOutput(text: string): string;
 
 | 常量 | 值 | 依据 |
 | --- | ---: | --- |
-| `TOOL_OUTPUT_MAX_BYTES` | 16 KiB | 中文最坏 3 字节/字 → 约 5,462 token；`MAX_TOOL_STEPS = 20` 时工具结果部分最多 109k token，低于 `inputLimit = 216,000`；助理文本、系统提示与历史另计 |
+| `TOOL_OUTPUT_MAX_BYTES` | 16 KiB | 中文最坏 3 字节/字 → 约 5,462 token；Conversation/面试仍按 `MAX_TOOL_STEPS = 20` 计算时，工具结果部分最多 109k token，低于 `inputLimit = 216,000`；助理文本、系统提示与历史另计 |
 | `TOOL_OUTPUT_CAPTURE_BYTES` | 16 MiB | 高于 `runCommand` 现有 10 MB 缓冲；只做内存硬保护，正常输出不会触发 |
 | 头尾比例 | 50% / 50% | 长日志的错误在尾部；与 Codex 一致 |
 | 回退上限 | 同 `TOOL_OUTPUT_MAX_BYTES` | 旧条目和 SDK 结果不再维护第二个数字 |
 
 与 Codex（10,000 bytes）相比取 16 KiB，是因为我们以 `read` 为主要读取工具，需要一页能容纳约 400–600 行；与 50 KiB 相比减半以上，是因为按 20 步上限计算，50 KiB 会重新越过 `inputLimit`。
+
+上述 20 步聚合上界只适用于仍安装工具步额度的领域。2026-12-09 起 Coding Agent 取消工具步数上限（见 [Coding Agent 取消工具步数硬上限](../bug-fix/2026-12-09-coding-agent-unbounded-tool-steps.md)），Coding 的上下文上界由每个 Step 的压缩与 `inputLimit` 保证；单条结果仍受本 Note 的 16 KiB 唯一上界约束。
 
 **截断算法**：
 
