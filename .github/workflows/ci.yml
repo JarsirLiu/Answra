@@ -31,6 +31,9 @@ jobs:
           NOTE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: pnpm notes:check --base "$env:NOTE_BASE"
 
+      - name: Roadmap check
+        run: pnpm roadmap:check
+
       - name: Architecture check
         run: pnpm architecture:check
 

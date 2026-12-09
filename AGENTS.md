@@ -172,8 +172,9 @@
 
 ## 质量门禁
 
-- `pnpm verify` = biome lint + 全包 typecheck + `db:check` + vitest + 发布 Profile 规范化检查（`profiles:check`）+ 架构守护 + `tokens:check`；其中 Note 检查走 `pnpm notes:hint`（只提示、不阻断本地提交）；husky pre-push 自动执行。
+- `pnpm verify` = biome lint + 全包 typecheck + `db:check` + vitest + 发布 Profile 规范化检查（`profiles:check`）+ 架构守护 + `tokens:check`；其中 Note 检查走 `pnpm notes:hint`（只提示、不阻断本地提交），路线图检查走 `pnpm roadmap:check`；husky pre-push 自动执行。
 - `pnpm notes:check`（严格）保留给 CI 与发布前：缺少配套 Note、Note 格式不完整或本地链接失效时失败。CI（`.github/workflows/ci.yml`）以 `--base` 比较目标分支执行严格模式。
+- `pnpm roadmap:check` 校验路线图条目结构、父子/依赖、完成证据与 `ROADMAP.md` 是否为最新；日常用 `pnpm roadmap` 查看看板与未映射的 proposed Note。
 - 提交前自检与门禁执行要点（范围意图、Note 配对、全量门禁、diff 自审、秘密与工件、Conventional Commits）收编在 `.agents/skills/answra-code/SKILL.md` 终篇，不再单设 skill。
 - 写代码与评审的工程规范见 `.agents/skills/answra-code/SKILL.md`：前置条件闸门（事实不足必须停下并客观告知）、代码落层判断、契约与类型纪律、状态与行为的显式来源（禁推演状态）、防御性代码预算、魔法值清零、规模预算（函数/文件/目录）、co-location、可读性、并行模块纪律。
 - 每个 UI 行为变化在 `packages/ui/test/` 补测试；main 进程逻辑后续用 node:test/vitest 覆盖。
@@ -182,6 +183,7 @@
 ## 文档
 
 - `docs/notes/` 是方案、功能决策、缺陷复盘、架构约束和流程经验的唯一长期存放处；`docs/` 根目录不新增平铺专题文档。
+- `docs/roadmap/` 是功能交付状态索引，不是 Note：每条路线图一个文件，`ROADMAP.md` 由脚本生成；路线图只记录状态、进展、父子/依赖与完成证据，决策仍写在 `docs/notes/`。commit 用 `Roadmap-Item: RM-xxxx` trailer 关联条目。
 - 功能新增/删除、用户行为变化、有复盘价值的缺陷、跨模块契约、架构/依赖/持久化/测试策略/工具流程变化，必须在同一变更中新增或更新 Note。纯格式、typo 和纯机械重命名可豁免。
 - 每项独立功能或决策分别留痕。Note 必须写问题、影响范围、决定、真实替代方案及舍弃理由、后果，以及验证证据或防止重复踩坑的约束。
 - Note 按 `proposed`、`implemented`、`rejected`、`archived` 生命周期和功能类别归档；格式与转换规则见 `docs/README.md` 和模板。
