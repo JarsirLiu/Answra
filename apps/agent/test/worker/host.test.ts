@@ -1,9 +1,11 @@
 import { createServer, type Server } from "node:http";
 import type { AgentCommand, AgentFrame, AgentTransport, TenVadSource } from "@answra/agent";
 import { startAgentHost } from "@answra/agent";
+import type { ConversationSessionSummary } from "@answra/shared";
 import { ActiveInterviewAssistConversationId } from "@answra/shared";
 import type { SessionFrame } from "@answra/shared/schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ConversationSessionCatalog } from "../../src/core/transcript/catalog";
 import { conversationId, sessionId, utteranceId } from "../../src/interview/contracts";
 import {
   hopProgram,
@@ -1097,6 +1099,91 @@ describe("agent worker host", () => {
       ok: false,
       error: "Bot 未注册：missing",
     });
+  });
+
+  it("lists and deletes interview sessions by persisted role only", async () => {
+    const harness = createHarness();
+    const list = vi.fn(async () => ({ items: [] }));
+    const getSession = vi.fn(
+      async (): Promise<ConversationSessionSummary | undefined> => undefined,
+    );
+    const remove = vi.fn(async () => undefined);
+    const host = startAgentHost({
+      transport: harness.transport,
+      vad: silenceVadSource(),
+      recognizer: scriptedRecognizer("识别文本"),
+      catalog: { list, getSession, delete: remove } as unknown as ConversationSessionCatalog,
+    });
+    const summary = (
+      mode: "rehearsal" | "assist",
+      scope: "interview" | "conversation",
+    ): ConversationSessionSummary => ({
+      conversationId: "iv-1",
+      scope,
+      mode,
+      title: "面试会话",
+      messageCount: 1,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+
+    harness.dispatch({
+      id: "iv-list",
+      type: "interview-session-list",
+      role: "rehearsal",
+      cursor: "cursor-1",
+      limit: 20,
+    });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(1));
+    expect(harness.responses()[0]).toMatchObject({ id: "iv-list", ok: true });
+    // 角色是持久化模式，不是运行时作者：列表必须把 scope 与 mode 一起下推到存储。
+    expect(list).toHaveBeenCalledWith({
+      scope: "interview",
+      mode: "rehearsal",
+      cursor: "cursor-1",
+      limit: 20,
+    });
+
+    getSession.mockResolvedValueOnce(summary("assist", "interview"));
+    harness.dispatch({
+      id: "iv-delete-1",
+      type: "interview-session-delete",
+      conversationId: "iv-1",
+      role: "rehearsal",
+    });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(2));
+    expect(harness.responses()[1]).toMatchObject({
+      id: "iv-delete-1",
+      ok: false,
+      error: "面试会话不存在或不属于当前模式",
+    });
+
+    getSession.mockResolvedValueOnce(summary("rehearsal", "conversation"));
+    harness.dispatch({
+      id: "iv-delete-2",
+      type: "interview-session-delete",
+      conversationId: "iv-1",
+      role: "rehearsal",
+    });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(3));
+    expect(harness.responses()[2]).toMatchObject({
+      id: "iv-delete-2",
+      ok: false,
+      error: "面试会话不存在或不属于当前模式",
+    });
+    expect(remove).not.toHaveBeenCalled();
+
+    getSession.mockResolvedValueOnce(summary("rehearsal", "interview"));
+    harness.dispatch({
+      id: "iv-delete-3",
+      type: "interview-session-delete",
+      conversationId: "iv-1",
+      role: "rehearsal",
+    });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(4));
+    expect(harness.responses()[3]).toMatchObject({ id: "iv-delete-3", ok: true });
+    expect(remove).toHaveBeenCalledWith("iv-1");
+    host.dispose();
   });
 
   it("routes wait-queue-start through the conversation queue", async () => {

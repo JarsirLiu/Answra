@@ -1,4 +1,4 @@
-import type { ConversationSnapshot, DesktopBridge } from "@answra/shared";
+import type { ConversationSnapshot, DesktopBridge, LiveFrame } from "@answra/shared";
 import type { SessionFrame, SessionItem } from "@answra/shared/schema";
 import { SESSION_FRAME_SCHEMA_VERSION } from "@answra/shared/schema";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
@@ -9,12 +9,13 @@ function frame(
   seq: number,
   item: Omit<SessionItem, "seq">,
   ids: { turnId?: string; messageId?: string } = {},
+  sessionId = "conversation-1",
 ): SessionFrame {
   return {
     schemaVersion: SESSION_FRAME_SCHEMA_VERSION,
-    sessionId: "conversation-1",
+    sessionId,
     seq,
-    eventId: `conversation-1:${seq}`,
+    eventId: `${sessionId}:${seq}`,
     occurredAt: "2026-11-07T00:00:00.000Z",
     producerId: "test",
     ...(ids.turnId === undefined ? {} : { turnId: ids.turnId }),
@@ -306,6 +307,46 @@ describe("useConversationView recovery", () => {
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("1:"));
     expect(bridge.readSessionFrames).toHaveBeenLastCalledWith("conversation-1", 0);
+  });
+
+  it("ignores durable and live frames from other sessions", async () => {
+    const listeners = new Set<(frame: SessionFrame) => void>();
+    const liveListeners = new Set<(frame: LiveFrame) => void>();
+    const bridge = {
+      getConversationSnapshot: vi.fn(async () => ({
+        conversationId: "conversation-1",
+        lastSeq: 0,
+        messages: [],
+      })),
+      readSessionFrames: vi.fn(async () => []),
+      onSessionFrame: subscribeFrames(listeners),
+      onLiveFrame: (listener: (frame: LiveFrame) => void) => {
+        liveListeners.add(listener);
+        return () => liveListeners.delete(listener);
+      },
+    } as unknown as DesktopBridge;
+    const { result } = renderHook(() => useConversationView(bridge, "conversation-1"));
+    await waitFor(() => expect(listeners.size).toBe(1));
+    await waitFor(() => expect(liveListeners.size).toBe(1));
+
+    act(() => {
+      // 别的领域的会话帧会广播到同一个窗口；游标与消息都不能被它推进。
+      for (const listener of listeners)
+        listener(frame(1, textItem("别人的回答"), { turnId: "turn-x" }, "iv-rehearsal-1"));
+      for (const listener of liveListeners)
+        listener({
+          sessionId: "iv-rehearsal-1",
+          messageId: "run-x",
+          event: { type: "text-delta", partId: "part-1", delta: "别人的增量" },
+        });
+    });
+    act(() => {
+      for (const listener of listeners)
+        listener(frame(1, textItem("自己的回答"), { turnId: "turn-1" }));
+    });
+
+    await waitFor(() => expect(result.current.view.lastSeq).toBe(1));
+    expect(result.current.view.messages.map((message) => message.text)).toEqual(["自己的回答"]);
   });
 
   it("resolves in-flight turn waiters as aborted when the view is cleared", async () => {

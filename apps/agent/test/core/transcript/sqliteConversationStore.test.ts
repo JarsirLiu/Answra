@@ -117,6 +117,36 @@ describe("SQLite conversation store", () => {
     expect((await reloaded.getSession("iv-assist"))?.mode).toBe("assist");
   });
 
+  it("keeps histories of different scopes separate", async () => {
+    const root = await createRoot();
+    const store = storeFor(root);
+    await store.create("chat-1", undefined, { scope: "conversation" });
+    await appendUser(store, "chat-1", { id: "user-chat", text: "聊一件事" });
+    await store.create("iv-rehearsal", undefined, { scope: "interview", mode: "rehearsal" });
+    await appendUser(store, "iv-rehearsal", { id: "user-iv", text: "练一下" });
+    await store.create("coding-1", undefined, { scope: "coding" });
+    await appendUser(store, "coding-1", { id: "user-coding", text: "改个文件" });
+    await store.create("active-exam-conversation", undefined, { scope: "answer" });
+
+    const reloaded = storeFor(root);
+    expect(
+      (await reloaded.list({ scope: "conversation" })).items.map((item) => item.conversationId),
+    ).toEqual(["chat-1"]);
+    expect(
+      (await reloaded.list({ scope: "interview" })).items.map((item) => item.conversationId),
+    ).toEqual(["iv-rehearsal"]);
+    expect(
+      (await reloaded.list({ scope: "coding" })).items.map((item) => item.conversationId),
+    ).toEqual(["coding-1"]);
+    // 不带 scope 的枚举仍排除 answer：截图答题只存在内存，不属于任何历史。
+    expect((await reloaded.list()).items.map((item) => item.conversationId).sort()).toEqual([
+      "chat-1",
+      "coding-1",
+      "iv-rehearsal",
+    ]);
+    expect((await reloaded.list({ scope: "answer" })).items).toEqual([]);
+  });
+
   it("rejects reusing one conversation id under another mode", async () => {
     const root = await createRoot();
     const store = storeFor(root);
