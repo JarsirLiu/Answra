@@ -82,6 +82,32 @@ describe("parseMcpDocument", () => {
     ]);
   });
 
+  it("accepts LAN, localhost and IPv6 http endpoints", () => {
+    const parsed = parseMcpDocument(
+      document({
+        lan: { enabled: true, transport: "http", url: "http://10.76.13.161:4041/mcp" },
+        local: { enabled: true, transport: "http", url: "http://localhost:4041/mcp" },
+        ipv6: { enabled: true, transport: "http", url: "http://[::1]:8080/mcp" },
+        domain: { enabled: true, transport: "http", url: "https://mcp.example.test/mcp" },
+      }),
+    );
+
+    expect(parsed.diagnostics).toEqual([]);
+    expect(parsed.servers.map((server) => server.id)).toEqual(["lan", "local", "ipv6", "domain"]);
+  });
+
+  it("rejects non-http and unparseable urls", () => {
+    const parsed = parseMcpDocument(
+      document({
+        plain: { enabled: true, transport: "http", url: "mcp.example.test/mcp" },
+        bad: { enabled: true, transport: "http", url: "http://" },
+      }),
+    );
+
+    expect(parsed.servers).toEqual([]);
+    expect(parsed.diagnostics.map((entry) => entry.path)).toEqual(["servers.plain", "servers.bad"]);
+  });
+
   it("treats null as removal for project overlays", () => {
     const parsed = parseMcpDocument(
       document({ files: { enabled: true, transport: "stdio", command: "node" }, gone: null }),

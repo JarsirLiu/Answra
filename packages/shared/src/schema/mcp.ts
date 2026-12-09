@@ -44,6 +44,17 @@ const envReferenceSchema = z
   .max(MCP_ENV_VALUE_MAX_LENGTH)
   .refine(isMcpEnvReference, "env/header 的值必须是环境变量引用（不接受明文）");
 
+/**
+ * MCP 端点常是局域网 IP、`localhost` 或 IPv6 字面量。
+ *
+ * 不能用 `z.httpUrl()`：zod 4.6 起它对主机名要求“带 TLD 的域名”，
+ * `http://10.0.0.5:4041/mcp`、`http://localhost:3000/mcp` 会直接报 `Invalid URL`。
+ * `z.url()` 只校验「可解析 + 协议匹配」，主机形态交给传输层。
+ */
+const httpUrlSchema = z
+  .url({ protocol: /^https?$/, error: "url 必须是 http/https 地址" })
+  .max(2_048);
+
 const envRecordSchema = z
   .record(z.string().min(1).max(MCP_ENV_NAME_MAX_LENGTH), envReferenceSchema)
   .refine(
@@ -70,7 +81,7 @@ const stdioServerSchema = z.strictObject({
 const httpServerSchema = z.strictObject({
   ...commonServerFields,
   transport: z.literal("http"),
-  url: z.httpUrl().max(2_048),
+  url: httpUrlSchema,
   headers: envRecordSchema.optional(),
 });
 
