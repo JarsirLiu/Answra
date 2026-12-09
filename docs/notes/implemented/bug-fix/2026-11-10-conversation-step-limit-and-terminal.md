@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 2026-12-09 后续变更：本 Note 的 20 步工具额度已全部移除，`createToolStepLimit`、`prepareStep` 与 `toolStepIndex` 均已删除。当前决定见 [移除所有模式的工具步数上限](./2026-12-09-remove-tool-step-limits.md)。本 Note 仍然有效的部分只有 `finishReason === "tool-calls"` 不得映射为 `completed` 的终态规则。
+
 ## 问题
 
 通用对话在 6 个模型 step 后停止。日志中最后一次 `finishReason` 是 `tool-calls`，但 run 仍被标记为 `completed`，用户看到的是回复结束，实际上模型还在请求工具，没有产出最终回答。

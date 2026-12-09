@@ -53,7 +53,6 @@ function stepStart(): StepStart {
     turnId: TEST_TURN_ID,
     stepId: TEST_STEP_ID,
     index: 0,
-    toolStepIndex: 0,
     agentId: "general",
     source: "user",
     modelId: "model-a",

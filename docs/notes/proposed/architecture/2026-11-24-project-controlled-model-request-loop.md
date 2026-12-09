@@ -12,14 +12,14 @@
 
 ## 问题
 
-Session / Turn / Step 边界已落地，项目 Step 的目标语义是一次模型请求；但 `ProviderStepRunner` 当前通过 AI SDK `streamText` 消费整个 `fullStream`，且 Agent 定义配置 `createToolStepLimit()`，允许 SDK 在同一次调用内执行工具并继续发起多次模型请求。结果是项目 Step 仍可能包含多个 provider 请求。
+Session / Turn / Step 边界已落地，项目 Step 的目标语义是一次模型请求；但 `ProviderStepRunner` 当前通过 AI SDK `streamText` 消费整个 `fullStream`，且 Agent 定义曾配置 `createToolStepLimit()`（该机制已于 2026-12-09 删除），允许 SDK 在同一次调用内执行工具并继续发起多次模型请求。结果是项目 Step 仍可能包含多个 provider 请求。
 
 这让 usage 汇总、上下文预算校准、工具结果后的上下文清理/压缩以及请求间策略缺少稳定的项目级检查点。最近的 usage 修复区分了请求 usage 与 step 总 usage，但属于对现有多请求 step 的适配，不等于项目已经控制每次请求之间的流程。
 
 ## 涉及范围
 
 - 代码/模块：
-  - `apps/agent/src/core/agent/definition.ts`、`toolStepLimit.ts`：当前工具调用循环策略。
+  - `apps/agent/src/core/agent/definition.ts`：当前工具调用循环策略（`toolStepLimit.ts` 已于 2026-12-09 删除）。
   - `apps/agent/src/core/agent/providerStepRunner.ts`、`core/model/modelTransport.ts`：单次请求执行和 AI SDK 适配边界。
   - `apps/agent/src/core/session/stepExecutor.ts`、`turnExecutor.ts`：step/turn 编排。
   - `apps/agent/src/core/context/stepContextManager.ts`、`context/preparation.ts`、`usageState.ts`、`usageAnchor.ts`：请求前上下文准备、压缩及 usage。
@@ -150,9 +150,9 @@ apps/agent/src/core/
 1. **验证现状与 SDK 单次调用能力**：已完成。锁定版本实验确认传入本地 `execute` 会在一个 `streamText` 内继续请求；仅提供 tool schema 则只发一次请求并以 tool-call 结束。
 2. **验证历史往返**：SDK 层已完成 mock-model 往返：从首响应取 assistant tool-call、项目补 tool-result、第二次独立调用收到成对消息。实施阶段仍须验证现有 transcript 条目折叠、压缩/清理能保持配对；若真实供应商不接受其请求历史，再针对 provider adapter 处理，不预防性更换运行时。
 3. **建立单次请求契约与集成测试**：首版已落地。`modelToolSet.ts` 向 SDK 去除本地 `execute`，ProviderStepRunner 收集单响应 tool-call 并返回单请求 usage；MockLanguageModelV3 验证一响应一请求。模型响应错误在当前 Step 收口；若为 context overflow 且压缩成功，结果明确标记 `context-recovered`，由 Turn 层启动独立的新 Step。底层传输层对同一 HTTP 请求的 retry 仍由 `ModelTransport` 既有策略处理。
-4. **将工具循环移至项目 Turn/Step 编排**：首版已落地。ProviderStepRunner 收完唯一模型响应后通过 `toolCallExecutor.ts` 顺序执行原授权闭包；SessionTurnExecutor 根据 `tool-calls` 或显式 `context-recovered` 继续下一 Step。项目 `prepareStep` policy 在发请求前按零基 Step index 执行，不再交给 SDK；Conversation/Coding/Interview 在每个请求结束时持久化实际 usage 并推送新快照。活动 Turn 的 streaming assistant 消息在下一 Step 纳入历史，保证工具 call/result 成对可见。仍需真实端点和清理/压缩集成验证。
+4. **将工具循环移至项目 Turn/Step 编排**：首版已落地。ProviderStepRunner 收完唯一模型响应后通过 `toolCallExecutor.ts` 顺序执行原授权闭包；SessionTurnExecutor 根据 `tool-calls` 或显式 `context-recovered` 继续下一 Step。项目不设工具步上限；Conversation/Coding/Interview 在每个请求结束时持久化实际 usage 并推送新快照。活动 Turn 的 streaming assistant 消息在下一 Step 纳入历史，保证工具 call/result 成对可见。仍需真实端点和清理/压缩集成验证。
 5. **逐项验证运行语义**：迁移/复核重试、取消、部分流、工具失败/拒绝、overflow recovery、handoff、多 Bot、step 上限、usage anchor、自动与手动压缩、排队与恢复；按实际必要性调整事件/持久化，不做预防性 schema 扩张。
-6. **移除 SDK 循环配置并收敛文档**：仅在新路径测试覆盖并通过后，移除 `createToolStepLimit()` 对 SDK 多轮循环的依赖；确认旧路径无活跃调用后再清理死代码。
+6. **移除 SDK 循环配置并收敛文档**：已完成。`createToolStepLimit`、项目 `prepareStep` 与 `toolStepIndex` 已于 2026-12-09 删除，旧路径无活跃调用；当前决定见 [移除所有模式的工具步数上限](../../implemented/bug-fix/2026-12-09-remove-tool-step-limits.md)。
 
 ## 曾考虑的替代方案
 

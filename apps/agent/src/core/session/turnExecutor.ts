@@ -65,7 +65,6 @@ export class SessionTurnExecutor implements TurnExecutor {
     let messageId = turn.messageId;
     let handoff: StepHandoff | undefined;
     let index = 0;
-    let toolStepIndex = 0;
     let executed = 0;
     const stats: TurnStats = {};
 
@@ -97,10 +96,6 @@ export class SessionTurnExecutor implements TurnExecutor {
 
       // 只有活动 Turn 的 steer 会在这里被取走；投递后写入 transcript，下一步请求自动可见。
       const steered = (await steer?.consumeSteers(turn.turnId)) ?? false;
-      if (steered) {
-        // 新输入投递重置该 Bot 的工具步额度：用户插入的指令必须能继续调用工具执行。
-        toolStepIndex = 0;
-      }
       if (steered && index > 0) {
         // 旧 assistant 消息已在 steer 之前产生内容；为后续 step 开新消息，
         // 避免整条 assistant 消息跨到用户插入之后，破坏模型上下文顺序。
@@ -120,7 +115,6 @@ export class SessionTurnExecutor implements TurnExecutor {
           turnId: turn.turnId,
           stepId: this.createStepId(),
           index,
-          toolStepIndex,
           agentId,
           source: turn.source,
           messageId,
@@ -131,7 +125,6 @@ export class SessionTurnExecutor implements TurnExecutor {
         signal,
       );
       executed += 1;
-      toolStepIndex += 1;
       if (result.usage !== undefined) stats.usage = result.usage;
       if (result.finishReason !== undefined) stats.finishReason = result.finishReason;
 

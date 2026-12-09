@@ -128,7 +128,7 @@ DNS 重绑定不在本工具防御范围内：地址检查只看字面量，不�
 ## 影响表面
 
 - 用户行为：CLI coding 在需要最新公开信息时可以自己搜索并抓取正文；不需要配任何 Key。其他领域行为不变。
-- 工具集：`registry.list()` 多两个条目；只有授权它们的 Agent 才会把工具 schema 发给模型。模型 step 上限仍是原来的 `createToolStepLimit()`。
+- 工具集：`registry.list()` 多两个条目；只有授权它们的 Agent 才会把工具 schema 发给模型。2026-12-09 起模型工具步数上限已移除，见 [移除所有模式的工具步数上限](../bug-fix/2026-12-09-remove-tool-step-limits.md)。
 - UI/CLI：`WebSearch` 在桌面端渲染为搜索框并展开结果列表，在 TUI 渲染为 `Search(query: …)`；`WebFetch` 保持普通工具行。页面正文不进入摘要行。
 - 后续更新（2026-11-30）：CLI 的 `WebSearch` / `WebFetch` 与桌面 `WebFetch` 按 Claude Code 的信息结构重做。`WebFetch` 工具输出新增结构化元数据（`status` / `statusText` / `bytes` / `text`），`formatModelContent` 仍生成原来的 `抓取 <url>：\n<body>`，模型可见文本逐字不变。CLI 变为 `Fetch(url)` → `Fetching…` → `Received 12.3KB (200 OK)`，`Web Search("query")` → `Searching: query` → `Did 1 search in 842ms`；正文默认折叠，按 Ctrl+O 展开。桌面新增 `WebFetch` 卡片（URL + HTTP 结果 + 展开正文），`WebSearch` 搜索框仍按本 Note 保留。联网工具使用独立的 `web` 折叠类别（action 仍是 `fetch` / `search`），不进入本地 Grep/Read 的 `search` / `read` / `list` 折叠组；多次 WebFetch / WebSearch 逐条显示，不会出现 `Searched N patterns`，与参考实现一致。`Searched N patterns` 只属于 Grep/Glob/Read/Bash 的读取搜索折叠组，不是联网工具文案；`bytes` 文案保持现状，不改成 `chars`。
 - 网络：Agent 进程首次具备出站 HTTP 能力，仅由这两个工具触发；不经过 desktop，不做反向 RPC。

@@ -203,7 +203,7 @@ describe("SessionTurnExecutor", () => {
     expect(stepExecutor.calls).toHaveLength(1);
   });
 
-  it("advances toolStepIndex with every step when no steer interrupts", async () => {
+  it("advances the Turn step index across continued tool steps", async () => {
     const stepExecutor = new ScriptedStepExecutor(
       {
         stepId: "step-1" as StepResult["stepId"],
@@ -224,13 +224,10 @@ describe("SessionTurnExecutor", () => {
 
     await executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal);
 
-    expect(stepExecutor.calls.map((step) => [step.index, step.toolStepIndex])).toEqual([
-      [0, 0],
-      [1, 1],
-    ]);
+    expect(stepExecutor.calls.map((step) => step.index)).toEqual([0, 1]);
   });
 
-  it("resets toolStepIndex after a steer is delivered", async () => {
+  it("keeps the Turn step index increasing after a steer is delivered", async () => {
     const inbox = new MemoryInboxStore();
     await inbox.create(TEST_SESSION_ID);
     const recorder = new RecordingTurnRecorder();
@@ -273,12 +270,8 @@ describe("SessionTurnExecutor", () => {
     );
 
     expect(finish.outcome).toBe("completed");
-    // 第二步前投递了 steer：toolStepIndex 归零并重新累计，Turn 级 index 继续递增。
-    expect(calls.map((step) => [step.index, step.toolStepIndex])).toEqual([
-      [0, 0],
-      [1, 0],
-      [2, 1],
-    ]);
+    // 第二步前投递了 steer：Turn 级 index 继续递增，不会因为新输入重新计数。
+    expect(calls.map((step) => step.index)).toEqual([0, 1, 2]);
   });
 
   it("reports a failed step as a failed turn", async () => {

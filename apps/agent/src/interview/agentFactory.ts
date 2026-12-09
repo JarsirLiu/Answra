@@ -5,7 +5,6 @@
 
 import { buildWorkspaceSystemContext } from "../conversation/turn/workspaceContext";
 import type { AgentDefinition, AgentId, BotIdentity } from "../core/agent/definition";
-import { createToolStepLimit } from "../core/agent/toolStepLimit";
 import { projectContextView } from "../core/context/projection";
 import type { ToolId, ToolRegistry } from "../core/tool";
 import type { ContextMessage } from "../core/transcript/contextMessage";
@@ -78,7 +77,6 @@ export function createInterviewAgent(
         ].join("\n\n"),
         messages,
         tools: toolSet,
-        ...createToolStepLimit(),
       };
     },
   });

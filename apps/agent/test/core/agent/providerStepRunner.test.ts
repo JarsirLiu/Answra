@@ -8,7 +8,6 @@ import {
   ProviderStepRunner,
   type ProviderStepRunnerOptions,
 } from "../../../src/core/agent/providerStepRunner";
-import { MAX_STEPS_PROMPT, MAX_TOOL_STEPS } from "../../../src/core/agent/toolStepLimit";
 import {
   clearPendingImages,
   enqueuePendingImages,
@@ -41,7 +40,6 @@ function stepStart(): StepStart {
     turnId: TEST_TURN_ID,
     stepId: TEST_STEP_ID,
     index: 0,
-    toolStepIndex: 0,
     agentId: "general",
     source: "user",
     messageId: "assistant-1",
@@ -401,7 +399,7 @@ describe("ProviderStepRunner", () => {
     const signal = new AbortController().signal;
 
     await runner.run(stepStart(), eventSink().context, signal);
-    await runner.run({ ...stepStart(), toolStepIndex: 1 }, eventSink().context, signal);
+    await runner.run({ ...stepStart() }, eventSink().context, signal);
 
     // 每个项目 Step 都按「准备上下文 → 预算断言 → 发送」执行，判定在请求发出之前。
     expect(order).toEqual(["prepare", "assert", "stream", "prepare", "assert", "stream"]);
@@ -423,7 +421,7 @@ describe("ProviderStepRunner", () => {
     };
 
     await createRunner({ stream, contextManager }).run(
-      { ...stepStart(), index: 1, toolStepIndex: 1 },
+      { ...stepStart(), index: 1 },
       context,
       new AbortController().signal,
     );
@@ -486,7 +484,7 @@ describe("ProviderStepRunner", () => {
         contextWindow: 2_000,
       },
       stream,
-    }).run({ ...stepStart(), index: 1, toolStepIndex: 1 }, context, new AbortController().signal);
+    }).run({ ...stepStart(), index: 1 }, context, new AbortController().signal);
 
     expect(result).toMatchObject({
       outcome: "failed",
@@ -527,7 +525,7 @@ describe("ProviderStepRunner", () => {
     const { stream, options } = scriptedStream([completedParts("ok")]);
 
     await createRunner({ stream }).run(
-      { ...stepStart(), index: 1, toolStepIndex: 1 },
+      { ...stepStart(), index: 1 },
       eventSink().context,
       new AbortController().signal,
     );
@@ -550,7 +548,7 @@ describe("ProviderStepRunner", () => {
 
     await expect(
       createRunner({ prepare, stream }).run(
-        { ...stepStart(), index: 1, toolStepIndex: 1 },
+        { ...stepStart(), index: 1 },
         eventSink().context,
         new AbortController().signal,
       ),
@@ -573,7 +571,7 @@ describe("ProviderStepRunner", () => {
 
     await expect(
       createRunner({ prepare, stream }).run(
-        { ...stepStart(), index: 1, toolStepIndex: 1 },
+        { ...stepStart(), index: 1 },
         eventSink().context,
         controller.signal,
       ),
@@ -634,7 +632,7 @@ describe("ProviderStepRunner", () => {
     const first = await runner.run(stepStart(), eventSink().context, signal);
     expect(first).toMatchObject({ outcome: "completed", finishReason: "tool-calls" });
 
-    await runner.run({ ...stepStart(), index: 1, toolStepIndex: 1 }, eventSink().context, signal);
+    await runner.run({ ...stepStart(), index: 1 }, eventSink().context, signal);
 
     const secondRequest = options[1];
     if (secondRequest === undefined) throw new Error("缺少第二次模型请求");
@@ -659,38 +657,6 @@ describe("ProviderStepRunner", () => {
 
     expect(result.requestTokens).toEqual({ firstInputTokens: 26_000 });
     expect(result.usage?.inputTokens).toBe(26_000);
-  });
-
-  it("applies the project tool limit before the single model request", async () => {
-    const { context } = eventSink();
-    const { stream, options } = scriptedStream([completedParts("summary")]);
-    const prepareStep = vi.fn(({ stepNumber, messages }) =>
-      stepNumber >= MAX_TOOL_STEPS
-        ? {
-            toolChoice: "none" as const,
-            messages: [...messages, { role: "assistant" as const, content: MAX_STEPS_PROMPT }],
-          }
-        : undefined,
-    );
-    const runner = createRunner({
-      prepare: async () => ({ ...MODEL_REQUEST, prepareStep }),
-      stream,
-    });
-
-    await runner.run(
-      { ...stepStart(), toolStepIndex: MAX_TOOL_STEPS },
-      context,
-      new AbortController().signal,
-    );
-
-    expect(prepareStep).toHaveBeenCalledWith({
-      stepNumber: MAX_TOOL_STEPS,
-      messages: MODEL_REQUEST.messages,
-    });
-    expect(options[0]).toMatchObject({ toolChoice: "none" });
-    expect(options[0]).toMatchObject({
-      messages: [...MODEL_REQUEST.messages, { role: "assistant", content: MAX_STEPS_PROMPT }],
-    });
   });
 
   it("fails the project step when an authorized tool executor throws", async () => {

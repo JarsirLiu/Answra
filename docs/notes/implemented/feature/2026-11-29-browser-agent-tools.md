@@ -45,7 +45,7 @@
 ## 影响表面
 
 - **用户行为**：在对话里让 AI 操作浏览器；对话出现 `tool-call` / `tool-result` 卡片，没有单独的「AI 摘要」文本段落。工具调用的页面变化实时发生在浏览器浮窗里；用户可像普通工具一样取消 Turn。
-- **Agent 行为**：通用 profile 获得四个浏览器工具。模型先 `browser.snapshot` 得到有界 DOM（标题、可见文本、`e1..eN` 元素 ref），再 `browser.navigate` / `browser.click` / `browser.fill`；每个动作的结果都附带一份新快照作为下一次观察。沿用现有 Turn/Step 循环与 `MAX_TOOL_STEPS` 上限，不新造动作循环。
+- **Agent 行为**：通用 profile 获得四个浏览器工具。模型先 `browser.snapshot` 得到有界 DOM（标题、可见文本、`e1..eN` 元素 ref），再 `browser.navigate` / `browser.click` / `browser.fill`；每个动作的结果都附带一份新快照作为下一次观察。沿用现有 Turn/Step 循环，不新造动作循环；2026-12-09 起工具步数上限已移除。
 - **不触及**：不引入审批卡、不引入 origin 白名单交互、不导入 Chrome cookie/localStorage、不控制用户真实 Chrome、不加 Playwright、不升级 Electron、不改 CLI/移动端浏览器能力。
 - **隐私**：快照只来自自有 `WebContentsView`，不请求第三方 favicon/DOM 服务；页面文本按不可信数据处理，不赋予指令权限。
 
@@ -55,7 +55,7 @@
 2. **工具集先做四个**：`browser.snapshot`（观察）、`browser.navigate`（网址）、`browser.click`（按 ref 点击）、`browser.fill`（按 ref 填写）。不做 `evaluate`、截图、tab 管理、坐标点击；这些需要另立 Note。
 3. **desktop 只提供平台原语**：Electron debugger 只在主进程可用，因此新增**窄反向请求** `browser-execute` / `browser-execute-result`，只承载上述四种命令的结构化 DTO。它不是通用反向 RPC：工具语义、校验、预算全在 agent，desktop 只做 `Runtime.evaluate` 受控脚本与结果回传。这取代原 Note 中「不新增反向请求帧」的条款，仅限浏览器能力，不得泛化。
 4. **不做审批**：用户明确不要。所有工具调用在 Turn 内即时执行；风险由「用户主动在对话里发起」「可见 tool-call 卡片」「可取消 Turn」「http(s) 白名单（`parseBrowserUrl`）」「ref 格式与值长度校验」「快照只当数据」共同约束。origin 白名单与确认卡延后，需要时另立 Note。
-5. **步数控制参考 ZCode**：不设「每轮 N 个浏览器动作」的硬数字；沿用仓库既有 `MAX_TOOL_STEPS` 作为整个 Turn 的全局工具步上限，工具 prompt 采用 ZCode 的观察周期 guidance——「一个观察周期最多一个状态变更动作；动作后先重新 snapshot，再决定下一步；失败不要重试同一 ref，先重新 snapshot」。超时与输出预算由工具的 `ToolMetadata` 与既有执行器承担。
+5. **步数控制参考 ZCode**：不设「每轮 N 个浏览器动作」的硬数字，也不设全局工具步上限（2026-12-09 起）；工具 prompt 采用 ZCode 的观察周期 guidance——「一个观察周期最多一个状态变更动作；动作后先重新 snapshot，再决定下一步；失败不要重试同一 ref，先重新 snapshot」。超时与输出预算由工具的 `ToolMetadata` 与既有执行器承担。
 6. **工具结果就是观察**：`snapshot` / `navigate` / `click` / `fill` 的 `modelContent` 都包含同一份规范化快照文本，模型不需要发起额外工具就能看到动作后果。不生成截图，不写轮尾截图到对话。
 7. **授权方式**：浏览器工具加入通用 chat profile 的 `ToolId[]`，并配 system guidance「只有用户明确要求操作浏览器时才调用」。不新增 Bot、不改 renderer 注入面。
 8. **快照 ref 仍是 `e1..eN`**：由 agent 的 `buildBrowserPageSnapshot` 稳定分配；desktop 点击时按同一套选择器与可见性规则重现第 N 个元素并校验标签，页面已变化则拒绝执行，避免误点。
@@ -105,4 +105,4 @@
 - `browser-execute` 是新增反向请求，虽刻意收窄，仍是新的跨进程通道；必须严格限定四种 DTO，禁止模型传任意 CDP 方法或脚本。
 - CDP 生命周期竞态仍是最大风险：单 flight、导航前 detach、destroyed 清引用、不盲目 rebind；工具执行必须串行。
 - ref 定位依赖页面未变化；执行前标签校验只能降低误点概率，不能消除；失败时提示模型重新 snapshot，禁止重试同一 ref。
-- 不设硬动作数上限意味着模型可能长时间循环；依赖 `MAX_TOOL_STEPS` 与用户取消，需在实机验证中观察。
+- 不设硬动作数上限意味着模型可能长时间循环；2026-12-09 起已无 `MAX_TOOL_STEPS` 兜底，只能依赖用户取消、上下文压缩与工具超时，需在实机验证中观察。

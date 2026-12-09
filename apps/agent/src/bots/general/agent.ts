@@ -14,7 +14,6 @@ import type {
   BotTurnResult,
 } from "../../core/agent/definition";
 import { agentId } from "../../core/agent/definition";
-import { createToolStepLimit } from "../../core/agent/toolStepLimit";
 import type { InstructionLoader } from "../../core/instruction";
 import { createInstructionIndex, withInstructionNotice } from "../../core/instruction";
 import type { SkillCatalog } from "../../core/skill/catalog";
@@ -134,7 +133,7 @@ export function createAgentDefinition({
       return {
         system,
         messages: toolSet ? withInstructionNotice(messages, instructionIndex.changed) : messages,
-        ...(toolSet ? { tools: toolSet, ...createToolStepLimit() } : {}),
+        ...(toolSet ? { tools: toolSet } : {}),
       };
     },
   };

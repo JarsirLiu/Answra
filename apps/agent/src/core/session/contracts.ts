@@ -224,11 +224,6 @@ export interface StepStart {
   stepId: StepId;
   /** Turn 内从 0 开始的 step 序号；只表达顺序，不因 steer 重置。 */
   index: number;
-  /**
-   * 距上一次输入投递（Turn 开始或 steer 插入）的 step 序号。
-   * 领域层用它执行「工具步额度」，新输入投递后从 0 重新计算。
-   */
-  toolStepIndex: number;
   agentId: string;
   /** Turn 的提交来源；领域用它区分 opening 与 reply，不从消息或运行状态推演。 */
   source: TurnSource;

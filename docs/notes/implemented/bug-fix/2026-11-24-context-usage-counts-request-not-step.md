@@ -27,7 +27,7 @@
 
 ## 根因
 
-`createToolStepLimit()` 给 `streamText` 设置了 `stopWhen: stepCountIs(21)`，一次 session step 内部会连续发起多次模型请求。AI SDK 的 `finish` 事件携带的是 `totalUsage`——官方定义就是「多步时所有 step 用量之和」；`finish-step` 才是单次请求的 `usage`。
+`createToolStepLimit()` 曾给 `streamText` 设置 `stopWhen: stepCountIs(21)`（该机制已于 2026-12-09 删除），一次 session step 内部会连续发起多次模型请求。AI SDK 的 `finish` 事件携带的是 `totalUsage`——官方定义就是「多步时所有 step 用量之和」；`finish-step` 才是单次请求的 `usage`。
 
 本仓库把 `finish.totalUsage` 当成两件事的输入：
 

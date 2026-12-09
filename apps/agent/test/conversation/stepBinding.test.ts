@@ -80,7 +80,6 @@ function stepStart(overrides: Partial<StepStart> = {}): StepStart {
     turnId: TEST_TURN_ID,
     stepId: TEST_STEP_ID,
     index: 0,
-    toolStepIndex: 0,
     agentId: intake,
     source: "user",
     messageId: "assistant-intake",

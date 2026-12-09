@@ -50,10 +50,6 @@ export interface AgentModelRequest {
   system: string;
   messages: ModelMessage[];
   tools?: ToolSet;
-  prepareStep?: (input: {
-    stepNumber: number;
-    messages: ModelMessage[];
-  }) => { toolChoice?: "none"; messages?: ModelMessage[] } | undefined;
   temperature?: number;
   providerOptions?: ProviderOptions;
 }

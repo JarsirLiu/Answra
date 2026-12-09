@@ -118,10 +118,7 @@ export class ProviderStepRunner implements StepRunner {
     // 图片属于本次请求的最终内容，必须在预算层之前进入；否则会绕过估算与裁剪。
     const pendingImages = takePendingImages(step.sessionId);
     const prepareModelRequest = async (): Promise<AgentModelRequest> =>
-      withPendingImages(
-        await prepareForStep(await this.prepareRequest(step, signal, emitter), step.toolStepIndex),
-        pendingImages,
-      );
+      withPendingImages(await this.prepareRequest(step, signal, emitter), pendingImages);
 
     let modelRequest: AgentModelRequest;
     let accessToken: string;
@@ -215,6 +212,7 @@ export class ProviderStepRunner implements StepRunner {
             ...modelRequest,
             tools: modelToolSet(modelRequest.tools),
             experimental_repairToolCall: createToolCallRepair(modelRequest.tools),
+            // 一次 stream 只发一次模型请求；工具循环由项目 Turn/Step 编排，不交给 SDK。
             prepareStep: undefined,
             onStepFinish: async (event) => {
               const usage = normalizeModelUsage(event.usage);
@@ -362,18 +360,6 @@ function telemetry(
 
 function retryEvent(retry: RetryAttempt): AgentStreamEvent {
   return { type: "retry", ...retry };
-}
-
-async function prepareForStep(
-  request: AgentModelRequest,
-  toolStepIndex: number,
-): Promise<AgentModelRequest> {
-  const policy = await request.prepareStep?.({
-    stepNumber: toolStepIndex,
-    messages: request.messages,
-  });
-  if (policy === undefined) return request;
-  return { ...request, ...policy };
 }
 
 async function flush(

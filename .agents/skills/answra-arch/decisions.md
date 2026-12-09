@@ -42,7 +42,6 @@
 - `apps/agent/src/core/transcript/persistence/sqlite/sqliteItemStore.ts`（`seq` 分配、`turn-end` 与 `open_turn_id` 同事务）
 - `apps/agent/src/core/session/sessionTurns.ts`（`planSessionRecovery` 与 Turn 投影）
 - `apps/agent/src/core/session/recoveryCoordinator.ts`（恢复顺序）
-- `apps/agent/src/core/agent/toolStepLimit.ts`（`MAX_TOOL_STEPS = 20`）
 - `packages/ui/src/app/useConversationView.ts`（游标机 `seq === lastSeq + 1`）
 - `apps/cli/src/tui/app/viewStore.ts`（CLI 复用同一 fold）
 

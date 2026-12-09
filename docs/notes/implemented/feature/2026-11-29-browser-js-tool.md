@@ -34,7 +34,7 @@
 ## 影响表面
 
 - **用户行为**：对话里让 AI 操作浏览器时只出现一张 `BrowserJS` 工具卡片，卡片里是模型写的 JS 与结果；用户可看到页面变化、可取消 Turn。截图作为图片直接进模型，对话里不额外落一条图片消息。
-- **Agent 行为**：模型在一个工具调用里写少量 JS，通过注入的 `browser` helper（tabs / open / close / focus / snapshot / screenshot / evaluate / click / fill / wait）完成整个观察—动作周期；helper 未覆盖的怪异页面落到 `browser.evaluate(任意页面 JS)`。沿用 Turn/Step 与 `MAX_TOOL_STEPS`，不新造动作循环。
+- **Agent 行为**：模型在一个工具调用里写少量 JS，通过注入的 `browser` helper（tabs / open / close / focus / snapshot / screenshot / evaluate / click / fill / wait）完成整个观察—动作周期；helper 未覆盖的怪异页面落到 `browser.evaluate(任意页面 JS)`。沿用 Turn/Step 循环，不新造动作循环；2026-12-09 起工具步数上限已移除。
 - **不触及**：不引入审批卡、不导入 Chrome cookie/localStorage、不控制用户真实 Chrome、不加 Playwright、不升级 Electron、不新增独立 Node sidecar（Worker 是线程，不是进程）、不改 CLI/移动端浏览器能力。
 - **隐私**：页面文本、截图、求值结果都只来自自有 `WebContentsView`，按不可信数据处理。
 
@@ -46,7 +46,7 @@
 4. **页面操作与观察**：`browser.evaluate(script)` 走 CDP `Runtime.evaluate`（`awaitPromise: true`, `returnByValue: true`），脚本在页面上下文执行，拿不到 Node 能力。`browser.snapshot` 返回有界结构化观察（标题、URL、可见文本、`@eN` ref），供后续定位。`browser.screenshot` 返回图片；截图显式指定 tabId，不传则取活动标签。
 5. **截图进模型在 provider 请求构造时注入**：AI SDK v6 的 `tool-result` 只支持 text/json，不带图片；因此把工具结果里的截图暂存到进程内 `browserScreenshots` 队列，在 `ProviderStepRunner` 发起 provider 请求前作为 `user` 消息的图片 part 注入 `messages`，取走即清空。transcript / UI 不新增图片条目。
 6. **不做审批**：沿用上一 Note 的用户决定。安全由沙盒、冻结命令面、参数校验、输出预算、可取消 Turn、tool-call 可见性、不可信数据约定共同承担；真实副作用（购买/发送/删除）只在 system guidance 里提醒先问用户，不做确认卡。
-7. **不设每轮动作硬上限**：沿用 `MAX_TOOL_STEPS` 与观察周期 guidance，不新增浏览器专属步数预算；单次 Worker 执行有 30s 硬超时作为资源兜底。
+7. **不设每轮动作硬上限**：不设工具步数上限，沿用观察周期 guidance，不新增浏览器专属步数预算；单次 Worker 执行有 30s 硬超时作为资源兜底，2026-12-09 起也不再依赖 `MAX_TOOL_STEPS`。
 
 ## 曾考虑的替代方案
 

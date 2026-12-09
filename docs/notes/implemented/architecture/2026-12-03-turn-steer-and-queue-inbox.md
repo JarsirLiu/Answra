@@ -95,12 +95,11 @@
 
 这个范围是刻意收窄的：desktop 的停止按钮、语音采集与自动回复都依赖“一轮问答一个可取消单元”，在未评估 steer 对打断和朗读的影响前，不能把 `delivery` 默认成全局行为。
 
-### 9. 步数额度：不设 Turn 级硬上限
+### 9. 步数：不设任何硬上限
 
-- `SessionTurnExecutor` 不再持有 `maxSteps` 硬上限，也不因 step 数把 Turn 判为失败。对齐 opencode v2：step 循环本身不设默认上限。
-- 模型“停不下来”的风险交给领域层工具步额度：`createToolStepLimit` 在 `prepareStep` 达到 20 步时设 `toolChoice: "none"` 并追加总结提示，迫使模型收敛，而不是中断 Turn。
-- 2026-12-09 起 Coding Agent 不再安装该额度：长编码任务没有天然步数上限，Conversation 与面试演练仍保留 20 步。见 [Coding Agent 取消工具步数硬上限](../bug-fix/2026-12-09-coding-agent-unbounded-tool-steps.md)。
-- `StepStart` 同时带 `index`（Turn 内顺序，不重置）与 `toolStepIndex`（距上次输入投递的步数）。steer 投递后 `toolStepIndex` 归零，用户插入的新指令重新获得完整工具额度。
+- `SessionTurnExecutor` 不持有 `maxSteps` 硬上限，也不因 step 数把 Turn 判为失败。对齐 opencode v2：step 循环本身不设默认上限。
+- 2026-12-09 起领域层的工具步额度也已移除：`createToolStepLimit`、`prepareStep` 与 `toolStepIndex` 全部删除，所有模式都不再因工具步数强制收尾。见 [移除所有模式的工具步数上限](../bug-fix/2026-12-09-remove-tool-step-limits.md)。
+- `StepStart` 只带 Turn 级 `index`（Turn 内顺序，不重置）；steer 投递后不重置任何步数额度，只轮换 assistant 消息。
 - 崩溃或异常收口不再依赖 step 上限触发；残留 steer 一律走 idle 边界提升。
 
 ## 模块边界
@@ -127,7 +126,7 @@
 
 - steer 会让 transcript 出现 assistant 与 user 交错；投影、压缩、分页与 UI 必须按 `seq` 顺序处理，不能假设“一个 Turn 一条 assistant 消息之后才是一条 user”。
 - 同一 Turn 现在可能有多条 assistant 消息；`assistantMessageIds`、等待方与 TUI 折叠都不能只取首条就假定它是唯一回复。
-- Turn 可以因为 steer 在模型给出 `stop` 之后继续 step；Turn 本身没有默认硬 step 上限。工具步额度由领域层 `prepareStep` 在 20 步时去工具并要求文本总结，不把 Turn 判失败；steer 投递会把 `toolStepIndex` 归零，重新获得完整额度。
+- Turn 可以因为 steer 在模型给出 `stop` 之后继续 step；Turn 本身没有默认硬 step 上限，也没有领域级工具步额度。steer 投递只轮换 assistant 消息，不重置任何步数计数。
 - 异常收口（step 抛错、写条目失败）与崩溃遗留的 steer 在 idle 边界提升为下一个 Turn 并立即启动，不能留给下一次进程启动；正常收口仍由收口闸门保证没有 steer。两条路径共用 `promoteSteers`，不要为异常收口另写一套降级逻辑。
 - 收口闸门必须与接纳共用串行点：`trySeal` 返回 `true` 之后不得再接受任何 `steer` 插入；否则“检查为空”和“真正收口”之间会留下孤儿 pending。
 - `consumeSteers` 不得在串行点之外调用；否则取消可以插在“读到 steer”和“写 user 条目”之间，取消后仍会留下消息。
@@ -145,7 +144,7 @@
 ## 验证
 
 - `apps/agent/test/core/transcript/inboxStore.test.ts`：内存与 SQLite 两套实现逐条一致，覆盖 `seq` 连续分配、按 Turn 读取 steer、peek queue、确认删除、取消、`promoteAsTurn` 改挂、会话不存在时 fail-closed。
-- `apps/agent/test/core/session/turnExecutor.test.ts`：首个 step 前投递 steer 不轮换 assistant；step 中途到达的 steer 在下一步前投递并轮换 assistant；**模型已给出 `stop` 后才到达的 steer 仍留在同一 Turn**；写 transcript 失败时 pending 保留；`toolStepIndex` 逐步递增、steer 投递后归零；abort、handoff 场景不回归。
+- `apps/agent/test/core/session/turnExecutor.test.ts`：首个 step 前投递 steer 不轮换 assistant；step 中途到达的 steer 在下一步前投递并轮换 assistant；**模型已给出 `stop` 后才到达的 steer 仍留在同一 Turn**；写 transcript 失败时 pending 保留；Turn 级 `index` 跨工具步递增、steer 投递后继续递增；abort、handoff 场景不回归。
 - `apps/agent/test/core/session/scheduler.test.ts`：活动 Turn 中 steer 不创建新 Turn；空闲时 steer 当普通 Turn 启动；queue 在收口后启动；**有 pending steer 时收口闸门返回 `false`**；**Turn 封闭后的 steer 按新 Turn 排队而不是改写成 queue 行**；**异常收口在 idle 边界把残留 steer 提升为新 Turn 并立即启动、收件箱清空**；取消活动 Turn 丢弃全部 pending；按 message id 取消 inbox queue；恢复时已投递 steer 不重复启动、未投递 steer 改挂为新 Turn。
 - `apps/agent/test/coding/application.test.ts`：真实 HTTP 假模型下，第二条消息返回 `steered`，同一 Turn 的第二步请求包含新消息，transcript 顺序为 user/assistant/user/assistant；**最终回答流式期间插入的消息仍由同一 Turn 处理**；取消活动 Turn 后未投递 steer 不出现；shutdown 清空 pending。
 - `apps/cli/test/tui/*` 与 `apps/cli/test/remote/*`：TUI 收到 `steered` 不新建本地 run、不覆盖活动 phase；`queued` 继续用 `waitForQueueStart` + `wait` 跟踪；**只有 snapshot `activeTurnId` 的 Turn 仍显示 busy，Esc 用该 turnId 取消**；remote 收到 `steered` 直接使用当前 `turnId`，不等待 queue start。

@@ -13,7 +13,7 @@
 ## 涉及范围
 
 - Agent 领域：`apps/agent/src/interview/`。演练提示词与记忆路径在 `rehearsal/profile.ts`；Agent 组装在 `agent.ts`；文本/语音共用的回复入口在 `application.ts`；命令路由在 `host.ts`。
-- 通用能力：`apps/agent/src/core/agent/toolStepLimit.ts` 从 conversation 上提，供对话与演练共用。
+- 通用能力：`apps/agent/src/core/agent/toolStepLimit.ts` 曾从 conversation 上提，供对话与演练共用；该文件与工具步数上限已于 2026-12-09 删除（见 [移除所有模式的工具步数上限](../bug-fix/2026-12-09-remove-tool-step-limits.md)）。
 - 线协议：`apps/agent/src/worker/protocol.ts` 新增 `interview-context` 和 `interview-message`。
 - Desktop：`apps/desktop/src/main/agent/` 是跨领域 Agent worker 客户端；`interviewIpc.ts` 新增 `InterviewChannels.Message`；`preload` 暴露 `sendInterviewMessage`。
 - Shared/UI：`packages/shared/src/channels/interview.ts`、`packages/shared/src/bridge.ts`；`InterviewFeaturePanel` 接管演练面板状态，`FloatingBarApp` 只保留装配。
@@ -73,7 +73,7 @@
 - `pnpm --filter @answra/agent typecheck`：通过。
 - `pnpm --filter @answra/desktop typecheck`：通过。
 - `pnpm --filter @answra/ui typecheck`：通过。
-- `pnpm --filter @answra/agent exec vitest run test/interview/agent.test.ts test/interview/application.test.ts test/core/agent/toolStepLimit.test.ts`：通过；覆盖记忆路径存在但内容不注入、无私有根时的降级提示、文字发送走同一回复路径。
+- `pnpm --filter @answra/agent exec vitest run test/interview/agent.test.ts test/interview/application.test.ts`：通过（`test/core/agent/toolStepLimit.test.ts` 已于 2026-12-09 随额度删除）；覆盖记忆路径存在但内容不注入、无私有根时的降级提示、文字发送走同一回复路径。
 - `pnpm --filter @answra/desktop exec vitest run test/agentService.test.ts test/interviewIpc.test.ts`：通过；覆盖 `InterviewChannels.Message` 转发与 `AgentService` 重连。
 - `pnpm --filter @answra/ui exec vitest run test/InterviewCapturePanel.test.tsx test/FloatingBarApp.interview.test.tsx`：通过；覆盖演练文案、文字发送、失败保留草稿、清空和断线清理。（2026-11-12：这两个 UI 测试随演练面板移除已删除。）
 - `pnpm exec biome check`（本次改动文件）：通过。
