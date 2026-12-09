@@ -31,10 +31,7 @@ export function createAgentCodingSessionHost(host: CodingHost): CodingSessionHos
         directory,
       })),
     refreshSkills: () => host.refreshSkills(),
-    deleteSession: async (conversationId) => {
-      if (!host.catalog) throw new Error("当前宿主不支持会话历史。");
-      return host.catalog.delete(conversationId);
-    },
+    deleteSession: (conversationId) => host.deleteConversation(conversationId),
     clearConversation: (conversationId, accessToken) =>
       host.runtime.clearConversation(conversationId, accessToken),
     compactConversation: (conversationId, accessToken, options) =>

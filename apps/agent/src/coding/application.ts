@@ -149,6 +149,20 @@ export class CodingApplication {
     return this.loadSnapshot(conversationId);
   }
 
+  /**
+   * 删除持久化会话后释放宿主内存状态。
+   *
+   * 只丢弃调度器、投影、令牌与恢复标记，不写 store：删除不是清空，
+   * 不能给已删会话补写行。持久化条目必须由调用方先删除。
+   */
+  async releaseConversation(conversationId: string): Promise<void> {
+    const session = asSessionId(conversationId);
+    await this.sessionRuntime.cancelSession(session);
+    this.tokens.delete(conversationId);
+    this.recovery.forget(session);
+    await this.sessionRuntime.forget(session);
+  }
+
   async compactConversation(
     conversationId: string,
     accessToken: string,

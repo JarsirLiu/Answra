@@ -405,6 +405,32 @@ describe("CLI coding host", () => {
       ),
     ).toBe(false);
   });
+
+  it("deletes durable rows before releasing the conversation runtime", async () => {
+    const order: string[] = [];
+    const catalog = {
+      list: async () => ({ items: [] }),
+      getSession: async () => undefined,
+      delete: async () => {
+        order.push("delete");
+      },
+    };
+    const local = startCodingHost({ catalog });
+    const release = vi.spyOn(local.runtime, "releaseConversation").mockImplementation(async () => {
+      order.push("release");
+    });
+    try {
+      await local.deleteConversation("coding-delete");
+      expect(order).toEqual(["delete", "release"]);
+      expect(release).toHaveBeenCalledWith("coding-delete");
+    } finally {
+      local.dispose();
+    }
+  });
+
+  it("refuses to delete when the host has no session catalog", async () => {
+    await expect(host.deleteConversation("coding-delete")).rejects.toThrow("会话历史不可用");
+  });
 });
 
 function codingSeed() {
@@ -567,6 +593,38 @@ describe("CodingApplication steer and recovery", () => {
     expect(
       snapshot.messages.filter((message) => message.role === "user").map((message) => message.text),
     ).toEqual(["first"]);
+  });
+
+  it("aborts the active run and drops undelivered steers when a conversation is released", async () => {
+    const store = new MemoryConversationStore();
+    const items = new MemorySessionItemStore();
+    const runner: StepRunner = {
+      run: (_step, _context, signal) =>
+        new Promise((resolve) => {
+          if (signal.aborted) {
+            resolve({ outcome: "aborted" });
+            return;
+          }
+          signal.addEventListener("abort", () => resolve({ outcome: "aborted" }), { once: true });
+        }),
+    };
+    const app = makeApp({ store, items, runner });
+    await app.createConversation("coding-release");
+
+    const first = await app.enqueue("coding-release", { text: "长任务", images: [] }, "token");
+    if (first.status !== "started") throw new Error("first message did not start");
+    const second = await app.enqueue("coding-release", { text: "待插入", images: [] }, "token");
+    expect(second).toMatchObject({ status: "steered", turnId: first.turnId });
+
+    await app.releaseConversation("coding-release");
+
+    const snapshot = await app.getSnapshot("coding-release");
+    expect(snapshot.activeTurnId).toBeUndefined();
+    expect(snapshot.messages.map((message) => [message.role, message.status])).toEqual([
+      ["user", "complete"],
+      ["assistant", "interrupted"],
+    ]);
+    expect(snapshot.messages.some((message) => message.text.includes("待插入"))).toBe(false);
   });
 
   it("closes the interrupted message on startup recovery and accepts the next turn", async () => {

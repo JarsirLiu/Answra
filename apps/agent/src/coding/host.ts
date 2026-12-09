@@ -52,6 +52,11 @@ export interface CodingHostOptions {
 export interface CodingHost {
   runtime: CodingApplication;
   catalog?: ConversationSessionCatalog;
+  /**
+   * 删除持久化会话并释放该会话在宿主内的运行时状态。
+   * 先删条目再释放：catalog 的「回复未完成」守卫不能因为释放而被绕过。
+   */
+  deleteConversation(conversationId: string): Promise<void>;
   /** 该宿主的帧广播口：领域只发布，订阅方决定消费方式。 */
   sessionFrames: SessionFrameBus;
   /**
@@ -165,6 +170,11 @@ export function startCodingHost({
       await skillsReady?.setWorkspaceRoot(nextWorkspaceRoot);
     },
     setMcpTools,
+    async deleteConversation(conversationId) {
+      if (catalog === undefined) throw new Error("会话历史不可用。");
+      await catalog.delete(conversationId);
+      await runtime.releaseConversation(conversationId);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

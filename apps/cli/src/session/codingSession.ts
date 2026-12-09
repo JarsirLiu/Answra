@@ -336,5 +336,7 @@ export class CodingSession {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    // 关闭后不再服务任何读取；丢掉整份 transcript 缓存，避免宿主持有引用时泄漏。
+    this.snapshot = undefined;
   }
 }

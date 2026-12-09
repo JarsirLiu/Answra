@@ -70,6 +70,7 @@ export function createRemoteCodingHost({
     workspaceRoot,
     globalInstructionFile: resolveCliInstructionFile(),
     skillRoots: resolveCliSkillRoots(workspaceRoot),
+    ...(catalog === undefined ? {} : { catalog }),
     ...(mcpTools === undefined ? {} : { mcpTools }),
   });
 
@@ -105,7 +106,7 @@ export function createRemoteCodingHost({
               ...(query?.cursor === undefined ? {} : { cursor: query.cursor }),
               ...(query?.limit === undefined ? {} : { limit: query.limit }),
             }),
-          deleteSession: (conversationId: string) => catalog.delete(conversationId),
+          deleteSession: (conversationId: string) => coding.deleteConversation(conversationId),
         }),
     /** host 合并后的 skill 目录；只传摘要，不把正文送过 wire。 */
     listSkills: async () =>
