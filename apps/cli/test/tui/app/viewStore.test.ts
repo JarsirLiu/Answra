@@ -18,7 +18,19 @@ function toolCallItem(toolCallId = "tool-1"): Omit<SessionItem, "seq"> {
   };
 }
 
-function turnEndItem(status: "complete" | "interrupted" = "complete"): Omit<SessionItem, "seq"> {
+function userItem(text: string, turnId = "turn-1"): Omit<SessionItem, "seq"> {
+  return {
+    itemId: "user-1",
+    status: "complete",
+    createdAt: AT,
+    turnId,
+    payload: { kind: "user", text, images: [] },
+  };
+}
+
+function turnEndItem(
+  status: "complete" | "failed" | "interrupted" = "complete",
+): Omit<SessionItem, "seq"> {
   return {
     itemId: "turn-1:end",
     status,
@@ -31,8 +43,13 @@ function turnEndItem(status: "complete" | "interrupted" = "complete"): Omit<Sess
       ...(status === "interrupted"
         ? { interruption: { reason: "cancelled" as const, at: AT } }
         : {}),
+      ...(status === "failed" ? { errorText: "provider timeout" } : {}),
     },
   };
+}
+
+function sessionOf(store: TuiViewStore, conversationId: string) {
+  return store.getSnapshot().sessions.find((session) => session.conversationId === conversationId);
 }
 
 const snapshot: ConversationSnapshot = {
@@ -421,6 +438,145 @@ describe("TuiViewStore", () => {
     expect(store.getSnapshot().notifications).toMatchObject({
       current: { text: "new" },
       queue: [],
+    });
+    store.dispose();
+  });
+
+  it("tracks background presence without folding its frames into the active view", () => {
+    const store = new TuiViewStore();
+    store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });
+    store.setSessionRuntimes([
+      { conversationId: "conversation-1", status: "idle", queued: 0 },
+      { conversationId: "conversation-2", status: "running", queued: 1 },
+    ]);
+
+    store.applyFrame(sessionFrame(1, userItem("后台任务"), { sessionId: "conversation-2" }));
+    expect(store.getSnapshot().view.messages).toEqual([]);
+    expect(store.getSnapshot().view.lastSeq).toBe(0);
+    expect(sessionOf(store, "conversation-2")).toMatchObject({
+      title: "后台任务",
+      status: "running",
+      queued: 1,
+    });
+
+    store.applyFrame(sessionFrame(2, turnEndItem(), { sessionId: "conversation-2" }));
+    store.setSessionRuntimes([
+      { conversationId: "conversation-1", status: "idle", queued: 0 },
+      { conversationId: "conversation-2", status: "idle", queued: 0 },
+    ]);
+
+    expect(store.getSnapshot().view.messages).toEqual([]);
+    expect(sessionOf(store, "conversation-2")).toMatchObject({
+      outcome: "completed",
+      attention: true,
+      status: "idle",
+    });
+    expect(store.getSnapshot().notifications.current?.text).toContain("后台任务");
+
+    // 同一 `seq` 的重放不得重复通知，也不得改写 presence。
+    const notifications = store.getSnapshot().notifications;
+    store.applyFrame(sessionFrame(2, turnEndItem(), { sessionId: "conversation-2" }));
+    expect(store.getSnapshot().notifications).toEqual(notifications);
+    store.dispose();
+  });
+
+  it("does not notify for the active session's turn-end", () => {
+    const store = new TuiViewStore();
+    store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });
+    store.setSessionRuntimes([{ conversationId: "conversation-1", status: "running", queued: 0 }]);
+
+    store.applyFrame(sessionFrame(1, userItem("前台任务")));
+    store.applyFrame(sessionFrame(2, turnEndItem()));
+
+    expect(store.getSnapshot().notifications.current).toBeNull();
+    expect(sessionOf(store, "conversation-1")).toMatchObject({
+      outcome: "completed",
+      attention: false,
+    });
+    store.dispose();
+  });
+
+  it("includes the turn-end error text in a background failure notice", () => {
+    const store = new TuiViewStore();
+    store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });
+    store.setSessionRuntimes([{ conversationId: "conversation-2", status: "running", queued: 0 }]);
+
+    store.applyFrame(sessionFrame(1, userItem("后台任务"), { sessionId: "conversation-2" }));
+    store.applyFrame(sessionFrame(2, turnEndItem("failed"), { sessionId: "conversation-2" }));
+
+    expect(store.getSnapshot().notifications.current?.text).toContain("provider timeout");
+    expect(sessionOf(store, "conversation-2")).toMatchObject({
+      outcome: "failed",
+      attention: true,
+    });
+    store.dispose();
+  });
+
+  it("records an aborted background turn without notifying", () => {
+    const store = new TuiViewStore();
+    store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });
+    store.setSessionRuntimes([{ conversationId: "conversation-2", status: "running", queued: 0 }]);
+
+    store.applyFrame(sessionFrame(1, turnEndItem("interrupted"), { sessionId: "conversation-2" }));
+
+    expect(store.getSnapshot().notifications.current).toBeNull();
+    expect(sessionOf(store, "conversation-2")).toMatchObject({
+      outcome: "aborted",
+      attention: false,
+    });
+    store.dispose();
+  });
+
+  it("clears background attention when switching to that conversation", () => {
+    const store = new TuiViewStore();
+    store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });
+    store.setSessionRuntimes([
+      { conversationId: "conversation-1", status: "idle", queued: 0 },
+      { conversationId: "conversation-2", status: "idle", queued: 0 },
+    ]);
+    store.applyFrame(sessionFrame(1, turnEndItem(), { sessionId: "conversation-2" }));
+    expect(sessionOf(store, "conversation-2")?.attention).toBe(true);
+
+    store.switchConversation({ conversationId: "conversation-2", lastSeq: 0, messages: [] });
+
+    expect(store.getSnapshot().activeConversationId).toBe("conversation-2");
+    expect(sessionOf(store, "conversation-2")?.attention).toBe(false);
+    store.dispose();
+  });
+
+  it("drops removed runtimes and lets a re-registered session track frames again", () => {
+    const store = new TuiViewStore();
+    store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });
+    store.setSessionRuntimes([
+      { conversationId: "conversation-1", status: "idle", queued: 0 },
+      { conversationId: "conversation-2", status: "idle", queued: 0 },
+    ]);
+    store.applyFrame(sessionFrame(1, userItem("旧标题"), { sessionId: "conversation-2" }));
+
+    store.setSessionRuntimes([{ conversationId: "conversation-1", status: "idle", queued: 0 }]);
+    expect(store.getSnapshot().sessions).toHaveLength(1);
+
+    store.setSessionRuntimes([
+      { conversationId: "conversation-1", status: "idle", queued: 0 },
+      { conversationId: "conversation-2", status: "running", queued: 0 },
+    ]);
+    expect(sessionOf(store, "conversation-2")?.title).toBeUndefined();
+
+    store.applyFrame(sessionFrame(1, userItem("新标题"), { sessionId: "conversation-2" }));
+    expect(sessionOf(store, "conversation-2")?.title).toBe("新标题");
+    store.dispose();
+  });
+
+  it("marks a background run failure for the pill even without a turn-end frame", () => {
+    const store = new TuiViewStore();
+    store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });
+    store.setSessionRuntimes([{ conversationId: "conversation-2", status: "running", queued: 0 }]);
+
+    store.noteSessionFailure("conversation-2");
+
+    expect(sessionOf(store, "conversation-2")).toMatchObject({
+      outcome: "failed",
+      attention: true,
     });
     store.dispose();
   });

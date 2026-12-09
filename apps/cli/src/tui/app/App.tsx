@@ -5,6 +5,7 @@ import { Box, Text, useApp, useInput, useWindowSize } from "ink";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ImageAttachment } from "../../image/attachment";
 import type { ImageAttachmentReader } from "../../image/ports";
+import { BackgroundSessions } from "../chrome/BackgroundSessions";
 import { Spinner } from "../chrome/Spinner";
 import { StatusLine } from "../chrome/StatusLine";
 import { TUI_THEME } from "../chrome/theme";
@@ -179,6 +180,10 @@ export function App({
           <QueuedPrompts prompts={state.queuedPrompts} />
           {activity}
           <NotificationLine notification={state.notifications.current} />
+          <BackgroundSessions
+            activeConversationId={state.activeConversationId}
+            sessions={state.sessions}
+          />
           {transcriptMode ? (
             <Box paddingX={1}>
               <Text dimColor wrap="truncate">

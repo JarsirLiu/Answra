@@ -153,21 +153,26 @@ export async function connectRemoteTarget({
         return host.readFrames(conversationId, afterSeq);
       },
       async activate() {
+        // `/new` 之后激活的会话可能不是创建目标时的 session，必须回到控制器当前会话。
+        const active = controller.activeSession ?? session;
+        // 可失败的读取先做：目标切换失败时不能留下半个新目标的投影。
+        const snapshot = firstActivation ? initialSnapshot : await active.refresh();
+        firstActivation = false;
         store.setTarget(info);
         store.setModelLabel(model.chat.model);
         // 推理强度归 host，当前协议未暴露；不拿 controller 本地值冒充远端状态。
         store.setReasoningLabel(undefined);
         store.setModelConfigured(settingsSnapshot.configured);
         store.setSetupStep(undefined);
-        const snapshot = firstActivation ? initialSnapshot : await session.refresh();
-        firstActivation = false;
+        // 目标切换后 presence 必须整体换成该目标的会话，不能残留上一个目标的后台计数。
+        store.setSessionRuntimes(controller.sessions());
         store.switchConversation(snapshot);
       },
       async dispose() {
         unsubscribeSnapshot();
         unsubscribeFrame();
         unsubscribeLive();
-        session.close();
+        controller.closeAll();
         host.dispose();
         await rememberConversation.flush();
       },

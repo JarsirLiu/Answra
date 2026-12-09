@@ -1,5 +1,6 @@
 /** TUI 投影 state：snapshot 初始化、事实帧折叠与 live 增量刷新；不碰终端 I/O。 */
 import type { ConversationSnapshot, LiveFrame, SessionFrame } from "@answra/shared";
+import type { TurnOutcome } from "@answra/shared/schema";
 import {
   applyConversationSnapshot,
   type ConversationView,
@@ -19,6 +20,15 @@ import {
 } from "../notices/notification";
 import type { TuiPanel } from "../panels/panel";
 import type { TuiCompactionBoundary } from "../transcript/compactionBoundary";
+import {
+  presenceFrameOf,
+  presenceTitle,
+  samePresence,
+  sessionTitleOfMessages,
+  type TuiSessionPresence,
+  type TuiSessionRunStatus,
+  type TuiSessionRuntimeFact,
+} from "./sessionPresence";
 
 const TUI_LIVE_BATCH_MS = 16;
 /** live 增量积压上限：超过就先刷新，避免长时间不渲染。 */
@@ -29,7 +39,7 @@ export interface TuiFrameReader {
   readFrames(conversationId: string, afterSeq: number): Promise<SessionFrame[]>;
 }
 
-export type TuiRunPhase = "idle" | "running" | "cancelling";
+export type TuiRunPhase = TuiSessionRunStatus;
 
 /** host 排队 turn 的展示投影；不是 transcript 消息，也不代表 run 已启动。 */
 export interface TuiQueuedPrompt {
@@ -45,6 +55,10 @@ export interface TuiState {
   compactionBoundaries: readonly TuiCompactionBoundary[];
   /** 手动 `/compact` 正在等待首帧 snapshot；与 run phase 分开。 */
   compactionActive: boolean;
+  /** 当前 transcript 所属会话；presence 与目标切换都以此判定活动会话。 */
+  activeConversationId?: string;
+  /** 全部已注册会话的展示投影；后台 pill 与 `/sessions` 共用。 */
+  sessions: readonly TuiSessionPresence[];
   phase: TuiRunPhase;
   /** 已交给 host、尚未开始 run 的 turn 数量；不包含正在提交的第一项。 */
   queued: number;
@@ -75,6 +89,7 @@ export class TuiViewStore {
     view: EMPTY_CONVERSATION_VIEW,
     compactionBoundaries: [],
     compactionActive: false,
+    sessions: [],
     phase: "idle",
     queued: 0,
     queuedPrompts: [],
@@ -90,7 +105,9 @@ export class TuiViewStore {
   private timer?: ReturnType<typeof setTimeout>;
   private notificationTimer?: ReturnType<typeof setTimeout>;
   private disposed = false;
-  private activeConversationId?: string;
+  private records = new Map<string, PresenceRecord>();
+  /** 每会话已消费的 durable `seq`；只用于 presence 去重，不参与视图折叠。 */
+  private readonly presenceSeq = new Map<string, number>();
   private syncing = false;
   private resync = false;
 
@@ -112,11 +129,21 @@ export class TuiViewStore {
 
   initialize(snapshot: ConversationSnapshot): void {
     this.flushLive();
-    this.activeConversationId = snapshot.conversationId;
-    if (snapshot.lastSeq < this.state.view.lastSeq) return;
+    const sessions = this.enterConversation(snapshot);
+    if (snapshot.lastSeq < this.state.view.lastSeq) {
+      // 重放的旧快照不改视图，但会话身份仍要切换，后续帧不能继续落到上一个会话。
+      this.setState({
+        ...this.state,
+        activeConversationId: snapshot.conversationId,
+        sessions,
+      });
+      return;
+    }
     this.pendingLive = [];
     this.setState({
       ...this.state,
+      activeConversationId: snapshot.conversationId,
+      sessions,
       view: applyConversationSnapshot(EMPTY_CONVERSATION_VIEW, snapshot),
       compactionBoundaries: boundariesFromSnapshot(snapshot, []),
       compactionActive: false,
@@ -136,9 +163,10 @@ export class TuiViewStore {
     }
     this.pendingLive = [];
     this.resync = false;
-    this.activeConversationId = snapshot.conversationId;
     this.setState({
       ...this.state,
+      activeConversationId: snapshot.conversationId,
+      sessions: this.enterConversation(snapshot),
       view: applyConversationSnapshot(EMPTY_CONVERSATION_VIEW, snapshot),
       compactionBoundaries: boundariesFromSnapshot(snapshot, []),
       compactionActive: false,
@@ -161,9 +189,10 @@ export class TuiViewStore {
     }
     this.pendingLive = [];
     this.resync = false;
-    this.activeConversationId = undefined;
     this.setState({
       ...this.state,
+      activeConversationId: undefined,
+      sessions: this.presenceList(),
       view: EMPTY_CONVERSATION_VIEW,
       compactionBoundaries: [],
       compactionActive: false,
@@ -175,13 +204,16 @@ export class TuiViewStore {
   }
 
   applySnapshot(snapshot: ConversationSnapshot): void {
-    if (this.disposed || snapshot.conversationId !== this.activeConversationId) return;
+    if (this.disposed || snapshot.conversationId !== this.state.activeConversationId) return;
     this.flushLive();
     if (snapshot.lastSeq < this.state.view.lastSeq) return;
     // snapshot 已包含此前全部文本与事实，残留的 live 增量不得再叠加。
     this.pendingLive = [];
+    const record = this.records.get(snapshot.conversationId);
+    if (record !== undefined) record.title ??= sessionTitleOfMessages(snapshot.messages);
     this.setState({
       ...this.state,
+      sessions: this.presenceList(),
       view: applyConversationSnapshot(this.state.view, snapshot),
       compactionBoundaries: boundariesFromSnapshot(snapshot, this.state.compactionBoundaries),
       localError: undefined,
@@ -190,16 +222,18 @@ export class TuiViewStore {
     void this.syncFrames();
   }
 
-  /** 折叠一条 durable 事实帧；缺口交给整段重读，不做本地补洞。 */
+  /** 折叠一条 durable 事实帧；presence 先消费全部会话，缺口交给整段重读。 */
   applyFrame(frame: SessionFrame): void {
-    if (this.disposed || frame.sessionId !== this.activeConversationId) return;
+    if (this.disposed) return;
+    this.trackFrame(frame);
+    if (frame.sessionId !== this.state.activeConversationId) return;
     this.foldFrame(frame);
     if (this.resync) void this.syncFrames();
   }
 
   /** 收集 live 增量，按帧批量刷新，避免每个 delta 触发一次渲染。 */
   applyLiveFrame(frame: LiveFrame): void {
-    if (this.disposed || frame.sessionId !== this.activeConversationId) return;
+    if (this.disposed || frame.sessionId !== this.state.activeConversationId) return;
     this.pendingLive.push(frame);
     if (this.pendingLive.length >= TUI_LIVE_QUEUE_MAX) {
       this.flushLive();
@@ -218,13 +252,15 @@ export class TuiViewStore {
     }
     this.pendingLive = [];
     this.resync = false;
-    this.activeConversationId = snapshot.conversationId;
     this.clearNotificationTimer();
     this.setState({
       ...this.state,
+      activeConversationId: snapshot.conversationId,
+      sessions: this.enterConversation(snapshot),
       view: applyConversationSnapshot(EMPTY_CONVERSATION_VIEW, snapshot),
       compactionBoundaries: [],
       compactionActive: false,
+      phase: "idle",
       queued: 0,
       queuedPrompts: [],
       localError: undefined,
@@ -239,6 +275,44 @@ export class TuiViewStore {
     if (this.state.queued === queued && sameQueuedPrompts(this.state.queuedPrompts, queuedPrompts))
       return;
     this.setState({ ...this.state, queued, queuedPrompts });
+  }
+
+  /**
+   * 控制器全量发布每会话运行事实。
+   *
+   * 标题、终态与 attention 是 durable 事实，保留；未列出的会话连同 `seq` 游标一起移除，
+   * 避免已关闭会话继续出现在后台计数里。
+   */
+  setSessionRuntimes(facts: readonly TuiSessionRuntimeFact[]): void {
+    if (this.disposed) return;
+    const next = new Map<string, PresenceRecord>();
+    for (const fact of facts) {
+      const previous = this.records.get(fact.conversationId);
+      next.set(fact.conversationId, {
+        conversationId: fact.conversationId,
+        status: fact.status,
+        queued: fact.queued,
+        ...(previous?.openTurnId === undefined ? {} : { openTurnId: previous.openTurnId }),
+        ...(previous?.title === undefined ? {} : { title: previous.title }),
+        ...(previous?.outcome === undefined ? {} : { outcome: previous.outcome }),
+        attention: previous?.attention ?? false,
+      });
+    }
+    for (const conversationId of this.presenceSeq.keys()) {
+      if (!next.has(conversationId)) this.presenceSeq.delete(conversationId);
+    }
+    this.records = next;
+    this.publishPresence();
+  }
+
+  /** 运行期失败没有 `turn-end` 帧，同样进入 presence，供后台计数展示。 */
+  noteSessionFailure(conversationId: string): void {
+    if (this.disposed) return;
+    const record = this.records.get(conversationId);
+    if (record === undefined) return;
+    record.outcome = "failed";
+    record.attention = true;
+    this.publishPresence();
   }
 
   setModelLabel(modelLabel: string): void {
@@ -366,6 +440,8 @@ export class TuiViewStore {
     this.clearNotificationTimer();
     this.pendingLive = [];
     this.resync = false;
+    this.records.clear();
+    this.presenceSeq.clear();
     this.listeners.clear();
   }
 
@@ -414,10 +490,92 @@ export class TuiViewStore {
     this.setState({ ...this.state, view: next });
   }
 
+  /** 切到某会话：清除它的 attention，并用快照补齐尚未见过的标题。 */
+  private enterConversation(snapshot: ConversationSnapshot): readonly TuiSessionPresence[] {
+    const record = this.records.get(snapshot.conversationId);
+    if (record !== undefined) {
+      record.attention = false;
+      record.title ??= sessionTitleOfMessages(snapshot.messages);
+    }
+    return this.presenceList();
+  }
+
+  private presenceList(): readonly TuiSessionPresence[] {
+    return [...this.records.values()].map((record) => {
+      // 本地队列已空但 agent 侧 Turn 仍在（提升的 steer）时，帧事实把它算作 running。
+      const status: TuiSessionRunStatus =
+        record.openTurnId !== undefined && record.status === "idle" ? "running" : record.status;
+      return {
+        conversationId: record.conversationId,
+        status,
+        queued: record.queued,
+        ...(record.title === undefined ? {} : { title: record.title }),
+        ...(record.outcome === undefined ? {} : { outcome: record.outcome }),
+        attention: record.attention,
+      };
+    });
+  }
+
+  private publishPresence(): void {
+    const sessions = this.presenceList();
+    if (samePresence(this.state.sessions, sessions)) return;
+    this.setState({ ...this.state, sessions });
+  }
+
+  /** presence 先消费全部会话的 durable 帧；活动视图折叠仍只看活动会话。 */
+  private trackFrame(frame: SessionFrame): void {
+    const fact = presenceFrameOf(frame);
+    const seen = this.presenceSeq.get(fact.conversationId);
+    if (seen !== undefined && fact.seq <= seen) return;
+    this.presenceSeq.set(fact.conversationId, fact.seq);
+    // 未注册会话（例如同一远程 host 的其他客户端）不进入本端 presence。
+    const record = this.records.get(fact.conversationId);
+    if (record === undefined) return;
+    switch (fact.kind) {
+      case "user":
+        record.attention = false;
+        if (fact.title !== undefined) record.title ??= fact.title;
+        if (fact.turnId !== undefined) record.openTurnId = fact.turnId;
+        break;
+      case "turn-progress":
+        record.openTurnId = fact.turnId;
+        break;
+      case "turn-end":
+        if (fact.turnId === undefined || record.openTurnId === fact.turnId) {
+          record.openTurnId = undefined;
+        }
+        record.outcome = fact.outcome;
+        if (fact.conversationId !== this.state.activeConversationId && fact.outcome !== "aborted") {
+          record.attention = true;
+          this.notifyBackgroundTurnEnd(record, fact.errorText);
+        }
+        break;
+      case "other":
+        return;
+    }
+    this.publishPresence();
+  }
+
+  private notifyBackgroundTurnEnd(record: PresenceRecord, errorText?: string): void {
+    if (record.outcome !== "completed" && record.outcome !== "failed") return;
+    const title = presenceTitle(record);
+    const completed = record.outcome === "completed";
+    const text = completed
+      ? `后台会话「${title}」已完成。`
+      : errorText === undefined
+        ? `后台会话「${title}」失败。`
+        : `后台会话「${title}」失败：${errorText}`;
+    this.notify({
+      key: `session-turn-end:${record.conversationId}`,
+      text,
+      tone: completed ? "success" : "error",
+    });
+  }
+
   /** durable 缺口只重读，不在本地推演：读取失败保留标记，下一次帧到达再试。 */
   private async syncFrames(): Promise<void> {
     if (this.syncing || !this.resync || this.disposed) return;
-    const conversationId = this.activeConversationId;
+    const conversationId = this.state.activeConversationId;
     const reader = this.reader;
     if (conversationId === undefined || reader === undefined) return;
     this.syncing = true;
@@ -425,7 +583,7 @@ export class TuiViewStore {
       while (this.resync && !this.disposed) {
         this.resync = false;
         const frames = await reader.readFrames(conversationId, this.state.view.lastSeq);
-        if (this.activeConversationId !== conversationId) return;
+        if (this.state.activeConversationId !== conversationId) return;
         for (const frame of frames) this.foldFrame(frame);
       }
     } catch (error) {
@@ -440,6 +598,17 @@ export class TuiViewStore {
     this.state = next;
     for (const listener of this.listeners) listener();
   }
+}
+
+/** presence 的内存形状：运行事实由控制器全量覆盖，其余字段由 durable 帧推进。 */
+interface PresenceRecord {
+  readonly conversationId: string;
+  status: TuiSessionRunStatus;
+  queued: number;
+  openTurnId?: string;
+  title?: string;
+  outcome?: TurnOutcome;
+  attention: boolean;
 }
 
 function sameQueuedPrompts(a: readonly TuiQueuedPrompt[], b: readonly TuiQueuedPrompt[]): boolean {

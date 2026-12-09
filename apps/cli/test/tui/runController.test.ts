@@ -151,19 +151,108 @@ describe("TuiRunController", () => {
     expect(store.getSnapshot()).toMatchObject({ phase: "cancelling", queued: 0 });
   });
 
-  it("rekeys the active runtime after creating a new conversation", async () => {
+  it("creates an independent session and keeps the previous runtime", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const created: Array<ReturnType<typeof createSession>> = [];
+    const controller = createController(active.session, store, () => {
+      const next = createSession(`generated-${created.length + 1}`);
+      created.push(next);
+      return next.session;
+    });
+
+    await controller.createNew();
+
+    expect(active.session.startNewConversation).not.toHaveBeenCalled();
+    expect(store.getSnapshot()).toMatchObject({ phase: "idle", view: { lastSeq: 0 } });
+    expect(controller.activeSession?.currentConversationId).toBe("generated-1");
+
+    controller.submit("next");
+    await Promise.resolve();
+    expect(created[0]?.sent).toEqual(["next"]);
+    expect(active.sent).toEqual([]);
+
+    // 旧 runtime 仍在：切回旧会话只需 refresh，不重新创建。
+    await controller.activate("conversation-1");
+    expect(active.session.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a running session alive when creating another one", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = createController(
+      active.session,
+      store,
+      () => createSession("generated-1").session,
+    );
+
+    controller.submit("background");
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("running"));
+
+    await controller.createNew();
+    expect(store.getSnapshot().phase).toBe("idle");
+
+    await controller.activate("conversation-1");
+    expect(store.getSnapshot().phase).toBe("running");
+
+    active.waits.shift()?.();
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("idle"));
+  });
+
+  it("publishes run facts for foreground and background sessions", async () => {
+    const store = new TuiViewStore();
+    const background = createSession("conversation-1");
+    const foreground = createSession("generated-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = createController(background.session, store, () => foreground.session);
+
+    controller.submit("background");
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("running"));
+    await controller.createNew();
+
+    const sessions = new Map(
+      store.getSnapshot().sessions.map((session) => [session.conversationId, session]),
+    );
+    expect(sessions.get("conversation-1")).toMatchObject({ status: "running", queued: 0 });
+    expect(sessions.get("generated-1")).toMatchObject({ status: "idle", queued: 0 });
+    expect(controller.sessions()).toHaveLength(2);
+
+    background.waits.shift()?.();
+    await vi.waitFor(() =>
+      expect(
+        store.getSnapshot().sessions.find((item) => item.conversationId === "conversation-1"),
+      ).toMatchObject({ status: "idle" }),
+    );
+    // 后台完成只更新运行事实，不抢活动会话的 phase。
+    expect(store.getSnapshot().phase).toBe("idle");
+  });
+
+  it("closes every registered session when the target is released", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const created = createSession("generated-1");
+    const controller = createController(active.session, store, () => created.session);
+
+    await controller.createNew();
+    controller.closeAll();
+
+    expect(active.session.close).toHaveBeenCalledTimes(1);
+    expect(created.session.close).toHaveBeenCalledTimes(1);
+    expect(controller.sessions()).toEqual([]);
+    expect(controller.activeSession).toBeUndefined();
+  });
+
+  it("requires a session factory to create a new conversation", async () => {
     const store = new TuiViewStore();
     const active = createSession("conversation-1");
     store.initialize(snapshot("conversation-1"));
     const controller = createController(active.session, store);
 
-    await controller.createNew();
-    expect(store.getSnapshot().view.lastSeq).toBe(0);
-    expect(controller.activeSession?.currentConversationId).toBe("conversation-1-next");
-
-    controller.submit("next");
-    await Promise.resolve();
-    expect(active.sent).toEqual(["next"]);
+    await expect(controller.createNew()).rejects.toThrow("会话创建器");
+    expect(controller.activeSession?.currentConversationId).toBe("conversation-1");
   });
 
   it("keeps a prompt visible while the host accepts it", async () => {
@@ -322,9 +411,14 @@ describe("TuiRunController", () => {
     const changes: string[] = [];
     const active = createSession("conversation-1");
     store.initialize(snapshot("conversation-1"));
+    let generated = 0;
     const controller = new TuiRunController({
       store,
-      createSession: (_model, _token, id) => createSession(id ?? "generated").session,
+      createSession: (_model, _token, id) => {
+        if (id !== undefined) return createSession(id).session;
+        generated += 1;
+        return createSession(`generated-${generated}`).session;
+      },
       resolveAccessToken: async () => "token",
       onConversationChange: (conversationId) => changes.push(conversationId),
     });
@@ -334,12 +428,7 @@ describe("TuiRunController", () => {
     await controller.createNew();
     await controller.activate("conversation-1");
 
-    expect(changes).toEqual([
-      "conversation-1",
-      "conversation-2",
-      "conversation-2-next",
-      "conversation-1",
-    ]);
+    expect(changes).toEqual(["conversation-1", "conversation-2", "generated-1", "conversation-1"]);
   });
 
   it("refuses to delete a busy target and leaves idle runtimes closable", async () => {
@@ -360,5 +449,9 @@ describe("TuiRunController", () => {
     await controller.activate("conversation-1");
     await controller.delete("conversation-2");
     expect(target.session.close).toHaveBeenCalledTimes(1);
+    // 删除非活动会话后，presence 不能继续保留已关闭的 runtime。
+    expect(store.getSnapshot().sessions.map((session) => session.conversationId)).not.toContain(
+      "conversation-2",
+    );
   });
 });

@@ -67,7 +67,7 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     kind: "new",
     name: "new",
     summary: "新建会话并回到欢迎页",
-    access: idleOnly("新建会话", "active"),
+    access: ALWAYS_AVAILABLE,
     availability: "any",
   },
   {

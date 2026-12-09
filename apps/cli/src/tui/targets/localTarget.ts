@@ -64,20 +64,24 @@ export function createLocalTarget({
     resolveAccessToken,
     readFrames,
     async activate() {
-      store.setTarget(undefined);
       const session = controller.activeSession;
-      if (session === undefined) {
+      // 可失败的读取全部先做：目标切换失败时不能留下半个新目标的投影。
+      const settings = await modelSettings.snapshot();
+      const snapshot = session === undefined ? undefined : await session.refresh();
+      store.setTarget(undefined);
+      // 目标切换后 presence 必须整体换成该目标的会话，不能残留上一个目标的后台计数。
+      store.setSessionRuntimes(controller.sessions());
+      if (session === undefined || snapshot === undefined) {
         store.clearConversation();
         return;
       }
-      const settings = await modelSettings.snapshot();
       store.setModelLabel(session.modelConfig.chat.model);
       store.setReasoningLabel(reasoningStatusLabel(settings));
-      store.switchConversation(await session.refresh());
+      store.switchConversation(snapshot);
     },
     async dispose() {
       // 本机 host 由组合根持有；这里只解除会话引用，避免重复释放。
-      controller.activeSession?.close();
+      controller.closeAll();
     },
   };
 }

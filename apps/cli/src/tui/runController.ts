@@ -2,6 +2,7 @@
 import type { ConversationModelConfig, ConversationSnapshot } from "@answra/shared";
 import type { ImageAttachment } from "../image/attachment";
 import type { CodingSession } from "../session/codingSession";
+import type { TuiSessionRunStatus, TuiSessionRuntimeFact } from "./app/sessionPresence";
 import type { TuiViewStore } from "./app/viewStore";
 import type { TuiRuntime } from "./commands/access";
 import { SessionRunQueue } from "./sessionRunQueue";
@@ -55,6 +56,7 @@ export class TuiRunController {
     if (existing !== undefined) {
       this.activeId = existing.conversationId;
       this.onConversationChange?.(existing.conversationId);
+      this.publishSessions();
       return existing;
     }
     let runtime: SessionRuntime;
@@ -72,6 +74,7 @@ export class TuiRunController {
     this.runtimes.set(runtime.conversationId, runtime);
     this.activeId = runtime.conversationId;
     this.onConversationChange?.(runtime.conversationId);
+    this.publishSessions();
     return runtime;
   }
 
@@ -84,6 +87,22 @@ export class TuiRunController {
       activeRunActive: (active?.runs.busy ?? false) || snapshotRunning,
       compactionActive: this.store.getSnapshot().compactionActive,
     };
+  }
+
+  /** 全量运行事实；活动会话也在内，由 store 决定是否展示。 */
+  sessions(): readonly TuiSessionRuntimeFact[] {
+    return [...this.runtimes.values()].map((runtime) => {
+      const status: TuiSessionRunStatus = runtime.runs.cancellingRun
+        ? "cancelling"
+        : runtime.runs.busy
+          ? "running"
+          : "idle";
+      return {
+        conversationId: runtime.conversationId,
+        status,
+        queued: runtime.runs.prompts.filter((prompt) => prompt.status === "queued").length,
+      };
+    });
   }
 
   submit(text: string, images: readonly ImageAttachment[] = []): void {
@@ -115,33 +134,33 @@ export class TuiRunController {
       this.sync(existing);
       return;
     }
+    const { runtime, snapshot } = await this.createRegisteredSession(conversationId);
+    this.store.switchConversation(snapshot);
+    this.sync(runtime);
+  }
+
+  /** 新建独立会话；旧 runtime 原样保留，后台 Turn 不受影响。 */
+  async createNew(): Promise<void> {
+    if (this.activeRuntime() === undefined) throw new Error("尚未配置模型。");
+    if (this.store.getSnapshot().compactionActive) {
+      throw new Error("正在压缩上下文，等压缩完成后再新建会话。");
+    }
+    const { runtime, snapshot } = await this.createRegisteredSession();
+    this.store.reset(snapshot);
+    this.sync(runtime);
+  }
+
+  /** 建立并注册一个独立 CodingSession；视图切换由调用方决定。 */
+  private async createRegisteredSession(
+    conversationId?: string,
+  ): Promise<{ runtime: SessionRuntime; snapshot: ConversationSnapshot }> {
     const current = this.activeSession;
     if (current === undefined) throw new Error("尚未配置模型。");
     if (this.createSession === undefined) throw new Error("当前 TUI 未提供会话创建器");
     const token = await this.resolveAccessToken();
     const next = this.createSession(current.modelConfig, token, conversationId);
     const snapshot = await next.open();
-    const runtime = this.register(next);
-    this.store.switchConversation(snapshot);
-    this.sync(runtime);
-  }
-
-  async createNew(): Promise<void> {
-    const runtime = this.activeRuntime();
-    if (runtime === undefined) throw new Error("尚未配置模型。");
-    if (this.store.getSnapshot().compactionActive) {
-      throw new Error("正在压缩上下文，等压缩完成后再新建会话。");
-    }
-    if (runtime.runs.busy) throw new Error("当前会话仍有运行或排队消息，结束后再新建。");
-    const previousId = runtime.session.currentConversationId;
-    const snapshot = await runtime.session.startNewConversation();
-    this.runtimes.delete(previousId);
-    runtime.conversationId = snapshot.conversationId;
-    this.runtimes.set(runtime.conversationId, runtime);
-    this.activeId = runtime.conversationId;
-    this.onConversationChange?.(runtime.conversationId);
-    this.store.reset(snapshot);
-    this.sync(runtime);
+    return { runtime: this.register(next), snapshot };
   }
 
   async delete(conversationId: string): Promise<ConversationSnapshot | undefined> {
@@ -167,7 +186,15 @@ export class TuiRunController {
       this.activeId = active.conversationId;
       this.onConversationChange?.(active.conversationId);
     }
+    this.publishSessions();
     return next;
+  }
+
+  /** 目标释放：关闭本目标全部会话；store 由下一个目标重新发布，不在这里清空。 */
+  closeAll(): void {
+    for (const runtime of this.runtimes.values()) runtime.session.close();
+    this.runtimes.clear();
+    this.activeId = undefined;
   }
 
   private activeRuntime(): SessionRuntime | undefined {
@@ -176,6 +203,8 @@ export class TuiRunController {
   }
 
   private sync(runtime: SessionRuntime): void {
+    // 任何会话的队列变化都先发布运行事实，再只对活动会话更新 phase 与排队投影。
+    this.publishSessions();
     if (runtime !== this.activeRuntime()) return;
     this.store.setQueuedPrompts(runtime.runs.prompts);
     if (runtime.runs.busy) {
@@ -186,15 +215,21 @@ export class TuiRunController {
     this.store.finishRun();
   }
 
+  private publishSessions(): void {
+    this.store.setSessionRuntimes(this.sessions());
+  }
+
   private reportFailure(runtime: SessionRuntime, error: unknown): void {
-    if (runtime === this.activeRuntime()) this.store.fail(messageOf(error));
-    else {
-      this.store.notify({
-        key: `run-error:${runtime.conversationId}`,
-        text: `后台会话 ${runtime.conversationId} 发送失败：${messageOf(error)}`,
-        tone: "error",
-      });
+    if (runtime === this.activeRuntime()) {
+      this.store.fail(messageOf(error));
+      return;
     }
+    this.store.noteSessionFailure(runtime.conversationId);
+    this.store.notify({
+      key: `run-error:${runtime.conversationId}`,
+      text: `后台会话 ${runtime.conversationId} 发送失败：${messageOf(error)}`,
+      tone: "error",
+    });
   }
 
   private reportSteered(runtime: SessionRuntime): void {

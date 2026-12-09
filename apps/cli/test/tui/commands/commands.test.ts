@@ -182,13 +182,13 @@ describe("parseTuiCommand", () => {
 
 describe("catalog access", () => {
   it("keeps view-only commands available while a run is active", () => {
-    for (const name of ["help", "status", "sessions", "skills", "resume"]) {
+    for (const name of ["help", "status", "sessions", "skills", "resume", "new"]) {
       expect(requireCommand(name).access).toEqual({ whileRunning: "allow" });
     }
   });
 
   it("scopes session mutations to the active run and global mutations to all runs", () => {
-    for (const name of ["clear", "new", "delete"]) {
+    for (const name of ["clear", "delete"]) {
       expect(requireCommand(name).access).toMatchObject({
         whileRunning: "deny",
         scope: "active",
