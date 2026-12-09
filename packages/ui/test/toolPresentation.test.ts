@@ -400,7 +400,35 @@ describe("tool presentation", () => {
     expect(presentation.details[0]).toMatchObject({ text: "starting" });
   });
 
-  it("reads a failed session snapshot from its model text", () => {
+  it("summarizes a failed session snapshot as output lines", () => {
+    const snapshot = {
+      status: "completed",
+      sessionId: "shell-9",
+      stdout: "",
+      stderr: "    at first()\r\nError: boom",
+      exitCode: 1,
+      outputTruncated: false,
+    };
+
+    const presentation = presentToolCall({
+      toolName: "RunCommand",
+      state: "failed",
+      input: { command: "pnpm vitest run" },
+      output: { kind: "session", snapshot },
+      errorText: "命令退出码 1",
+    });
+
+    expect(presentation).toMatchObject({
+      meta: "session shell-9",
+      resultLine: "Exit code 1",
+      errorText: "命令退出码 1",
+    });
+    expect(presentation.details[0]).toMatchObject({
+      text: "    at first()\nError: boom",
+    });
+  });
+
+  it("reads a persisted failed session snapshot from its model text", () => {
     const snapshot = {
       status: "completed",
       sessionId: "shell-9",

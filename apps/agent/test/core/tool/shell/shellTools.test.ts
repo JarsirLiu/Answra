@@ -209,7 +209,8 @@ describe("RunCommand", { timeout: 30_000 }, () => {
     expect(result.success).toBe(false);
     if (result.success) throw new Error("expected a failed tool result");
     expect(result.error).toEqual({ code: "operation-failed", message: "命令退出码 7" });
-    expect(result.output).toContain("Exit code: 7");
+    expect(result.modelContent).toContain("Exit code: 7");
+    expect(result.output).toMatchObject({ kind: "result", result: { outcome: { exitCode: 7 } } });
   });
 
   it("returns UTF-8 output", async () => {
@@ -477,7 +478,11 @@ describe("RunCommand", { timeout: 30_000 }, () => {
     expect(result.success).toBe(false);
     if (result.success) throw new Error("expected a failed tool result");
     expect(result.error).toEqual({ code: "operation-failed", message: "命令超时，没有正常退出码" });
-    expect(result.output).toContain("Command timed out");
+    expect(result.modelContent).toContain("Command timed out");
+    expect(result.output).toMatchObject({
+      kind: "result",
+      result: { outcome: { type: "timeout" } },
+    });
     expect(await releaseProcessTree(childPid, release)).toBe(true);
     expect(await pathExists(marker)).toBe(false);
   }, 30_000);
@@ -504,7 +509,7 @@ describe("RunCommand", { timeout: 30_000 }, () => {
     const result = await execute(tools, { command: 'Write-Error "中文错误"' }, root);
     expect(result.success).toBe(false);
     if (result.success) throw new Error("expected a failed tool result");
-    const text = result.output ?? result.modelContent;
+    const text = result.modelContent;
 
     expect(text).toContain("中文错误");
     expect(text).not.toContain("\uFFFD");

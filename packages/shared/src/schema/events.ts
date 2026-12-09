@@ -160,7 +160,7 @@ const durableCandidateStreamEventOptions = [
         /** 执行器按工具 resultBudget 截断后的模型可见文本；transcript 重建必须复用它。 */
         modelContent: z.string().optional(),
       }),
-      /** 业务失败保留模型可见文本；参数/基础设施失败没有 `output`。 */
+      /** 业务失败时保留工具的结构化结果；参数/基础设施失败没有 `output`。 */
       z.strictObject({
         success: z.literal(false),
         errorText: z.string(),

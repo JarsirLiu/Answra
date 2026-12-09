@@ -410,7 +410,7 @@ describe("TUI tool presentation", () => {
     instance.unmount();
   });
 
-  it("renders a failed session snapshot as lines instead of one JSON blob", async () => {
+  it("renders a persisted failed session snapshot as lines instead of one JSON blob", async () => {
     const output = JSON.stringify({
       status: "completed",
       sessionId: "shell-9",

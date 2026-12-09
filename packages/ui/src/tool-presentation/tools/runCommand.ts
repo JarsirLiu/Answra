@@ -35,15 +35,15 @@ export function presentRunCommand(context: ToolPresenterContext): ToolPresentati
   const workdir = input ? stringField(input, "workdir") : undefined;
   const continuation = command === undefined && sessionIdInput !== undefined;
   const parsed = parseRunCommandOutput(context.output);
-  // 失败结果只保留模型可见文本（执行器契约），而会话快照在失败时就是一行 JSON；
-  // 先按同一形状还原，避免把整段 JSON 当成命令输出打印出来。
-  const failedSnapshot = parsed === undefined ? parseSnapshotJson(context.output) : undefined;
+  // 修复前落库的失败条目只保存了模型可见文本（会话快照的一行 JSON）；按同一形状还原，
+  // 避免把整段 JSON 当成命令输出打印。新条目由执行器直接保留结构化 output。
+  const persistedSnapshot = parsed === undefined ? parseSnapshotJson(context.output) : undefined;
   const legacy =
-    parsed === undefined && failedSnapshot === undefined
+    parsed === undefined && persistedSnapshot === undefined
       ? parseLegacyOutput(context.output)
       : undefined;
   const result = parsed?.kind === "result" ? parsed.result : legacy;
-  const snapshot = parsed?.kind === "session" ? parsed.snapshot : failedSnapshot;
+  const snapshot = parsed?.kind === "session" ? parsed.snapshot : persistedSnapshot;
   const details = outputDetails(result, snapshot);
   const resultLine = resultLineFor(context.state, result, snapshot);
   const sessionId = snapshot?.sessionId;
@@ -181,7 +181,10 @@ function parseSnapshot(value: unknown): ShellSnapshot | undefined {
   };
 }
 
-/** 会话失败时执行器只把 `formatModelContent` 的文本交给 UI，而那是快照的 JSON 序列化。 */
+/**
+ * 修复前落库的失败条目只有模型文本，而会话失败文本是快照的 JSON 序列化。
+ * 新条目不再走这里；保留解析只为让历史记录也能按行展示。
+ */
 function parseSnapshotJson(value: unknown): ShellSnapshot | undefined {
   if (typeof value !== "string") return undefined;
   const text = value.trim();

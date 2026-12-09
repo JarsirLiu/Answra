@@ -50,7 +50,8 @@ export async function executeToolCall(
       return {
         success: false,
         error: failure,
-        output: bounded,
+        // 结构化结果只给事件/持久化/UI；模型仍只消费 bounded 文本，二者不互相替代。
+        output: entry.exposeOutput ? output : bounded,
         modelContent: bounded,
         durationMs: Date.now() - startedAt,
       };

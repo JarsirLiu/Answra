@@ -122,8 +122,11 @@ export interface ToolFailure {
   readonly error: ToolResultFailure;
   /** 返回给模型的工具结果文本；工具业务失败不是 AI SDK 执行异常。 */
   readonly modelContent: string;
-  /** 结果失败时保留模型可见文本，供事件、持久化与 UI 展示；参数/基础设施失败没有。 */
-  readonly output?: string;
+  /**
+   * 业务失败时工具的结构化结果，供事件、持久化与 UI 投影使用；与成功路径同源，不在此处二次序列化。
+   * 参数/基础设施失败没有结果可取。声明 `exposeOutput` 的工具保留原始输出，其余工具保留模型可见文本。
+   */
+  readonly output?: unknown;
   readonly durationMs: number;
 }
 
@@ -131,13 +134,13 @@ export type ToolResult<Output = unknown> = ToolSuccess<Output> | ToolFailure;
 
 /**
  * 注册表 `execute` 返回给 Agent 执行循环的结果。
- * 成功时 `output` 与事件一致；业务失败时 `output` 是模型可见文本，`error` 说明失败原因。
+ * 成功与业务失败都保留结构化 `output`；模型只消费 `modelContent`。
  */
 export type ModelToolExecution =
   | { readonly success: true; readonly output: unknown; readonly modelContent: string }
   | {
       readonly success: false;
-      readonly output?: string;
+      readonly output?: unknown;
       readonly modelContent: string;
       readonly error: ToolResultFailure;
     };
