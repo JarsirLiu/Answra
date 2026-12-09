@@ -32,6 +32,7 @@ export function createAgentCodingSessionHost(host: CodingHost): CodingSessionHos
       })),
     refreshSkills: () => host.refreshSkills(),
     deleteSession: (conversationId) => host.deleteConversation(conversationId),
+    releaseSession: (conversationId) => host.runtime.releaseConversation(conversationId),
     clearConversation: (conversationId, accessToken) =>
       host.runtime.clearConversation(conversationId, accessToken),
     compactConversation: (conversationId, accessToken, options) =>

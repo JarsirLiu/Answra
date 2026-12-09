@@ -147,6 +147,10 @@ export function createSession(initialSnapshot: ConversationSnapshot = snapshot) 
   const session = {
     currentConversationId: initialSnapshot.conversationId,
     modelConfig: modelConfig("test-model"),
+    get busy() {
+      return activeTurnId !== undefined;
+    },
+    canRelease: true,
     open: vi.fn(async () => initialSnapshot),
     refresh: vi.fn(async () => initialSnapshot),
     send: vi.fn(async () => {
@@ -210,6 +214,8 @@ export function createSession(initialSnapshot: ConversationSnapshot = snapshot) 
       snapshot: initialSnapshot,
     })),
     listSkills: vi.fn(async () => []),
+    release: vi.fn(async () => {}),
+    findSession: vi.fn(async () => undefined),
     setModel: vi.fn(),
     setAccessToken: vi.fn(),
     close: vi.fn(),

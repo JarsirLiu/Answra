@@ -48,6 +48,8 @@ export interface CodingSessionHost {
     workspaceRoot?: string,
   ): Promise<ConversationSessionSummary | undefined>;
   deleteSession?(conversationId: string): Promise<void>;
+  /** 丢弃该会话在宿主内的运行时状态；不删除持久化条目，缺省表示不支持释放。 */
+  releaseSession?(conversationId: string): Promise<void>;
   clearConversation(conversationId: string, accessToken?: string): Promise<ConversationSnapshot>;
   compactConversation?(
     conversationId: string,
@@ -123,6 +125,16 @@ export class CodingSession {
 
   get modelConfig(): ConversationModelConfig {
     return this.model;
+  }
+
+  /** 仍有未收口的 Turn 或提交中的请求；回收与切换都必须等它空闲。 */
+  get busy(): boolean {
+    return this.activeTurnId !== undefined || this.sending;
+  }
+
+  /** 宿主是否支持丢弃运行时；不支持时只能继续驻留。 */
+  get canRelease(): boolean {
+    return this.host.releaseSession !== undefined;
   }
 
   async open(): Promise<ConversationSnapshot> {
@@ -212,17 +224,29 @@ export class CodingSession {
     await this.host.deleteSession(conversationId);
   }
 
+  /**
+   * 丢弃宿主内的运行时状态（调度器、投影、令牌与恢复标记）。
+   *
+   * 不删除持久化条目：会话身份仍是 `conversationId`，重开时按条目重建。
+   */
+  async release(): Promise<void> {
+    this.requireIdle("释放会话");
+    if (this.host.releaseSession === undefined) {
+      throw new Error("当前宿主不支持释放会话运行时。");
+    }
+    await this.host.releaseSession(this.conversationId);
+  }
+
   private requireIdle(action: string): void {
     if (this.closed) throw new Error("会话已关闭。");
     if (!this.opened) throw new Error("会话尚未打开。");
-    if (this.activeTurnId !== undefined || this.sending)
-      throw new Error(`上一轮尚未结束，不能${action}。`);
+    if (this.busy) throw new Error(`上一轮尚未结束，不能${action}。`);
   }
 
   async clear(): Promise<ConversationSnapshot> {
     if (this.closed) throw new Error("会话已关闭。");
     if (!this.opened) throw new Error("会话尚未打开。");
-    if (this.activeTurnId !== undefined || this.sending) throw new Error("上一轮尚未结束。");
+    if (this.busy) throw new Error("上一轮尚未结束。");
     const snapshot = await this.host.clearConversation(this.conversationId, this.accessToken);
     this.snapshot = snapshot;
     return snapshot;
@@ -233,7 +257,7 @@ export class CodingSession {
   ): Promise<{ result: ManualCompactionResult; snapshot: ConversationSnapshot }> {
     if (this.closed) throw new Error("会话已关闭。");
     if (!this.opened) throw new Error("会话尚未打开。");
-    if (this.activeTurnId !== undefined || this.sending) throw new Error("上一轮尚未结束。");
+    if (this.busy) throw new Error("上一轮尚未结束。");
     if (this.host.compactConversation === undefined) {
       throw new Error("当前宿主不支持手动压缩。");
     }
@@ -254,7 +278,7 @@ export class CodingSession {
   /** 会话内切换模型；运行中的 run 保持原端点，拒绝切换而不是重建 run。 */
   setModel(model: ConversationModelConfig): void {
     if (this.closed) throw new Error("会话已关闭。");
-    if (this.activeTurnId !== undefined || this.sending) {
+    if (this.busy) {
       throw new Error("当前运行中，不能切换模型。");
     }
     this.host.configure(model);
@@ -270,7 +294,7 @@ export class CodingSession {
   async send(text: string, images: readonly ImageAttachment[] = []): Promise<string> {
     if (this.closed) throw new Error("会话已关闭。");
     if (!this.opened) throw new Error("会话尚未打开。");
-    if (this.activeTurnId !== undefined || this.sending) throw new Error("上一轮尚未结束。");
+    if (this.busy) throw new Error("上一轮尚未结束。");
     this.sending = true;
     try {
       const { turnId } = await this.host.send(

@@ -5,6 +5,7 @@ import type { CodingSession } from "../session/codingSession";
 import type { TuiSessionRunStatus, TuiSessionRuntimeFact } from "./app/sessionPresence";
 import type { TuiViewStore } from "./app/viewStore";
 import type { TuiRuntime } from "./commands/access";
+import { type ResidentSessionFacts, ResidentSessions } from "./residentSessions";
 import { SessionRunQueue } from "./sessionRunQueue";
 
 export type TuiSessionFactory = (
@@ -27,6 +28,11 @@ export interface TuiRunControllerOptions {
   readonly resolveAccessToken: () => Promise<string | undefined>;
   /** 活动会话变化时的唯一通知口；远程目标用它记住下次要恢复的会话。 */
   readonly onConversationChange?: (conversationId: string) => void;
+  /**
+   * 常驻会话软上限（含活动会话）；缺省表示不回收。
+   * 远程目标不传：释放只能在 host 本机完成，远程协议没有对应命令。
+   */
+  readonly maxResidentSessions?: number;
 }
 
 export class TuiRunController {
@@ -34,19 +40,25 @@ export class TuiRunController {
   private readonly createSession?: TuiSessionFactory;
   private readonly resolveAccessToken: () => Promise<string | undefined>;
   private readonly onConversationChange?: (conversationId: string) => void;
+  private readonly residents: ResidentSessions | undefined;
   private readonly runtimes = new Map<string, SessionRuntime>();
   private activeId?: string;
+  /** 驻留变更单飞队列：创建、回收与删除不在同一刻交叉。 */
+  private residencyOrder: Promise<unknown> = Promise.resolve();
 
   constructor({
     store,
     createSession,
     resolveAccessToken,
     onConversationChange,
+    maxResidentSessions,
   }: TuiRunControllerOptions) {
     this.store = store;
     this.createSession = createSession;
     this.resolveAccessToken = resolveAccessToken;
     this.onConversationChange = onConversationChange;
+    this.residents =
+      maxResidentSessions === undefined ? undefined : new ResidentSessions(maxResidentSessions);
   }
 
   get activeSession(): CodingSession | undefined {
@@ -56,8 +68,7 @@ export class TuiRunController {
   register(next: CodingSession): SessionRuntime {
     const existing = this.runtimes.get(next.currentConversationId);
     if (existing !== undefined) {
-      this.activeId = existing.conversationId;
-      this.onConversationChange?.(existing.conversationId);
+      this.activateRuntime(existing);
       this.publishSessions();
       return existing;
     }
@@ -74,8 +85,8 @@ export class TuiRunController {
       runs,
     };
     this.runtimes.set(runtime.conversationId, runtime);
-    this.activeId = runtime.conversationId;
-    this.onConversationChange?.(runtime.conversationId);
+    this.residents?.rememberModel(runtime.conversationId, next.modelConfig);
+    this.activateRuntime(runtime);
     this.publishSessions();
     return runtime;
   }
@@ -109,7 +120,10 @@ export class TuiRunController {
   }
 
   submit(text: string, images: readonly ImageAttachment[] = []): void {
-    this.activeRuntime()?.runs.submit(text, images);
+    const active = this.activeRuntime();
+    if (active === undefined) return;
+    this.residents?.touch(active.conversationId);
+    active.runs.submit(text, images);
   }
 
   cancel(): boolean {
@@ -140,8 +154,7 @@ export class TuiRunController {
     const existing = this.runtimes.get(conversationId);
     if (existing !== undefined) {
       const snapshot = await existing.session.refresh();
-      this.activeId = existing.conversationId;
-      this.onConversationChange?.(existing.conversationId);
+      this.activateRuntime(existing);
       this.store.switchConversation(snapshot);
       this.sync(existing);
       return;
@@ -163,19 +176,30 @@ export class TuiRunController {
   }
 
   /** 建立并注册一个独立 CodingSession；视图切换由调用方决定。 */
-  private async createRegisteredSession(
+  private createRegisteredSession(
     conversationId?: string,
   ): Promise<{ runtime: SessionRuntime; snapshot: ConversationSnapshot }> {
-    const current = this.activeSession;
-    if (current === undefined) throw new Error("尚未配置模型。");
-    if (this.createSession === undefined) throw new Error("当前 TUI 未提供会话创建器");
-    const token = await this.resolveAccessToken();
-    const next = this.createSession(current.modelConfig, token, conversationId);
-    const snapshot = await next.open();
-    return { runtime: this.register(next), snapshot };
+    return this.inResidencyOrder(async () => {
+      const current = this.activeSession;
+      if (current === undefined) throw new Error("尚未配置模型。");
+      if (this.createSession === undefined) throw new Error("当前 TUI 未提供会话创建器");
+      const token = await this.resolveAccessToken();
+      await this.reclaimForCapacity(current);
+      // 被回收过的会话重开时沿用原模型；从未驻留过的历史会话回退到当前模型。
+      const remembered =
+        conversationId === undefined ? undefined : this.residents?.modelOf(conversationId);
+      const next = this.createSession(remembered ?? current.modelConfig, token, conversationId);
+      const snapshot = await next.open();
+      return { runtime: this.register(next), snapshot };
+    });
   }
 
-  async delete(conversationId: string): Promise<ConversationSnapshot | undefined> {
+  /** 删除会话；与创建、回收串行，避免和驻留容量变更交叉。 */
+  delete(conversationId: string): Promise<ConversationSnapshot | undefined> {
+    return this.inResidencyOrder(() => this.deleteInOrder(conversationId));
+  }
+
+  private async deleteInOrder(conversationId: string): Promise<ConversationSnapshot | undefined> {
     const target = this.runtimes.get(conversationId);
     if (target?.runs.busy) {
       throw new Error(`会话 ${conversationId} 正在运行或排队，先停止再删除。`);
@@ -190,6 +214,7 @@ export class TuiRunController {
         target.session.close();
         this.runtimes.delete(conversationId);
       }
+      this.residents?.forget(conversationId);
       this.publishSessions();
       return undefined;
     }
@@ -205,7 +230,10 @@ export class TuiRunController {
       this.runtimes.delete(previousId);
       active.conversationId = active.session.currentConversationId;
       this.runtimes.set(active.conversationId, active);
+      this.residents?.forget(previousId);
+      this.residents?.rememberModel(active.conversationId, active.session.modelConfig);
       this.activeId = active.conversationId;
+      this.residents?.touch(active.conversationId);
       this.onConversationChange?.(active.conversationId);
     }
     this.publishSessions();
@@ -217,6 +245,72 @@ export class TuiRunController {
     for (const runtime of this.runtimes.values()) runtime.session.close();
     this.runtimes.clear();
     this.activeId = undefined;
+    this.residents?.clear();
+  }
+
+  private activateRuntime(runtime: SessionRuntime): void {
+    const previous = this.activeId;
+    if (previous !== undefined && previous !== runtime.conversationId) {
+      // 离开时刷新使用顺序：LRU 看的是最后一次真正使用，而不是最后一次打开。
+      this.residents?.touch(previous);
+    }
+    this.activeId = runtime.conversationId;
+    this.residents?.touch(runtime.conversationId);
+    this.onConversationChange?.(runtime.conversationId);
+  }
+
+  /** 驻留变更串行化：创建、回收与删除不在同一刻交叉。 */
+  private inResidencyOrder<T>(action: () => Promise<T>): Promise<T> {
+    const run = this.residencyOrder.then(action, action);
+    this.residencyOrder = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /** 常驻容量检查：只在打开新会话前调用；没有候选时接受软超限。 */
+  private async reclaimForCapacity(current: CodingSession): Promise<void> {
+    const residents = this.residents;
+    if (residents === undefined) return;
+    const base = [...this.runtimes.values()].map((runtime) => ({
+      conversationId: runtime.conversationId,
+      presence: this.store.sessionPresence(runtime.conversationId),
+      sessionBusy: runtime.session.busy,
+      releasable: runtime.session.canRelease,
+    }));
+    const lookups = await Promise.allSettled(
+      base.map((item) => current.findSession(item.conversationId)),
+    );
+    const facts: ResidentSessionFacts[] = base.map((item, index) => {
+      const lookup = lookups[index];
+      return {
+        ...item,
+        // 查不到摘要（含查询失败）按「没有历史」处理：不回收无法在列表里找回的会话。
+        messageCount: lookup?.status === "fulfilled" ? lookup.value?.messageCount : undefined,
+      };
+    });
+    for (const conversationId of residents.planReclaims(facts, this.activeId)) {
+      const runtime = this.runtimes.get(conversationId);
+      if (runtime !== undefined) await this.reclaim(runtime);
+    }
+    this.publishSessions();
+  }
+
+  /**
+   * 回收一个已判定可回收的会话：先释放宿主运行时，再丢本地快照与驻留记录。
+   *
+   * 释放失败说明宿主状态不确定；保留该会话驻留，下一次打开时重新评估容量。
+   */
+  private async reclaim(runtime: SessionRuntime): Promise<void> {
+    try {
+      await runtime.session.release();
+    } catch {
+      return;
+    }
+    this.residents?.rememberModel(runtime.conversationId, runtime.session.modelConfig);
+    runtime.session.close();
+    this.runtimes.delete(runtime.conversationId);
   }
 
   private activeRuntime(): SessionRuntime | undefined {

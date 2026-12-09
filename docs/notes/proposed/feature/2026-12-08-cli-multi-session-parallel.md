@@ -73,7 +73,7 @@
 - **Phase 1**：独立 `/new`（已实施，见 [CLI `/new` 创建独立会话](../../implemented/feature/2026-12-09-cli-new-independent-session.md)）；`sessions()` + presence（状态/标题/attention/turn-end 通知）；后台 pill；目标 dispose/activate 修正（已实施，见 [CLI 后台会话 presence 与完成通知](../../implemented/feature/2026-12-09-cli-background-session-presence.md)）。
 - **Phase 2**：`/sessions` 合并 live 与历史；`Shift+Down`、`x`、`Ctrl+D`；`deleteConversation`；`/exit` 二次确认（已实施，见 [CLI `/sessions` 合并 live 会话并支持停止/删除与 `/exit` 确认](../../implemented/feature/2026-12-09-cli-sessions-panel-actions.md)）。
 - **Phase 3a**：activity reducer、每会话耗时（已实施，见 [CLI 后台会话的 activity 与每会话耗时](../../implemented/feature/2026-12-09-cli-session-activity-and-elapsed.md)）。
-- **Phase 3b**：常驻会话上限与 LRU 回收（提案见 [CLI 空闲会话常驻上限与 LRU 回收](2026-12-09-cli-idle-session-residency.md)；删除/释放路径已先补齐，见 [CLI 删除会话后释放宿主运行时](../../implemented/bug-fix/2026-12-09-cli-delete-session-releases-runtime.md)）。
+- **Phase 3b**：常驻会话上限与 LRU 回收（已实施，见 [CLI 空闲会话常驻上限与 LRU 回收](../../implemented/feature/2026-12-09-cli-idle-session-residency.md)；删除/释放路径已先补齐，见 [CLI 删除会话后释放宿主运行时](../../implemented/bug-fix/2026-12-09-cli-delete-session-releases-runtime.md)）。
 
 ### 不做
 
@@ -112,5 +112,5 @@
 - **断线漏报**：重连只校正活动会话的 snapshot；后台 attention 可能延迟到重新激活，不补发通知。
 - **顺序竞态**：`turn-end` 与 `busy` 顺序不固定，presence reducer 必须两种顺序都只通知一次。
 - **误用 presence**：`TuiRuntime.runActive` 仍只表示本地队列/活动 snapshot；帧派生的 running 只用于展示，不能拿来阻断命令。
-- **内存**：每个后台会话持有 `CodingSession` 与最近 snapshot；回收必须调用宿主 `releaseConversation`（或组合删除 `deleteConversation`），只 `close()` 不释放宿主状态。删除/释放路径见 [CLI 删除会话后释放宿主运行时](../../implemented/bug-fix/2026-12-09-cli-delete-session-releases-runtime.md)；常驻上限与 LRU 策略见 [CLI 空闲会话常驻上限与 LRU 回收](2026-12-09-cli-idle-session-residency.md)。
+- **内存**：每个后台会话持有 `CodingSession` 与最近 snapshot；回收必须调用宿主 `releaseConversation`（或组合删除 `deleteConversation`），只 `close()` 不释放宿主状态。删除/释放路径见 [CLI 删除会话后释放宿主运行时](../../implemented/bug-fix/2026-12-09-cli-delete-session-releases-runtime.md)；常驻上限与 LRU 策略见 [CLI 空闲会话常驻上限与 LRU 回收](../../implemented/feature/2026-12-09-cli-idle-session-residency.md)。
 - **删除一致性**：宿主未实现 `deleteSession` 时必须失败，不能只从 Map 移除。

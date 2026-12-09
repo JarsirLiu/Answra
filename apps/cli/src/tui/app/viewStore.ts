@@ -307,6 +307,12 @@ export class TuiViewStore {
     this.publishPresence();
   }
 
+  /** 单个会话的当前 presence；容量决策只读它，不新增第二份运行事实。 */
+  sessionPresence(conversationId: string): TuiSessionPresence | undefined {
+    const record = this.records.get(conversationId);
+    return record === undefined ? undefined : presenceOf(record);
+  }
+
   /** 运行期失败没有 `turn-end` 帧，同样进入 presence，供后台计数展示。 */
   noteSessionFailure(conversationId: string): void {
     if (this.disposed) return;
@@ -504,21 +510,7 @@ export class TuiViewStore {
   }
 
   private presenceList(): readonly TuiSessionPresence[] {
-    return [...this.records.values()].map((record) => {
-      // 本地队列已空但 agent 侧 Turn 仍在（提升的 steer）时，帧事实把它算作 running。
-      const status: TuiSessionRunStatus =
-        record.openTurnId !== undefined && record.status === "idle" ? "running" : record.status;
-      return {
-        conversationId: record.conversationId,
-        status,
-        queued: record.queued,
-        ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }),
-        ...(record.title === undefined ? {} : { title: record.title }),
-        ...(record.outcome === undefined ? {} : { outcome: record.outcome }),
-        ...(record.activity === undefined ? {} : { activity: record.activity }),
-        attention: record.attention,
-      };
-    });
+    return [...this.records.values()].map(presenceOf);
   }
 
   private publishPresence(): void {
@@ -619,6 +611,23 @@ interface PresenceRecord {
   outcome?: TurnOutcome;
   activity?: string;
   attention: boolean;
+}
+
+/** 单个 presence 记录的展示投影：提升的 Turn 在这里折算成 running。 */
+function presenceOf(record: PresenceRecord): TuiSessionPresence {
+  // 本地队列已空但 agent 侧 Turn 仍在（提升的 steer）时，帧事实把它算作 running。
+  const status: TuiSessionRunStatus =
+    record.openTurnId !== undefined && record.status === "idle" ? "running" : record.status;
+  return {
+    conversationId: record.conversationId,
+    status,
+    queued: record.queued,
+    ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }),
+    ...(record.title === undefined ? {} : { title: record.title }),
+    ...(record.outcome === undefined ? {} : { outcome: record.outcome }),
+    ...(record.activity === undefined ? {} : { activity: record.activity }),
+    attention: record.attention,
+  };
 }
 
 function sameQueuedPrompts(a: readonly TuiQueuedPrompt[], b: readonly TuiQueuedPrompt[]): boolean {

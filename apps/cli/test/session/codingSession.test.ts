@@ -370,6 +370,34 @@ describe("CodingSession", () => {
     expect(host.createConversation).toHaveBeenLastCalledWith("conversation-3", "token");
   });
 
+  it("releases the host runtime for the current conversation", async () => {
+    const host = createHost({ releaseSession: vi.fn(async () => {}) });
+    const session = createSession(host);
+    await session.open();
+
+    expect(session.canRelease).toBe(true);
+    await expect(session.release()).resolves.toBeUndefined();
+    expect(host.releaseSession).toHaveBeenCalledWith("conversation-1");
+  });
+
+  it("rejects releasing while a turn is active", async () => {
+    const host = createHost({ releaseSession: vi.fn(async () => {}) });
+    const session = createSession(host);
+    await session.open();
+    await session.send("hello");
+
+    await expect(session.release()).rejects.toThrowError("上一轮尚未结束，不能释放会话。");
+    expect(host.releaseSession).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the host cannot release a runtime", async () => {
+    const session = createSession(createHost());
+    await session.open();
+
+    expect(session.canRelease).toBe(false);
+    await expect(session.release()).rejects.toThrowError("当前宿主不支持释放会话运行时。");
+  });
+
   it("fails closed when the host does not expose a skill catalog", () => {
     const session = createSession(createHost());
 

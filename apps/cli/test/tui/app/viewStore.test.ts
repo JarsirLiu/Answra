@@ -605,6 +605,29 @@ describe("TuiViewStore", () => {
     store.dispose();
   });
 
+  it("exposes one session presence for capacity decisions", () => {
+    const store = new TuiViewStore();
+    store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });
+    store.setSessionRuntimes([
+      { conversationId: "conversation-1", status: "idle", queued: 0 },
+      { conversationId: "conversation-2", status: "idle", queued: 0 },
+    ]);
+    store.applyFrame(sessionFrame(1, userItem("后台任务"), { sessionId: "conversation-2" }));
+    // 本地队列已空但 agent 侧仍有 Turn：presence 折算成 running。
+    store.applyFrame(sessionFrame(2, toolCallItem(), { sessionId: "conversation-2" }));
+
+    expect(store.sessionPresence("conversation-2")).toMatchObject({
+      status: "running",
+      queued: 0,
+      attention: false,
+      activity: "运行 workspace.read",
+    });
+
+    store.setSessionRuntimes([{ conversationId: "conversation-1", status: "idle", queued: 0 }]);
+    expect(store.sessionPresence("conversation-2")).toBeUndefined();
+    store.dispose();
+  });
+
   it("stops notifying listeners after dispose", () => {
     const store = new TuiViewStore();
     const listener = vi.fn();

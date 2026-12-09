@@ -1,6 +1,11 @@
-import type { ConversationModelConfig, ConversationSnapshot } from "@answra/shared";
+import type {
+  ConversationModelConfig,
+  ConversationSessionSummary,
+  ConversationSnapshot,
+} from "@answra/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CodingSession } from "../../src/session/codingSession";
+import type { TuiSessionPresence } from "../../src/tui/app/sessionPresence";
 import { TuiViewStore } from "../../src/tui/app/viewStore";
 import { TuiRunController } from "../../src/tui/runController";
 
@@ -9,23 +14,55 @@ const model: ConversationModelConfig = {
   answer: { baseUrl: "http://127.0.0.1:1234/v1", model: "test-model", auth: "local" },
 };
 
+const otherModel: ConversationModelConfig = {
+  chat: { baseUrl: "http://127.0.0.1:1234/v1", model: "other-model", auth: "local" },
+  answer: { baseUrl: "http://127.0.0.1:1234/v1", model: "other-model", auth: "local" },
+};
+
 function snapshot(conversationId: string, lastSeq = 0): ConversationSnapshot {
   return { conversationId, lastSeq, messages: [] };
 }
 
-function createSession(conversationId: string) {
+function summary(conversationId: string, messageCount = 1): ConversationSessionSummary {
+  return {
+    conversationId,
+    scope: "coding",
+    title: conversationId,
+    messageCount,
+    createdAt: "2026-12-09T00:00:00.000Z",
+    updatedAt: "2026-12-09T00:00:00.000Z",
+  };
+}
+
+function presenceOf(
+  conversationId: string,
+  overrides: Partial<TuiSessionPresence> = {},
+): TuiSessionPresence {
+  return { conversationId, status: "idle", queued: 0, attention: false, ...overrides };
+}
+
+function createSession(conversationId: string, sessionModel: ConversationModelConfig = model) {
   let currentId = conversationId;
+  let currentModel = sessionModel;
+  let busy = false;
   const sent: string[] = [];
   const waits: Array<() => void> = [];
   const start = (text: string): string => {
     sent.push(text);
+    busy = true;
     return `run-${sent.length}`;
   };
   const session = {
     get currentConversationId() {
       return currentId;
     },
-    modelConfig: model,
+    get modelConfig() {
+      return currentModel;
+    },
+    get busy() {
+      return busy;
+    },
+    canRelease: true,
     open: vi.fn(async () => snapshot(currentId)),
     refresh: vi.fn(async () => snapshot(currentId)),
     send: vi.fn(async (text: string) => start(text)),
@@ -43,11 +80,16 @@ function createSession(conversationId: string) {
     wait: vi.fn(
       () =>
         new Promise<void>((resolve) => {
-          waits.push(resolve);
+          waits.push(() => {
+            busy = false;
+            resolve();
+          });
         }),
     ),
     cancel: vi.fn(() => true),
-    cancelTurn: vi.fn(),
+    cancelTurn: vi.fn(() => {
+      busy = false;
+    }),
     clear: vi.fn(async () => snapshot(currentId)),
     compact: vi.fn(async () => ({
       result: { status: "compacted" as const },
@@ -59,7 +101,11 @@ function createSession(conversationId: string) {
     }),
     deleteSession: vi.fn(async () => undefined),
     deleteConversation: vi.fn(async () => {}),
-    setModel: vi.fn(),
+    release: vi.fn(async () => {}),
+    findSession: vi.fn(async (id: string) => summary(id)),
+    setModel: vi.fn((next: ConversationModelConfig) => {
+      currentModel = next;
+    }),
     setAccessToken: vi.fn(),
     close: vi.fn(),
   } as unknown as CodingSession;
@@ -70,14 +116,33 @@ function createController(
   session: CodingSession,
   store: TuiViewStore,
   factory?: (model: ConversationModelConfig, token?: string, id?: string) => CodingSession,
+  options: { maxResidentSessions?: number } = {},
 ): TuiRunController {
   const controller = new TuiRunController({
     store,
     ...(factory === undefined ? {} : { createSession: factory }),
     resolveAccessToken: async () => "token",
+    ...(options.maxResidentSessions === undefined
+      ? {}
+      : { maxResidentSessions: options.maxResidentSessions }),
   });
   controller.register(session);
   return controller;
+}
+
+/** 每次创建都记录实例与模型，便于断言回收后重开用的是哪份配置。 */
+function createTrackingFactory(
+  created: Array<ReturnType<typeof createSession>>,
+  models: ConversationModelConfig[] = [],
+): (config: ConversationModelConfig, token?: string, id?: string) => CodingSession {
+  let generated = 0;
+  return (config, _token, id) => {
+    models.push(config);
+    generated += 1;
+    const next = createSession(id ?? `generated-${generated}`, config);
+    created.push(next);
+    return next.session;
+  };
 }
 
 describe("TuiRunController", () => {
@@ -527,5 +592,149 @@ describe("TuiRunController", () => {
     expect(store.getSnapshot().sessions.map((session) => session.conversationId)).not.toContain(
       "conversation-2",
     );
+  });
+
+  it("reclaims the least recently used idle session when opening another", async () => {
+    const store = new TuiViewStore();
+    const first = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const created: Array<ReturnType<typeof createSession>> = [];
+    const controller = createController(first.session, store, createTrackingFactory(created), {
+      maxResidentSessions: 3,
+    });
+
+    await controller.createNew();
+    await controller.createNew();
+    await controller.createNew();
+
+    expect(first.session.release).toHaveBeenCalledTimes(1);
+    expect(first.session.close).toHaveBeenCalledTimes(1);
+    expect(created[1]?.session.release).not.toHaveBeenCalled();
+    expect(controller.sessions().map((item) => item.conversationId)).toEqual([
+      "generated-1",
+      "generated-2",
+      "generated-3",
+    ]);
+  });
+
+  it("keeps a running background session and reclaims an older idle one", async () => {
+    const store = new TuiViewStore();
+    const first = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const created: Array<ReturnType<typeof createSession>> = [];
+    const controller = createController(first.session, store, createTrackingFactory(created), {
+      maxResidentSessions: 3,
+    });
+
+    await controller.createNew();
+    controller.submit("background");
+    await controller.createNew();
+    await controller.createNew();
+
+    expect(first.session.release).toHaveBeenCalledTimes(1);
+    expect(created[0]?.session.release).not.toHaveBeenCalled();
+
+    created[0]?.waits.shift()?.();
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("idle"));
+  });
+
+  it("does not reclaim a session without a persisted history row", async () => {
+    const store = new TuiViewStore();
+    const first = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const created: Array<ReturnType<typeof createSession>> = [];
+    const controller = createController(first.session, store, createTrackingFactory(created), {
+      maxResidentSessions: 2,
+    });
+    await controller.createNew();
+    const active = created[0];
+    if (active === undefined) throw new Error("factory must create one session");
+    vi.mocked(active.session.findSession).mockImplementation(async (id) =>
+      id === "conversation-1" ? summary(id, 0) : summary(id),
+    );
+
+    await controller.createNew();
+
+    // 空会话回收后既不在 live 列表也不在历史里，等于凭空消失：宁可软超限。
+    expect(first.session.release).not.toHaveBeenCalled();
+    expect(controller.sessions()).toHaveLength(3);
+  });
+
+  it("does not reclaim an unread background completion", async () => {
+    const store = new TuiViewStore();
+    const first = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const created: Array<ReturnType<typeof createSession>> = [];
+    const controller = createController(first.session, store, createTrackingFactory(created), {
+      maxResidentSessions: 2,
+    });
+    await controller.createNew();
+    vi.spyOn(store, "sessionPresence").mockImplementation((conversationId) =>
+      presenceOf(conversationId, conversationId === "conversation-1" ? { attention: true } : {}),
+    );
+
+    await controller.createNew();
+
+    expect(first.session.release).not.toHaveBeenCalled();
+    expect(controller.sessions()).toHaveLength(3);
+  });
+
+  it("keeps a session resident when the host refuses to release it", async () => {
+    const store = new TuiViewStore();
+    const first = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const created: Array<ReturnType<typeof createSession>> = [];
+    const controller = createController(first.session, store, createTrackingFactory(created), {
+      maxResidentSessions: 2,
+    });
+    await controller.createNew();
+    vi.mocked(first.session.release).mockRejectedValueOnce(new Error("turn still open"));
+
+    await controller.createNew();
+
+    // 释放失败不进入半关闭状态：不 close、不移除，下一次打开时重新评估容量。
+    expect(first.session.close).not.toHaveBeenCalled();
+    expect(controller.sessions()).toHaveLength(3);
+  });
+
+  it("reopens a reclaimed session with its remembered model", async () => {
+    const store = new TuiViewStore();
+    const first = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const created: Array<ReturnType<typeof createSession>> = [];
+    const models: ConversationModelConfig[] = [];
+    const controller = createController(
+      first.session,
+      store,
+      createTrackingFactory(created, models),
+      { maxResidentSessions: 2 },
+    );
+
+    await controller.createNew();
+    created[0]?.session.setModel(otherModel);
+    await controller.activate("conversation-1");
+    await controller.createNew();
+    expect(created[0]?.session.release).toHaveBeenCalledTimes(1);
+
+    await controller.activate("generated-1");
+
+    expect(models.at(-1)).toBe(otherModel);
+    expect(controller.activeSession?.modelConfig).toBe(otherModel);
+  });
+
+  it("never reclaims when no resident limit is configured", async () => {
+    const store = new TuiViewStore();
+    const first = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const created: Array<ReturnType<typeof createSession>> = [];
+    const controller = createController(first.session, store, createTrackingFactory(created));
+
+    for (let index = 0; index < 5; index += 1) await controller.createNew();
+
+    expect(first.session.release).not.toHaveBeenCalled();
+    expect(created.every((item) => vi.mocked(item.session.release).mock.calls.length === 0)).toBe(
+      true,
+    );
+    expect(controller.sessions()).toHaveLength(6);
   });
 });

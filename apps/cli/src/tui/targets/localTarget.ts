@@ -11,6 +11,13 @@ import type { TuiSessionFactory } from "../runController";
 import { TuiRunController } from "../runController";
 import type { TuiTarget } from "./target";
 
+/**
+ * 本机常驻会话软上限（含活动会话）。
+ *
+ * 超出后按 LRU 回收空闲后台会话的运行时；历史仍在 SQLite，可从 `/sessions` 重开。
+ */
+const RESIDENT_SESSION_LIMIT = 8;
+
 export interface LocalTargetOptions {
   store: TuiViewStore;
   createSession: TuiSessionFactory;
@@ -47,6 +54,7 @@ export function createLocalTarget({
     store,
     createSession,
     resolveAccessToken,
+    maxResidentSessions: RESIDENT_SESSION_LIMIT,
   });
   if (initialSession !== undefined) controller.register(initialSession);
 
