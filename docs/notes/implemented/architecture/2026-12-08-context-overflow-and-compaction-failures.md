@@ -60,7 +60,7 @@
   → 达到 pruneAt：清理旧工具结果
   → 达到 compactAt：摘要压缩（摘要输入有预算、输出有上限）
   → 重建 + 按 postCompactTarget 清理与裁剪
-  → 仍 ≥ inputLimit：当前回合降级（丢交换单元 → 截断文本）
+  → 仍 ≥ inputLimit：确定性降级（清工具结果 → 丢旧回合 → 丢交换单元 → 截断文本）
   → assertWithinLimit：仍不可发送则 ContextLimitExceededError
   → 发送；发送前不再追加/修改任何 message 或 tool
 
@@ -202,19 +202,21 @@ return prepared.compaction.status === "compacted" || after < before
 - 替代方案：每 Turn 固定 1 次恢复。舍弃原因：同一 Turn 的长工具循环会产生多个不同请求，按 Turn 计数会让后续请求在遇到 provider 估算偏差时直接失败。另一替代：无上限重试。舍弃原因：provider 端错误可能重复，必须先证明请求变小。
 - 影响：`preparation.ts`（D5/D6）、`providerStepRunner.ts`、`contracts.ts`（`StepFailureReason`）、`turnExecutor.ts`（终态映射）、`providerStepRunner.test.ts`、`turnExecutor.test.ts`、`preparation.test.ts`。
 
-### D8：当前回合降级
+### D8：确定性降级顺序
 
-- 决定：`trimContextRequest` 在丢完旧回合后，按以下顺序处理当前回合：
-  1. 保留当前回合的起始 user 消息；
-  2. 把后续消息切成“交换单元”：assistant 消息 + 紧随其后的 `tool` 消息为一组；从最旧一组开始丢；必要时可以丢到零组，只剩当前 user 消息；
-  3. 仍超限时，按 token 从大到小截断剩余消息的文本载荷（user/assistant 文本、`tool-result.output.value`），每次截断都带 `[内容因上下文上限被截断]`；
-  4. 仍超限才抛 `ContextLimitExceededError`。
+- 决定：`trimContextRequest` 按以下顺序降级，每一步都只在仍超目标时继续：
+  1. 清空工具结果文本：按 token 从大到小把 `tool-result.output.value` 换成 `[旧工具结果已清理]`，消息骨架与 tool-call 配对保持不变；
+  2. 丢完整旧回合；
+  3. 当前回合按交换单元丢弃：assistant 消息 + 紧随其后的 `tool` 消息为一组；从最旧一组开始丢；必要时可以丢到零组，只剩当前 user 消息；
+  4. 仍超限时，按 token 从大到小截断剩余文本载荷（user/assistant 文本），每次截断都带 `[内容因上下文上限被截断]`；
+  5. 仍超限才抛 `ContextLimitExceededError`。
+- 工具结果最先清：它是唯一可被模型重新获取的载荷，清空不删消息、不破坏 `tool-call` / `tool-result` 配对，也不需要额外调用；provider 超限恰说明本地估算偏低、清理阈值可能没触发，这一步让超限路径与正常路径共用同一出口。
 - 优先丢交换单元而不是截断 user 文本：丢失模型自己的旧动作比丢失用户意图更可恢复；两者都发生时有 system 提示。
 - 不截断 `tool-call.input`：它是 JSON 结构，截断会破坏 schema；必要时整组丢弃。
 - 发生任何丢弃或截断时，在请求 system 末尾追加 `[上下文超限：已省略或截断较早内容；勿重复写文件、命令等有副作用操作。]`。用 system 而不是插入 synthetic user 消息，避免连续 user 消息在部分 provider 上的角色约束。
-- 理由：这是“最新一条消息本身超限”的唯一确定性出口；也覆盖用户粘贴超大文本、单次工具调用输入过大。
-- 替代方案：直接拒绝当前回合。舍弃原因：用户无法继续，且错误不可操作。
-- 影响：`trim.ts`、`trim.test.ts`；`preparation.ts` 的压缩失败分支自动受益。
+- 理由：这是“最新一条消息本身超限”的唯一确定性出口；也覆盖用户粘贴超大文本、单次工具调用输入过大。先清工具结果能让大多数超限请求在不丢任何消息的情况下继续。
+- 替代方案：直接拒绝当前回合。舍弃原因：用户无法继续，且错误不可操作。另一替代：超限时先做一次强制 prune 再压缩。舍弃原因：摘要输入会看到被清空的工具结果而降低摘要质量，且会多一次模型调用；清理放在 `trim` 内、只在确定要降级时执行更简单。
+- 影响：`trim.ts`、`trim.test.ts`；`preparation.ts` 的压缩失败分支与 provider 超限分支自动受益。
 
 ### D9：摘要省略写入 checkpoint
 
@@ -251,12 +253,24 @@ return prepared.compaction.status === "compacted" || after < before
 - 替代方案：流式请求显式下发 `maxOutputTokens`。舍弃原因：会对推理模型的 thinking token 造成不可预期的截断；codex 与 claude-code 也依赖默认值。
 - 影响：`core/context/budget.ts` 与三个预算测试文件，无外部消费者。
 
+### D13：输入预算收缩是显式阶段管线，清理可单独关闭
+
+- 决定：`core/context/convergence/` 定义唯一阶段契约（输入、证据、水印推进），默认顺序为 `清理（阈值）→ 压缩 → 清理（压缩后）→ 降级`；`ContextPreparation` 只负责装配管线、在管线前后套用水印并写回状态。
+- 可插拔：`ContextPreparationOptions.stages` 可整体替换默认管线；`pruneToolResults` 从默认管线移除两个清理阶段，并同时关闭降级里的工具结果清空；`sessionAssembly` 把同一开关透传给宿主。
+- 默认值：`pruneToolResults` 默认 `false`，宿主与库两层都是关闭。清理会改写模型可见上下文，排查压缩问题期间不接受隐式变更；需要恢复清理时由领域显式传 `pruneToolResults: true`。
+- 关闭清理的语义：阈值清理与压缩后清理都不执行，降级也不再清空工具结果；降级仍会丢消息与截断正文，超限时仍以 `ContextLimitExceededError` 失败。压缩阶段默认始终保留。
+- 理由：压缩出问题时必须能单独关掉清理、观察压缩本身的行为；阶段边界让每个机制的触发条件、目标与证据独立可测，顺序不再散落在调用方的控制流里。
+- 替代方案：在 `preparation.ts` 里加布尔开关与 `if` 分支。舍弃原因：双语义布尔与隐式顺序正是之前逻辑混在一起、难以定位压缩问题的根源。
+- 后果：管线未包含压缩阶段时，手动压缩返回 `skipped` 且不带公开原因枚举值（公开 `ManualCompactionResult` 的 reason 不扩充，避免远程协议新增枚举）。
+- 影响：新增 `convergence/{contract,pipeline,stages}.ts` 与对应测试；`preparation.ts` 改为管线编排；`sessionAssembly.ts` 以 `false` 为默认透传 `pruneToolResults`；`compactor.ts` 的 `ContextCompactionOutcome` 增加内部 `disabled` 跳过原因。
+
 ## 模块边界
 
 - `core/context/budget.ts` 只计算预算与阈值，不读 store、不调用模型、不定义降级行为。
 - `core/context/trim.ts` 只做确定性裁剪，输入 `ContextModelRequest`，输出同一形状；不判断压缩是否成功，不写状态。
 - `core/context/compaction/*` 持有“选哪些消息、摘要输入如何裁剪、checkpoint 如何写”的决策；不读 transcript 之外的 store 状态，不发送主请求。
-- `core/context/preparation.ts` 是唯一编排入口：清理 → 压缩 → 重建 → 裁剪 → 状态写入；`recoverRequest` 只回答“重跑是否有进展”，不直接发送请求；`assertWithinLimit` 是发送前的纯校验，不再改写请求。
+- `core/context/preparation.ts` 是唯一编排入口：装配阶段管线、在管线前后套用水印、写回用量与清理状态；`recoverRequest` 只回答“重跑是否有进展”，复用 `prepare` 返回的 `finalTokens`，不重复估算；`assertWithinLimit` 是发送前的纯校验，不再改写请求。
+- `core/context/convergence/*` 持有输入预算收缩的唯一阶段契约与顺序：`contract.ts` 定义输入、证据与水印推进，`pipeline.ts` 只按数组顺序执行，`stages.ts` 提供清理 / 压缩 / 降级三个工厂；阶段之间只通过 `applied` 证据耦合（例如“压缩后才强制清理”），不共享可变状态。
 - `core/agent/providerStepRunner.ts` 负责把本轮 pending images 与模型工具集在预算层之前组装进请求；预算层之后只允许 token 中性的 SDK 投影，并在 `stream` 前做最后断言。
 - `core/agent/providerStepRunner.ts` 持有“每个请求最多一次恢复”的边界：只有恢复确实让请求变小才继续；`core/session/turnExecutor.ts` 只消费 `failureReason`，不维护恢复次数。
 - `core/transcript/*` 只持久化 checkpoint 与投影；省略标记是事实字段，不是 UI 文案推演。
@@ -281,7 +295,7 @@ return prepared.compaction.status === "compacted" || after < before
 | 达到 `compactAt`，压缩失败但裁剪成功 | 发送裁剪后的请求；不再尝试压缩直到下个 Turn 的阈值 | 带上下文省略提示的正常回答 |
 | 压缩失败且无法再裁剪 | `ContextLimitExceededError`，本轮失败 | 明确错误：估算 / 上限 / 建议 |
 | 摘要输入超限 | 本地丢最旧消息；最多 2 次 provider 兜底 | 摘要 + 省略标记，不长时间卡住 |
-| 最新消息本身超限 | 截断当前消息文本或丢当前回合交换单元 | 请求内截断标记 |
+| 最新消息本身超限 | 先清空工具结果，再丢交换单元，最后截断文本 | 请求内清理 / 截断标记 |
 | provider 报超限，恢复让请求变小 | 强制压缩（可越过熔断）；重跑 Step | 一次自动恢复 |
 | provider 报超限，恢复没有进展 | 不再重试 | `context-exhausted` 终态 |
 | 模型输出达到上限 | Step 失败；不执行工具、不交接 | `output-truncated` 终态 + 拆小建议 |
@@ -309,10 +323,10 @@ return prepared.compaction.status === "compacted" || after < before
 - 改 `preparation.ts`：向 compactor 传 `retainedUserTokens`、`summaryInputTokens`。（`retainedUserTokens` 已传；`summaryInputTokens` 属 P0-3）
 - 测试：`budget.test.ts`、`plan.test.ts`、`preparation.test.ts` 的预算断言。
 
-### P0-2 当前回合降级
+### P0-2 确定性降级
 
-- 改 `trim.ts`：交换单元丢弃、文本截断、system 提示。（已完成）
-- 测试：`trim.test.ts`（保留 tool-call/tool-result 配对、只保留最后一组、当前 user 消息截断、无解时抛错）。
+- 改 `trim.ts`：先清空工具结果文本，再丢回合、丢交换单元、截断文本，最后 system 提示。（已完成）
+- 测试：`trim.test.ts`（工具结果先被清空且配对不变、清空不够才丢回合、保留 tool-call/tool-result 配对、只保留最后一组、当前 user 消息截断、无解时抛错）。
 
 ### P0-3 摘要输入预算与输出上限
 
@@ -348,7 +362,8 @@ return prepared.compaction.status === "compacted" || after < before
 - `pnpm verify` 全绿；`apps/agent` 全量测试通过。
 - 每次 `stream` 调用前的请求都经过 `assertWithinLimit`；pending images、tools、system、messages 都在闸门内；测试覆盖“仅图片导致超限”与“prepare 后不再修改请求”。
 - `budget.test.ts`：8k/32k/128k/256k 均满足 `pruneAt < compactAt < inputLimit`、`retained + summary < inputLimit`；`compactAt` 只由 `inputLimit` 派生。
-- `trim.test.ts`：当前回合保留起始 user 消息；交换单元可丢到零组或只剩最后一组；tool-call/tool-result 不拆散；文本截断后估算低于目标；无解时错误包含估算与上限。
+- `trim.test.ts`：先清空工具结果文本且 tool-call/tool-result 配对不变；清空不够才丢回合；交换单元可丢到零组或只剩最后一组；tool-call/tool-result 不拆散；文本截断后估算低于目标；无解时错误包含估算与上限。
+- `convergence/*.test.ts`：管线按数组顺序执行并串起请求、证据与水印；阈值清理在未达触发点或净节省不足时不生效；压缩后清理只在压缩成功时执行且忽略“最近结果”保护；压缩阶段重建请求并重新套用水印；降级阶段按是否压缩选择目标；默认管线默认关闭清理，只有显式开启时才包含两个清理阶段。`preparation.test.ts` 覆盖 `pruneToolResults: false` 时请求保持原样且不产生清理状态。
 - `compact.test.ts`：摘要输入选择从新到旧；最旧消息计入 `omittedMessages`；`summarizedMessages` 等于实际进入摘要的消息数；最新块超限被截断；provider 超限最多 2 次兜底；`maxOutputTokens` 出现在两次生成调用。
 - `preparation.test.ts`：压缩失败但裁剪成功时 `recoverRequest` 返回请求；没有变小返回 `undefined`；熔断打开时 provider-overflow 仍尝试一次；手动压缩语义不变。
 - `turnExecutor.test.ts`：`context-exhausted` 与 `output-truncated` 终态原因与错误文本可读。

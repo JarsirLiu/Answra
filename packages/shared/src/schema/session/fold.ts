@@ -33,6 +33,7 @@ interface FoldContext {
 interface AssistantDraft {
   id: string;
   firstSeq: number;
+  lastSeq: number;
   turnId?: string;
   authorAgentId?: string;
   audienceAgentId?: string;
@@ -41,36 +42,62 @@ interface AssistantDraft {
   resolvedToolCalls: Set<string>;
 }
 
+/** 折出的消息及其条目区间；区间供上下文按 `seq` 切分，不含 `turn-end` 与 `compaction`。 */
+export interface SequencedSessionMessage {
+  message: ConversationMessage;
+  /** 该消息第一条条目的 `seq`。 */
+  firstSeq: number;
+  /** 该消息最后一条条目的 `seq`；user 消息等于 `firstSeq`。 */
+  lastSeq: number;
+}
+
 /**
  * 把条目折回消息；输入不必有序，先按 `seq` 排序。
  *
  * - 消息按首次出现的 `seq` 排序；同一 `message_id` 的 part 按各自 `seq` 排列。
  * - `message.text` 与 `reasoning` 都是对应 part 的无分隔拼接，和内存视图的累积方式一致。
  * - 每个 Turn 只有最后一条 assistant 消息承载 Turn 终态；更早的消息在写入时就已经是终态。
+ * - `turn-end` 与 `compaction` 不产生消息，只参与 Turn 相位和边界计算。
  */
 export function foldSessionItems(
   items: readonly SessionItem[],
   options: FoldSessionItemsOptions = {},
 ): ConversationMessage[] {
+  return foldSequencedSessionItems(items, options).map((entry) => entry.message);
+}
+
+/** 与 `foldSessionItems` 同一次折叠，额外返回每条消息的首、末条目 `seq`。 */
+export function foldSequencedSessionItems(
+  items: readonly SessionItem[],
+  options: FoldSessionItemsOptions = {},
+): SequencedSessionMessage[] {
   const ordered = [...items].sort((left, right) => left.seq - right.seq);
   const context = foldContext(ordered, options.openTurnId);
   const drafts = new Map<string, AssistantDraft>();
-  const entries: Array<{ seq: number; message: ConversationMessage }> = [];
+  const entries: SequencedSessionMessage[] = [];
 
   for (const item of ordered) {
-    if (item.payload.kind === "turn-end") continue;
+    if (item.payload.kind === "turn-end" || item.payload.kind === "compaction") continue;
     if (item.payload.kind === "user") {
-      entries.push({ seq: item.seq, message: userMessageOf(item, item.payload) });
+      entries.push({
+        message: userMessageOf(item, item.payload),
+        firstSeq: item.seq,
+        lastSeq: item.seq,
+      });
       continue;
     }
     applyItem(ensureDraft(drafts, item), item);
   }
 
   for (const draft of drafts.values()) {
-    entries.push({ seq: draft.firstSeq, message: assistantMessageOf(draft, context) });
+    entries.push({
+      message: assistantMessageOf(draft, context),
+      firstSeq: draft.firstSeq,
+      lastSeq: draft.lastSeq,
+    });
   }
 
-  return entries.sort((left, right) => left.seq - right.seq).map((entry) => entry.message);
+  return entries.sort((left, right) => left.firstSeq - right.firstSeq);
 }
 
 function foldContext(ordered: readonly SessionItem[], openTurnId: string | undefined): FoldContext {
@@ -85,7 +112,7 @@ function foldContext(ordered: readonly SessionItem[], openTurnId: string | undef
       if (item.payload.errorText !== undefined) turnErrors.set(turnId, item.payload.errorText);
       continue;
     }
-    if (item.payload.kind === "user") continue;
+    if (item.payload.kind === "user" || item.payload.kind === "compaction") continue;
     if (item.turnId !== undefined && item.messageId !== undefined)
       lastAssistantByTurn.set(item.turnId, item.messageId);
   }
@@ -119,6 +146,7 @@ function ensureDraft(drafts: Map<string, AssistantDraft>, item: SessionItem): As
   const messageId = requireMessageId(item);
   const existing = drafts.get(messageId);
   if (existing !== undefined) {
+    existing.lastSeq = item.seq;
     if (existing.turnId === undefined && item.turnId !== undefined) existing.turnId = item.turnId;
     if (existing.authorAgentId === undefined) existing.authorAgentId = item.authorAgentId;
     if (existing.audienceAgentId === undefined) existing.audienceAgentId = item.audienceAgentId;
@@ -127,6 +155,7 @@ function ensureDraft(drafts: Map<string, AssistantDraft>, item: SessionItem): As
   const draft: AssistantDraft = {
     id: messageId,
     firstSeq: item.seq,
+    lastSeq: item.seq,
     ...(item.turnId === undefined ? {} : { turnId: item.turnId }),
     ...(item.authorAgentId === undefined ? {} : { authorAgentId: item.authorAgentId }),
     ...(item.audienceAgentId === undefined ? {} : { audienceAgentId: item.audienceAgentId }),
@@ -181,6 +210,7 @@ function applyItem(draft: AssistantDraft, item: SessionItem): void {
     }
     case "user":
     case "turn-end":
+    case "compaction":
       return;
   }
 }

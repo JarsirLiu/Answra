@@ -1,11 +1,11 @@
 /** CLI coding 的模型上下文：transcript 投影 + 工作区/运行环境事实，不依赖 conversation 领域。 */
 import os from "node:os";
-import type { ConversationSendRequest } from "@answra/shared";
+import type { ConversationMessage, ConversationSendRequest } from "@answra/shared";
 import type { ModelMessage } from "ai";
-import { projectContextMessages } from "../core/context/projection";
+import { projectContextView } from "../core/context/projection";
 import { parseDataUrl } from "../core/model/imageInput";
 import { describeShellSyntax, resolveShellRuntime } from "../core/tool";
-import { latestCheckpoint } from "../core/transcript/contextCheckpoint";
+import type { ContextTranscript } from "../core/transcript/contextTranscript";
 import { projectConversationMessages } from "../core/transcript/projection";
 import type { ConversationStore } from "../core/transcript/store";
 
@@ -14,25 +14,25 @@ export async function buildCodingMessages({
   request,
   includeHistory,
   store,
+  transcript,
 }: {
   conversationId: string;
   request: ConversationSendRequest;
   includeHistory: boolean;
   store: ConversationStore;
+  /** 条目化上下文读取面；摘要与尾段只从条目切分。 */
+  transcript: ContextTranscript;
 }): Promise<ModelMessage[]> {
   if (!includeHistory) return [userMessage(request)];
   const snapshot = await store.load(conversationId);
-  return projectContextMessages({
-    messages: snapshot.messages,
-    checkpoint: latestCheckpoint(await store.loadContextState(conversationId)),
-    project: (tail) =>
-      projectConversationMessages({
-        messages: tail,
-        ...(snapshot.activeMessageId === undefined
-          ? {}
-          : { activeMessageId: snapshot.activeMessageId }),
-      }),
-  });
+  const project = (tail: readonly ConversationMessage[]) =>
+    projectConversationMessages({
+      messages: tail,
+      ...(snapshot.activeMessageId === undefined
+        ? {}
+        : { activeMessageId: snapshot.activeMessageId }),
+    });
+  return projectContextView({ view: await transcript.contextView(conversationId), project });
 }
 
 function userMessage(request: ConversationSendRequest): ModelMessage {

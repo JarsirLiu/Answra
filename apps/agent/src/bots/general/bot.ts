@@ -10,6 +10,7 @@ import type { BotDescriptor } from "../../core/bot/contracts";
 import type { InstructionLoader } from "../../core/instruction";
 import type { SkillCatalog } from "../../core/skill/catalog";
 import type { ToolRegistry } from "../../core/tool";
+import type { ContextTranscript } from "../../core/transcript/contextTranscript";
 import type { ConversationStore } from "../../core/transcript/store";
 import {
   type ConversationAgentInput,
@@ -26,6 +27,8 @@ export type ConversationBot = BotDescriptor<ConversationAgentInput, Conversation
 export interface ConversationBotOptions {
   agentRuntime: AgentRuntime;
   store: ConversationStore;
+  /** 条目化上下文读取面；摘要与尾段只从条目切分。 */
+  transcript: ContextTranscript;
   tools: ToolRegistry;
   skills?: SkillCatalog;
   instructions?: InstructionLoader;
@@ -39,6 +42,7 @@ export interface ConversationBotOptions {
 export function createGeneralBot({
   agentRuntime,
   store,
+  transcript,
   tools,
   skills,
   instructions,
@@ -50,6 +54,7 @@ export function createGeneralBot({
 }: ConversationBotOptions): ConversationBot {
   const definition = createAgentDefinition({
     store,
+    transcript,
     tools,
     ...(skills ? { skills } : {}),
     ...(instructions ? { instructions } : {}),

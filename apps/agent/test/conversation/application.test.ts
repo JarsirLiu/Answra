@@ -11,9 +11,11 @@ import { createBotCatalog } from "../../src/core/bot/catalog";
 import type { SessionInboxStore } from "../../src/core/session/inboxStore";
 import { SessionFrameBus } from "../../src/core/session/sessionFrameBus";
 import { createBuiltinToolRegistry } from "../../src/core/tool";
+import type { SessionItemStore } from "../../src/core/transcript/itemStore";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
 import type { ConversationStore } from "../../src/core/transcript/store";
 import { samplePngDataUrl } from "../core/image/fixtures";
+import { storeBackedTranscript } from "../support/storeBackedTranscript";
 
 function createTestRuntime({
   frames,
@@ -21,12 +23,14 @@ function createTestRuntime({
   store = new MemoryConversationStore(),
   tokenProvider,
   sessionInbox,
+  sessionItems,
 }: {
   frames: SessionFrame[];
   liveFrames?: LiveFrame[];
   store?: ConversationStore;
   tokenProvider?: (options: { forceRefresh: boolean }) => Promise<string>;
   sessionInbox?: SessionInboxStore;
+  sessionItems?: SessionItemStore;
 }): ConversationApplication & {
   runAnswer: AnswerApplication["run"];
   cancelAnswer: AnswerApplication["cancel"];
@@ -41,6 +45,7 @@ function createTestRuntime({
   const conversationBot = createConversationBot({
     agentRuntime,
     store,
+    transcript: storeBackedTranscript(store),
     tools: createBuiltinToolRegistry(),
   });
   const runtime = new ConversationApplication({
@@ -48,6 +53,7 @@ function createTestRuntime({
     store,
     catalog: createBotCatalog([conversationBot]),
     ...(sessionInbox === undefined ? {} : { sessionInbox }),
+    ...(sessionItems === undefined ? {} : { sessionItems }),
   });
   const answer = new AnswerApplication({
     agentRuntime,

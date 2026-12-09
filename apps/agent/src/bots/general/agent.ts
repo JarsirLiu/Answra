@@ -21,6 +21,7 @@ import type { SkillCatalog } from "../../core/skill/catalog";
 import { renderSkillIndex } from "../../core/skill/guidance";
 import type { ToolRegistry } from "../../core/tool";
 import { SKILL_TOOL_ID } from "../../core/tool/ids";
+import type { ContextTranscript } from "../../core/transcript/contextTranscript";
 import type { ConversationStore } from "../../core/transcript/store";
 import { CHAT_PROFILES, type ChatProfile } from "./profile";
 
@@ -54,6 +55,8 @@ export interface ConversationAgentInput {
 
 export interface ConversationAgentOptions {
   store: ConversationStore;
+  /** 条目化上下文读取面；摘要与尾段只从条目切分。 */
+  transcript: ContextTranscript;
   tools: ToolRegistry;
   id?: AgentId;
   identity?: BotIdentity;
@@ -69,6 +72,7 @@ export interface ConversationAgentOptions {
 
 export function createAgentDefinition({
   store,
+  transcript,
   tools,
   id = GENERAL_AGENT_ID,
   identity = GENERAL_IDENTITY,
@@ -91,6 +95,7 @@ export function createAgentDefinition({
         request: input.request,
         includeHistory: activeProfile.includeHistory,
         store,
+        transcript,
         ...(input.viewerAgentId ? { viewerAgentId: input.viewerAgentId } : {}),
         ...(input.agentNames ? { agentNames: input.agentNames } : {}),
       });

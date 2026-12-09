@@ -7,6 +7,7 @@ import { migration } from "../../../src/core/transcript/persistence/sqlite/migra
 import { migration as dropLegacyMigration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261123130000_drop_legacy_session_tables";
 import { migration as modeMigration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261129120000_interview_session_mode";
 import { migration as inboxMigration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261203120000_session_inbox";
+import { migration as compactionMigration } from "../../../src/core/transcript/persistence/sqlite/migration/migrations/20261208120000_session_items_compaction";
 import { SESSION_SCHEMA_SQL } from "../../../src/core/transcript/persistence/sqlite/schema";
 import {
   insertSessionItemRow,
@@ -32,6 +33,7 @@ describe("session items migration", () => {
     // 后续追加的迁移也要重放，断言才对齐“当前基线”。
     modeMigration.up(db);
     inboxMigration.up(db);
+    compactionMigration.up(db);
 
     const baseline = new DatabaseSync(":memory:");
     databases.push(baseline);

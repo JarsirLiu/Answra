@@ -1,4 +1,4 @@
-/** 最终模型请求的上下文准备编排：usage 锚点、旧工具结果清理、摘要压缩、重建与硬兜底裁剪。 */
+/** 上下文准备编排：装配阶段管线、在管线前后套用水印，并写回用量与清理状态。 */
 import {
   type CompactionReason,
   type ContextCompactionTrigger,
@@ -15,24 +15,18 @@ import {
   type ResolvedContextBudget,
   resolveContextBudget,
 } from "./budget";
-import type { ContextCompactor } from "./compaction/compactor";
+import type { ContextCompactionOutcome, ContextCompactor } from "./compaction/compactor";
+import type { ContextConvergenceStage, ContextStageEvidence } from "./convergence/contract";
+import { ContextConvergencePipeline } from "./convergence/pipeline";
+import { defaultConvergenceStages } from "./convergence/stages";
 import {
   assertToolResultPruningPolicy,
   DEFAULT_TOOL_RESULT_PRUNING_POLICY,
   type ToolResultPruningPolicy,
 } from "./pruning/policy";
-import {
-  applyPrunedToolResults,
-  mergePrunedToolCallIds,
-  pruneOldToolResults,
-} from "./pruning/prune";
+import { applyPrunedToolResults } from "./pruning/prune";
 import { assertRequestWithinLimit } from "./requestGate";
-import {
-  estimateContextRequestTokens,
-  estimateContextRequestTokensWithAnchor,
-  resolveContextTokenEstimate,
-} from "./tokenEstimate";
-import { trimContextRequest } from "./trim";
+import { estimateContextRequestTokens } from "./tokenEstimate";
 import type { ContextStateStore } from "./usageAnchor";
 import { ContextStateCoordinator } from "./usageState";
 
@@ -43,6 +37,10 @@ export interface ContextPreparationOptions {
   /** 模型端点的总容量；优先级低于显式 budget，高于内置基准预算。 */
   modelCapacityTokens?: () => number | undefined;
   toolResultPruning?: ToolResultPruningPolicy;
+  /** 是否清理旧工具结果（阈值清理与降级时的清空）；默认关闭，清理会改变模型可见的上下文。 */
+  pruneToolResults?: boolean;
+  /** 覆盖默认阶段管线；缺省使用 `defaultConvergenceStages`。 */
+  stages?: readonly ContextConvergenceStage[];
   now?: () => Date;
 }
 
@@ -74,16 +72,17 @@ export type ManualCompactionRequest = Omit<
 
 interface PreparedContext {
   request: ContextModelRequest;
-  compaction: Awaited<ReturnType<ContextCompactor["prepare"]>>;
+  compaction: ContextCompactionOutcome;
   usage: ContextUsage;
+  /** 最终请求的 token 估算；恢复路径据此判断请求是否真的变小。 */
+  finalTokens: number;
 }
 
-/** 唯一编排入口：压缩只看最终请求，压缩后重建并再次清理，仍超限时确定性裁剪。 */
+/** 唯一编排入口：阶段顺序在管线里，这里只管水印套用、状态写回与通知。 */
 export class ContextPreparation {
-  private readonly compactor: ContextCompactor;
+  private readonly pipeline: ContextConvergencePipeline;
   private readonly fixedBudget?: ResolvedContextBudget;
   private readonly modelCapacityTokens?: () => number | undefined;
-  private readonly toolResultPruning: ToolResultPruningPolicy;
   private readonly contextState: ContextStateCoordinator;
   private readonly store: ContextStateStore;
   private readonly now: () => Date;
@@ -94,15 +93,23 @@ export class ContextPreparation {
     budget,
     modelCapacityTokens,
     toolResultPruning = DEFAULT_TOOL_RESULT_PRUNING_POLICY,
+    pruneToolResults = false,
+    stages,
     now = () => new Date(),
   }: ContextPreparationOptions) {
     assertToolResultPruningPolicy(toolResultPruning);
-    this.compactor = compactor;
     this.fixedBudget = budget === undefined ? undefined : resolveContextBudget(budget);
     this.modelCapacityTokens = modelCapacityTokens;
-    this.toolResultPruning = toolResultPruning;
     this.store = contextStateStore;
     this.now = now;
+    this.pipeline = new ContextConvergencePipeline(
+      stages ??
+        defaultConvergenceStages({
+          compactor,
+          pruningPolicy: toolResultPruning,
+          pruneToolResults,
+        }),
+    );
     this.contextState = new ContextStateCoordinator({
       store: contextStateStore,
       now,
@@ -132,164 +139,74 @@ export class ContextPreparation {
     return manualCompactionResult(prepared.compaction, prepared.usage);
   }
 
-  private async prepare({
-    conversationId,
-    getAccessToken,
-    modelRequest,
-    rebuild,
-    signal,
-    trigger,
-    reason,
-    operationId,
-    forceCompact = false,
-    bypassFailureBreaker = false,
-    compactionInstructions,
-    onStatus,
-  }: ContextPreparationRequest): Promise<PreparedContext> {
+  private async prepare(input: ContextPreparationRequest): Promise<PreparedContext> {
     const budget = this.resolveBudget();
-    const state = await this.store.loadContextState(conversationId);
+    const state = await this.store.loadContextState(input.conversationId);
     const anchor = state?.usageAnchor;
-    let prunedToolCallIds = state?.prunedToolCallIds ?? [];
-    const applied = applyPrunedToolResults({
-      request: modelRequest,
-      toolCallIds: prunedToolCallIds,
-    });
-    const estimateTokens = (request: ContextModelRequest) =>
-      estimateContextRequestTokensWithAnchor(request, anchor);
-    const initialEstimate = resolveContextTokenEstimate(applied.request, anchor);
-    const initial = this.pruneIfWorthwhile(
-      applied.request,
-      initialEstimate.tokens,
-      estimateTokens,
+    const watermark = state?.prunedToolCallIds ?? [];
+    // 领域重建的请求可能重新带上已清理结果，进管线前、出管线后各套一次水印（幂等）。
+    const applied = applyPrunedToolResults({ request: input.modelRequest, toolCallIds: watermark });
+
+    const converged = await this.pipeline.run({
+      conversationId: input.conversationId,
+      request: applied.request,
       budget,
-    );
-    if (initial.prunedCount > 0) {
-      prunedToolCallIds = mergePrunedToolCallIds({
-        existing: prunedToolCallIds,
-        added: initial.prunedToolCallIds,
-      });
-    }
-
-    const decisionEstimate = resolveContextTokenEstimate(initial.request, anchor);
-    // 判定只读 usage 锚点：每步结束立即提交，本 Turn 的下一步就能读到上一步实报。
-    // 清理过工具结果时从实报里扣掉本轮节省量，仍是当前请求的保守下界，不能整个丢弃。
-    const stepMeasured = this.contextState.latestMeasuredInputTokens(conversationId);
-    const measuredFloor =
-      stepMeasured === undefined ? undefined : Math.max(0, stepMeasured - initial.savedTokens);
-    const decisionTokens =
-      measuredFloor === undefined
-        ? decisionEstimate.tokens
-        : Math.max(decisionEstimate.tokens, measuredFloor);
-    // 展示的「实报」只能是覆盖当前请求前缀的锚点；`measuredFloor` 只是触发判定的下界，
-    // 把它当成本次请求的实测值展示，会让「估算 / 实报」看起来相差数倍。
-    const measuredTokens = decisionEstimate.measuredTokens;
-    const compaction = await this.compactor.prepare({
-      conversationId,
-      getAccessToken,
-      triggerTokens: budget.compactAt,
-      retainedUserTokens: budget.retainedUserTokens,
-      summaryInputLimit: budget.inputLimit,
-      finalRequestTokens: decisionTokens,
-      estimatedTokens: decisionEstimate.tokens,
-      ...(measuredTokens === undefined ? {} : { measuredTokens }),
-      prunedToolCallIds,
-      summaryMaxTokens: budget.summaryMaxTokens,
-      ...(signal === undefined ? {} : { signal }),
-      ...(trigger === undefined ? {} : { trigger }),
-      ...(reason === undefined ? {} : { reason }),
-      ...(operationId === undefined ? {} : { operationId }),
-      ...(forceCompact ? { force: true } : {}),
-      ...(bypassFailureBreaker ? { bypassFailureBreaker: true } : {}),
-      ...(compactionInstructions === undefined ? {} : { instructions: compactionInstructions }),
+      anchor,
+      watermark,
+      command: {
+        ...(input.trigger === undefined ? {} : { trigger: input.trigger }),
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+        ...(input.operationId === undefined ? {} : { operationId: input.operationId }),
+        force: input.forceCompact === true,
+        bypassFailureBreaker: input.bypassFailureBreaker === true,
+        ...(input.compactionInstructions === undefined
+          ? {}
+          : { instructions: input.compactionInstructions }),
+      },
+      getAccessToken: input.getAccessToken,
+      rebuild: input.rebuild,
+      measuredInputTokens: this.contextState.latestMeasuredInputTokens(input.conversationId),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
 
-    let final: ContextModelRequest;
-    let finalPruning =
-      compaction.status === "compacted"
-        ? { prunedCount: 0, savedTokens: 0 }
-        : { prunedCount: initial.prunedCount, savedTokens: initial.savedTokens };
-    if (compaction.status === "compacted") {
-      const rebuilt = await rebuild();
-      const rebuiltApplied = applyPrunedToolResults({
-        request: rebuilt,
-        toolCallIds: prunedToolCallIds,
-      });
-      const rebuiltTokens = estimateContextRequestTokens(rebuiltApplied.request);
-      const rebuiltPruned = this.pruneIfWorthwhile(
-        rebuiltApplied.request,
-        rebuiltTokens,
-        estimateContextRequestTokens,
-        budget,
-        {
-          force: true,
-          targetTokens: budget.postCompactTarget,
-          policy: compactionToolResultPruning(this.toolResultPruning),
-        },
-      );
-      if (rebuiltPruned.prunedCount > 0) {
-        prunedToolCallIds = mergePrunedToolCallIds({
-          existing: prunedToolCallIds,
-          added: rebuiltPruned.prunedToolCallIds,
-        });
-      }
-      final = trimContextRequest(rebuiltPruned.request, budget, {
-        targetTokens: budget.postCompactTarget,
-        // 投影顺序是“保留用户消息 + 摘要 + 尾段”，两者都必须留在受保护前缀里。
-        preserveLeadingMessages: compaction.retainedUserMessages + 1,
-      });
-      finalPruning = {
-        prunedCount: rebuiltPruned.prunedCount,
-        savedTokens: rebuiltPruned.savedTokens,
-      };
-    } else {
-      final = trimContextRequest(initial.request, budget, { usageAnchor: anchor });
-    }
-
-    const rawFinalTokens = estimateContextRequestTokens(final);
-    const estimatedUsage: ContextUsage = {
+    const compaction = compactionOutcome(converged.evidence);
+    const finalTokens = estimateContextRequestTokens(converged.request);
+    const updatedAt = this.now().toISOString();
+    const usage = nextContextUsage({
+      compaction,
+      previous: state?.usage,
       contextWindow: budget.modelCapacityTokens,
-      usedTokens: rawFinalTokens,
-      source: "estimate",
-      updatedAt: this.now().toISOString(),
-    };
-    const pruning: ContextPruningStatus | undefined =
-      finalPruning.prunedCount > 0
-        ? {
-            trigger: trigger ?? "auto",
-            prunedCount: finalPruning.prunedCount,
-            savedTokens: finalPruning.savedTokens,
-            updatedAt: estimatedUsage.updatedAt,
-          }
-        : undefined;
-    const previousUsage = state?.usage;
-    const usage: ContextUsage =
-      compaction.status === "compacted"
-        ? { ...estimatedUsage, source: "compaction" }
-        : previousUsage
-          ? {
-              ...estimatedUsage,
-              usedTokens: previousUsage.usedTokens,
-              source: previousUsage.source,
-              updatedAt: previousUsage.updatedAt,
-            }
-          : estimatedUsage;
-    await this.contextState.savePreparedStatus(conversationId, usage, pruning, prunedToolCallIds);
-
-    this.contextState.stage(conversationId, {
-      estimatedTokens: rawFinalTokens,
-      coveredMessages: final.messages.length,
+      usedTokens: finalTokens,
+      updatedAt,
     });
-    if (onStatus) {
+    const pruning = lastPruning(converged.evidence);
+    await this.contextState.savePreparedStatus(
+      input.conversationId,
+      usage,
+      pruningStatus({
+        trigger: input.trigger,
+        prunedCount: pruning.prunedCount,
+        savedTokens: pruning.savedTokens,
+        updatedAt,
+      }),
+      converged.watermark,
+    );
+
+    this.contextState.stage(input.conversationId, {
+      estimatedTokens: finalTokens,
+      coveredMessages: converged.request.messages.length,
+    });
+    if (input.onStatus) {
       try {
-        await onStatus();
+        await input.onStatus();
       } catch (error) {
         console.warn("[context-preparation] status publish failed", {
-          conversationId,
+          conversationId: input.conversationId,
           error: errorText(error),
         });
       }
     }
-    return { request: final, compaction, usage };
+    return { request: converged.request, compaction, usage, finalTokens };
   }
 
   /**
@@ -306,8 +223,7 @@ export class ContextPreparation {
       reason: "provider-overflow",
       bypassFailureBreaker: true,
     });
-    const after = estimateContextRequestTokens(prepared.request);
-    return prepared.compaction.status === "compacted" || after < before
+    return prepared.compaction.status === "compacted" || prepared.finalTokens < before
       ? prepared.request
       : undefined;
   }
@@ -337,64 +253,91 @@ export class ContextPreparation {
       ? resolveContextBudget()
       : resolveContextBudget(contextBudgetPolicyForModel(modelCapacityTokens));
   }
+}
 
-  /** 只有达到清理触发点且净节省达到门槛时才替换请求；重建后重复同一判断。 */
-  private pruneIfWorthwhile(
-    request: ContextModelRequest,
-    tokens: number,
-    estimateTokens: (request: ContextModelRequest) => number,
-    budget: ResolvedContextBudget,
-    options: {
-      force?: boolean;
-      targetTokens?: number;
-      policy?: ToolResultPruningPolicy;
-    } = {},
-  ): {
-    request: ContextModelRequest;
-    prunedCount: number;
-    prunedToolCallIds: readonly string[];
-    savedTokens: number;
-  } {
-    if (!options.force && tokens < budget.pruneAt) {
-      return {
-        request,
-        prunedCount: 0,
-        prunedToolCallIds: [],
-        savedTokens: 0,
-      };
-    }
-    const result = pruneOldToolResults({
-      request,
-      targetTokens: options.targetTokens ?? budget.pruneTarget,
-      policy: options.policy ?? this.toolResultPruning,
-      estimateTokens,
-    });
-    if (!options.force && result.savedTokens < budget.minPruneSaving) {
-      return {
-        request,
-        prunedCount: 0,
-        prunedToolCallIds: [],
-        savedTokens: 0,
-      };
-    }
-    return {
-      request: result.request,
-      prunedCount: result.prunedCount,
-      prunedToolCallIds: result.prunedToolCallIds,
-      savedTokens: result.savedTokens,
-    };
+/** 取最后一次压缩结果；管线未包含压缩阶段时明确标记为关闭，而不是伪装成阈值跳过。 */
+function compactionOutcome(evidence: readonly ContextStageEvidence[]): ContextCompactionOutcome {
+  for (const item of evidence) {
+    if (item.id === "compaction") return item.outcome;
   }
+  return { status: "skipped", reason: "disabled" };
+}
+
+/** 展示用量：压缩成功时用本次估算；否则沿用上次上报的值与来源。 */
+function nextContextUsage({
+  compaction,
+  previous,
+  contextWindow,
+  usedTokens,
+  updatedAt,
+}: {
+  compaction: ContextCompactionOutcome;
+  previous: ContextUsage | undefined;
+  contextWindow: number;
+  usedTokens: number;
+  updatedAt: string;
+}): ContextUsage {
+  const estimated: ContextUsage = { contextWindow, usedTokens, source: "estimate", updatedAt };
+  if (compaction.status === "compacted") return { ...estimated, source: "compaction" };
+  if (previous === undefined) return estimated;
+  return {
+    ...estimated,
+    usedTokens: previous.usedTokens,
+    source: previous.source,
+    updatedAt: previous.updatedAt,
+  };
+}
+
+/** 状态里只展示实际生效的那一轮清理：压缩成功后看压缩后的清理，否则看压缩前的阈值清理。 */
+function lastPruning(evidence: readonly ContextStageEvidence[]): {
+  prunedCount: number;
+  savedTokens: number;
+} {
+  let compactionIndex = -1;
+  let compacted = false;
+  for (const [index, item] of evidence.entries()) {
+    if (item.id !== "compaction") continue;
+    compactionIndex = index;
+    compacted = item.applied;
+  }
+  const start = compacted ? compactionIndex + 1 : 0;
+  const end = compacted ? evidence.length : compactionIndex < 0 ? evidence.length : compactionIndex;
+  for (let index = end - 1; index >= start; index -= 1) {
+    const item = evidence[index];
+    if (item?.id === "prune") {
+      return { prunedCount: item.prunedCount, savedTokens: item.savedTokens };
+    }
+  }
+  return { prunedCount: 0, savedTokens: 0 };
+}
+
+function pruningStatus({
+  trigger,
+  prunedCount,
+  savedTokens,
+  updatedAt,
+}: {
+  trigger: ContextCompactionTrigger | undefined;
+  prunedCount: number;
+  savedTokens: number;
+  updatedAt: string;
+}): ContextPruningStatus | undefined {
+  if (prunedCount <= 0) return undefined;
+  return { trigger: trigger ?? "auto", prunedCount, savedTokens, updatedAt };
 }
 
 function manualCompactionResult(
-  compaction: PreparedContext["compaction"],
+  compaction: ContextCompactionOutcome,
   usage: ContextUsage,
 ): ManualCompactionResult {
   switch (compaction.status) {
     case "compacted":
       return { status: "compacted", usage };
     case "skipped":
-      return { status: "skipped", reason: compaction.reason };
+      // 公开枚举没有“压缩阶段被移除”；这种配置下只报跳过，不编造具体原因。
+      return compaction.reason === "disabled"
+        ? { status: "skipped" }
+        : { status: "skipped", reason: compaction.reason };
     case "failed":
       return { status: "failed", errorText: compaction.errorText, usage };
     case "aborted":
@@ -409,15 +352,6 @@ function normalizeCompactionInstructions(value: string | undefined): string | un
     throw new Error(`压缩指令不能超过 ${MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS} 个字符`);
   }
   return trimmed;
-}
-
-/** 压缩路径取消“最近结果”保护：保留尾段中的可清结果按目标清理，关键结果由摘要承载。 */
-function compactionToolResultPruning(policy: ToolResultPruningPolicy): ToolResultPruningPolicy {
-  return {
-    ...policy,
-    protectedRecentResults: 0,
-    protectedRecentMessages: 0,
-  };
 }
 
 function errorText(error: unknown): string {

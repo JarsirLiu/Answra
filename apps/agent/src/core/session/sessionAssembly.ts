@@ -15,8 +15,10 @@ import { clearPendingImages } from "../attachment/pendingImages";
 import { ContextCompactor } from "../context/compaction/compactor";
 import { ContextPreparation } from "../context/preparation";
 import { PreparationStepContextManager } from "../context/stepContextManager";
+import { type ContextTranscript, createContextTranscript } from "../transcript/contextTranscript";
 import type { SessionItemStore } from "../transcript/itemStore";
 import { MemorySessionItemStore } from "../transcript/memoryItemStore";
+import { loadSnapshotWithBoundaries } from "../transcript/snapshot";
 import type { ConversationStore } from "../transcript/store";
 import type {
   SessionCompactor,
@@ -41,6 +43,8 @@ export interface SessionAssemblyOptions {
   store: ConversationStore;
   /** 领域准备模型请求的唯一入口：prompt、上下文与工具授权都在领域侧。 */
   prepare: ProviderStepRunnerOptions["prepare"];
+  /** 是否清理旧工具结果；默认关闭（清理会改写模型可见上下文），关闭后只保留摘要压缩与确定性降级。 */
+  pruneToolResults?: boolean;
   /** 多 Bot 交接的解析；单 Bot 领域不接线。 */
   resolveHandoff?: ProviderStepRunnerOptions["resolveHandoff"];
   /** handoff 落库前的 Bot 发现 ACL；单 Bot 领域不接线。 */
@@ -51,6 +55,8 @@ export interface SessionAssemblyOptions {
   compactor?: SessionCompactor;
   /** durable 底座；缺省使用内存实现，宿主注入 SQLite 实现。 */
   sessionItems?: SessionItemStore;
+  /** 上下文读取面；缺省按 `sessionItems` 构造。 */
+  contextTranscript?: ContextTranscript;
   /** 未投递输入收件箱；与条目同生命周期。 */
   sessionInbox?: SessionInboxStore;
   /** durable/live 帧广播口；宿主传入同一实例即可跨领域共享。 */
@@ -73,19 +79,31 @@ export interface SessionAssembly {
   contextPreparation: ContextPreparation;
   sessionRuntime: SessionRuntime;
   recovery: SessionRecoveryCoordinator;
-  /** 读取权威快照并交给宿主；没有宿主回调时是 no-op。 */
+  /** 上下文读取面；领域投影与边界快照共用同一实例。 */
+  contextTranscript: ContextTranscript;
+  /** 读取权威快照（含条目派生的压缩边界）并交给宿主；没有宿主回调时是 no-op。 */
   pushSnapshot: (sessionId: SessionId) => Promise<void>;
 }
 
 export function assembleSession(options: SessionAssemblyOptions): SessionAssembly {
   const { agentRuntime, store, onSnapshot } = options;
+  const items = options.sessionItems ?? new MemorySessionItemStore();
+  const contextTranscript =
+    options.contextTranscript ??
+    createContextTranscript({
+      items,
+    });
+  const loadSnapshot = (sessionId: SessionId): Promise<ConversationSnapshot> =>
+    loadSnapshotWithBoundaries(store, contextTranscript, sessionId);
   const pushSnapshot = async (sessionId: SessionId): Promise<void> => {
     if (onSnapshot === undefined) return;
-    await onSnapshot(await store.load(sessionId));
+    await onSnapshot(await loadSnapshot(sessionId));
   };
 
   const contextCompactor = new ContextCompactor({
-    store,
+    transcript: contextTranscript,
+    items,
+    contextState: store,
     generate: ({ prompt, maxOutputTokens, accessToken, signal }) =>
       agentRuntime.generateText({
         prompt,
@@ -93,15 +111,17 @@ export function assembleSession(options: SessionAssemblyOptions): SessionAssembl
         accessToken,
         ...(signal ? { signal } : {}),
       }),
-    ...(onSnapshot === undefined ? {} : { onSnapshot }),
+    ...(onSnapshot === undefined
+      ? {}
+      : { onStatus: (conversationId) => pushSnapshot(asSessionId(conversationId)) }),
   });
   const contextPreparation = new ContextPreparation({
     compactor: contextCompactor,
     contextStateStore: store,
     modelCapacityTokens: () => agentRuntime.chatContextWindow(),
+    pruneToolResults: options.pruneToolResults ?? false,
   });
 
-  const items = options.sessionItems ?? new MemorySessionItemStore();
   const inbox = options.sessionInbox ?? new MemoryInboxStore();
   const frames = options.sessionFrames ?? new SessionFrameBus();
   const recorder = new SessionItemRecorder({
@@ -175,5 +195,5 @@ export function assembleSession(options: SessionAssemblyOptions): SessionAssembl
     },
   });
 
-  return { contextPreparation, sessionRuntime, recovery, pushSnapshot };
+  return { contextPreparation, sessionRuntime, recovery, contextTranscript, pushSnapshot };
 }

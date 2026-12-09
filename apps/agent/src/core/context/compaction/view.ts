@@ -1,10 +1,10 @@
-/** 摘要压缩的唯一输入视图：token 与清理水印必须来自同一次最终请求准备。 */
-import type { ConversationMessage } from "@answra/shared";
+/** 摘要压缩的唯一输入视图：消息带条目区间，token 与清理水印来自同一次最终请求准备。 */
+import type { SequencedSessionMessage } from "@answra/shared/schema";
 
 export interface CompactionView {
-  /** 原始 transcript，只用于检查点规划和保留用户消息。 */
-  readonly messages: readonly ConversationMessage[];
-  /** 当前仍在流式写入的 assistant 消息；决定边界显示在锚点消息之前还是之后。 */
+  /** 带首末条目 `seq` 的完整 transcript；切分与保留用户消息都基于它。 */
+  readonly messages: readonly SequencedSessionMessage[];
+  /** 当前仍在流式写入的 assistant 消息；必须整条留在尾段。 */
   readonly activeMessageId?: string;
   /** 清理后的最终模型请求 token，用于触发判断。 */
   readonly finalRequestTokens: number;

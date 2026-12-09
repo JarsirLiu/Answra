@@ -1,6 +1,6 @@
 /** `session_items` 的行读写；只放 SQL 与列映射，不分配 seq、不判断 Turn 语义。 */
 import type { DatabaseSync } from "node:sqlite";
-import type { SessionItem } from "@answra/shared/schema";
+import type { SessionItem, SessionItemKind } from "@answra/shared/schema";
 import {
   fromSessionItemColumns,
   type SessionItemColumns,
@@ -36,6 +36,14 @@ const LIST_ITEMS_SQL = `
   WHERE conversation_id = ? AND seq > ?
   ORDER BY seq ASC
   LIMIT ?
+`;
+
+const LIST_ITEMS_OF_KIND_SQL = `
+  SELECT seq, item_id, kind, status, turn_id, message_id,
+         author_agent_id, audience_agent_id, created_at, payload_json
+  FROM session_items
+  WHERE conversation_id = ? AND kind = ?
+  ORDER BY seq ASC
 `;
 
 const READ_STATE_SQL = `
@@ -81,6 +89,17 @@ export function listSessionItemRows(
       options.afterSeq ?? 0,
       options.limit ?? -1,
     ) as unknown as SessionItemColumns[];
+  return rows.map(fromSessionItemColumns);
+}
+
+export function listSessionItemRowsOfKind(
+  db: DatabaseSync,
+  conversationId: string,
+  kind: SessionItemKind,
+): SessionItem[] {
+  const rows = db
+    .prepare(LIST_ITEMS_OF_KIND_SQL)
+    .all(conversationId, kind) as unknown as SessionItemColumns[];
   return rows.map(fromSessionItemColumns);
 }
 

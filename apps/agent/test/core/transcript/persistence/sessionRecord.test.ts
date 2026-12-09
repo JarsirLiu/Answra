@@ -23,7 +23,7 @@ describe("parseSessionStatePayload", () => {
         conversationId: "conversation-1",
         contextUsage: legacyUsage,
       },
-      contextState: { checkpoints: [], usage: legacyUsage },
+      contextState: { usage: legacyUsage },
     });
 
     const expected = {
@@ -34,29 +34,5 @@ describe("parseSessionStatePayload", () => {
     };
     expect(parsed.snapshot.contextUsage).toEqual(expected);
     expect(parsed.contextState?.usage).toEqual(expected);
-  });
-
-  it("round-trips summary omission metadata while keeping legacy checkpoints readable", () => {
-    const legacy = {
-      summary: "旧摘要",
-      throughMessageId: "m1",
-      createdAt: CREATED_AT,
-      messageCount: 3,
-    };
-    const parsed = parseSessionStatePayload({
-      schemaVersion: 1,
-      conversationId: "conversation-1",
-      snapshot: { conversationId: "conversation-1" },
-      contextState: {
-        checkpoints: [{ ...legacy, omittedMessages: 4, summaryInputTruncated: true }, legacy],
-      },
-    });
-
-    expect(parsed.contextState?.checkpoints).toHaveLength(2);
-    expect(parsed.contextState?.checkpoints[0]).toMatchObject({
-      omittedMessages: 4,
-      summaryInputTruncated: true,
-    });
-    expect(parsed.contextState?.checkpoints[1]?.omittedMessages).toBeUndefined();
   });
 });

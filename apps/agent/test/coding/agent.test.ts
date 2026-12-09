@@ -7,12 +7,17 @@ import { CODING_POLICY } from "../../src/bots/coding/policy";
 import { createBuiltinToolRegistry } from "../../src/core/tool";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
 import { createUserMessage } from "../../src/core/transcript/message";
+import { storeBackedTranscript } from "../support/storeBackedTranscript";
 
 describe("coding Agent", () => {
   it("uses its own identity, prompt, and coding tool set", async () => {
     const store = new MemoryConversationStore();
     const tools = createBuiltinToolRegistry();
-    const definition = createCodingAgentDefinition({ store, tools });
+    const definition = createCodingAgentDefinition({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
     const conversationId = "coding-agent-test";
     const runId = "coding-run-1";
     const request = { text: "读取 README 并概述结构", images: [] };

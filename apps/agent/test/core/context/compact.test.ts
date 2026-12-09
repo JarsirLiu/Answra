@@ -1,4 +1,5 @@
 import type { ConversationMessage } from "@answra/shared";
+import type { SequencedSessionMessage } from "@answra/shared/schema";
 import { describe, expect, it, vi } from "vitest";
 import {
   compactContext as compactContextUseCase,
@@ -6,12 +7,15 @@ import {
 } from "../../../src/core/context/compaction/compact";
 import { CONTEXT_SUMMARY_PROMPT } from "../../../src/core/context/compaction/prompt";
 import { PRUNED_TOOL_RESULT_TEXT } from "../../../src/core/context/pruning/clearedResult";
+import type { ContextCompactionRecord } from "../../../src/core/transcript/contextTranscript";
 
 const TRIGGER_TOKENS = 1;
+const RETAINED_USER_TOKENS = 20_000;
+const SUMMARY_MAX_TOKENS = 4_000;
 
 type CompactContextInput = Omit<
   Parameters<typeof compactContextUseCase>[0],
-  "view" | "retainedUserTokens" | "summaryInputLimit"
+  "view" | "retainedUserTokens" | "summaryInputLimit" | "postCompactTarget" | "trigger"
 > & {
   messages: readonly ConversationMessage[];
   finalRequestTokens?: number;
@@ -19,21 +23,37 @@ type CompactContextInput = Omit<
   activeMessageId?: string;
   retainedUserTokens?: number;
   summaryInputLimit?: number;
+  postCompactTarget?: number;
+  trigger?: "auto" | "manual";
 };
+
+function sequenced(messages: readonly ConversationMessage[]): SequencedSessionMessage[] {
+  return messages.map((item, index) => ({
+    message: item,
+    firstSeq: index + 1,
+    lastSeq: index + 1,
+  }));
+}
 
 function compactContext({
   messages,
   finalRequestTokens = TRIGGER_TOKENS,
   prunedToolCallIds = [],
   activeMessageId,
+  trigger = "auto",
   ...input
 }: CompactContextInput) {
+  const retainedUserTokens = input.retainedUserTokens ?? RETAINED_USER_TOKENS;
+  const summaryMaxTokens = input.summaryMaxTokens ?? SUMMARY_MAX_TOKENS;
   return compactContextUseCase({
     ...input,
-    retainedUserTokens: input.retainedUserTokens ?? 20_000,
+    retainedUserTokens,
+    summaryMaxTokens,
     summaryInputLimit: input.summaryInputLimit ?? 100_000,
+    postCompactTarget: input.postCompactTarget ?? retainedUserTokens + summaryMaxTokens + 1,
+    trigger,
     view: {
-      messages,
+      messages: sequenced(messages),
       ...(activeMessageId === undefined ? {} : { activeMessageId }),
       finalRequestTokens,
       prunedToolCallIds: new Set(prunedToolCallIds),
@@ -45,8 +65,9 @@ function message(
   id: string,
   text: string,
   role: "user" | "assistant" = "user",
+  status: ConversationMessage["status"] = "complete",
 ): ConversationMessage {
-  return { id, role, text, images: [], status: "complete" };
+  return { id, role, text, images: [], status };
 }
 
 function toolMessage(id: string, toolName: string, output: string): ConversationMessage {
@@ -70,8 +91,21 @@ function toolMessage(id: string, toolName: string, output: string): Conversation
   };
 }
 
+function compaction(throughSeq: number, summary = "旧摘要正文"): ContextCompactionRecord {
+  return {
+    id: `compaction:${throughSeq}`,
+    seq: throughSeq + 1,
+    createdAt: "2026-11-12T00:00:00.000Z",
+    summary,
+    throughSeq,
+    throughMessageId: `m${throughSeq}`,
+    messageCount: throughSeq,
+    trigger: "auto",
+  };
+}
+
 describe("context compaction", () => {
-  it("summarizes the whole pending interval and records retained user messages", async () => {
+  it("summarizes the whole pending interval and records retained user item ids", async () => {
     const generate = vi.fn<(input: SummaryGeneratorInput) => Promise<string>>(
       async () => "## 当前目标\n继续实现压缩",
     );
@@ -82,10 +116,10 @@ describe("context compaction", () => {
         message("m2", "旧回答", "assistant"),
         message("m3", "保留需求"),
       ],
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
       generate,
-      now: () => new Date("2026-11-13T10:00:00.000Z"),
     });
 
     expect(generate).toHaveBeenCalledTimes(1);
@@ -97,41 +131,35 @@ describe("context compaction", () => {
     if (result.status !== "compacted") throw new Error("expected compaction");
     expect(result.summarizedMessages).toBe(3);
     expect(result.retainedUserMessages).toBe(2);
-    expect(result.state.checkpoints.at(-1)).toMatchObject({
+    expect(result.payload).toMatchObject({
+      kind: "compaction",
       summary: "## 当前目标\n继续实现压缩",
+      throughSeq: 3,
       throughMessageId: "m3",
-      createdAt: "2026-11-13T10:00:00.000Z",
+      retainedUserItemIds: ["m1", "m3"],
       messageCount: 3,
-      retainedUserMessages: [{ id: "m1" }, { id: "m3" }],
+      trigger: "auto",
     });
   });
 
-  it("marks the boundary before the anchor when compacting a still-streaming assistant message", async () => {
+  it("keeps a still-streaming assistant message in the tail instead of splitting it", async () => {
     const result = await compactContext({
-      messages: [message("m1", "旧需求"), message("m2", "工具循环仍在进行", "assistant")],
+      messages: [
+        message("m1", "旧需求"),
+        message("m2", "工具循环仍在进行", "assistant", "streaming"),
+      ],
       activeMessageId: "m2",
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
       generate: async () => "摘要",
     });
 
     if (result.status !== "compacted") throw new Error("expected compaction");
-    expect(result.state.checkpoints.at(-1)).toMatchObject({
-      throughMessageId: "m2",
-      anchorSide: "before",
+    expect(result.payload).toMatchObject({
+      throughSeq: 1,
+      throughMessageId: "m1",
     });
-  });
-
-  it("keeps the boundary after the anchor once the summarized message is complete", async () => {
-    const result = await compactContext({
-      messages: [message("m1", "旧需求"), message("m2", "已完成的回答", "assistant")],
-      state: undefined,
-      triggerTokens: TRIGGER_TOKENS,
-      generate: async () => "摘要",
-    });
-
-    if (result.status !== "compacted") throw new Error("expected compaction");
-    expect(result.state.checkpoints.at(-1)).not.toHaveProperty("anchorSide");
   });
 
   it("includes assistant tool calls and tool results in the summary input", async () => {
@@ -145,6 +173,7 @@ describe("context compaction", () => {
         toolMessage("m2", "read", "文件正文"),
         message("m3", "继续修改"),
       ],
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
       generate,
@@ -168,6 +197,7 @@ describe("context compaction", () => {
         message("m3", "继续修改"),
       ],
       prunedToolCallIds: ["m2-call"],
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
       generate,
@@ -186,8 +216,10 @@ describe("context compaction", () => {
 
     const result = await compactContext({
       messages: [message("m1", "旧需求"), message("m2", "保留需求")],
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
+      trigger: "manual",
       instructions: "重点保留数据库迁移决定",
       generate,
     });
@@ -198,10 +230,13 @@ describe("context compaction", () => {
     expect(prompt).toContain("重点保留数据库迁移决定");
     expect(prompt.indexOf("## 待压缩会话")).toBeLessThan(prompt.indexOf("## 用户附加摘要指令"));
     if (result.status !== "compacted") throw new Error("expected compaction");
-    expect(result.state.checkpoints.at(-1)?.instructions).toBe("重点保留数据库迁移决定");
+    expect(result.payload).toMatchObject({
+      instructions: "重点保留数据库迁移决定",
+      trigger: "manual",
+    });
   });
 
-  it("merges the previous summary into the next checkpoint", async () => {
+  it("merges the previous summary and only summarizes messages after the boundary", async () => {
     const generate = vi.fn<(input: SummaryGeneratorInput) => Promise<string>>(
       async () => "更新后的摘要",
     );
@@ -214,16 +249,8 @@ describe("context compaction", () => {
         message("m4", "新回复", "assistant"),
         message("m5", "保留消息"),
       ],
-      state: {
-        checkpoints: [
-          {
-            summary: "旧摘要正文",
-            throughMessageId: "m2",
-            createdAt: "2026-11-12T00:00:00.000Z",
-            messageCount: 2,
-          },
-        ],
-      },
+      compaction: compaction(2),
+      state: {},
       triggerTokens: TRIGGER_TOKENS,
       generate,
     });
@@ -233,11 +260,10 @@ describe("context compaction", () => {
     expect(prompt).toContain("新消息");
     expect(prompt).not.toContain("已压缩一");
     if (result.status !== "compacted") throw new Error("expected compaction");
-    expect(result.state.checkpoints).toHaveLength(2);
-    expect(result.state.checkpoints.at(-1)).toMatchObject({
-      throughMessageId: "m5",
+    expect(result.payload).toMatchObject({
+      throughSeq: 5,
       messageCount: 5,
-      retainedUserMessages: [{ id: "m1" }, { id: "m2" }, { id: "m3" }, { id: "m5" }],
+      retainedUserItemIds: ["m1", "m2", "m3", "m5"],
     });
   });
 
@@ -248,6 +274,7 @@ describe("context compaction", () => {
 
     const result = await compactContext({
       messages: [message("m1", "短消息")],
+      compaction: undefined,
       state: undefined,
       triggerTokens: 100,
       generate,
@@ -257,23 +284,15 @@ describe("context compaction", () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it("returns insufficient-messages when the checkpoint already covers the transcript", async () => {
+  it("returns insufficient-messages when the compaction already covers the transcript", async () => {
     const generate = vi.fn<(input: SummaryGeneratorInput) => Promise<string>>(
       async () => "不应调用",
     );
 
     const result = await compactContext({
       messages: [message("m1", "已压缩")],
-      state: {
-        checkpoints: [
-          {
-            summary: "旧摘要",
-            throughMessageId: "m1",
-            createdAt: "2026-11-12T00:00:00.000Z",
-            messageCount: 1,
-          },
-        ],
-      },
+      compaction: compaction(1),
+      state: {},
       triggerTokens: TRIGGER_TOKENS,
       force: true,
       generate,
@@ -297,6 +316,7 @@ describe("context compaction", () => {
         message("m4", `第二轮回复${"x".repeat(4_000)}`, "assistant"),
         message("m5", `保留消息${"x".repeat(4_000)}`),
       ],
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
       summaryInputLimit: 4_000,
@@ -308,7 +328,7 @@ describe("context compaction", () => {
     const retryPrompt = generate.mock.calls[1]?.[0]?.prompt ?? "";
     expect(retryPrompt.length).toBeLessThan(firstPrompt.length);
     if (result.status !== "compacted") throw new Error("expected compaction");
-    expect(result.state.checkpoints.at(-1)?.summary).toBe("截断后的摘要");
+    expect(result.payload.summary).toBe("截断后的摘要");
   });
 
   it("keeps the pruning watermark when overflow drops older messages", async () => {
@@ -324,6 +344,7 @@ describe("context compaction", () => {
         message("m3", "后续需求"),
       ],
       prunedToolCallIds: ["m2-call"],
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
       generate,
@@ -342,6 +363,7 @@ describe("context compaction", () => {
 
     const result = await compactContext({
       messages: [message("m1", "旧需求"), message("m2", "保留需求")],
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
       summaryMaxTokens: 50,
@@ -352,7 +374,7 @@ describe("context compaction", () => {
     const shorteningPrompt = generate.mock.calls[1]?.[0]?.prompt ?? "";
     expect(shorteningPrompt).toContain("目标上限：50 token");
     if (result.status !== "compacted") throw new Error("expected compaction");
-    expect(result.state.checkpoints.at(-1)?.summary).toBe("缩短后的摘要");
+    expect(result.payload.summary).toBe("缩短后的摘要");
   });
 
   it("falls back to a marked truncation when shortening fails", async () => {
@@ -363,6 +385,7 @@ describe("context compaction", () => {
 
     const result = await compactContext({
       messages: [message("m1", "旧需求"), message("m2", "保留需求")],
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
       summaryMaxTokens: 50,
@@ -370,7 +393,7 @@ describe("context compaction", () => {
     });
 
     if (result.status !== "compacted") throw new Error("expected compaction");
-    expect(result.state.checkpoints.at(-1)?.summary).toContain("[摘要因长度限制已截断]");
+    expect(result.payload.summary).toContain("[摘要因长度限制已截断]");
   });
 
   it("stops retrying after the bounded summary-input attempts", async () => {
@@ -388,6 +411,7 @@ describe("context compaction", () => {
           message("m5", "五"),
           message("m6", "六"),
         ],
+        compaction: undefined,
         state: undefined,
         triggerTokens: TRIGGER_TOKENS,
         generate,
@@ -410,6 +434,7 @@ describe("context compaction", () => {
         message("m2", "二".repeat(2_000)),
         message("m3", "三".repeat(2_000)),
       ],
+      compaction: undefined,
       state: undefined,
       triggerTokens: TRIGGER_TOKENS,
       summaryMaxTokens: 50,
@@ -420,9 +445,8 @@ describe("context compaction", () => {
     expect(generate.mock.calls[0]?.[0]?.maxOutputTokens).toBe(50);
     expect(generate.mock.calls[1]?.[0]?.maxOutputTokens).toBe(50);
     if (result.status !== "compacted") throw new Error("expected compaction");
-    const checkpoint = result.state.checkpoints.at(-1);
-    expect(checkpoint?.omittedMessages).toBe(2);
-    expect(checkpoint?.summaryInputTruncated).toBe(true);
+    expect(result.payload.omittedMessages).toBe(2);
+    expect(result.payload.summaryInputTruncated).toBe(true);
     expect(result.summarizedMessages).toBe(1);
   });
 
@@ -430,6 +454,7 @@ describe("context compaction", () => {
     await expect(
       compactContext({
         messages: [message("m1", "旧需求"), message("m2", "保留需求")],
+        compaction: undefined,
         state: undefined,
         triggerTokens: TRIGGER_TOKENS,
         generate: async () => "   ",

@@ -1,18 +1,19 @@
-/** 将 Conversation 请求和仓储历史转换成 AI SDK 模型上下文。 */
-import type { ConversationSendRequest } from "@answra/shared";
+/** 将 Conversation 请求和条目化历史转换成 AI SDK 模型上下文。 */
+import type { ConversationMessage, ConversationSendRequest } from "@answra/shared";
 import type { ModelMessage } from "ai";
-import { projectContextMessages } from "../../core/context/projection";
+import { projectContextView } from "../../core/context/projection";
 import { parseDataUrl } from "../../core/model/imageInput";
-import { latestCheckpoint } from "../../core/transcript/contextCheckpoint";
+import type { ContextTranscript } from "../../core/transcript/contextTranscript";
 import { projectConversationMessages } from "../../core/transcript/projection";
 import type { ConversationStore } from "../../core/transcript/store";
 
-/** 为一个回合构造模型上下文；历史只从 ConversationStore 读取。 */
+/** 为一个回合构造模型上下文；历史消息由 `transcript.contextView` 切分。 */
 export async function buildModelMessages({
   conversationId,
   request,
   includeHistory,
   store,
+  transcript,
   viewerAgentId,
   agentNames,
 }: {
@@ -20,6 +21,8 @@ export async function buildModelMessages({
   request: ConversationSendRequest;
   includeHistory: boolean;
   store: ConversationStore;
+  /** 条目化上下文读取面；摘要与尾段只从条目切分。 */
+  transcript: ContextTranscript;
   /** 当前发言 Bot；设置后按 author/audience 过滤并投影交接记录。 */
   viewerAgentId?: string;
   /** Bot 展示名；交接消息按来源名渲染。 */
@@ -33,21 +36,18 @@ export async function buildModelMessages({
     }),
   ];
   const snapshot = includeHistory ? await store.load(conversationId) : undefined;
-  const messages: ModelMessage[] =
-    snapshot === undefined
-      ? [{ role: "user", content }]
-      : projectContextMessages({
-          messages: snapshot.messages,
-          checkpoint: latestCheckpoint(await store.loadContextState(conversationId)),
-          project: (tail) =>
-            projectConversationMessages({
-              messages: tail,
-              ...(viewerAgentId ? { viewerAgentId } : {}),
-              ...(agentNames ? { agentNames } : {}),
-              ...(snapshot.activeMessageId === undefined
-                ? {}
-                : { activeMessageId: snapshot.activeMessageId }),
-            }),
-        });
-  return messages;
+  if (snapshot === undefined) return [{ role: "user", content }];
+  const project = (tail: readonly ConversationMessage[]) =>
+    projectConversationMessages({
+      messages: tail,
+      ...(viewerAgentId ? { viewerAgentId } : {}),
+      ...(agentNames ? { agentNames } : {}),
+      ...(snapshot.activeMessageId === undefined
+        ? {}
+        : { activeMessageId: snapshot.activeMessageId }),
+    });
+  return projectContextView({
+    view: await transcript.contextView(conversationId),
+    project,
+  });
 }

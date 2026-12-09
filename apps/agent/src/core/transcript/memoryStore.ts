@@ -6,8 +6,6 @@ import type {
   ConversationSnapshot,
 } from "@answra/shared";
 import type { AgentStreamEvent, TurnOutcome } from "@answra/shared/schema";
-import { compactionBoundaries } from "./contextBoundary";
-import { cloneContextCheckpoint } from "./contextCheckpoint";
 import type { ContextState } from "./contextState";
 import type {
   ConversationSessionMetadata,
@@ -481,11 +479,9 @@ function assertParticipant(session: Session, agentId: string): void {
 
 function snapshotOf(session: Session): ConversationSnapshot {
   const compaction = session.contextState?.compaction;
-  const boundaries = compactionBoundaries(session.contextState);
   return cloneSnapshot({
     ...session.snapshot,
     ...(compaction ? { contextCompaction: { ...compaction } } : {}),
-    ...(boundaries.length > 0 ? { contextCompactionBoundaries: boundaries } : {}),
     ...(session.contextState?.usage ? { contextUsage: { ...session.contextState.usage } } : {}),
     ...(session.contextState?.pruning
       ? { contextPruning: { ...session.contextState.pruning } }
@@ -495,7 +491,6 @@ function snapshotOf(session: Session): ConversationSnapshot {
 
 function cloneContextState(state: ContextState): ContextState {
   return {
-    checkpoints: state.checkpoints.map(cloneContextCheckpoint),
     ...(state.compaction ? { compaction: { ...state.compaction } } : {}),
     ...(state.usageAnchor ? { usageAnchor: { ...state.usageAnchor } } : {}),
     ...(state.usage ? { usage: { ...state.usage } } : {}),

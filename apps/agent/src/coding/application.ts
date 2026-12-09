@@ -24,8 +24,10 @@ import { assembleSession } from "../core/session/sessionAssembly";
 import { sessionErrorText } from "../core/session/sessionErrorText";
 import type { SessionFrameBus } from "../core/session/sessionFrameBus";
 import type { SessionRuntime } from "../core/session/sessionRuntime";
+import type { ContextTranscript } from "../core/transcript/contextTranscript";
 import type { SessionItemStore } from "../core/transcript/itemStore";
 import { createUserMessage } from "../core/transcript/message";
+import { loadSnapshotWithBoundaries } from "../core/transcript/snapshot";
 import type {
   ConversationSessionMetadata,
   ConversationSessionSeed,
@@ -41,6 +43,8 @@ export interface CodingApplicationOptions {
   bot: CodingBot;
   /** durable 会话条目；缺省使用内存实现，CLI 宿主注入 SQLite 实现。 */
   sessionItems?: SessionItemStore;
+  /** 上下文读取面；缺省由 assembleSession 构造并与 Bot 共享。 */
+  contextTranscript?: ContextTranscript;
   /** 未投递输入收件箱；缺省使用内存实现，宿主可与条目共用同一数据库。 */
   sessionInbox?: SessionInboxStore;
   /** durable/live 帧广播口；宿主传入同一实例即可跨领域共享。 */
@@ -58,6 +62,7 @@ export class CodingApplication {
   private readonly contextPreparation: ContextPreparation;
   private readonly sessionRuntime: SessionRuntime;
   private readonly recovery: SessionRecoveryCoordinator;
+  private readonly contextTranscript: ContextTranscript;
   private readonly pushSnapshot: (sessionId: SessionId) => Promise<void>;
   private readonly tokens = new Map<string, () => Promise<string>>();
   private closing = false;
@@ -71,6 +76,7 @@ export class CodingApplication {
     sessionInbox,
     sessionFrames,
     stepRunner,
+    contextTranscript,
     onSnapshot,
   }: CodingApplicationOptions) {
     if (bot.domain !== "coding") throw new Error(`不是 coding Bot：${bot.id}`);
@@ -91,6 +97,7 @@ export class CodingApplication {
         compact: (request, signal) => this.compactWithRuntime(request, signal),
       },
       ...(sessionItems === undefined ? {} : { sessionItems }),
+      ...(contextTranscript === undefined ? {} : { contextTranscript }),
       ...(sessionInbox === undefined ? {} : { sessionInbox }),
       ...(sessionFrames === undefined ? {} : { sessionFrames }),
       ...(stepRunner === undefined ? {} : { stepRunner }),
@@ -101,6 +108,7 @@ export class CodingApplication {
     this.contextPreparation = assembly.contextPreparation;
     this.sessionRuntime = assembly.sessionRuntime;
     this.recovery = assembly.recovery;
+    this.contextTranscript = assembly.contextTranscript;
     this.pushSnapshot = assembly.pushSnapshot;
   }
 
@@ -325,7 +333,7 @@ export class CodingApplication {
   }
 
   private loadSnapshot(conversationId: string): Promise<ConversationSnapshot> {
-    return this.store.load(conversationId);
+    return loadSnapshotWithBoundaries(this.store, this.contextTranscript, conversationId);
   }
 
   private async compactWithRuntime(

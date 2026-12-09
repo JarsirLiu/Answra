@@ -1,6 +1,6 @@
 /** `session_items` 的 SQLite 实现：seq 分配、游标回写与 turn-end 收口都在同一事务内。 */
 import type { DatabaseSync } from "node:sqlite";
-import { type SessionItem, sessionItemSchema } from "@answra/shared/schema";
+import { type SessionItem, type SessionItemKind, sessionItemSchema } from "@answra/shared/schema";
 import type {
   AppendedSessionItems,
   ReadSessionItemsOptions,
@@ -14,6 +14,7 @@ import {
   deleteSessionItemRows,
   insertSessionItemRow,
   listSessionItemRows,
+  listSessionItemRowsOfKind,
   readSessionItemState,
   type SessionItemState,
   sessionItemMessageExists,
@@ -66,6 +67,13 @@ export class SqliteSessionItemStore implements SessionItemStore {
     options: ReadSessionItemsOptions = {},
   ): Promise<readonly SessionItem[]> {
     return listSessionItemRows(this.db, conversationId, options);
+  }
+
+  async readItemsOfKind(
+    conversationId: string,
+    kind: SessionItemKind,
+  ): Promise<readonly SessionItem[]> {
+    return listSessionItemRowsOfKind(this.db, conversationId, kind);
   }
 
   async readCursor(conversationId: string): Promise<SessionItemCursor | undefined> {

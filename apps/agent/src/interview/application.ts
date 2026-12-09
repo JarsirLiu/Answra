@@ -21,8 +21,10 @@ import type { SessionRecoveryCoordinator } from "../core/session/recoveryCoordin
 import { assembleSession } from "../core/session/sessionAssembly";
 import type { SessionFrameBus } from "../core/session/sessionFrameBus";
 import type { SessionRuntime } from "../core/session/sessionRuntime";
+import type { ContextTranscript } from "../core/transcript/contextTranscript";
 import type { SessionItemStore } from "../core/transcript/itemStore";
 import { createUserMessage } from "../core/transcript/message";
+import { loadSnapshotWithBoundaries } from "../core/transcript/snapshot";
 import type { ConversationStore } from "../core/transcript/store";
 import type { CommittedInterviewTurn, InterviewAgentInput } from "./contracts";
 import { InterviewReplyLoop } from "./reply/loop";
@@ -39,6 +41,8 @@ export interface InterviewApplicationOptions {
   requestAccessToken: () => Promise<string>;
   /** durable 会话条目；缺省使用内存实现，桌面宿主注入 SQLite 实现。 */
   sessionItems?: SessionItemStore;
+  /** 上下文读取面；缺省由 assembleSession 构造并与 Agent 共享。 */
+  contextTranscript?: ContextTranscript;
   /** 未投递输入收件箱；缺省使用内存实现，宿主可与条目共用同一数据库。 */
   sessionInbox?: SessionInboxStore;
   /** durable/live 帧广播口；宿主传入同一实例即可跨领域共享。 */
@@ -64,6 +68,7 @@ export class InterviewApplication {
   private readonly onError: InterviewApplicationOptions["onError"];
   private readonly sessionRuntime: SessionRuntime;
   private readonly recovery: SessionRecoveryCoordinator;
+  private readonly contextTranscript: ContextTranscript;
   private readonly replyLoop: InterviewReplyLoop;
   private workspaceRoot: string | null = null;
   private interviewDataRoot: string | null = null;
@@ -98,6 +103,9 @@ export class InterviewApplication {
       // 面试只有一位面试官 Bot；转写与开场都由它回复。
       defaults: { agentId: options.authorAgentId, source: "reply" },
       ...(options.sessionItems === undefined ? {} : { sessionItems: options.sessionItems }),
+      ...(options.contextTranscript === undefined
+        ? {}
+        : { contextTranscript: options.contextTranscript }),
       ...(options.sessionInbox === undefined ? {} : { sessionInbox: options.sessionInbox }),
       ...(options.sessionFrames === undefined ? {} : { sessionFrames: options.sessionFrames }),
       ...(options.stepRunner === undefined ? {} : { stepRunner: options.stepRunner }),
@@ -113,6 +121,7 @@ export class InterviewApplication {
     });
     this.sessionRuntime = assembly.sessionRuntime;
     this.recovery = assembly.recovery;
+    this.contextTranscript = assembly.contextTranscript;
 
     this.replyLoop = new InterviewReplyLoop({
       ports: {
@@ -234,11 +243,11 @@ export class InterviewApplication {
     const text = prepared.text.trim();
     if (!text && prepared.images.length === 0) throw new Error("面试消息无效或过长");
     const session = await this.ensureRecovered(conversationId);
-    const appended = await this.sessionRuntime.appendUserMessage(
+    await this.sessionRuntime.appendUserMessage(
       session,
       createUserMessage(randomUUID(), { text, images: [...prepared.images] }),
     );
-    await this.onSnapshot(appended);
+    await this.onSnapshot(await this.loadRecoverySnapshot(conversationId));
     return this.startReply(conversationId);
   }
 
@@ -335,11 +344,11 @@ export class InterviewApplication {
     onTurnCommitted: (turn: CommittedInterviewTurn) => void,
   ): Promise<void> {
     const session = await this.ensureRecovered(conversationId);
-    const snapshot = await this.sessionRuntime.appendUserMessage(
+    await this.sessionRuntime.appendUserMessage(
       session,
       createUserMessage(randomUUID(), { text, images: [] }),
     );
-    await this.onSnapshot(snapshot);
+    await this.onSnapshot(await this.loadRecoverySnapshot(conversationId));
     for (const turn of turns) onTurnCommitted(turn);
   }
 
@@ -363,6 +372,6 @@ export class InterviewApplication {
   }
 
   private async loadRecoverySnapshot(conversationId: string): Promise<ConversationSnapshot> {
-    return this.store.load(conversationId);
+    return loadSnapshotWithBoundaries(this.store, this.contextTranscript, conversationId);
   }
 }

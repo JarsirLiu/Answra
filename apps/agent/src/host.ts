@@ -21,6 +21,7 @@ import { createLazySkillCatalog } from "./core/skill/catalog";
 import type { SkillRoots } from "./core/skill/contracts";
 import { createBuiltinToolRegistry } from "./core/tool";
 import type { ConversationSessionCatalog } from "./core/transcript/catalog";
+import { createContextTranscript } from "./core/transcript/contextTranscript";
 import type { SessionItemStore } from "./core/transcript/itemStore";
 import { MemorySessionItemStore } from "./core/transcript/memoryItemStore";
 import { MemoryConversationStore } from "./core/transcript/memoryStore";
@@ -164,6 +165,7 @@ export function startAgentHost({
   }
 
   const agentRuntime = new AgentRuntime({ tokenProvider: requestAccessToken });
+  const contextTranscript = createContextTranscript({ items: sessionItems });
   const skillsReady = skillRoots ? createLazySkillCatalog(skillRoots) : undefined;
   const skills = skillsReady?.catalog;
   // 一个 agent 进程只有一个帧广播口：领域只发布，宿主决定谁订阅。
@@ -200,6 +202,7 @@ export function startAgentHost({
   const conversationBots = createConversationBots({
     agentRuntime,
     store,
+    transcript: contextTranscript,
     tools,
     instructions,
     profile: BROWSER_CHAT_PROFILE,
@@ -210,18 +213,21 @@ export function startAgentHost({
   const interviewAgent = agentRuntime.registerAgent(
     createInterviewRehearsalAgent({
       store,
+      transcript: contextTranscript,
       tools,
     }),
   );
   const interviewIntakeAgent = agentRuntime.registerAgent(
     createInterviewIntakeAgent({
       store,
+      transcript: contextTranscript,
       tools,
     }),
   );
   const interviewCoachAgent = agentRuntime.registerAgent(
     createInterviewCoachAgent({
       store,
+      transcript: contextTranscript,
       tools,
     }),
   );
@@ -232,6 +238,7 @@ export function startAgentHost({
     sessionItems,
     sessionInbox,
     sessionFrames,
+    contextTranscript,
     onSnapshot: async (snapshot) => emitConversationSnapshot(snapshot),
     onTeamError: (error) => {
       console.warn("[conversation][team] failed", {
@@ -257,6 +264,7 @@ export function startAgentHost({
     sessionItems,
     sessionInbox,
     sessionFrames,
+    contextTranscript,
     onSnapshot: async (snapshot) => emitConversationSnapshot(snapshot),
     onTurnCommitted: (turn) => emitInterviewEvent({ type: "turn-committed", turn }),
     onAssistantReply: (conversationId, message) => {

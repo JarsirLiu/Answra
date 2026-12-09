@@ -1,12 +1,15 @@
-/** 自动摘要压缩的运行时编排：状态推送、检查点保存和失败回退。 */
-import type {
-  CompactionReason,
-  ContextCompactionTrigger,
-  ConversationSnapshot,
-} from "@answra/shared";
+/** 自动摘要压缩的运行时编排：判定、写 compaction 条目、生命周期与失败回退。 */
+import { randomUUID } from "node:crypto";
+import type { CompactionReason, ContextCompactionTrigger } from "@answra/shared";
+import { compactionItemId, type SequencedSessionMessage } from "@answra/shared/schema";
 import type { ContextState } from "../../transcript/contextState";
-import type { ConversationStore } from "../../transcript/store";
-import { compactContext, type SummaryGeneratorInput } from "./compact";
+import type {
+  ContextCompactionRecord,
+  ContextTranscript,
+} from "../../transcript/contextTranscript";
+import type { SessionItemStore } from "../../transcript/itemStore";
+import type { ContextStateStore } from "../usageAnchor";
+import { type CompactionItemPayload, compactContext, type SummaryGeneratorInput } from "./compact";
 import {
   markContextCompactionAborted,
   markContextCompactionFailed,
@@ -23,10 +26,18 @@ export interface ContextSummaryRequest extends SummaryGeneratorInput {
 export type ContextSummaryGenerator = (input: ContextSummaryRequest) => Promise<string>;
 
 export interface ContextCompactorOptions {
-  store: ConversationStore;
+  /** 上下文读取面：压缩边界与消息只从条目派生。 */
+  transcript: ContextTranscript;
+  /** compaction 条目的唯一写入口；`seq` 由存储在事务内分配。 */
+  items: SessionItemStore;
+  /** 压缩生命周期、失败熔断与 usage 锚点；不参与正文。 */
+  contextState: ContextStateStore;
   generate: ContextSummaryGenerator;
-  onSnapshot?: (snapshot: ConversationSnapshot) => void | Promise<void>;
+  /** 状态已落库后通知宿主推送快照；缺省不推送。 */
+  onStatus?: (conversationId: string) => void | Promise<void>;
   now?: () => Date;
+  /** 操作 id 来源；手动压缩由 Scheduler 传入，自动压缩缺省用随机 UUID。 */
+  createOperationId?: () => string;
 }
 
 const COMPACTION_FAILURE_LIMIT = 3;
@@ -34,7 +45,7 @@ const COMPACTION_RETRY_COOLDOWN_MS = 5 * 60_000;
 
 export type ContextCompactionOutcome =
   | { status: "compacted"; summarizedMessages: number; retainedUserMessages: number }
-  | { status: "skipped"; reason: CompactionSkipReason | "breaker-open" }
+  | { status: "skipped"; reason: CompactionSkipReason | "breaker-open" | "disabled" }
   | { status: "failed"; errorText: string }
   | { status: "aborted" };
 
@@ -51,6 +62,8 @@ export interface ContextCompactionRequest {
   triggerTokens: number;
   /** 压缩后以原始消息保留的最近用户消息 token 预算；由 resolved budget 传入。 */
   retainedUserTokens: number;
+  /** 压缩后整个上下文的目标 token；决定原样保留的尾段。 */
+  postCompactTarget: number;
   /** 清理后的最终模型请求 token；有 provider 实报下界时取估算与实报的较大值。 */
   finalRequestTokens: number;
   /** 触发判定的本地估算；与 `finalRequestTokens` 可能被 provider 实报下界抬高。 */
@@ -63,7 +76,7 @@ export interface ContextCompactionRequest {
   summaryMaxTokens?: number;
   /** 摘要 prompt 的输入 token 上限；由 ContextPreparation 按 inputLimit 传入。 */
   summaryInputLimit: number;
-  /** 手动压缩跳过触发点判断；只要 checkpoint 之后仍有消息就允许压缩。 */
+  /** 手动压缩跳过触发点判断；只要边界之后仍有消息就允许压缩。 */
   force?: boolean;
   /** 手动压缩的一次性摘要偏好；自动与超限兜底不传。 */
   instructions?: string;
@@ -72,16 +85,30 @@ export interface ContextCompactionRequest {
 }
 
 export class ContextCompactor {
-  private readonly store: ConversationStore;
+  private readonly transcript: ContextTranscript;
+  private readonly items: SessionItemStore;
+  private readonly contextState: ContextStateStore;
   private readonly generate: ContextSummaryGenerator;
-  private readonly onSnapshot?: ContextCompactorOptions["onSnapshot"];
+  private readonly onStatus?: ContextCompactorOptions["onStatus"];
   private readonly now: () => Date;
+  private readonly createOperationId: () => string;
 
-  constructor({ store, generate, onSnapshot, now = () => new Date() }: ContextCompactorOptions) {
-    this.store = store;
+  constructor({
+    transcript,
+    items,
+    contextState,
+    generate,
+    onStatus,
+    now = () => new Date(),
+    createOperationId = () => randomUUID(),
+  }: ContextCompactorOptions) {
+    this.transcript = transcript;
+    this.items = items;
+    this.contextState = contextState;
     this.generate = generate;
-    this.onSnapshot = onSnapshot;
+    this.onStatus = onStatus;
     this.now = now;
+    this.createOperationId = createOperationId;
   }
 
   /** 执行摘要压缩；跳过、失败与取消都以显式结果返回。 */
@@ -91,8 +118,10 @@ export class ContextCompactor {
     signal,
     trigger = "auto",
     reason,
+    operationId,
     triggerTokens,
     retainedUserTokens,
+    postCompactTarget,
     summaryInputLimit,
     finalRequestTokens,
     estimatedTokens,
@@ -103,31 +132,46 @@ export class ContextCompactor {
     instructions,
     bypassFailureBreaker = false,
   }: ContextCompactionRequest): Promise<ContextCompactionOutcome> {
-    const snapshot = await this.store.load(conversationId);
+    const { messages, compaction: storedCompaction } =
+      await this.transcript.contextFrame(conversationId);
+    // 边界缺失或越界都按“没有压缩”自愈：不能永久跳过，也不能把消息切在中间。
+    const compaction = validCompaction(storedCompaction, messages);
+    const activeMessageId = activeMessageIdOf(messages);
     const view: CompactionView = {
-      messages: snapshot.messages,
-      ...(snapshot.activeMessageId === undefined
-        ? {}
-        : { activeMessageId: snapshot.activeMessageId }),
+      messages,
+      ...(activeMessageId === undefined ? {} : { activeMessageId }),
       finalRequestTokens,
       prunedToolCallIds: new Set(prunedToolCallIds),
     };
-    let state = (await this.store.loadContextState(conversationId)) ?? { checkpoints: [] };
+    let state = (await this.contextState.loadContextState(conversationId)) ?? {};
     if (!bypassFailureBreaker && this.isFailureBreakerOpen(state)) {
       return { status: "skipped", reason: "breaker-open" };
     }
+    // 只有“曾写过压缩但边界坏了”才清锚点；从未压缩过时锚点仍然有效。
+    if (
+      storedCompaction !== undefined &&
+      compaction === undefined &&
+      state.usageAnchor !== undefined
+    ) {
+      state = clearUsageAnchor(state);
+      await this.persist(conversationId, state);
+    }
+    const effectiveReason = reason ?? (trigger === "manual" ? "manual" : "threshold");
     try {
       const result = await compactContext({
         view,
+        compaction,
         state,
         triggerTokens,
         retainedUserTokens,
+        postCompactTarget,
         summaryInputLimit,
         force: force === true,
         ...(summaryMaxTokens === undefined ? {} : { summaryMaxTokens }),
         ...(instructions === undefined ? {} : { instructions }),
+        trigger,
+        reason: effectiveReason,
         signal,
-        now: this.now,
         generate: async (input) =>
           this.generate({
             ...input,
@@ -139,7 +183,7 @@ export class ContextCompactor {
             compaction: startContextCompaction({
               previous: state.compaction,
               trigger,
-              reason: reason ?? (trigger === "manual" ? "manual" : "threshold"),
+              reason: effectiveReason,
               estimatedTokens,
               ...(measuredTokens === undefined ? {} : { measuredTokens }),
               triggerTokens,
@@ -152,6 +196,11 @@ export class ContextCompactor {
       if (result.status === "skipped") return result;
       const status = state.compaction;
       if (!status) throw new Error("上下文压缩状态未开启");
+      await this.writeCompactionItem(
+        conversationId,
+        operationId ?? this.createOperationId(),
+        result.payload,
+      );
       const {
         compactionFailureCount: _failureCount,
         compactionRetryAt: _retryAt,
@@ -179,6 +228,22 @@ export class ContextCompactor {
     }
   }
 
+  /** 压缩成功先写条目再写状态；条目是权威事实，重启后从条目重建边界。 */
+  private async writeCompactionItem(
+    conversationId: string,
+    operationId: string,
+    payload: CompactionItemPayload,
+  ): Promise<void> {
+    await this.items.appendItems(conversationId, [
+      {
+        itemId: compactionItemId(operationId),
+        status: "complete",
+        createdAt: this.now().toISOString(),
+        payload,
+      },
+    ]);
+  }
+
   private isFailureBreakerOpen(state: ContextState): boolean {
     const failures = state.compactionFailureCount ?? 0;
     if (failures < COMPACTION_FAILURE_LIMIT || state.compactionRetryAt === undefined) return false;
@@ -187,10 +252,10 @@ export class ContextCompactor {
   }
 
   private async persist(conversationId: string, state: ContextState): Promise<void> {
-    await this.store.saveContextState(conversationId, state);
-    if (!this.onSnapshot) return;
+    await this.contextState.saveContextState(conversationId, state);
+    if (this.onStatus === undefined) return;
     try {
-      await this.onSnapshot(await this.store.load(conversationId));
+      await this.onStatus(conversationId);
     } catch (error) {
       console.error("[context-compaction] snapshot publish failed", {
         conversationId,
@@ -255,6 +320,31 @@ export class ContextCompactor {
       });
     }
   }
+}
+
+/**
+ * 边界必须命中某条消息的末条目 `seq`；否则视为没有压缩，下一次请求重新压缩。
+ *
+ * 旧数据里可能有指向已删除消息的旁路检查点，`ContextTranscript` 已先行丢弃，
+ * 这里只处理 `throughSeq` 越界或落在消息中间的条目。
+ */
+function validCompaction(
+  compaction: ContextCompactionRecord | undefined,
+  messages: readonly SequencedSessionMessage[],
+): ContextCompactionRecord | undefined {
+  if (compaction === undefined) return undefined;
+  return messages.some((entry) => entry.lastSeq === compaction.throughSeq) ? compaction : undefined;
+}
+
+/** 仍在流式写入的消息；`activeMessageId` 必须整条留在尾段。 */
+function activeMessageIdOf(messages: readonly SequencedSessionMessage[]): string | undefined {
+  const last = messages.at(-1);
+  return last?.message.status === "streaming" ? last.message.id : undefined;
+}
+
+function clearUsageAnchor(state: ContextState): ContextState {
+  const { usageAnchor: _usageAnchor, ...rest } = state;
+  return rest;
 }
 
 function isAbortError(error: unknown): boolean {

@@ -8,7 +8,6 @@ import {
   conversationSnapshotSchema,
 } from "@answra/shared/schema";
 import { z } from "zod";
-import { cloneContextCheckpoint } from "../contextCheckpoint";
 import type { ConversationSessionRecord } from "../memoryStore";
 import type { ConversationSessionMetadata } from "../store";
 import {
@@ -16,23 +15,6 @@ import {
   restoreContextState,
   restoreConversationSnapshot,
 } from "./restore";
-
-const retainedUserMessageSchema = conversationMessageSchema.refine(
-  (message) => message.role === "user",
-  { message: "压缩保留消息必须是用户消息" },
-);
-
-const checkpointSchema = z.strictObject({
-  summary: z.string(),
-  throughMessageId: z.string(),
-  anchorSide: z.enum(["after", "before"]).optional(),
-  createdAt: z.string().datetime(),
-  messageCount: z.number().int().nonnegative(),
-  retainedUserMessages: z.array(retainedUserMessageSchema).optional(),
-  omittedMessages: z.number().int().nonnegative().optional(),
-  summaryInputTruncated: z.boolean().optional(),
-  instructions: z.string().optional(),
-});
 
 const usageAnchorSchema = z.strictObject({
   inputTokens: z.number().int().nonnegative(),
@@ -54,7 +36,6 @@ const storedContextUsageSchema = z.object({
 });
 
 const contextStateSchema = z.strictObject({
-  checkpoints: z.array(checkpointSchema),
   compaction: contextCompactionSchema.optional(),
   usageAnchor: usageAnchorSchema.optional(),
   usage: storedContextUsageSchema.optional(),
@@ -260,7 +241,6 @@ function toPersistedContextState(
   const { prunedToolCallIds, ...rest } = state;
   return {
     ...rest,
-    checkpoints: rest.checkpoints.map(cloneContextCheckpoint),
     ...(prunedToolCallIds ? { prunedToolCallIds: [...prunedToolCallIds] } : {}),
   };
 }

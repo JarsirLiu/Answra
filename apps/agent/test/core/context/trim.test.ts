@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ContextLimitExceededError, resolveContextBudget } from "../../../src/core/context/budget";
 import { buildCurrentTimeContext } from "../../../src/core/context/currentTime";
+import { PRUNED_TOOL_RESULT_TEXT } from "../../../src/core/context/pruning/clearedResult";
 import { trimContextRequest } from "../../../src/core/context/trim";
 
 const BUDGET = resolveContextBudget({
@@ -29,6 +30,15 @@ function timeReminder(): ModelMessage {
       { type: "text", text: buildCurrentTimeContext({ now: new Date(0), timeZone: "UTC" }) },
     ],
   };
+}
+
+function toolResultText(message: ModelMessage | undefined): string | undefined {
+  if (message === undefined || typeof message.content === "string") return undefined;
+  for (const part of message.content) {
+    if (part.type !== "tool-result") continue;
+    if (part.output.type === "text" || part.output.type === "error-text") return part.output.value;
+  }
+  return undefined;
 }
 
 describe("context trimming", () => {
@@ -122,7 +132,7 @@ describe("context trimming", () => {
     expect(result.messages).toEqual([message("user", "c".repeat(4_000)), timeReminder()]);
   });
 
-  it("drops an assistant tool call together with its tool result", () => {
+  it("clears a tool result before dropping its call pair", () => {
     const toolCall: ModelMessage = {
       role: "assistant",
       content: [
@@ -147,10 +157,49 @@ describe("context trimming", () => {
 
     const result = trimContextRequest(request, BUDGET);
 
-    expect(result.messages).toEqual([message("user", "当前需求"), message("assistant", "done")]);
+    expect(result.messages).toHaveLength(4);
+    expect(result.messages[1]).toEqual(toolCall);
+    expect(toolResultText(result.messages[2])).toBe(PRUNED_TOOL_RESULT_TEXT);
+    expect(result.system).toContain("[上下文超限：已省略或截断较早内容");
   });
 
-  it("truncates a protected tool result when the prefix cannot be dropped", () => {
+  it("drops turns only after every tool result has been cleared", () => {
+    const toolCall: ModelMessage = {
+      role: "assistant",
+      content: [
+        { type: "tool-call", toolCallId: "call-1", toolName: "read", input: { path: "a.ts" } },
+      ],
+    };
+    const toolResult: ModelMessage = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          toolName: "read",
+          output: { type: "text", value: "x".repeat(8_000) },
+        },
+      ],
+    };
+    const request = {
+      system: "",
+      messages: [
+        message("user", "a".repeat(8_000)),
+        message("assistant", "b".repeat(8_000)),
+        message("user", "c".repeat(8_000)),
+        toolCall,
+        toolResult,
+      ],
+    };
+
+    const result = trimContextRequest(request, BUDGET);
+
+    expect(result.messages).toHaveLength(3);
+    expect(result.messages[0]).toEqual(message("user", "c".repeat(8_000)));
+    expect(toolResultText(result.messages[2])).toBe(PRUNED_TOOL_RESULT_TEXT);
+  });
+
+  it("clears a protected tool result instead of truncating its text", () => {
     const request = {
       system: "",
       messages: [
@@ -172,7 +221,9 @@ describe("context trimming", () => {
 
     const [only] = result.messages;
     expect(only?.role).toBe("tool");
-    expect(JSON.stringify(only)).toContain("[内容因上下文上限被截断]");
+    expect(only).not.toBe(request.messages[0]);
+    expect(toolResultText(only)).toBe(PRUNED_TOOL_RESULT_TEXT);
+    expect(JSON.stringify(only)).not.toContain("[内容因上下文上限被截断]");
   });
 
   it("fails closed when non-text payloads alone exceed the input limit", () => {

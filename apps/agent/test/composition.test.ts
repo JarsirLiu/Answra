@@ -11,20 +11,25 @@ import {
   MemoryConversationStore,
 } from "@answra/agent/composition";
 import { describe, expect, it } from "vitest";
+import { storeBackedTranscript } from "./support/storeBackedTranscript";
 
 function createComposition() {
   const agentRuntime = new AgentRuntime({});
+  const store = new MemoryConversationStore();
   return {
     agentRuntime,
-    store: new MemoryConversationStore(),
+    store,
+    transcript: storeBackedTranscript(store),
     tools: createBuiltinToolRegistry(),
   };
 }
 
 describe("public composition entry", () => {
   it("assembles the built-in conversation bot and application", async () => {
-    const { agentRuntime, store, tools } = createComposition();
-    const catalog = createBotCatalog(createConversationBots({ agentRuntime, store, tools }));
+    const { agentRuntime, store, transcript, tools } = createComposition();
+    const catalog = createBotCatalog(
+      createConversationBots({ agentRuntime, store, transcript, tools }),
+    );
     const app = new ConversationApplication({ agentRuntime, store, catalog });
 
     expect(app.listBots().map((bot) => bot.id)).toEqual([CONVERSATION_AGENT_ID]);
@@ -37,11 +42,12 @@ describe("public composition entry", () => {
   });
 
   it("accepts a client-owned conversation bot", async () => {
-    const { agentRuntime, store, tools } = createComposition();
+    const { agentRuntime, store, transcript, tools } = createComposition();
     const customId = agentId("conversation.cli");
     const customBot = createConversationBot({
       agentRuntime,
       store,
+      transcript,
       tools,
       id: customId,
       identity: {
@@ -53,7 +59,7 @@ describe("public composition entry", () => {
       discovery: { visibleTo: { kind: "team", teamId: CONVERSATION_TEAM_ID } },
     });
     const catalog = createBotCatalog([
-      ...createConversationBots({ agentRuntime, store, tools }),
+      ...createConversationBots({ agentRuntime, store, transcript, tools }),
       customBot,
     ]);
     const app = new ConversationApplication({ agentRuntime, store, catalog });

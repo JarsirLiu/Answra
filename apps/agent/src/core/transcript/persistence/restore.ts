@@ -5,7 +5,6 @@ import type {
   ConversationMessagePart,
   ConversationSnapshot,
 } from "@answra/shared";
-import { cloneContextCheckpoint } from "../contextCheckpoint";
 import type { ContextState, ContextUsageAnchor } from "../contextState";
 
 /** 旧记录可能带 `activeRunId`；恢复时连同活动 Turn 一起丢弃。 */
@@ -54,7 +53,6 @@ export function restoreContextState(state: PersistedContextState): ContextState 
   const anchor = reusableUsageAnchor(usageAnchor);
   return {
     ...rest,
-    checkpoints: rest.checkpoints.map(cloneContextCheckpoint),
     ...(rest.compaction ? { compaction: restoreCompaction(rest.compaction) } : {}),
     ...(anchor ? { usageAnchor: anchor } : {}),
     ...(rest.usage ? { usage: { ...rest.usage } } : {}),

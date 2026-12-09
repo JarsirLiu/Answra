@@ -1,54 +1,79 @@
 import type { ConversationMessage } from "@answra/shared";
+import type { SequencedSessionMessage } from "@answra/shared/schema";
 import { describe, expect, it } from "vitest";
 import { decideCompaction, planCompaction } from "../../../src/core/context/compaction/plan";
-import type { ContextCheckpoint } from "../../../src/core/transcript/contextCheckpoint";
+import type { ContextCompactionRecord } from "../../../src/core/transcript/contextTranscript";
 
 const TRIGGER_TOKENS = 10;
 const RETAINED_USER_TOKENS = 20_000;
+const SUMMARY_MAX_TOKENS = 100;
 
 function message(
   id: string,
   text: string,
   role: "user" | "assistant" = "user",
   images: ConversationMessage["images"] = [],
+  status: ConversationMessage["status"] = "complete",
 ): ConversationMessage {
   return {
     id,
     role,
     text,
     images,
-    status: "complete",
+    status,
   };
 }
 
-function checkpoint(throughMessageId: string, summary = "旧摘要"): ContextCheckpoint {
+/** 每条消息占一个条目；`seq` 按数组顺序递增。 */
+function sequenced(messages: readonly ConversationMessage[]): SequencedSessionMessage[] {
+  return messages.map((item, index) => ({
+    message: item,
+    firstSeq: index + 1,
+    lastSeq: index + 1,
+  }));
+}
+
+function compaction(throughSeq: number, summary = "旧摘要"): ContextCompactionRecord {
   return {
-    summary,
-    throughMessageId,
+    id: `compaction:${throughSeq}`,
+    seq: throughSeq + 1,
     createdAt: "2026-11-13T00:00:00.000Z",
-    messageCount: 2,
+    summary,
+    throughSeq,
+    throughMessageId: `m${throughSeq}`,
+    messageCount: throughSeq,
+    trigger: "auto",
   };
 }
 
 function plan(
-  messages: ConversationMessage[],
+  messages: readonly ConversationMessage[],
   options: {
-    checkpoint?: ContextCheckpoint;
+    compaction?: ContextCompactionRecord;
     triggerTokens?: number;
     finalRequestTokens?: number;
     force?: boolean;
     retainedUserTokens?: number;
+    postCompactTarget?: number;
+    activeMessageId?: string;
   } = {},
 ) {
+  const retainedUserTokens = options.retainedUserTokens ?? RETAINED_USER_TOKENS;
   return planCompaction({
     view: {
-      messages,
+      messages: sequenced(messages),
+      ...(options.activeMessageId === undefined
+        ? {}
+        : { activeMessageId: options.activeMessageId }),
       finalRequestTokens: options.finalRequestTokens ?? TRIGGER_TOKENS,
       prunedToolCallIds: new Set(),
     },
-    checkpoint: options.checkpoint,
+    compaction: options.compaction,
     triggerTokens: options.triggerTokens ?? TRIGGER_TOKENS,
-    retainedUserTokens: options.retainedUserTokens ?? RETAINED_USER_TOKENS,
+    retainedUserTokens,
+    // 默认不让尾段吞掉消息：预算刚好只够摘要与保留用户消息。
+    postCompactTarget: options.postCompactTarget ?? retainedUserTokens + SUMMARY_MAX_TOKENS + 1,
+    summaryMaxTokens: SUMMARY_MAX_TOKENS,
     ...(options.force ? { force: true } : {}),
   });
 }
@@ -62,8 +87,8 @@ describe("context compaction plan", () => {
     const messages = [message("m1", "当前需求", "user")];
 
     expect(plan(messages, { triggerTokens: 100 })).toBeUndefined();
-    expect(plan(messages, { triggerTokens: 100, force: true })?.messagesToSummarize).toEqual(
-      messages,
+    expect(plan(messages, { triggerTokens: 100, force: true })?.messagesToSummarize).toHaveLength(
+      1,
     );
   });
 
@@ -77,11 +102,18 @@ describe("context compaction plan", () => {
 
     const result = plan(messages, { triggerTokens: 1 });
 
-    expect(result?.messagesToSummarize.map((item) => item.id)).toEqual(["m1", "m2", "m3", "m4"]);
-    expect(result?.retainedUserMessages.map((item) => item.id)).toEqual(["m1"]);
+    expect(result?.messagesToSummarize.map((entry) => entry.message.id)).toEqual([
+      "m1",
+      "m2",
+      "m3",
+      "m4",
+    ]);
+    expect(result?.retainedUserItemIds).toEqual(["m1"]);
+    expect(result?.throughSeq).toBe(4);
+    expect(result?.throughMessageId).toBe("m4");
   });
 
-  it("retains recent user messages across an older checkpoint", () => {
+  it("retains recent user messages across an older compaction", () => {
     const messages = [
       message("m1", "原始任务"),
       message("m2", "第一次回答", "assistant"),
@@ -90,15 +122,15 @@ describe("context compaction plan", () => {
     ];
 
     const result = plan(messages, {
-      checkpoint: checkpoint("m2"),
+      compaction: compaction(2),
       triggerTokens: 1,
     });
 
-    expect(result?.messagesToSummarize.map((item) => item.id)).toEqual(["m3", "m4"]);
-    expect(result?.retainedUserMessages.map((item) => item.id)).toEqual(["m1"]);
+    expect(result?.messagesToSummarize.map((entry) => entry.message.id)).toEqual(["m3", "m4"]);
+    expect(result?.retainedUserItemIds).toEqual(["m1"]);
   });
 
-  it("does not re-summarize messages already covered by the latest checkpoint", () => {
+  it("does not re-summarize messages already covered by the latest compaction", () => {
     const messages = [
       message("m1", "已压缩用户"),
       message("m2", "已压缩回答", "assistant"),
@@ -109,15 +141,20 @@ describe("context compaction plan", () => {
     ];
 
     const result = plan(messages, {
-      checkpoint: checkpoint("m2"),
+      compaction: compaction(2),
       triggerTokens: 1,
     });
 
-    expect(result?.messagesToSummarize.map((item) => item.id)).toEqual(["m3", "m4", "m5", "m6"]);
-    expect(result?.retainedUserMessages.map((item) => item.id)).toEqual(["m1", "m3", "m5"]);
+    expect(result?.messagesToSummarize.map((entry) => entry.message.id)).toEqual([
+      "m3",
+      "m4",
+      "m5",
+      "m6",
+    ]);
+    expect(result?.retainedUserItemIds).toEqual(["m1", "m3", "m5"]);
   });
 
-  it("keeps only user messages in the retained set", () => {
+  it("keeps only user entry ids in the retained set", () => {
     const messages = [
       message("m1", "需求"),
       message("m2", "回答", "assistant"),
@@ -126,65 +163,44 @@ describe("context compaction plan", () => {
 
     const result = plan(messages, { triggerTokens: 1 });
 
-    expect(result?.retainedUserMessages.map((item) => item.id)).toEqual(["m1", "m3"]);
-    expect(result?.retainedUserMessages.every((item) => item.role === "user")).toBe(true);
+    expect(result?.retainedUserItemIds).toEqual(["m1", "m3"]);
   });
 
-  it("keeps images when the retained user message fits the budget", () => {
-    const image = { name: "screen.png", dataUrl: "data:image/png;base64,AAAA" };
-    const messages = [message("m1", "看图", "user", [image]), message("m2", "回答", "assistant")];
+  it("keeps a user message whole only when it fits the retention budget", () => {
+    const messages = [message("m1", "x".repeat(4_000)), message("m2", "y".repeat(4_000))];
 
-    const result = plan(messages);
+    const result = plan(messages, { retainedUserTokens: 100 });
 
-    expect(result?.retainedUserMessages[0]?.images).toEqual([image]);
-  });
-
-  it("truncates the newest user message and drops older ones when the retention budget is exhausted", () => {
-    const messages = [
-      message("m1", "旧任务"),
-      message("m2", "x".repeat(RETAINED_USER_TOKENS * 4 + 4)),
-    ];
-
-    const result = plan(messages);
-
-    expect(result?.retainedUserMessages).toHaveLength(1);
-    expect(result?.retainedUserMessages[0]?.id).toBe("m2");
-    expect(result?.retainedUserMessages[0]?.text).toContain("[用户消息因压缩预算截断]");
-    expect(result?.retainedUserMessages[0]?.images).toEqual([]);
+    // 放不下的整条跳过，不复制正文，也就不会产生截断后的副本。
+    expect(result?.retainedUserItemIds).toEqual([]);
   });
 
   it("uses the supplied retention budget instead of a fixed default", () => {
     const messages = [message("m1", "x".repeat(2_000))];
 
-    const tight = plan(messages, { retainedUserTokens: 100 });
-    const wide = plan(messages, { retainedUserTokens: 1_000 });
-
-    expect(tight?.retainedUserMessages[0]?.text).toContain("[用户消息因压缩预算截断]");
-    expect(wide?.retainedUserMessages[0]?.text).toBe("x".repeat(2_000));
+    expect(plan(messages, { retainedUserTokens: 100, force: true })?.retainedUserItemIds).toEqual(
+      [],
+    );
+    expect(plan(messages, { retainedUserTokens: 1_000, force: true })?.retainedUserItemIds).toEqual(
+      ["m1"],
+    );
   });
 
-  it("refuses to compact when the checkpoint no longer exists", () => {
-    expect(
-      plan([message("m1", "新消息")], {
-        checkpoint: checkpoint("missing"),
-        triggerTokens: 1,
-      }),
-    ).toBeUndefined();
-  });
-
-  it("skips with insufficient-messages when there is nothing after the checkpoint", () => {
+  it("skips with insufficient-messages when the compaction already covers the transcript", () => {
     const messages = [message("m1", "已压缩")];
 
     expect(
       decideCompaction({
         view: {
-          messages,
+          messages: sequenced(messages),
           finalRequestTokens: TRIGGER_TOKENS,
           prunedToolCallIds: new Set(),
         },
-        checkpoint: checkpoint("m1"),
+        compaction: compaction(1),
         triggerTokens: TRIGGER_TOKENS,
         retainedUserTokens: RETAINED_USER_TOKENS,
+        postCompactTarget: RETAINED_USER_TOKENS + SUMMARY_MAX_TOKENS + 1,
+        summaryMaxTokens: SUMMARY_MAX_TOKENS,
         force: true,
       }),
     ).toEqual({ status: "skip", reason: "insufficient-messages" });
@@ -193,8 +209,37 @@ describe("context compaction plan", () => {
   it("allows manual compaction with a single pending user message", () => {
     const result = plan([message("m1", "当前需求")], { force: true });
 
-    expect(result?.messagesToSummarize.map((item) => item.id)).toEqual(["m1"]);
-    expect(result?.retainedUserMessages.map((item) => item.id)).toEqual(["m1"]);
+    expect(result?.messagesToSummarize.map((entry) => entry.message.id)).toEqual(["m1"]);
+    expect(result?.retainedUserItemIds).toEqual(["m1"]);
+  });
+
+  it("keeps a still-streaming message in the tail", () => {
+    const messages = [
+      message("m1", "旧需求"),
+      message("m2", "正在生成", "assistant", [], "streaming"),
+    ];
+
+    const result = plan(messages, { triggerTokens: 1, activeMessageId: "m2" });
+
+    expect(result?.messagesToSummarize.map((entry) => entry.message.id)).toEqual(["m1"]);
+    expect(result?.messagesToKeep.map((entry) => entry.message.id)).toEqual(["m2"]);
+    expect(result?.throughSeq).toBe(1);
+  });
+
+  it("keeps a budgeted tail when post-compaction target leaves room", () => {
+    const messages = [message("m1", "旧需求"), message("m2", "最近需求")];
+
+    const result = plan(messages, {
+      triggerTokens: 1,
+      postCompactTarget: RETAINED_USER_TOKENS + SUMMARY_MAX_TOKENS + 100_000,
+    });
+
+    expect(result).toBeUndefined();
+    const withBiggerSummary = plan(messages, {
+      triggerTokens: 1,
+      postCompactTarget: RETAINED_USER_TOKENS + SUMMARY_MAX_TOKENS + 1,
+    });
+    expect(withBiggerSummary?.messagesToKeep).toEqual([]);
   });
 
   it("uses finalRequestTokens instead of estimating the raw transcript again", () => {
@@ -203,7 +248,7 @@ describe("context compaction plan", () => {
     expect(plan(messages, { triggerTokens: 100, finalRequestTokens: 50 })).toBeUndefined();
     expect(
       plan(messages, { triggerTokens: 100, finalRequestTokens: 100 })?.messagesToSummarize.map(
-        (item) => item.id,
+        (entry) => entry.message.id,
       ),
     ).toEqual(["m1"]);
   });

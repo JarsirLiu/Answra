@@ -25,7 +25,7 @@ CREATE TABLE session_items (
   seq INTEGER NOT NULL CHECK (seq > 0),
   item_id TEXT NOT NULL,
   kind TEXT NOT NULL
-    CHECK (kind IN ('user','text','reasoning','tool-call','tool-result','turn-end')),
+    CHECK (kind IN ('user','text','reasoning','tool-call','tool-result','turn-end','compaction')),
   status TEXT NOT NULL
     CHECK (status IN ('complete','interrupted','failed')),
   turn_id TEXT,
@@ -37,12 +37,16 @@ CREATE TABLE session_items (
   PRIMARY KEY (conversation_id, seq),
   UNIQUE (conversation_id, item_id),
   CHECK (
-    (kind IN ('user','turn-end') AND message_id IS NULL)
-    OR (kind NOT IN ('user','turn-end') AND message_id IS NOT NULL)
+    (kind IN ('user','turn-end','compaction') AND message_id IS NULL)
+    OR (kind NOT IN ('user','turn-end','compaction') AND message_id IS NOT NULL)
   ),
   CHECK (kind <> 'turn-end' OR turn_id IS NOT NULL),
+  CHECK (kind <> 'compaction' OR turn_id IS NULL),
   FOREIGN KEY (conversation_id) REFERENCES sessions(conversation_id) ON DELETE CASCADE
 );
+
+CREATE INDEX session_items_conversation_kind_seq
+  ON session_items(conversation_id, kind, seq);
 
 CREATE TABLE session_inbox (
   conversation_id TEXT NOT NULL,

@@ -1,5 +1,5 @@
 /** 只追加条目存储端口；只定义写入与读取，不判断 Turn 语义、不折叠消息。 */
-import type { SessionItem } from "@answra/shared/schema";
+import type { SessionItem, SessionItemKind } from "@answra/shared/schema";
 
 /** 尚未分配 `seq` 的条目；`seq` 由存储层在同一事务内分配。 */
 export type SessionItemDraft = Omit<SessionItem, "seq">;
@@ -65,6 +65,8 @@ export interface SessionItemStore {
     conversationId: string,
     options?: ReadSessionItemsOptions,
   ): Promise<readonly SessionItem[]>;
+  /** 读取某一种类的全部条目，按 `seq` 升序；上下文压缩只读 `compaction` 与 `user`。 */
+  readItemsOfKind(conversationId: string, kind: SessionItemKind): Promise<readonly SessionItem[]>;
   readCursor(conversationId: string): Promise<SessionItemCursor | undefined>;
   /** 清空条目并把游标重置回 1；会话行本身保留。 */
   clear(conversationId: string): Promise<void>;

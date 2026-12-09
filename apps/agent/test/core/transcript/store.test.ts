@@ -32,35 +32,6 @@ describe("memory conversation transcript store", () => {
     });
   });
 
-  it("projects context checkpoint boundaries without storing them as messages", async () => {
-    const store = new MemoryConversationStore();
-    await store.create("compacted");
-    await store.appendUserMessage("compacted", userMessage("user-1"));
-    await store.saveContextState("compacted", {
-      checkpoints: [
-        {
-          summary: "private summary",
-          throughMessageId: "user-1",
-          createdAt: "2026-11-14T10:00:01.000Z",
-          messageCount: 1,
-          instructions: "保留迁移决定",
-        },
-      ],
-    });
-
-    await expect(store.load("compacted")).resolves.toMatchObject({
-      messages: [{ id: "user-1" }],
-      contextCompactionBoundaries: [
-        {
-          throughMessageId: "user-1",
-          summary: "private summary",
-          summarizedMessages: 1,
-          instructions: "保留迁移决定",
-        },
-      ],
-    });
-  });
-
   it("projects stream events and closes assistant messages by outcome", async () => {
     const store = new MemoryConversationStore();
     await store.create("stream");

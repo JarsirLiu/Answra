@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCodingMessages } from "../../src/coding/context";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
+import { storeBackedTranscript } from "../support/storeBackedTranscript";
 
 const request = { text: "改一下", images: [] };
 
@@ -46,6 +47,7 @@ describe("buildCodingMessages", () => {
       request,
       includeHistory: true,
       store,
+      transcript: storeBackedTranscript(store),
     });
 
     expect(messages).toEqual([
@@ -96,6 +98,7 @@ describe("buildCodingMessages", () => {
       request,
       includeHistory: true,
       store,
+      transcript: storeBackedTranscript(store),
     });
 
     expect(messages).toEqual([{ role: "user", content: [{ type: "text", text: request.text }] }]);
@@ -109,6 +112,7 @@ describe("buildCodingMessages", () => {
       request,
       includeHistory: false,
       store,
+      transcript: storeBackedTranscript(store),
     });
 
     expect(messages).toEqual([{ role: "user", content: [{ type: "text", text: request.text }] }]);

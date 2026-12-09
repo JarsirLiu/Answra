@@ -1,6 +1,5 @@
 /** transcript 的上下文状态事实；不调用模型，也不定义摘要策略。 */
 import type { ContextCompactionStatus, ContextPruningStatus, ContextUsage } from "@answra/shared";
-import type { ContextCheckpoint } from "./contextCheckpoint";
 
 /** 最近一次成功请求的 provider 实报输入量，以及同一请求的估算与消息边界。 */
 export interface ContextUsageAnchor {
@@ -14,8 +13,7 @@ export interface ContextUsageAnchor {
 }
 
 export interface ContextState {
-  checkpoints: readonly ContextCheckpoint[];
-  /** 最近一次压缩生命周期；快照只投影这一字段，检查点正文留在 store。 */
+  /** 最近一次压缩生命周期；快照只投影这一字段，摘要正文在 `compaction` 条目里。 */
   compaction?: ContextCompactionStatus;
   /** 最近一次成功 run 的 usage 校准锚点；投影变化或 run 失败后失效。 */
   usageAnchor?: ContextUsageAnchor;

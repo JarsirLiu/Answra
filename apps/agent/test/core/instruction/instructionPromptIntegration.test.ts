@@ -15,6 +15,7 @@ import { CHAT_PROFILES } from "../../../src/bots/general/profile";
 import { createBuiltinToolRegistry } from "../../../src/core/tool";
 import { MemoryConversationStore } from "../../../src/core/transcript/memoryStore";
 import { createUserMessage } from "../../../src/core/transcript/message";
+import { storeBackedTranscript } from "../../support/storeBackedTranscript";
 
 const tempRoots: string[] = [];
 
@@ -36,7 +37,11 @@ describe("AGENTS.md reaches agent system prompts", () => {
     const workspaceRoot = await makeWorkspace();
     const store = new MemoryConversationStore();
     const tools = createBuiltinToolRegistry();
-    const definition = createCodingAgentDefinition({ store, tools });
+    const definition = createCodingAgentDefinition({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
     const conversationId = "coding-instruction";
     const request = { text: "检查项目结构", images: [] };
 
@@ -66,7 +71,11 @@ describe("AGENTS.md reaches agent system prompts", () => {
     const workspaceRoot = await makeWorkspace();
     const store = new MemoryConversationStore();
     const tools = createBuiltinToolRegistry();
-    const definition = createConversationAgentDefinition({ store, tools });
+    const definition = createConversationAgentDefinition({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
     const conversationId = "conversation-instruction";
     const request = { text: "看一下这个项目", images: [] };
 

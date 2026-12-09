@@ -10,7 +10,9 @@ import { createLazySkillCatalog, type SkillRefreshResult } from "../core/skill/c
 import type { SkillInfo, SkillRoots } from "../core/skill/contracts";
 import { type AnyToolEntry, createBuiltinToolRegistry, type ToolId } from "../core/tool";
 import type { ConversationSessionCatalog } from "../core/transcript/catalog";
+import { createContextTranscript } from "../core/transcript/contextTranscript";
 import type { SessionItemStore } from "../core/transcript/itemStore";
+import { MemorySessionItemStore } from "../core/transcript/memoryItemStore";
 import { MemoryConversationStore } from "../core/transcript/memoryStore";
 import type { ConversationStore } from "../core/transcript/store";
 import { CodingApplication } from "./application";
@@ -114,9 +116,12 @@ export function startCodingHost({
     }
   };
   setMcpTools(mcpTools);
+  const items = sessionItems ?? new MemorySessionItemStore();
+  const contextTranscript = createContextTranscript({ items });
   const bot = createCodingBot({
     agentRuntime,
     store,
+    transcript: contextTranscript,
     tools,
     instructions,
     ...(skills ? { skills } : {}),
@@ -125,7 +130,8 @@ export function startCodingHost({
     agentRuntime,
     store,
     bot,
-    ...(sessionItems ? { sessionItems } : {}),
+    sessionItems: items,
+    contextTranscript,
     ...(sessionInbox ? { sessionInbox } : {}),
     sessionFrames,
     onSnapshot,

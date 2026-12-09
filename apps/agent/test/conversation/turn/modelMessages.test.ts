@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { buildModelMessages } from "../../../src/conversation/turn/modelMessages";
 import { MemoryConversationStore } from "../../../src/core/transcript/memoryStore";
 import type { ConversationStore } from "../../../src/core/transcript/store";
+import { storeBackedTranscript } from "../../support/storeBackedTranscript";
 
 function request(text = "") {
   return { text, images: [] };
@@ -63,6 +64,7 @@ describe("conversation model messages", () => {
       request: request(),
       includeHistory: true,
       store,
+      transcript: storeBackedTranscript(store),
     });
 
     expect(messages).toEqual([
@@ -101,46 +103,48 @@ describe("conversation model messages", () => {
   });
 
   it("keeps failed and interrupted tool calls paired with explicit results", async () => {
+    const store = legacyStore([
+      {
+        id: "user-1",
+        role: "user",
+        text: "处理",
+        images: [],
+        status: "complete",
+      },
+      {
+        id: "run-1",
+        role: "assistant",
+        text: "结束",
+        images: [],
+        status: "complete",
+        parts: [
+          {
+            id: "tool-1",
+            kind: "tool",
+            toolCallId: "tool-1",
+            toolName: "Read",
+            state: "failed",
+            input: { file_path: "missing.ts" },
+            errorText: "文件不存在",
+          },
+          {
+            id: "tool-2",
+            kind: "tool",
+            toolCallId: "tool-2",
+            toolName: "Grep",
+            state: "interrupted",
+            input: { pattern: "needle" },
+          },
+          { id: "text-1", kind: "text", text: "结束", state: "completed" },
+        ],
+      },
+    ]);
     const messages = await buildModelMessages({
       conversationId: "legacy",
       request: request(),
       includeHistory: true,
-      store: legacyStore([
-        {
-          id: "user-1",
-          role: "user",
-          text: "处理",
-          images: [],
-          status: "complete",
-        },
-        {
-          id: "run-1",
-          role: "assistant",
-          text: "结束",
-          images: [],
-          status: "complete",
-          parts: [
-            {
-              id: "tool-1",
-              kind: "tool",
-              toolCallId: "tool-1",
-              toolName: "Read",
-              state: "failed",
-              input: { file_path: "missing.ts" },
-              errorText: "文件不存在",
-            },
-            {
-              id: "tool-2",
-              kind: "tool",
-              toolCallId: "tool-2",
-              toolName: "Grep",
-              state: "interrupted",
-              input: { pattern: "needle" },
-            },
-            { id: "text-1", kind: "text", text: "结束", state: "completed" },
-          ],
-        },
-      ]),
+      store,
+      transcript: storeBackedTranscript(store),
     });
 
     expect(messages[1]).toMatchObject({
@@ -174,19 +178,21 @@ describe("conversation model messages", () => {
   });
 
   it("falls back to assistant text when an old message has no parts", async () => {
+    const store = legacyStore([
+      {
+        id: "run-1",
+        role: "assistant",
+        text: "旧回复",
+        images: [],
+        status: "complete",
+      },
+    ]);
     const messages = await buildModelMessages({
       conversationId: "legacy",
       request: request(),
       includeHistory: true,
-      store: legacyStore([
-        {
-          id: "run-1",
-          role: "assistant",
-          text: "旧回复",
-          images: [],
-          status: "complete",
-        },
-      ]),
+      store,
+      transcript: storeBackedTranscript(store),
     });
 
     expect(messages).toEqual([{ role: "assistant", content: "旧回复" }]);

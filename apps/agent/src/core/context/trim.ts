@@ -1,4 +1,4 @@
-/** 压缩后仍超过预算时，按完整回合 → 交换单元 → 文本载荷逐级降级；不发送静默截断的请求。 */
+/** 压缩后仍超过预算时，按工具结果 → 完整回合 → 交换单元 → 文本载荷逐级降级；不发送静默截断的请求。 */
 import type { ModelMessage } from "ai";
 import type { ContextUsageAnchor } from "../transcript/contextState";
 import {
@@ -7,6 +7,7 @@ import {
   type ResolvedContextBudget,
 } from "./budget";
 import { isCurrentTimeReminderMessage } from "./currentTime";
+import { PRUNED_TOOL_RESULT_TEXT } from "./pruning/clearedResult";
 import {
   estimateContextRequestTokensWithAnchor,
   estimateTextTokens,
@@ -25,6 +26,8 @@ export function trimContextRequest(
     targetTokens?: number;
     preserveLeadingMessages?: number;
     usageAnchor?: ContextUsageAnchor;
+    /** 是否允许清空工具结果文本；关闭清理时直接进入删消息与截断，默认开启。 */
+    clearToolResults?: boolean;
   } = {},
 ): ContextModelRequest {
   const targetTokens = options.targetTokens ?? budget.inputLimit;
@@ -47,7 +50,17 @@ export function trimContextRequest(
   let messages = request.messages;
   let changed = false;
 
-  // 1. 先丢完整旧回合：当前回合之前的所有内容都可以整体丢弃。
+  // 1. 工具结果的文本最可恢复：先替换成占位符，消息骨架与 tool-call 配对保持不变。
+  if (options.clearToolResults !== false) {
+    while (estimateTokens(messages) >= effectiveTarget) {
+      const cleared = clearLargestToolResultText(messages);
+      if (!cleared) break;
+      messages = cleared;
+      changed = true;
+    }
+  }
+
+  // 2. 再丢完整旧回合：当前回合之前的所有内容都可以整体丢弃。
   while (estimateTokens(messages) >= effectiveTarget) {
     const trimmed = dropOldestTurn(messages.slice(preserved));
     if (!trimmed) break;
@@ -55,7 +68,7 @@ export function trimContextRequest(
     changed = true;
   }
 
-  // 2. 当前回合按交换单元丢弃：assistant 消息与其 tool 结果必须同进同出。
+  // 3. 当前回合按交换单元丢弃：assistant 消息与其 tool 结果必须同进同出。
   while (estimateTokens(messages) >= effectiveTarget) {
     const trimmed = dropOldestExchange(messages, preserved);
     if (!trimmed) break;
@@ -63,7 +76,7 @@ export function trimContextRequest(
     changed = true;
   }
 
-  // 3. 仍然超限：按 token 从大到小截断文本载荷，保留消息骨架与调用配对。
+  // 4. 仍然超限：按 token 从大到小截断文本载荷，保留消息骨架与调用配对。
   while (estimateTokens(messages) >= effectiveTarget) {
     const next = truncateLargestText(messages);
     if (!next) break;
@@ -117,6 +130,26 @@ function dropOldestExchange(
   let exchangeEnd = exchangeStart + 1;
   while (messages[exchangeEnd]?.role === "tool") exchangeEnd += 1;
   return [...messages.slice(0, exchangeStart), ...messages.slice(exchangeEnd)];
+}
+
+/** 把剩余工具结果里最大的文本载荷换成清理占位符；无工具结果可清时返回 undefined。 */
+function clearLargestToolResultText(messages: readonly ModelMessage[]): ModelMessage[] | undefined {
+  const placeholderTokens = estimateTextTokens(PRUNED_TOOL_RESULT_TEXT);
+  let largest: { messageIndex: number; partIndex: number; tokens: number } | undefined;
+  for (const [messageIndex, message] of messages.entries()) {
+    if (typeof message.content === "string") continue;
+    for (const [partIndex, part] of message.content.entries()) {
+      const text = toolResultText(part);
+      if (text === undefined) continue;
+      const tokens = estimateTextTokens(text);
+      if (tokens <= placeholderTokens) continue;
+      if (largest === undefined || tokens > largest.tokens) {
+        largest = { messageIndex, partIndex, tokens };
+      }
+    }
+  }
+  if (largest === undefined) return undefined;
+  return replaceText(messages, largest.messageIndex, largest.partIndex, PRUNED_TOOL_RESULT_TEXT);
 }
 
 /** 把剩余消息里最大的可截断文本砍半；没有可截断载荷时返回 undefined。 */
@@ -176,16 +209,15 @@ type ContentPart = Exclude<ModelMessage["content"], string>[number];
 
 /** 只截断纯文本与工具结果的文本载荷；tool-call 输入是 JSON，截断会破坏 schema。 */
 function truncatableText(part: ContentPart): string | undefined {
-  switch (part.type) {
-    case "text":
-      return part.text;
-    case "tool-result":
-      return part.output.type === "text" || part.output.type === "error-text"
-        ? part.output.value
-        : undefined;
-    default:
-      return undefined;
-  }
+  if (part.type === "text") return part.text;
+  return toolResultText(part);
+}
+
+function toolResultText(part: ContentPart): string | undefined {
+  if (part.type !== "tool-result") return undefined;
+  return part.output.type === "text" || part.output.type === "error-text"
+    ? part.output.value
+    : undefined;
 }
 
 function replacePartText(part: ContentPart, text: string): ContentPart {

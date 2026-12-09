@@ -16,6 +16,7 @@ import type { SkillRoots } from "../../../src/core/skill/contracts";
 import { createBuiltinToolRegistry } from "../../../src/core/tool";
 import { MemoryConversationStore } from "../../../src/core/transcript/memoryStore";
 import { createUserMessage } from "../../../src/core/transcript/message";
+import { storeBackedTranscript } from "../../support/storeBackedTranscript";
 
 const tempRoots: string[] = [];
 
@@ -63,6 +64,7 @@ describe("skill index reaches the model request", () => {
     const tools = createBuiltinToolRegistry(skills ? { skills: skills.catalog } : {});
     const definition = createCodingAgentDefinition({
       store,
+      transcript: storeBackedTranscript(store),
       tools,
       ...(skills ? { skills: skills.catalog } : {}),
     });

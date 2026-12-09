@@ -10,6 +10,7 @@ import { INTERVIEW_INTAKE_OPENING_PROMPT } from "../../src/interview/intake/prof
 import { INTERVIEW_REHEARSAL_OPENING_PROMPT } from "../../src/interview/rehearsal/profile";
 import { InterviewProfileReviewRequests } from "../../src/interview/tools/profileReviewRequests";
 import { createInterviewProfileReviewTool } from "../../src/interview/tools/profileReviewTool";
+import { storeBackedTranscript } from "../support/storeBackedTranscript";
 
 /** 面试域工具由宿主注册；测试按同一组合根装配。 */
 function createTools() {
@@ -23,7 +24,11 @@ describe("interview intake agent", () => {
     const store = new MemoryConversationStore();
     await store.create("interview-intake");
     const tools = createTools();
-    const agent = createInterviewIntakeAgent({ store, tools });
+    const agent = createInterviewIntakeAgent({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
 
     const request = await agent.prepare(
       {
@@ -53,7 +58,11 @@ describe("interview intake agent", () => {
     const store = new MemoryConversationStore();
     await store.create("interview-intake");
     const tools = createTools();
-    const agent = createInterviewIntakeAgent({ store, tools });
+    const agent = createInterviewIntakeAgent({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
 
     const request = await agent.prepare(
       {
@@ -82,7 +91,11 @@ describe("interview rehearsal agent", () => {
     const store = new MemoryConversationStore();
     await store.create("conversation-1");
     const tools = createTools();
-    const agent = createInterviewRehearsalAgent({ store, tools });
+    const agent = createInterviewRehearsalAgent({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
 
     const request = await agent.prepare(
       {
@@ -108,7 +121,11 @@ describe("interview rehearsal agent", () => {
     const store = new MemoryConversationStore();
     await store.create("conversation-1");
     const tools = createTools();
-    const agent = createInterviewRehearsalAgent({ store, tools });
+    const agent = createInterviewRehearsalAgent({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
 
     const request = await agent.prepare(
       {
@@ -137,7 +154,11 @@ describe("interview rehearsal agent", () => {
     const store = new MemoryConversationStore();
     await store.create("conversation-1");
     const tools = createTools();
-    const agent = createInterviewRehearsalAgent({ store, tools });
+    const agent = createInterviewRehearsalAgent({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
 
     const request = await agent.prepare(
       {
@@ -166,7 +187,11 @@ describe("interview rehearsal agent", () => {
     const store = new MemoryConversationStore();
     await store.create("conversation-1");
     const tools = createTools();
-    const agent = createInterviewRehearsalAgent({ store, tools });
+    const agent = createInterviewRehearsalAgent({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
 
     const request = await agent.prepare(
       {
@@ -190,7 +215,11 @@ describe("interview rehearsal agent", () => {
     const store = new MemoryConversationStore();
     await store.create("conversation-1");
     const tools = createTools();
-    const agent = createInterviewRehearsalAgent({ store, tools });
+    const agent = createInterviewRehearsalAgent({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
 
     const request = await agent.prepare(
       {

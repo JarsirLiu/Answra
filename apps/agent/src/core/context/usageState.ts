@@ -24,7 +24,7 @@ export class ContextStateCoordinator {
     prunedToolCallIds: readonly string[],
   ): Promise<void> {
     try {
-      const state = (await this.store.loadContextState(conversationId)) ?? { checkpoints: [] };
+      const state = (await this.store.loadContextState(conversationId)) ?? {};
       const {
         pruning: _previousPruning,
         prunedToolCallIds: _previousPrunedToolCallIds,

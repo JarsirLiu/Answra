@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  compactionItemId,
   type SessionItem,
   type SessionItemInterruption,
   sessionItemSchema,
   toolResultItemId,
   turnEndItemId,
 } from "../src/schema";
-import { foldSessionItems } from "../src/schema/session/fold";
+import { foldSequencedSessionItems, foldSessionItems } from "../src/schema/session/fold";
 
 const AT = "2026-11-23T10:00:00.000Z";
 const TURN = "turn-1";
@@ -54,6 +55,22 @@ function turnEnd(
       toolCalls: 0,
       ...(interruption === undefined ? {} : { interruption }),
       ...(errorText === undefined ? {} : { errorText }),
+    },
+  });
+}
+
+function compactionItem(seq: number, throughSeq: number): SessionItem {
+  return item({
+    seq,
+    itemId: compactionItemId(`operation-${seq}`),
+    turnId: undefined,
+    messageId: undefined,
+    payload: {
+      kind: "compaction",
+      summary: "更早的对话已压缩",
+      throughSeq,
+      messageCount: 2,
+      trigger: "auto",
     },
   });
 }
@@ -336,6 +353,38 @@ describe("foldSessionItems", () => {
 
     expect(messages[1]).not.toHaveProperty("errorText");
   });
+
+  it("keeps compaction rows out of the folded transcript", () => {
+    const messages = foldSessionItems([
+      userItem(1, "user-1", "旧问题"),
+      textItem(2, "text-1", "旧回答"),
+      compactionItem(3, 2),
+      userItem(4, "user-2", "新问题"),
+    ]);
+
+    expect(messages.map((message) => message.id)).toEqual(["user-1", MESSAGE, "user-2"]);
+  });
+
+  it("reports each message's first and last item seq, excluding turn-end and compaction", () => {
+    const entries = foldSequencedSessionItems([
+      userItem(1, "user-1", "你好"),
+      textItem(3, "text-2", "世界"),
+      textItem(2, "text-1", "你好，"),
+      turnEnd(5, "complete"),
+      compactionItem(6, 5),
+    ]);
+
+    expect(
+      entries.map(({ message, firstSeq, lastSeq }) => ({
+        id: message.id,
+        firstSeq,
+        lastSeq,
+      })),
+    ).toEqual([
+      { id: "user-1", firstSeq: 1, lastSeq: 1 },
+      { id: MESSAGE, firstSeq: 2, lastSeq: 3 },
+    ]);
+  });
 });
 
 describe("sessionItemSchema", () => {
@@ -428,6 +477,52 @@ describe("sessionItemSchema", () => {
           outcome: "error",
           errorText: "boom",
         },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts a compaction item without a turn or message", () => {
+    expect(
+      sessionItemSchema.safeParse({
+        seq: 5,
+        itemId: compactionItemId("operation-1"),
+        status: "complete",
+        createdAt: AT,
+        payload: {
+          kind: "compaction",
+          summary: "更早的对话已压缩",
+          throughSeq: 3,
+          messageCount: 2,
+          trigger: "manual",
+        },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects a compaction item that carries message identity or an out-of-order boundary", () => {
+    const compaction = {
+      seq: 5,
+      itemId: compactionItemId("operation-1"),
+      status: "complete",
+      createdAt: AT,
+      payload: {
+        kind: "compaction",
+        summary: "更早的对话已压缩",
+        throughSeq: 3,
+        messageCount: 2,
+        trigger: "auto",
+      },
+    };
+    expect(sessionItemSchema.safeParse({ ...compaction, turnId: TURN }).success).toBe(false);
+    expect(sessionItemSchema.safeParse({ ...compaction, messageId: MESSAGE }).success).toBe(false);
+    expect(sessionItemSchema.safeParse({ ...compaction, authorAgentId: "bot-a" }).success).toBe(
+      false,
+    );
+    expect(sessionItemSchema.safeParse({ ...compaction, status: "failed" }).success).toBe(false);
+    expect(
+      sessionItemSchema.safeParse({
+        ...compaction,
+        payload: { ...compaction.payload, throughSeq: 5 },
       }).success,
     ).toBe(false);
   });

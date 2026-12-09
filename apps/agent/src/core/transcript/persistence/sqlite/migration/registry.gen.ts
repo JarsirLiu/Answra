@@ -7,6 +7,7 @@ import { migration as migration3 } from "./migrations/20261123120000_session_ite
 import { migration as migration4 } from "./migrations/20261123130000_drop_legacy_session_tables";
 import { migration as migration5 } from "./migrations/20261129120000_interview_session_mode";
 import { migration as migration6 } from "./migrations/20261203120000_session_inbox";
+import { migration as migration7 } from "./migrations/20261208120000_session_items_compaction";
 import type { Migration } from "./types";
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -17,4 +18,5 @@ export const MIGRATIONS: readonly Migration[] = [
   migration4,
   migration5,
   migration6,
+  migration7,
 ];

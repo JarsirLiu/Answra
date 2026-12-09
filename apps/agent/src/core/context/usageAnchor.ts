@@ -93,7 +93,7 @@ export class ContextUsageAnchorTracker {
 
   private async save(conversationId: string, anchor: ContextUsageAnchor): Promise<void> {
     try {
-      const state = (await this.store.loadContextState(conversationId)) ?? { checkpoints: [] };
+      const state = (await this.store.loadContextState(conversationId)) ?? {};
       await this.store.saveContextState(conversationId, { ...state, usageAnchor: anchor });
     } catch (error) {
       console.warn("[context-usage] anchor save failed", {

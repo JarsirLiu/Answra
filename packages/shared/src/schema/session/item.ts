@@ -9,11 +9,13 @@ import { conversationImageSchema } from "../conversation";
 import {
   agentFinishReasonSchema,
   agentUsageSchema,
+  compactionReasonSchema,
+  contextCompactionTriggerSchema,
   type TurnOutcome,
   turnFinishReasonSchema,
 } from "../status";
 
-/** 条目种类；前五种是用户看得到的对话内容，`turn-end` 是 Turn 收口。 */
+/** 条目种类；前五种是用户看得到的对话内容，`turn-end` 是 Turn 收口，`compaction` 是摘要边界。 */
 export const sessionItemKindSchema = z.enum([
   "user",
   "text",
@@ -21,6 +23,7 @@ export const sessionItemKindSchema = z.enum([
   "tool-call",
   "tool-result",
   "turn-end",
+  "compaction",
 ]);
 
 /**
@@ -91,6 +94,33 @@ const turnEndItemPayloadSchema = z.strictObject({
   interruption: sessionItemInterruptionSchema.optional(),
 });
 
+/**
+ * 一次成功摘要压缩的边界；写入即终态，不随 Turn 分组。
+ *
+ * `throughSeq` 是权威边界：该 seq 及之前的条目都已被摘要，之后的消息原样投影。
+ * `throughMessageId` 只给 UI 做锚点，找不到时退化为无锚点，不影响上下文切分。
+ */
+const compactionItemPayloadSchema = z.strictObject({
+  kind: z.literal("compaction"),
+  summary: z.string(),
+  /** 已摘要范围的最后一条条目 seq；必须落在消息边界上且早于本条目的 seq。 */
+  throughSeq: z.number().int().positive(),
+  /** 展示锚点：最后一条被摘要的消息 id；缺失或失效时 UI 不展示锚定卡片。 */
+  throughMessageId: z.string().optional(),
+  /** 摘要后仍以原文投影的用户消息条目 id；条目缺失时跳过，摘要本身仍有效。 */
+  retainedUserItemIds: z.array(z.string()).optional(),
+  /** 截至本条的累计摘要消息数，供 UI 解释压缩范围。 */
+  messageCount: z.number().int().nonnegative(),
+  /** 因摘要输入预算未进入 prompt 的更旧消息数。 */
+  omittedMessages: z.number().int().nonnegative().optional(),
+  /** 最新消息本身超预算，摘要输入被截断。 */
+  summaryInputTruncated: z.boolean().optional(),
+  /** 手动压缩附带的一次性摘要指令；自动压缩不产生。 */
+  instructions: z.string().optional(),
+  trigger: contextCompactionTriggerSchema,
+  reason: compactionReasonSchema.optional(),
+});
+
 export const sessionItemPayloadSchema = z.discriminatedUnion("kind", [
   userItemPayloadSchema,
   textItemPayloadSchema,
@@ -98,6 +128,7 @@ export const sessionItemPayloadSchema = z.discriminatedUnion("kind", [
   toolCallItemPayloadSchema,
   toolResultItemPayloadSchema,
   turnEndItemPayloadSchema,
+  compactionItemPayloadSchema,
 ]);
 
 export const sessionItemSchema = z
@@ -135,6 +166,16 @@ export const sessionItemSchema = z
       if (item.status !== "complete") fail("user 条目写入即 complete");
       return;
     }
+    if (item.payload.kind === "compaction") {
+      if (item.turnId !== undefined) fail("compaction 条目不属于任何 Turn");
+      if (item.messageId !== undefined) fail("compaction 条目不携带 messageId");
+      if (item.authorAgentId !== undefined || item.audienceAgentId !== undefined)
+        fail("compaction 条目没有作者或接收方 Bot");
+      if (item.status !== "complete") fail("compaction 条目只在压缩成功时写入");
+      if (item.payload.throughSeq >= item.seq)
+        fail("compaction 的 throughSeq 必须早于条目自身的 seq");
+      return;
+    }
     if (item.messageId === undefined) fail(`${item.payload.kind} 条目必须携带 messageId`);
     if (item.payload.kind === "tool-call" && item.status !== "complete")
       fail("tool-call 条目写入即 complete；执行结果由 tool-result 表达");
@@ -161,6 +202,11 @@ export function toolResultItemId(toolCallId: string): string {
 /** Turn 收口的条目 id；与 `turnId` 一一对应，重复收口是 no-op。 */
 export function turnEndItemId(turnId: string): string {
   return `${turnId}:end`;
+}
+
+/** 一次成功压缩的条目 id；同一操作重复写入命中唯一约束即 no-op。 */
+export function compactionItemId(operationId: string): string {
+  return `compaction:${operationId}`;
 }
 
 /**

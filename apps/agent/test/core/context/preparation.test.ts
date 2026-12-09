@@ -1,4 +1,8 @@
-﻿import { type ConversationMessage, MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS } from "@answra/shared";
+﻿import {
+  type ConversationMessage,
+  type ConversationMessagePart,
+  MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS,
+} from "@answra/shared";
 import type { ModelMessage } from "ai";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -15,7 +19,13 @@ import type { ToolResultPruningPolicy } from "../../../src/core/context/pruning/
 import { PRUNED_TOOL_RESULT_TEXT } from "../../../src/core/context/pruning/prune";
 import { estimateContextRequestTokens } from "../../../src/core/context/tokenEstimate";
 import { READ_TOOL_NAME } from "../../../src/core/tool/names";
-import type { ContextCheckpoint } from "../../../src/core/transcript/contextCheckpoint";
+import type {
+  ContextCompactionRecord,
+  ContextTranscript,
+} from "../../../src/core/transcript/contextTranscript";
+import { createContextTranscript } from "../../../src/core/transcript/contextTranscript";
+import type { SessionItemDraft } from "../../../src/core/transcript/itemStore";
+import { MemorySessionItemStore } from "../../../src/core/transcript/memoryItemStore";
 import { MemoryConversationStore } from "../../../src/core/transcript/memoryStore";
 
 const SMALL_BUDGET: ContextBudgetPolicy = {
@@ -110,15 +120,6 @@ function message(id: string, text: string): ConversationMessage {
   };
 }
 
-function checkpoint(throughMessageId: string): ContextCheckpoint {
-  return {
-    summary: "旧摘要",
-    throughMessageId,
-    createdAt: "2026-11-14T10:00:00.000Z",
-    messageCount: 2,
-  };
-}
-
 async function preparedStore(): Promise<MemoryConversationStore> {
   const store = new MemoryConversationStore();
   await store.create("conversation-1");
@@ -134,14 +135,22 @@ function preparation(
     budget?: ContextBudgetPolicy;
     modelCapacityTokens?: () => number | undefined;
     toolResultPruning?: ToolResultPruningPolicy;
+    pruneToolResults?: boolean;
     now?: () => Date;
   } = {},
 ): ContextPreparation {
+  const items = new MemorySessionItemStore();
+  // 内存实现的 create 同步建表；测试辅助函数保持同步以免改所有调用点。
+  void items.create("conversation-1");
+  const transcript = createTestTranscript(store, items);
   const compactor = new ContextCompactor({
-    store,
+    transcript,
+    items,
+    contextState: store,
     generate: options.generate ?? (async () => "压缩后的摘要"),
     ...(options.now ? { now: options.now } : {}),
   });
+  harnesses.set(store, { transcript, items });
   const budget =
     options.budget ?? (options.modelCapacityTokens === undefined ? SMALL_BUDGET : undefined);
   return new ContextPreparation({
@@ -152,7 +161,180 @@ function preparation(
       ? {}
       : { modelCapacityTokens: options.modelCapacityTokens }),
     ...(options.toolResultPruning ? { toolResultPruning: options.toolResultPruning } : {}),
+    pruneToolResults: options.pruneToolResults ?? true,
   });
+}
+
+interface TestHarness {
+  transcript: ContextTranscript;
+  items: MemorySessionItemStore;
+}
+
+const harnesses = new WeakMap<MemoryConversationStore, TestHarness>();
+
+/** 最近一次压缩事实；测试从与 compactor 共享的 transcript 读。 */
+function latestCompaction(
+  store: MemoryConversationStore,
+): Promise<ContextCompactionRecord | undefined> {
+  const harness = harnesses.get(store);
+  if (harness === undefined) throw new Error("测试未初始化 transcript");
+  return harness.transcript.latestCompaction("conversation-1");
+}
+
+/** 直接写一条已完成的压缩条目，模拟“已经压缩过”的会话。 */
+async function seedCompaction(
+  store: MemoryConversationStore,
+  throughMessageId: string,
+): Promise<void> {
+  const harness = harnesses.get(store);
+  if (harness === undefined) throw new Error("测试未初始化 transcript");
+  const messages = await harness.transcript.sequencedMessages("conversation-1");
+  const anchor = messages.find((entry) => entry.message.id === throughMessageId);
+  if (anchor === undefined) throw new Error(`找不到锚点消息：${throughMessageId}`);
+  await harness.items.appendItems("conversation-1", [
+    {
+      itemId: `compaction:test:${throughMessageId}`,
+      status: "complete",
+      createdAt: TEST_ITEM_CREATED_AT,
+      payload: {
+        kind: "compaction",
+        summary: "旧摘要",
+        throughSeq: anchor.lastSeq,
+        throughMessageId,
+        messageCount: 2,
+        trigger: "auto",
+      },
+    },
+  ]);
+}
+
+const TEST_ITEM_CREATED_AT = "2026-11-13T10:00:00.000Z";
+
+/**
+ * 测试专用 transcript：把 ConversationStore 里的消息物化成真实条目，再交给生产读取面。
+ *
+ * 准备测试只关心编排，历史上直接往 store 里塞消息；如果另外造一套合成 `seq`，
+ * 压缩条目拿到的仍是存储层从 1 开始的真实 `seq`，边界校验就会自相矛盾。
+ * 所以这里把消息按首次读取写入条目，让消息与压缩条目共享同一个 `seq` 空间。
+ *
+ * 写入是单调的：只补尚未物化的消息，不重写已写条目；测试消息都在准备前定型。
+ */
+function createTestTranscript(
+  store: MemoryConversationStore,
+  items: MemorySessionItemStore,
+): ContextTranscript {
+  const base = createContextTranscript({ items });
+  const materialized = new Map<string, Set<string>>();
+
+  async function materialize(conversationId: string): Promise<void> {
+    const snapshot = await store.load(conversationId);
+    const done = materialized.get(conversationId) ?? new Set<string>();
+    const drafts: SessionItemDraft[] = [];
+    for (const message of snapshot.messages) {
+      if (done.has(message.id)) continue;
+      drafts.push(...itemDraftsOf(message));
+      done.add(message.id);
+    }
+    if (drafts.length > 0) await items.appendItems(conversationId, drafts);
+    materialized.set(conversationId, done);
+  }
+
+  return {
+    async latestCompaction(conversationId) {
+      await materialize(conversationId);
+      return base.latestCompaction(conversationId);
+    },
+    async sequencedMessages(conversationId, options) {
+      await materialize(conversationId);
+      return base.sequencedMessages(conversationId, options);
+    },
+    async contextView(conversationId) {
+      await materialize(conversationId);
+      return base.contextView(conversationId);
+    },
+    async contextFrame(conversationId) {
+      await materialize(conversationId);
+      return base.contextFrame(conversationId);
+    },
+    async boundaries(conversationId) {
+      await materialize(conversationId);
+      return base.boundaries(conversationId);
+    },
+  };
+}
+
+/** 一条快照消息 → 若干终态条目；只用于测试夹具，因此不需要表达流式中间态。 */
+function itemDraftsOf(message: ConversationMessage): SessionItemDraft[] {
+  const base = { status: "complete" as const, createdAt: TEST_ITEM_CREATED_AT };
+  if (message.role === "user") {
+    return [
+      {
+        ...base,
+        itemId: message.id,
+        payload: { kind: "user", text: message.text, images: message.images },
+      },
+    ];
+  }
+  const drafts: SessionItemDraft[] = [];
+  const parts = message.parts ?? [];
+  for (const part of parts) {
+    if (part.kind === "tool") {
+      drafts.push({
+        ...base,
+        itemId: `${message.id}:${part.id}:call`,
+        messageId: message.id,
+        payload: {
+          kind: "tool-call",
+          toolCallId: part.toolCallId,
+          toolName: part.toolName,
+          ...(part.title === undefined ? {} : { title: part.title }),
+          ...(part.input === undefined ? {} : { input: part.input }),
+          ...(part.inputText === undefined ? {} : { inputText: part.inputText }),
+        },
+      });
+      const outcome = toolOutcomeOf(part.state);
+      if (outcome === undefined) continue;
+      drafts.push({
+        ...base,
+        itemId: `${message.id}:${part.id}:result`,
+        messageId: message.id,
+        payload: {
+          kind: "tool-result",
+          toolCallId: part.toolCallId,
+          outcome,
+          ...(part.output === undefined ? {} : { output: part.output }),
+          ...(part.modelContent === undefined ? {} : { modelContent: part.modelContent }),
+          ...(part.errorText === undefined ? {} : { errorText: part.errorText }),
+        },
+      });
+      continue;
+    }
+    drafts.push({
+      ...base,
+      itemId: `${message.id}:${part.id}`,
+      messageId: message.id,
+      payload: { kind: part.kind, text: part.text },
+    });
+  }
+  // 没有 part 的助手占位消息也要有一条条目，否则最后一条消息会从边界里消失。
+  if (drafts.length === 0) {
+    drafts.push({
+      ...base,
+      itemId: `${message.id}:text`,
+      messageId: message.id,
+      payload: { kind: "text", text: message.text },
+    });
+  }
+  return drafts;
+}
+
+function toolOutcomeOf(
+  state: Extract<ConversationMessagePart, { kind: "tool" }>["state"],
+): "output" | "error" | "denied" | undefined {
+  if (state === "completed") return "output";
+  if (state === "failed") return "error";
+  if (state === "denied") return "denied";
+  return undefined;
 }
 
 function toolResult(value: string, toolCallId: string): ModelMessage {
@@ -192,9 +374,9 @@ describe("ContextPreparation", () => {
 
     expect(rebuild).toHaveBeenCalledOnce();
     expect(result).toEqual({ system: "small", messages: [] });
-    expect((await store.loadContextState("conversation-1"))?.checkpoints.at(-1)).toMatchObject({
+    expect(await latestCompaction(store)).toMatchObject({
       throughMessageId: "m2",
-      retainedUserMessages: [{ id: "m1" }, { id: "m2" }],
+      retainedUserItemIds: ["m1", "m2"],
     });
   });
 
@@ -237,9 +419,9 @@ describe("ContextPreparation", () => {
     expect(result).toEqual({ system: "small", messages: [] });
     expect(generate).toHaveBeenCalledOnce();
     expect(rebuild).toHaveBeenCalledOnce();
-    expect((await store.loadContextState("conversation-1"))?.checkpoints.at(-1)).toMatchObject({
+    expect(await latestCompaction(store)).toMatchObject({
       throughMessageId: "run-1",
-      retainedUserMessages: [{ id: "m1" }],
+      retainedUserItemIds: ["m1"],
     });
   });
 
@@ -264,7 +446,6 @@ describe("ContextPreparation", () => {
       output: "RAW_OLD_RESULT",
     });
     await store.saveContextState("conversation-1", {
-      checkpoints: [],
       prunedToolCallIds: ["call-1"],
     });
     const generate = vi.fn<ContextSummaryGenerator>(async ({ prompt }) => {
@@ -366,19 +547,16 @@ describe("ContextPreparation", () => {
 
   it("trims the oldest complete turn when compaction cannot reduce the request", async () => {
     const store = await preparedStore();
-    await store.saveContextState("conversation-1", {
-      checkpoints: [checkpoint("m2")],
-    });
     const generate = vi.fn(async () => "不应调用");
+    const prep = preparation(store, { generate });
+    await seedCompaction(store, "m2");
     const messages: ModelMessage[] = [
       { role: "user", content: "o".repeat(400) },
       { role: "assistant", content: "a".repeat(400) },
       { role: "user", content: "current" },
     ];
 
-    const result = await preparation(store, {
-      generate,
-    }).prepareRequest({
+    const result = await prep.prepareRequest({
       conversationId: "conversation-1",
       getAccessToken: async () => "token",
       modelRequest: { system: "x".repeat(3_000), messages },
@@ -393,15 +571,12 @@ describe("ContextPreparation", () => {
 
   it("fails closed when the current request alone exceeds the input limit", async () => {
     const store = await preparedStore();
-    await store.saveContextState("conversation-1", {
-      checkpoints: [checkpoint("m2")],
-    });
     const generate = vi.fn(async () => "不应调用");
+    const prep = preparation(store, { generate });
+    await seedCompaction(store, "m2");
 
     await expect(
-      preparation(store, {
-        generate,
-      }).prepareRequest({
+      prep.prepareRequest({
         conversationId: "conversation-1",
         getAccessToken: async () => "token",
         modelRequest: { system: "x".repeat(3_500), messages: [] },
@@ -448,15 +623,14 @@ describe("ContextPreparation", () => {
 
   it("prunes old tool results before compaction and skips rebuild below the compaction line", async () => {
     const store = await preparedStore();
-    await store.saveContextState("conversation-1", {
-      checkpoints: [checkpoint("m2")],
-    });
     const messages = Array.from({ length: 6 }, (_, index) =>
       toolResult("r".repeat(400), `call-${index}`),
     );
     const rebuild = vi.fn(async () => ({ system: "", messages: [] }));
+    const prep = preparation(store, { toolResultPruning: NO_PROTECTION });
+    await seedCompaction(store, "m2");
 
-    const result = await preparation(store, { toolResultPruning: NO_PROTECTION }).prepareRequest({
+    const result = await prep.prepareRequest({
       conversationId: "conversation-1",
       getAccessToken: async () => "token",
       modelRequest: { system: "", messages },
@@ -488,6 +662,9 @@ describe("ContextPreparation", () => {
 
   it("prunes again after compaction rebuild restores the full tool results", async () => {
     const store = await preparedStore();
+    // 尾段保留以 transcript 为准：请求里的工具结果不会进摘要，必须让会话本身也超过尾段预算，
+    // 否则新策略会正确判定“没有可摘要的消息”而跳过一次无意义的压缩。
+    await store.appendUserMessage("conversation-1", message("big", "x".repeat(8_000)));
     const generate = vi.fn(async () => "压缩后的摘要");
     const messages = Array.from({ length: 5 }, (_, index) =>
       toolResult("r".repeat(400), `call-${index}`),
@@ -521,7 +698,6 @@ describe("ContextPreparation", () => {
     const request = { system: "", messages };
     const estimatedTokens = estimateContextRequestTokens(request);
     await store.saveContextState("conversation-1", {
-      checkpoints: [],
       usageAnchor: {
         // 固定偏移把原始估算抬到 pruneAt 之上；实报差额不随内容规模放大。
         inputTokens: estimatedTokens + 100,
@@ -584,7 +760,6 @@ describe("ContextPreparation", () => {
       createdAt: "2026-11-14T10:00:00.000Z",
     };
     await store.saveContextState("conversation-1", {
-      checkpoints: [],
       usageAnchor: previousAnchor,
     });
     const preparationInstance = preparation(store, { budget: PRUNE_ONLY_BUDGET });
@@ -768,7 +943,6 @@ describe("ContextPreparation", () => {
     const covered = { role: "user" as const, content: "x".repeat(3_200) };
     const tail = { role: "user" as const, content: "y".repeat(800) };
     await store.saveContextState("conversation-1", {
-      checkpoints: [],
       usageAnchor: {
         inputTokens: 200,
         estimatedTokens: estimateContextRequestTokens({ system: "", messages: [covered] }),
@@ -896,7 +1070,6 @@ describe("ContextPreparation", () => {
     const store = await preparedStore();
     const generate = vi.fn(async () => "不应压缩");
     await store.saveContextState("conversation-1", {
-      checkpoints: [],
       usage: {
         contextWindow: 1_050,
         usedTokens: 900,
@@ -966,7 +1139,6 @@ describe("ContextPreparation", () => {
     const request = { system: "x".repeat(600), messages };
     const estimatedTokens = estimateContextRequestTokens(request);
     await store.saveContextState("conversation-1", {
-      checkpoints: [],
       usageAnchor: {
         inputTokens: estimatedTokens * 2,
         estimatedTokens,
@@ -1055,7 +1227,7 @@ describe("ContextPreparation", () => {
       updatedAt: "2026-11-19T10:00:00.000Z",
       source: "provider" as const,
     };
-    await store.saveContextState("conversation-1", { checkpoints: [], usage: inputUsage });
+    await store.saveContextState("conversation-1", { usage: inputUsage });
 
     await instance.prepareRequest({
       conversationId: "conversation-1",
@@ -1179,6 +1351,28 @@ describe("ContextPreparation", () => {
     ]);
   });
 
+  it("keeps tool results untouched when cleaning is disabled", async () => {
+    const store = await preparedStore();
+    const messages = Array.from({ length: 6 }, (_, index) =>
+      toolResult("r".repeat(400), `call-${index}`),
+    );
+
+    const result = await preparation(store, {
+      toolResultPruning: NO_PROTECTION,
+      pruneToolResults: false,
+    }).prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "", messages },
+      rebuild: async () => {
+        throw new Error("不应重建");
+      },
+    });
+
+    expect(result.messages).toEqual(messages);
+    expect((await store.loadContextState("conversation-1"))?.pruning).toBeUndefined();
+  });
+
   it("compacts on demand below the automatic threshold and reports refreshed usage", async () => {
     const store = await preparedStore();
     const generate = vi.fn(async () => "手动压缩摘要");
@@ -1201,7 +1395,7 @@ describe("ContextPreparation", () => {
     expect(generate).toHaveBeenCalledOnce();
     expect(rebuild).toHaveBeenCalledOnce();
     expect((await store.load("conversation-1")).messages).toHaveLength(2);
-    expect((await store.loadContextState("conversation-1"))?.checkpoints.at(-1)).toMatchObject({
+    expect(await latestCompaction(store)).toMatchObject({
       throughMessageId: "m2",
     });
     expect((await store.loadContextState("conversation-1"))?.compaction).toMatchObject({
@@ -1220,7 +1414,6 @@ describe("ContextPreparation", () => {
       updatedAt: "2026-11-19T10:00:00.000Z",
     };
     await store.saveContextState("conversation-1", {
-      checkpoints: [],
       usage: previousUsage,
     });
 
@@ -1299,7 +1492,7 @@ describe("ContextPreparation", () => {
       errorText: "模型不支持 temperature",
       usage: { usedTokens: originalEstimate, source: "estimate" },
     });
-    expect((await store.loadContextState("conversation-1"))?.checkpoints).toHaveLength(0);
+    expect(await latestCompaction(store)).toBeUndefined();
     expect(generate).toHaveBeenCalledOnce();
   });
 
@@ -1319,9 +1512,7 @@ describe("ContextPreparation", () => {
     const prompt = generate.mock.calls[0]?.[0]?.prompt ?? "";
     expect(prompt).toContain("重点保留数据库迁移决定");
     expect(prompt).not.toContain("  重点保留数据库迁移决定  ");
-    expect((await store.loadContextState("conversation-1"))?.checkpoints.at(-1)?.instructions).toBe(
-      "重点保留数据库迁移决定",
-    );
+    expect((await latestCompaction(store))?.instructions).toBe("重点保留数据库迁移决定");
   });
 
   it("fails closed before calling the model when manual instructions are too long", async () => {
@@ -1363,7 +1554,6 @@ describe("ContextPreparation", () => {
     const store = await preparedStore();
     const retryAt = "2026-11-14T10:05:00.000Z";
     await store.saveContextState("conversation-1", {
-      checkpoints: [],
       compactionFailureCount: 3,
       compactionRetryAt: retryAt,
     });
@@ -1445,9 +1635,9 @@ describe("ContextPreparation", () => {
 
     expect(generate).toHaveBeenCalledOnce();
     expect(rebuild).toHaveBeenCalledOnce();
-    expect((await store.loadContextState("conversation-1"))?.checkpoints.at(-1)).toMatchObject({
+    expect(await latestCompaction(store)).toMatchObject({
       throughMessageId: "m1",
-      retainedUserMessages: [{ id: "m1" }],
+      retainedUserItemIds: ["m1"],
     });
   });
 
@@ -1455,13 +1645,12 @@ describe("ContextPreparation", () => {
     const store = new MemoryConversationStore();
     await store.create("conversation-1");
     await store.appendUserMessage("conversation-1", message("m1", "已压缩"));
-    await store.saveContextState("conversation-1", {
-      checkpoints: [checkpoint("m1")],
-    });
     const generate = vi.fn(async () => "不应调用");
+    const prep = preparation(store, { generate });
+    await seedCompaction(store, "m1");
 
     await expect(
-      preparation(store, { generate }).compactNow({
+      prep.compactNow({
         conversationId: "conversation-1",
         getAccessToken: async () => "token",
         modelRequest: { system: "small", messages: [] },
@@ -1478,7 +1667,6 @@ describe("ContextPreparation", () => {
     const store = await preparedStore();
     const retryAt = "2026-11-14T10:05:00.000Z";
     await store.saveContextState("conversation-1", {
-      checkpoints: [],
       compactionFailureCount: 3,
       compactionRetryAt: retryAt,
     });

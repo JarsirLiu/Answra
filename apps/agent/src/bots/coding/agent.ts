@@ -14,6 +14,7 @@ import type { SkillCatalog } from "../../core/skill/catalog";
 import { renderSkillIndex } from "../../core/skill/guidance";
 import type { ToolRegistry } from "../../core/tool";
 import { SKILL_TOOL_ID } from "../../core/tool/ids";
+import type { ContextTranscript } from "../../core/transcript/contextTranscript";
 import type { ConversationStore } from "../../core/transcript/store";
 import type { CodingPolicy } from "./policy";
 
@@ -40,11 +41,14 @@ export interface CodingAgentInput {
 
 export function createAgentDefinition({
   store,
+  transcript,
   tools,
   skills,
   instructions = createInstructionLoader({ globalFile: null }),
 }: {
   store: ConversationStore;
+  /** 条目化上下文读取面；摘要与尾段只从条目切分。 */
+  transcript: ContextTranscript;
   tools: ToolRegistry;
   /** 会话级 skill 目录；缺省表示本会话没有可用 skill。 */
   skills?: SkillCatalog;
@@ -62,6 +66,7 @@ export function createAgentDefinition({
         request: input.request,
         includeHistory: input.policy.includeHistory,
         store,
+        transcript,
       });
       const instructionContext = renderInstructionContext(
         await instructions.load(input.workspaceRoot),

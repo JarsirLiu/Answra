@@ -43,8 +43,10 @@ import {
   type TeamPreset,
   type TeamPresetCatalog,
 } from "../core/team/preset";
+import type { ContextTranscript } from "../core/transcript/contextTranscript";
 import type { SessionItemStore } from "../core/transcript/itemStore";
 import { createUserMessage } from "../core/transcript/message";
+import { loadSnapshotWithBoundaries } from "../core/transcript/snapshot";
 import type {
   ConversationSessionMetadata,
   ConversationSessionSeed,
@@ -64,6 +66,8 @@ export interface ConversationApplicationOptions {
   presets?: readonly TeamPreset[];
   /** durable 会话条目；缺省使用内存实现，桌面宿主注入 SQLite 实现。 */
   sessionItems?: SessionItemStore;
+  /** 上下文读取面；缺省由 assembleSession 构造并与 Bot 共享。 */
+  contextTranscript?: ContextTranscript;
   /** 未投递输入收件箱；缺省使用内存实现，宿主可与条目共用同一数据库。 */
   sessionInbox?: SessionInboxStore;
   /** durable/live 帧广播口；宿主传入同一实例即可跨领域共享。 */
@@ -85,6 +89,7 @@ export class ConversationApplication {
   private readonly contextPreparation: ContextPreparation;
   private readonly sessionRuntime: SessionRuntime;
   private readonly recovery: SessionRecoveryCoordinator;
+  private readonly contextTranscript: ContextTranscript;
   private readonly pushSnapshot: (sessionId: SessionId) => Promise<void>;
   private readonly onTeamError?: ConversationApplicationOptions["onTeamError"];
   private readonly tokens = new Map<string, () => Promise<string>>();
@@ -100,6 +105,7 @@ export class ConversationApplication {
     sessionInbox,
     sessionFrames,
     stepRunner,
+    contextTranscript,
     onSnapshot,
     onTeamError,
   }: ConversationApplicationOptions) {
@@ -143,6 +149,7 @@ export class ConversationApplication {
         compact: (request, signal) => this.compactWithRuntime(request, signal),
       },
       ...(sessionItems === undefined ? {} : { sessionItems }),
+      ...(contextTranscript === undefined ? {} : { contextTranscript }),
       ...(sessionInbox === undefined ? {} : { sessionInbox }),
       ...(sessionFrames === undefined ? {} : { sessionFrames }),
       ...(stepRunner === undefined ? {} : { stepRunner }),
@@ -151,6 +158,7 @@ export class ConversationApplication {
     this.contextPreparation = assembly.contextPreparation;
     this.sessionRuntime = assembly.sessionRuntime;
     this.recovery = assembly.recovery;
+    this.contextTranscript = assembly.contextTranscript;
     this.pushSnapshot = assembly.pushSnapshot;
   }
 
@@ -205,7 +213,7 @@ export class ConversationApplication {
   }
 
   private async loadRecoverySnapshot(conversationId: string): Promise<ConversationSnapshot> {
-    return this.store.load(conversationId);
+    return loadSnapshotWithBoundaries(this.store, this.contextTranscript, conversationId);
   }
 
   /** 按 durable `seq` 读取条目帧；客户端按 `seq` 幂等折叠并补齐缺口。 */
@@ -263,10 +271,11 @@ export class ConversationApplication {
     if (typeof text !== "string" || !text.trim() || text.length > MAX_USER_MESSAGE_CHARS)
       throw new Error("消息内容无效或过长");
     const session = await this.ensureRecovered(conversationId);
-    return this.sessionRuntime.appendUserMessage(
+    await this.sessionRuntime.appendUserMessage(
       session,
       createUserMessage(randomUUID(), { text: text.trim(), images: [] }),
     );
+    return this.loadRecoverySnapshot(conversationId);
   }
 
   configure(config: ConversationModelConfig): void {

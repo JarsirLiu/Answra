@@ -213,7 +213,6 @@ describe("SQLite conversation store", () => {
     await store.create("coding-3", undefined, { scope: "coding" });
     await appendUser(store, "coding-3", { id: "user-1", text: "保留上下文" });
     await store.saveContextState("coding-3", {
-      checkpoints: [],
       prunedToolCallIds: ["call-1", "call-2"],
     });
 
@@ -223,50 +222,6 @@ describe("SQLite conversation store", () => {
     expect(await reloaded.loadContextState("coding-3")).toMatchObject({
       prunedToolCallIds: ["call-1", "call-2"],
     });
-  });
-
-  it("round-trips retained user messages in the latest checkpoint", async () => {
-    const root = await createRoot();
-    const store = storeFor(root);
-    await store.create("coding-retained", undefined, { scope: "coding" });
-    await appendUser(store, "coding-retained", { id: "user-1", text: "保留原始任务" });
-    await store.saveContextState("coding-retained", {
-      checkpoints: [
-        {
-          summary: "旧摘要",
-          throughMessageId: "user-1",
-          anchorSide: "before",
-          createdAt: "2026-11-20T10:00:00.000Z",
-          messageCount: 1,
-          retainedUserMessages: [
-            {
-              id: "user-1",
-              role: "user",
-              text: "保留原始任务",
-              images: [],
-              status: "complete",
-            },
-          ],
-        },
-      ],
-    });
-
-    const reloaded = storeFor(root);
-    await reloaded.load("coding-retained");
-
-    const reloadedCheckpoint = (await reloaded.loadContextState("coding-retained"))?.checkpoints.at(
-      -1,
-    );
-    expect(reloadedCheckpoint?.anchorSide).toBe("before");
-    expect(reloadedCheckpoint?.retainedUserMessages).toEqual([
-      {
-        id: "user-1",
-        role: "user",
-        text: "保留原始任务",
-        images: [],
-        status: "complete",
-      },
-    ]);
   });
 
   it("lists a corrupt state row without parsing and fails only when opened", async () => {

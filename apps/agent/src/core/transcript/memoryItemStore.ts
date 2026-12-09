@@ -1,5 +1,5 @@
 /** 条目存储的内存实现：answer 域与测试用；语义与 SQLite 实现逐条一致。 */
-import { type SessionItem, sessionItemSchema } from "@answra/shared/schema";
+import { type SessionItem, type SessionItemKind, sessionItemSchema } from "@answra/shared/schema";
 import {
   type AppendedSessionItems,
   type ReadSessionItemsOptions,
@@ -68,6 +68,15 @@ export class MemorySessionItemStore implements SessionItemStore {
       items.push({ ...item });
     }
     return items;
+  }
+
+  async readItemsOfKind(
+    conversationId: string,
+    kind: SessionItemKind,
+  ): Promise<readonly SessionItem[]> {
+    const state = this.sessions.get(conversationId);
+    if (state === undefined) return [];
+    return state.items.filter((item) => item.payload.kind === kind).map((item) => ({ ...item }));
   }
 
   async readCursor(conversationId: string): Promise<SessionItemCursor | undefined> {

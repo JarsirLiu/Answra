@@ -38,6 +38,9 @@ export function foldSessionItemFrame(
       return upsertToolResult(next, item);
     case "turn-end":
       return settleTurn(next, item);
+    case "compaction":
+      // 压缩是上下文事实，不进入用户可见时间线；只推进 lastSeq。
+      return next;
   }
 }
 

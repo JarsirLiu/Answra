@@ -18,6 +18,7 @@ import type { AgentExecutor } from "../../src/core/agent/definition";
 import type { AgentRuntime } from "../../src/core/agent/runtime";
 import { probeImage } from "../../src/core/image/probe";
 import { type StepRunner, sessionId } from "../../src/core/session/contracts";
+import { createContextTranscript } from "../../src/core/transcript/contextTranscript";
 import type { SessionItemStore } from "../../src/core/transcript/itemStore";
 import { MemorySessionItemStore } from "../../src/core/transcript/memoryItemStore";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
@@ -528,7 +529,10 @@ describe("CodingApplication steer and recovery", () => {
       state: "succeeded",
       trigger: "manual",
     });
-    expect(state?.checkpoints).toHaveLength(1);
+    // 摘要边界是 transcript 条目，不再写旧的旁路检查点。
+    expect(
+      await createContextTranscript({ items }).latestCompaction("coding-compact"),
+    ).toMatchObject({ trigger: "manual", summary: expect.any(String) });
   });
 
   it("drops an undelivered steer when the active run is cancelled", async () => {

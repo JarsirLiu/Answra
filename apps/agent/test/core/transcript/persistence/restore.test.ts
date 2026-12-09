@@ -6,7 +6,6 @@ const CREATED_AT = "2026-12-03T00:00:00.000Z";
 describe("restoreContextState", () => {
   it("drops an anchor written before coveredMessages existed", () => {
     const state = restoreContextState({
-      checkpoints: [],
       usageAnchor: { inputTokens: 900, estimatedTokens: 100, createdAt: CREATED_AT },
     });
 
@@ -21,8 +20,6 @@ describe("restoreContextState", () => {
       createdAt: CREATED_AT,
     };
 
-    expect(restoreContextState({ checkpoints: [], usageAnchor: anchor }).usageAnchor).toEqual(
-      anchor,
-    );
+    expect(restoreContextState({ usageAnchor: anchor }).usageAnchor).toEqual(anchor);
   });
 });

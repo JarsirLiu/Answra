@@ -5,12 +5,15 @@ import { AgentRuntime } from "../../src/core/agent/runtime";
 import { createBuiltinToolRegistry } from "../../src/core/tool/builtin";
 import { BROWSER_JS_TOOL_ID, WEB_FETCH_TOOL_ID, WEB_SEARCH_TOOL_ID } from "../../src/core/tool/ids";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
+import { storeBackedTranscript } from "../support/storeBackedTranscript";
 
 function createBots(profile?: typeof BROWSER_CHAT_PROFILE) {
   const agentRuntime = new AgentRuntime({});
+  const store = new MemoryConversationStore();
   const bots = createConversationBots({
     agentRuntime,
-    store: new MemoryConversationStore(),
+    store,
+    transcript: storeBackedTranscript(store),
     tools: createBuiltinToolRegistry(),
     ...(profile === undefined ? {} : { profile }),
   });
