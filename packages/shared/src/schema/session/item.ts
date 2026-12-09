@@ -62,7 +62,7 @@ const toolCallItemPayloadSchema = z.strictObject({
 });
 
 /** 工具调用的唯一结果；`outcome` 决定折出的 part 是完成、失败还是被拒绝。行状态恒为 `complete`。 */
-const toolResultItemPayloadSchema = z.strictObject({
+export const toolResultItemPayloadSchema = z.strictObject({
   kind: z.literal("tool-result"),
   toolCallId: z.string(),
   outcome: z.enum(["output", "error", "denied"]),

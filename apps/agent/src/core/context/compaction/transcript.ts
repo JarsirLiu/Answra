@@ -1,9 +1,9 @@
 /** 把 transcript 渲染成摘要模型可读的正文；思考不进入摘要，已清理工具结果只保留占位符。 */
-import type { ConversationMessage, ConversationMessagePart } from "@answra/shared";
+import type { ContextMessage, ContextMessagePart } from "../../transcript/contextMessage";
 import { boundedToolOutputText } from "../../transcript/toolOutputText";
 import { PRUNED_TOOL_RESULT_TEXT } from "../pruning/clearedResult";
 
-type ToolPart = Extract<ConversationMessagePart, { kind: "tool" }>;
+type ToolPart = Extract<ContextMessagePart, { kind: "tool" }>;
 
 interface RenderedMessage {
   heading: string;
@@ -15,7 +15,7 @@ export function renderMessagesForSummary({
   messages,
   prunedToolCallIds,
 }: {
-  messages: readonly ConversationMessage[];
+  messages: readonly ContextMessage[];
   prunedToolCallIds: ReadonlySet<string>;
 }): string {
   return messages
@@ -26,7 +26,7 @@ export function renderMessagesForSummary({
 
 /** 单条消息的摘要渲染块；摘要输入预算按块选择，避免重复渲染整段 transcript。 */
 export function renderMessageForSummary(
-  message: ConversationMessage,
+  message: ContextMessage,
   prunedToolCallIds: ReadonlySet<string>,
 ): string {
   const rendered = renderMessage(message, prunedToolCallIds);
@@ -36,7 +36,7 @@ export function renderMessageForSummary(
 }
 
 function renderMessage(
-  message: ConversationMessage,
+  message: ContextMessage,
   prunedToolCallIds: ReadonlySet<string>,
 ): RenderedMessage {
   const heading =

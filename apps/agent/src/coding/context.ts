@@ -1,10 +1,11 @@
 /** CLI coding 的模型上下文：transcript 投影 + 工作区/运行环境事实，不依赖 conversation 领域。 */
 import os from "node:os";
-import type { ConversationMessage, ConversationSendRequest } from "@answra/shared";
+import type { ConversationSendRequest } from "@answra/shared";
 import type { ModelMessage } from "ai";
 import { projectContextView } from "../core/context/projection";
 import { parseDataUrl } from "../core/model/imageInput";
 import { describeShellSyntax, resolveShellRuntime } from "../core/tool";
+import type { ContextMessage } from "../core/transcript/contextMessage";
 import type { ContextTranscript } from "../core/transcript/contextTranscript";
 import { projectConversationMessages } from "../core/transcript/projection";
 import type { ConversationStore } from "../core/transcript/store";
@@ -25,7 +26,7 @@ export async function buildCodingMessages({
 }): Promise<ModelMessage[]> {
   if (!includeHistory) return [userMessage(request)];
   const snapshot = await store.load(conversationId);
-  const project = (tail: readonly ConversationMessage[]) =>
+  const project = (tail: readonly ContextMessage[]) =>
     projectConversationMessages({
       messages: tail,
       ...(snapshot.activeMessageId === undefined

@@ -1,9 +1,9 @@
-import type { ConversationMessage } from "@answra/shared";
 import { describe, expect, it } from "vitest";
 import { TOOL_OUTPUT_MAX_BYTES } from "../../../src/core/tool/outputBound";
+import type { ContextMessage } from "../../../src/core/transcript/contextMessage";
 import { projectConversationMessages } from "../../../src/core/transcript/projection";
 
-const messages: ConversationMessage[] = [
+const messages: ContextMessage[] = [
   {
     id: "user-1",
     role: "user",
@@ -96,7 +96,7 @@ describe("conversation projection", () => {
   });
 
   it("projects a failed tool result as an error but keeps its output text", () => {
-    const failed: ConversationMessage[] = [
+    const failed: ContextMessage[] = [
       {
         id: "run-2",
         role: "assistant",
@@ -150,7 +150,7 @@ describe("conversation projection", () => {
   });
 
   it("replays the budgeted model content instead of the raw tool output", () => {
-    const message: ConversationMessage = {
+    const message: ContextMessage = {
       id: "run-3",
       role: "assistant",
       audience: { kind: "user" },
@@ -188,7 +188,7 @@ describe("conversation projection", () => {
   });
 
   it("bounds legacy tool output that predates modelContent", () => {
-    const legacy: ConversationMessage = {
+    const legacy: ContextMessage = {
       id: "run-4",
       role: "assistant",
       audience: { kind: "user" },
@@ -232,7 +232,7 @@ describe("conversation projection", () => {
   });
 
   it("projects the in-flight assistant message so the next step sees its tool round-trip", () => {
-    const inFlight: ConversationMessage = {
+    const inFlight: ContextMessage = {
       id: "assistant-2",
       role: "assistant",
       authorAgentId: "coding.engineer",
@@ -286,7 +286,7 @@ describe("conversation projection", () => {
   });
 
   it("still skips a streaming message that is not the active one", () => {
-    const active: ConversationMessage = {
+    const active: ContextMessage = {
       id: "assistant-2",
       role: "assistant",
       audience: { kind: "user" },
@@ -295,7 +295,7 @@ describe("conversation projection", () => {
       status: "streaming",
       parts: [],
     };
-    const stale: ConversationMessage = { ...active, id: "assistant-stale", text: "残留" };
+    const stale: ContextMessage = { ...active, id: "assistant-stale", text: "残留" };
 
     const projected = projectConversationMessages({
       messages: [...messages.slice(0, 1), stale, active],
@@ -308,7 +308,7 @@ describe("conversation projection", () => {
   });
 
   it("does not project an empty active message before the first step", () => {
-    const active: ConversationMessage = {
+    const active: ContextMessage = {
       id: "assistant-2",
       role: "assistant",
       audience: { kind: "user" },

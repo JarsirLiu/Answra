@@ -1,10 +1,10 @@
 /** 将会话消息按 author/audience 投影为模型消息；纯函数，不依赖任何领域。 */
-import type { ConversationMessage, ConversationMessagePart } from "@answra/shared";
 import type { ModelMessage, TextPart, ToolCallPart, ToolResultPart } from "ai";
 import { parseDataUrl } from "../model/imageInput";
+import type { ContextMessage, ContextMessagePart } from "./contextMessage";
 import { boundedToolOutputText } from "./toolOutputText";
 
-type ToolPart = Extract<ConversationMessagePart, { kind: "tool" }>;
+type ToolPart = Extract<ContextMessagePart, { kind: "tool" }>;
 
 /** 为一个查看者构造模型上下文；缺省 viewer 时按用户可见的 legacy 历史处理。 */
 export function projectConversationMessages({
@@ -13,7 +13,7 @@ export function projectConversationMessages({
   agentNames,
   activeMessageId,
 }: {
-  messages: readonly ConversationMessage[];
+  messages: readonly ContextMessage[];
   viewerAgentId?: string;
   agentNames?: ReadonlyMap<string, string>;
   /**
@@ -44,14 +44,14 @@ export function projectConversationMessages({
   });
 }
 
-function isProjectable(message: ConversationMessage, activeMessageId: string | undefined): boolean {
+function isProjectable(message: ContextMessage, activeMessageId: string | undefined): boolean {
   if (message.status !== "streaming") return true;
   // 未收口的其它消息只可能是恢复前的残留，按旧规则排除；当前 Turn 的活动消息才是本 Step 的历史。
   if (message.id !== activeMessageId) return false;
   return hasProjectableContent(message);
 }
 
-function hasProjectableContent(message: ConversationMessage): boolean {
+function hasProjectableContent(message: ContextMessage): boolean {
   if (message.text.trim().length > 0) return true;
   return (message.parts ?? []).some(
     (part) =>
@@ -60,14 +60,14 @@ function hasProjectableContent(message: ConversationMessage): boolean {
   );
 }
 
-function legacyMessage(message: ConversationMessage): ModelMessage[] {
+function legacyMessage(message: ContextMessage): ModelMessage[] {
   return message.role === "assistant"
     ? assistantModelMessages(message)
     : [userModelMessage(message)];
 }
 
 function handoffText(
-  message: ConversationMessage,
+  message: ContextMessage,
   viewerAgentId: string,
   agentNames: ReadonlyMap<string, string> | undefined,
 ): string {
@@ -77,7 +77,7 @@ function handoffText(
   return `【来自${name}的交接】\n${message.text}`;
 }
 
-function userModelMessage(message: ConversationMessage): ModelMessage {
+function userModelMessage(message: ContextMessage): ModelMessage {
   return {
     role: "user",
     content: [
@@ -98,7 +98,7 @@ function userModelMessage(message: ConversationMessage): ModelMessage {
  * 一个 assistant transcript 消息可能包含多轮文本和工具调用。
  * 这里按工具边界拆成成对的 assistant tool-call / tool-result 消息。
  */
-function assistantModelMessages(message: ConversationMessage): ModelMessage[] {
+function assistantModelMessages(message: ContextMessage): ModelMessage[] {
   if (!message.parts || message.parts.length === 0) {
     return [{ role: "assistant", content: message.text }];
   }

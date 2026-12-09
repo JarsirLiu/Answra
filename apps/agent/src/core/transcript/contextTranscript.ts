@@ -8,13 +8,13 @@ import type {
   CompactionReason,
   ContextCompactionBoundary,
   ContextCompactionTrigger,
-  ConversationMessage,
 } from "@answra/shared";
+import { foldSequencedSessionItems, type SessionItem } from "@answra/shared/schema";
 import {
-  foldSequencedSessionItems,
-  type SequencedSessionMessage,
-  type SessionItem,
-} from "@answra/shared/schema";
+  attachModelContent,
+  type ContextMessage,
+  type SequencedContextMessage,
+} from "./contextMessage";
 import type { SessionItemStore } from "./itemStore";
 
 /** 一次已完成摘要压缩的事实；`throughSeq` 是权威边界，`throughMessageId` 只给 UI 锚定。 */
@@ -40,13 +40,13 @@ export interface ContextCompactionRecord {
 /** 压缩后的模型上下文：保留原文的用户消息在前，摘要一条，尾段消息在后。 */
 export interface ContextView {
   compaction?: ContextCompactionRecord;
-  retained: readonly ConversationMessage[];
-  tail: readonly ConversationMessage[];
+  retained: readonly ContextMessage[];
+  tail: readonly ContextMessage[];
 }
 
 /** 一次全量读取的结果：消息与最新压缩来自同一份条目快照。 */
 export interface ContextFrame {
-  messages: SequencedSessionMessage[];
+  messages: SequencedContextMessage[];
   compaction?: ContextCompactionRecord;
 }
 
@@ -62,7 +62,7 @@ export interface ContextTranscript {
   sequencedMessages(
     conversationId: string,
     options?: SequencedMessagesOptions,
-  ): Promise<SequencedSessionMessage[]>;
+  ): Promise<SequencedContextMessage[]>;
   /** 模型上下文视图：摘要、保留的原文用户消息与尾段。 */
   contextView(conversationId: string): Promise<ContextView>;
   /** 一次全量读取同时给出消息与最新压缩；压缩判定与投影共用同一份事实。 */
@@ -82,9 +82,12 @@ export function createContextTranscript({ items }: ContextTranscriptOptions): Co
     const all = await items.readItems(conversationId);
     const compaction = latestCompactionOf(all);
     return {
-      messages: foldSequencedSessionItems(
+      messages: attachModelContent(
+        foldSequencedSessionItems(
+          all,
+          cursor?.openTurnId === undefined ? {} : { openTurnId: cursor.openTurnId },
+        ),
         all,
-        cursor?.openTurnId === undefined ? {} : { openTurnId: cursor.openTurnId },
       ),
       ...(compaction === undefined ? {} : { compaction }),
     };
@@ -94,9 +97,12 @@ export function createContextTranscript({ items }: ContextTranscriptOptions): Co
   async function foldAfter(conversationId: string, afterSeq: number) {
     const cursor = await items.readCursor(conversationId);
     const read = await items.readItems(conversationId, { afterSeq });
-    return foldSequencedSessionItems(
+    return attachModelContent(
+      foldSequencedSessionItems(
+        read,
+        cursor?.openTurnId === undefined ? {} : { openTurnId: cursor.openTurnId },
+      ),
       read,
-      cursor?.openTurnId === undefined ? {} : { openTurnId: cursor.openTurnId },
     );
   }
 
@@ -148,9 +154,9 @@ function latestCompactionOf(items: readonly SessionItem[]): ContextCompactionRec
 
 /** 尾段：边界之后的完整消息；没有压缩时就是全部消息。 */
 function tailMessages(
-  messages: readonly SequencedSessionMessage[],
+  messages: readonly SequencedContextMessage[],
   compaction: ContextCompactionRecord | undefined,
-): ConversationMessage[] {
+): ContextMessage[] {
   if (compaction === undefined) return messages.map((entry) => entry.message);
   return messages
     .filter((entry) => entry.lastSeq > compaction.throughSeq)
@@ -159,13 +165,13 @@ function tailMessages(
 
 /** 保留用户消息：按存储的条目 id 顺序取回；缺失的条目直接跳过。 */
 function retainedMessages(
-  messages: readonly SequencedSessionMessage[],
+  messages: readonly SequencedContextMessage[],
   compaction: ContextCompactionRecord | undefined,
-): ConversationMessage[] {
+): ContextMessage[] {
   const ids = compaction?.retainedUserItemIds;
   if (ids === undefined || ids.length === 0) return [];
   const byId = new Map(messages.map((entry) => [entry.message.id, entry.message]));
-  const retained: ConversationMessage[] = [];
+  const retained: ContextMessage[] = [];
   for (const id of ids) {
     const message = byId.get(id);
     if (message !== undefined) retained.push(message);

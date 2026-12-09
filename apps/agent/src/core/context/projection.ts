@@ -1,6 +1,6 @@
 /** 把保留用户消息、摘要与尾段组装成模型上下文；摘要始终是 synthetic user message。 */
-import type { ConversationMessage } from "@answra/shared";
 import type { ModelMessage } from "ai";
+import type { ContextMessage } from "../transcript/contextMessage";
 import type { ContextView } from "../transcript/contextTranscript";
 
 /** 条目化上下文的唯一投影入口：切分已在 `ContextTranscript.contextView` 完成。 */
@@ -9,7 +9,7 @@ export function projectContextView({
   project,
 }: {
   view: ContextView;
-  project: (messages: readonly ConversationMessage[]) => ModelMessage[];
+  project: (messages: readonly ContextMessage[]) => ModelMessage[];
 }): ModelMessage[] {
   const compaction = view.compaction;
   if (compaction === undefined) return project(view.tail);

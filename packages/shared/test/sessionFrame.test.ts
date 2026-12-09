@@ -4,6 +4,7 @@ import {
   SESSION_FRAME_SCHEMA_VERSION,
   type SessionItem,
   sessionFrameSchema,
+  toolResultItemPayloadSchema,
   toSessionItemFrame,
 } from "../src/schema";
 
@@ -53,6 +54,62 @@ describe("SessionFrame", () => {
       event: { type: "session-item", item: textItem() },
     });
     expect(parse(frame)).toEqual(frame);
+  });
+
+  it("keeps the model-visible text out of the published item", () => {
+    const item: SessionItem = {
+      seq: 6,
+      itemId: "call-1:result",
+      status: "complete",
+      createdAt: AT,
+      turnId: "turn-1",
+      messageId: "message-1",
+      payload: {
+        kind: "tool-result",
+        toolCallId: "call-1",
+        outcome: "output",
+        output: { ok: true },
+        modelContent: "bounded model text",
+      },
+    };
+
+    const frame = toSessionItemFrame("conversation-1", item, "answra-agent");
+
+    expect(frame.event.item.payload).toMatchObject({
+      kind: "tool-result",
+      output: { ok: true },
+    });
+    expect(frame.event.item.payload).not.toHaveProperty("modelContent");
+  });
+
+  it("classifies every tool-result payload field as client-visible or model-only", () => {
+    const clientFields = ["durationMs", "errorText", "kind", "outcome", "output", "toolCallId"];
+    const modelOnlyFields = ["modelContent"];
+    // 条目 schema 新增字段时这里先失败：必须显式决定它属于客户端还是模型侧，不能默认外泄。
+    expect(Object.keys(toolResultItemPayloadSchema.shape).sort()).toEqual(
+      [...clientFields, ...modelOnlyFields].sort(),
+    );
+
+    const item: SessionItem = {
+      seq: 7,
+      itemId: "call-2:result",
+      status: "complete",
+      createdAt: AT,
+      turnId: "turn-1",
+      messageId: "message-1",
+      payload: {
+        kind: "tool-result",
+        toolCallId: "call-2",
+        outcome: "error",
+        output: { ok: false },
+        errorText: "命令退出码 1",
+        durationMs: 12,
+        modelContent: "bounded model text",
+      },
+    };
+
+    const frame = toSessionItemFrame("conversation-1", item, "answra-agent");
+    expect(Object.keys(frame.event.item.payload).sort()).toEqual([...clientFields].sort());
   });
 
   it("omits routing fields that the item does not own", () => {

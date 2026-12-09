@@ -1,8 +1,9 @@
 /** 将 Conversation 请求和条目化历史转换成 AI SDK 模型上下文。 */
-import type { ConversationMessage, ConversationSendRequest } from "@answra/shared";
+import type { ConversationSendRequest } from "@answra/shared";
 import type { ModelMessage } from "ai";
 import { projectContextView } from "../../core/context/projection";
 import { parseDataUrl } from "../../core/model/imageInput";
+import type { ContextMessage } from "../../core/transcript/contextMessage";
 import type { ContextTranscript } from "../../core/transcript/contextTranscript";
 import { projectConversationMessages } from "../../core/transcript/projection";
 import type { ConversationStore } from "../../core/transcript/store";
@@ -37,7 +38,7 @@ export async function buildModelMessages({
   ];
   const snapshot = includeHistory ? await store.load(conversationId) : undefined;
   if (snapshot === undefined) return [{ role: "user", content }];
-  const project = (tail: readonly ConversationMessage[]) =>
+  const project = (tail: readonly ContextMessage[]) =>
     projectConversationMessages({
       messages: tail,
       ...(viewerAgentId ? { viewerAgentId } : {}),

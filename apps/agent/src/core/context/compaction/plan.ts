@@ -4,16 +4,16 @@
  * 边界必须落在消息边界上：被摘要区间的最后一条消息的末条目 `seq` 就是权威边界，
  * 摘要后仍在流式的消息完整留在尾段，绝不切开同一条消息。
  */
-import type { SequencedSessionMessage } from "@answra/shared/schema";
+import type { SequencedContextMessage } from "../../transcript/contextMessage";
 import type { ContextCompactionRecord } from "../../transcript/contextTranscript";
 import { estimateMessageTokens } from "../tokenEstimate";
 import type { CompactionView } from "./view";
 
 export interface CompactionPlan {
   /** 进入摘要输入的消息；一定是完整消息，且早于尾段。 */
-  messagesToSummarize: readonly SequencedSessionMessage[];
+  messagesToSummarize: readonly SequencedContextMessage[];
   /** 摘要后仍以原文投影的尾段；缺省为空。 */
-  messagesToKeep: readonly SequencedSessionMessage[];
+  messagesToKeep: readonly SequencedContextMessage[];
   /** 权威边界：最后一条被摘要消息的末条目 `seq`；由压缩用例写入条目。 */
   throughSeq: number;
   /** 展示锚点：最后一条被摘要消息的 id。 */
@@ -93,7 +93,7 @@ const MIN_TAIL_TOKENS = 1_000;
  * 这是默认 256k 预算下的常见路径。
  */
 function tailStartIndex(
-  pending: readonly SequencedSessionMessage[],
+  pending: readonly SequencedContextMessage[],
   activeMessageId: string | undefined,
   tailBudget: number,
 ): number {
@@ -122,7 +122,7 @@ function tailStartIndex(
  * 只从已摘要区间挑选，避免同一条消息既被摘要又被尾段重复投影。
  */
 function selectRetainedUserItemIds(
-  messages: readonly SequencedSessionMessage[],
+  messages: readonly SequencedContextMessage[],
   throughSeq: number,
   retainedUserTokens: number,
 ): string[] {

@@ -47,6 +47,16 @@ export type SessionFrame = z.infer<typeof sessionFrameSchema>;
 export type LiveFrame = z.infer<typeof liveFrameSchema>;
 
 /**
+ * 广播 / 回放给客户端的条目投影：去掉只供模型上下文使用的 `modelContent`。
+ * 条目本身仍是 Agent 的持久事实，客户端视图只消费结构化 `output`。
+ */
+export function clientSessionItem(item: SessionItem): SessionItem {
+  if (item.payload.kind !== "tool-result" || item.payload.modelContent === undefined) return item;
+  const { modelContent: _modelContent, ...payload } = item.payload;
+  return { ...item, payload };
+}
+
+/**
  * 条目 → durable 帧。`seq` 已在写入时分配，帧只做承载；`eventId` 由会话与 seq 派生，
  * 保证同一事实重复读取得到同一身份。
  */
@@ -55,6 +65,7 @@ export function toSessionItemFrame(
   item: SessionItem,
   producerId: string,
 ): SessionFrame {
+  const clientItem = clientSessionItem(item);
   return {
     schemaVersion: SESSION_FRAME_SCHEMA_VERSION,
     sessionId,
@@ -64,6 +75,6 @@ export function toSessionItemFrame(
     producerId,
     ...(item.turnId === undefined ? {} : { turnId: item.turnId }),
     ...(item.messageId === undefined ? {} : { messageId: item.messageId }),
-    event: { type: "session-item", item },
+    event: { type: "session-item", item: clientItem },
   };
 }

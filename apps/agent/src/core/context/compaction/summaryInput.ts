@@ -1,5 +1,5 @@
 /** 把待摘要消息按 token 预算裁成摘要输入：从最新消息向前取连续块，最旧部分计入省略。 */
-import type { ConversationMessage } from "@answra/shared";
+import type { ContextMessage } from "../../transcript/contextMessage";
 import { estimateTextTokens, truncateTextToTokenBudget } from "../tokenEstimate";
 import { renderMessageForSummary } from "./transcript";
 
@@ -26,7 +26,7 @@ export function planSummaryInput({
   prunedToolCallIds,
   transcriptTokens,
 }: {
-  messages: readonly ConversationMessage[];
+  messages: readonly ContextMessage[];
   prunedToolCallIds: ReadonlySet<string>;
   transcriptTokens: number;
 }): SummaryInputPlan {

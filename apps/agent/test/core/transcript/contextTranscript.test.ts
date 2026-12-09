@@ -119,6 +119,47 @@ describe.each(harnesses)("$name context transcript", ({ open }) => {
     expect(frame.compaction).toMatchObject({ throughSeq: 3, throughMessageId: "m1" });
   });
 
+  it("attaches the tool's model-visible text to the context view only", async () => {
+    const { store, transcript } = await open();
+    await store.appendItems(SESSION, [
+      userDraft("u1", "查一下"),
+      {
+        itemId: "call-1",
+        status: "complete",
+        createdAt: AT,
+        turnId: "t1",
+        messageId: "m1",
+        payload: {
+          kind: "tool-call",
+          toolCallId: "call-1",
+          toolName: "Grep",
+          input: { pattern: "x" },
+        },
+      },
+      {
+        itemId: "call-1:result",
+        status: "complete",
+        createdAt: AT,
+        turnId: "t1",
+        messageId: "m1",
+        payload: {
+          kind: "tool-result",
+          toolCallId: "call-1",
+          outcome: "output",
+          output: { raw: true },
+          modelContent: "bundle.js:1:x",
+        },
+      },
+      turnEndDraft("t1"),
+    ]);
+
+    const view = await transcript().contextView(SESSION);
+    const toolPart = view.tail
+      .flatMap((message) => message.parts ?? [])
+      .find((part) => part.kind === "tool");
+    expect(toolPart).toMatchObject({ toolCallId: "call-1", modelContent: "bundle.js:1:x" });
+  });
+
   it("projects boundaries from compaction items without leaking the summary into messages", async () => {
     const { store, transcript } = await open();
     await store.appendItems(SESSION, [

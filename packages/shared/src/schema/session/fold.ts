@@ -201,7 +201,6 @@ function applyItem(draft: AssistantDraft, item: SessionItem): void {
         ...part,
         state: toolStateOf(payload.outcome),
         ...(payload.output === undefined ? {} : { output: payload.output }),
-        ...(payload.modelContent === undefined ? {} : { modelContent: payload.modelContent }),
         ...(payload.outcome === "error" ? { errorText: payload.errorText } : {}),
         ...(payload.durationMs === undefined ? {} : { durationMs: payload.durationMs }),
       };

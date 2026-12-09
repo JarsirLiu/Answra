@@ -1,7 +1,7 @@
 /** 上下文预算的保守 token 估算；不调用模型，也不依赖 provider 分词器。 */
 
-import type { ConversationMessage } from "@answra/shared";
 import type { ModelMessage, ToolResultPart, ToolSet } from "ai";
+import type { ContextMessage } from "../transcript/contextMessage";
 import type { ContextUsageAnchor } from "../transcript/contextState";
 import { boundedToolOutputText } from "../transcript/toolOutputText";
 import type { ContextModelRequest } from "./budget";
@@ -51,7 +51,7 @@ export function truncateTextToTokenBudget(text: string, maxTokens: number): stri
 }
 
 /** 估算单条 transcript 消息进入模型后的 token 数；有 parts 时不再重复计算 text。 */
-export function estimateMessageTokens(message: ConversationMessage): number {
+export function estimateMessageTokens(message: ContextMessage): number {
   let tokens = message.images.length * IMAGE_TOKEN_ESTIMATE;
   if (message.parts && message.parts.length > 0) {
     for (const part of message.parts) {
@@ -190,7 +190,7 @@ function estimateToolsTokens(tools: ToolSet): number {
 }
 
 function estimateToolResultTokens(
-  part: Extract<NonNullable<ConversationMessage["parts"]>[number], { kind: "tool" }>,
+  part: Extract<NonNullable<ContextMessage["parts"]>[number], { kind: "tool" }>,
 ): number {
   switch (part.state) {
     case "completed":

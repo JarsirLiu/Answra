@@ -291,7 +291,7 @@ describe("foldSessionItems", () => {
     });
   });
 
-  it("folds the budgeted model content next to the raw tool output", () => {
+  it("keeps the model-visible text out of the client view", () => {
     const messages = foldSessionItems([
       item({
         seq: 1,
@@ -321,8 +321,9 @@ describe("foldSessionItems", () => {
       kind: "tool",
       toolCallId: "tool-1",
       state: "completed",
-      modelContent: "bundle.js:1:httpUrl",
+      output: { type: "content", files: [{ path: "bundle.js", lines: ["x".repeat(1_000)] }] },
     });
+    expect(messages[0]?.parts?.[0]).not.toHaveProperty("modelContent");
   });
 
   it("drops a turn that only produced a turn-end", () => {

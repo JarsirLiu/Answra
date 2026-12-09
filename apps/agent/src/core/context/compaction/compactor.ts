@@ -1,7 +1,8 @@
 /** 自动摘要压缩的运行时编排：判定、写 compaction 条目、生命周期与失败回退。 */
 import { randomUUID } from "node:crypto";
 import type { CompactionReason, ContextCompactionTrigger } from "@answra/shared";
-import { compactionItemId, type SequencedSessionMessage } from "@answra/shared/schema";
+import { compactionItemId } from "@answra/shared/schema";
+import type { SequencedContextMessage } from "../../transcript/contextMessage";
 import type { ContextState } from "../../transcript/contextState";
 import type {
   ContextCompactionRecord,
@@ -330,14 +331,14 @@ export class ContextCompactor {
  */
 function validCompaction(
   compaction: ContextCompactionRecord | undefined,
-  messages: readonly SequencedSessionMessage[],
+  messages: readonly SequencedContextMessage[],
 ): ContextCompactionRecord | undefined {
   if (compaction === undefined) return undefined;
   return messages.some((entry) => entry.lastSeq === compaction.throughSeq) ? compaction : undefined;
 }
 
 /** 仍在流式写入的消息；`activeMessageId` 必须整条留在尾段。 */
-function activeMessageIdOf(messages: readonly SequencedSessionMessage[]): string | undefined {
+function activeMessageIdOf(messages: readonly SequencedContextMessage[]): string | undefined {
   const last = messages.at(-1);
   return last?.message.status === "streaming" ? last.message.id : undefined;
 }

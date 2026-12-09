@@ -2,12 +2,13 @@
  * 面试域静态 Agent 的共同装配：画像只读上下文、工作区上下文、工具授权与请求投影。
  * 领域差异只通过身份、prompt、授权清单和可选开场指令注入，不由 renderer 提供。
  */
-import type { ConversationMessage } from "@answra/shared";
+
 import { buildWorkspaceSystemContext } from "../conversation/turn/workspaceContext";
 import type { AgentDefinition, AgentId, BotIdentity } from "../core/agent/definition";
 import { createToolStepLimit } from "../core/agent/toolStepLimit";
 import { projectContextView } from "../core/context/projection";
 import type { ToolId, ToolRegistry } from "../core/tool";
+import type { ContextMessage } from "../core/transcript/contextMessage";
 import type { ContextTranscript } from "../core/transcript/contextTranscript";
 import { projectConversationMessages } from "../core/transcript/projection";
 import type { ConversationStore } from "../core/transcript/store";
@@ -41,7 +42,7 @@ export function createInterviewAgent(
     modelRoute: "chat",
     async prepare(input, signal, emitter) {
       const snapshot = await store.load(input.conversationId);
-      const project = (tail: readonly ConversationMessage[]) =>
+      const project = (tail: readonly ContextMessage[]) =>
         projectConversationMessages({
           messages: tail,
           ...(snapshot.activeMessageId === undefined

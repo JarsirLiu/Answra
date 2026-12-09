@@ -303,7 +303,6 @@ function itemDraftsOf(message: ConversationMessage): SessionItemDraft[] {
           toolCallId: part.toolCallId,
           outcome,
           ...(part.output === undefined ? {} : { output: part.output }),
-          ...(part.modelContent === undefined ? {} : { modelContent: part.modelContent }),
           ...(part.errorText === undefined ? {} : { errorText: part.errorText }),
         },
       });
