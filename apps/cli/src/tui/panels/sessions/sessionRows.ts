@@ -9,6 +9,12 @@ import {
 
 /** 时间/状态列宽度；面板按它对齐标题列。 */
 export const SESSION_STAMP_LENGTH = 16;
+/** 标题至少保留的列数；不足时不展示 activity 段。 */
+export const SESSION_TITLE_MIN_COLUMNS = 16;
+/** activity 段最多占用的列数，避免长工具名挤掉标题。 */
+export const SESSION_ACTIVITY_MAX_COLUMNS = 20;
+/** activity 段的最小可用列数；再窄就整段让位给标题。 */
+export const SESSION_ACTIVITY_MIN_COLUMNS = 8;
 
 export interface SessionListRow {
   readonly conversationId: string;
@@ -20,6 +26,10 @@ export interface SessionListRow {
   readonly attention: boolean;
   readonly outcome?: TurnOutcome;
   readonly updatedAt?: string;
+  /** 运行中的当前动作；只有 live 会话可能携带。 */
+  readonly activity?: string;
+  /** 本轮运行的本地开始时间；只有 live 会话可能携带。 */
+  readonly startedAt?: number;
 }
 
 /**
@@ -46,6 +56,8 @@ export function sessionListRows(
       attention: session.attention,
       ...(session.outcome === undefined ? {} : { outcome: session.outcome }),
       ...(summary === undefined ? {} : { updatedAt: summary.updatedAt }),
+      ...(session.activity === undefined ? {} : { activity: session.activity }),
+      ...(session.startedAt === undefined ? {} : { startedAt: session.startedAt }),
     });
   }
   for (const item of history) {
@@ -80,8 +92,16 @@ export function sessionRowMark(row: SessionListRow): SessionRowMark {
   return { glyph: row.live ? "·" : " ", tone: "muted" };
 }
 
-/** 时间列：有摘要用更新时间；live 且无摘要时用运行状态占位，保持固定宽度。 */
-export function sessionRowStamp(row: SessionListRow): string {
+/**
+ * 时间列：运行中的 live 会话显示本轮耗时；其余优先摘要更新时间，无摘要时用运行状态占位。
+ *
+ * `now` 由调用方传入，保证纯函数可测，也避免每次渲染隐式读时钟。
+ */
+export function sessionRowStamp(row: SessionListRow, now: number): string {
+  if (row.live && row.status === "running" && row.startedAt !== undefined) {
+    const elapsed = formatSessionElapsed(now - row.startedAt);
+    return (row.queued > 0 ? `${elapsed} +${row.queued}` : elapsed).padEnd(SESSION_STAMP_LENGTH);
+  }
   if (row.updatedAt !== undefined) {
     return row.updatedAt
       .slice(0, SESSION_STAMP_LENGTH)
@@ -99,4 +119,26 @@ export function sessionRowStamp(row: SessionListRow): string {
           ? `queued ${row.queued}`
           : "idle";
   return text.padEnd(SESSION_STAMP_LENGTH);
+}
+
+/** activity 段可用的列数；标题不足 `SESSION_TITLE_MIN_COLUMNS` 时整段让位。 */
+export function sessionActivityColumns(titleColumns: number): number {
+  const available = Math.min(
+    SESSION_ACTIVITY_MAX_COLUMNS,
+    titleColumns - SESSION_TITLE_MIN_COLUMNS,
+  );
+  return available < SESSION_ACTIVITY_MIN_COLUMNS ? 0 : available;
+}
+
+/** 耗时文案：秒级到小时级，固定宽度内尽量短且不丢量级。 */
+export function formatSessionElapsed(durationMs: number): string {
+  const seconds = Math.max(0, Math.floor(durationMs / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) {
+    const rest = seconds % 60;
+    return rest === 0 ? `${minutes}m` : `${minutes}m${String(rest).padStart(2, "0")}s`;
+  }
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h${String(minutes % 60).padStart(2, "0")}m`;
 }

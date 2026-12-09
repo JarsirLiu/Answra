@@ -72,7 +72,8 @@
 
 - **Phase 1**：独立 `/new`（已实施，见 [CLI `/new` 创建独立会话](../../implemented/feature/2026-12-09-cli-new-independent-session.md)）；`sessions()` + presence（状态/标题/attention/turn-end 通知）；后台 pill；目标 dispose/activate 修正（已实施，见 [CLI 后台会话 presence 与完成通知](../../implemented/feature/2026-12-09-cli-background-session-presence.md)）。
 - **Phase 2**：`/sessions` 合并 live 与历史；`Shift+Down`、`x`、`Ctrl+D`；`deleteConversation`；`/exit` 二次确认（已实施，见 [CLI `/sessions` 合并 live 会话并支持停止/删除与 `/exit` 确认](../../implemented/feature/2026-12-09-cli-sessions-panel-actions.md)）。
-- **Phase 3**：activity reducer、耗时、空闲后台会话 LRU 清理。
+- **Phase 3a**：activity reducer、每会话耗时（已实施，见 [CLI 后台会话的 activity 与每会话耗时](../../implemented/feature/2026-12-09-cli-session-activity-and-elapsed.md)）。
+- **Phase 3b**：空闲后台会话 LRU 清理（未实施）。
 
 ### 不做
 

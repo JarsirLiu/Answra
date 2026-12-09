@@ -480,6 +480,30 @@ describe("TuiViewStore", () => {
     store.dispose();
   });
 
+  it("publishes activity and elapsed start for background runs, then clears them", () => {
+    const store = new TuiViewStore();
+    store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });
+    store.setSessionRuntimes([
+      { conversationId: "conversation-2", status: "running", queued: 0, startedAt: 1_000 },
+    ]);
+
+    store.applyFrame(sessionFrame(1, userItem("后台任务"), { sessionId: "conversation-2" }));
+    expect(sessionOf(store, "conversation-2")).toMatchObject({
+      activity: "等待模型",
+      startedAt: 1_000,
+    });
+
+    store.applyFrame(sessionFrame(2, toolCallItem(), { sessionId: "conversation-2" }));
+    expect(sessionOf(store, "conversation-2")?.activity).toBe("运行 workspace.read");
+
+    store.applyFrame(sessionFrame(3, turnEndItem(), { sessionId: "conversation-2" }));
+    store.setSessionRuntimes([{ conversationId: "conversation-2", status: "idle", queued: 0 }]);
+    const idle = sessionOf(store, "conversation-2");
+    expect(idle?.activity).toBeUndefined();
+    expect(idle?.startedAt).toBeUndefined();
+    store.dispose();
+  });
+
   it("does not notify for the active session's turn-end", () => {
     const store = new TuiViewStore();
     store.initialize({ conversationId: "conversation-1", lastSeq: 0, messages: [] });

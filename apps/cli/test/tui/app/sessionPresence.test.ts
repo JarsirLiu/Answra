@@ -146,6 +146,52 @@ describe("presenceFrameOf", () => {
   });
 });
 
+describe("presence activity", () => {
+  function messageItem(
+    payload: SessionItem["payload"],
+    turnId = "turn-1",
+  ): Omit<SessionItem, "seq"> {
+    return {
+      itemId: "message-1",
+      messageId: "message-1",
+      status: "complete",
+      createdAt: AT,
+      turnId,
+      payload,
+    };
+  }
+
+  it("shows waiting for the model as soon as the user item lands", () => {
+    expect(presenceFrameOf(sessionFrame(1, userItem("后台任务")))).toMatchObject({
+      activity: "等待模型",
+    });
+  });
+
+  it("maps each turn item to its current action", () => {
+    const activityOf = (payload: SessionItem["payload"]): string | undefined => {
+      const fact = presenceFrameOf(sessionFrame(2, messageItem(payload)));
+      return fact.kind === "turn-progress" ? fact.activity : undefined;
+    };
+
+    expect(activityOf({ kind: "reasoning", text: "想" })).toBe("思考中");
+    expect(activityOf({ kind: "text", text: "答" })).toBe("回复中");
+    expect(activityOf({ kind: "tool-call", toolCallId: "tool-1", toolName: "Grep" })).toBe(
+      "运行 Grep",
+    );
+    expect(activityOf({ kind: "tool-result", toolCallId: "tool-1", outcome: "output" })).toBe(
+      "等待模型",
+    );
+  });
+
+  it("falls back when a tool call carries no usable name", () => {
+    expect(
+      presenceFrameOf(
+        sessionFrame(2, messageItem({ kind: "tool-call", toolCallId: "tool-1", toolName: "  " })),
+      ),
+    ).toMatchObject({ activity: "调用工具" });
+  });
+});
+
 describe("backgroundCounts", () => {
   it("counts only non-active sessions and separates unseen completions", () => {
     const sessions = [
@@ -186,5 +232,22 @@ describe("samePresence", () => {
     expect(samePresence(base, [presence("one", { title: "标题" })])).toBe(true);
     expect(samePresence(base, [presence("one", { title: "标题", queued: 1 })])).toBe(false);
     expect(samePresence(base, [presence("one", { title: "标题" }), presence("two")])).toBe(false);
+  });
+
+  it("republishes when the activity or start time changes", () => {
+    const base = [presence("one", { status: "running", activity: "思考中", startedAt: 1 })];
+    expect(samePresence(base, [presence("one", { status: "running", activity: "思考中" })])).toBe(
+      false,
+    );
+    expect(
+      samePresence(base, [
+        presence("one", { status: "running", activity: "回复中", startedAt: 1 }),
+      ]),
+    ).toBe(false);
+    expect(
+      samePresence(base, [
+        presence("one", { status: "running", activity: "思考中", startedAt: 1 }),
+      ]),
+    ).toBe(true);
   });
 });

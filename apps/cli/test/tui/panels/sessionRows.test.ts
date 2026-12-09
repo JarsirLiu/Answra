@@ -2,7 +2,10 @@ import type { ConversationSessionSummary } from "@answra/shared";
 import { describe, expect, it } from "vitest";
 import type { TuiSessionPresence } from "../../../src/tui/app/sessionPresence";
 import {
+  formatSessionElapsed,
+  SESSION_ACTIVITY_MAX_COLUMNS,
   SESSION_STAMP_LENGTH,
+  sessionActivityColumns,
   sessionListRows,
   sessionRowMark,
   sessionRowStamp,
@@ -63,6 +66,26 @@ describe("sessionListRows", () => {
     const rows = sessionListRows([presence("abcdef1234567890")], []);
     expect(rows[0]?.title).toBe("abcdef12");
   });
+
+  it("carries the activity and start time of a live session", () => {
+    const [row] = sessionListRows(
+      [
+        presence("live", {
+          status: "running",
+          activity: "运行 Grep",
+          startedAt: 1_700_000_000_000,
+        }),
+      ],
+      [],
+    );
+    expect(row).toMatchObject({ activity: "运行 Grep", startedAt: 1_700_000_000_000 });
+  });
+
+  it("keeps history rows free of run state", () => {
+    const [row] = sessionListRows([], [summary("history", "历史")]);
+    expect(row?.activity).toBeUndefined();
+    expect(row?.startedAt).toBeUndefined();
+  });
 });
 
 describe("sessionRowMark", () => {
@@ -112,9 +135,11 @@ describe("sessionRowMark", () => {
 });
 
 describe("sessionRowStamp", () => {
+  const NOW = Date.parse("2026-11-17T09:30:00.000Z");
+
   it("formats the summary timestamp to a fixed width", () => {
     const [row] = sessionListRows([], [summary("history", "历史")]);
-    const stamp = row === undefined ? "" : sessionRowStamp(row);
+    const stamp = row === undefined ? "" : sessionRowStamp(row, NOW);
     expect(stamp).toBe("2026-11-17 09:28".padEnd(SESSION_STAMP_LENGTH));
     expect(stamp).toHaveLength(SESSION_STAMP_LENGTH);
   });
@@ -124,11 +149,64 @@ describe("sessionRowStamp", () => {
       [presence("running", { status: "running", queued: 2 }), presence("queued", { queued: 1 })],
       [],
     );
-    expect(running === undefined ? "" : sessionRowStamp(running)).toBe(
+    expect(running === undefined ? "" : sessionRowStamp(running, NOW)).toBe(
       "running +2".padEnd(SESSION_STAMP_LENGTH),
     );
-    expect(queued === undefined ? "" : sessionRowStamp(queued)).toBe(
+    expect(queued === undefined ? "" : sessionRowStamp(queued, NOW)).toBe(
       "queued 1".padEnd(SESSION_STAMP_LENGTH),
     );
+  });
+
+  it("prefers elapsed time over the stale summary stamp while running", () => {
+    const [row] = sessionListRows(
+      [
+        presence("live", {
+          status: "running",
+          queued: 1,
+          startedAt: NOW - 80_000,
+        }),
+      ],
+      [summary("live", "运行中")],
+    );
+    expect(row === undefined ? "" : sessionRowStamp(row, NOW)).toBe(
+      "1m20s +1".padEnd(SESSION_STAMP_LENGTH),
+    );
+  });
+
+  it("keeps the summary stamp when the session is idle again", () => {
+    const [row] = sessionListRows(
+      [presence("live", { startedAt: NOW - 80_000 })],
+      [summary("live", "空闲")],
+    );
+    expect(row === undefined ? "" : sessionRowStamp(row, NOW)).toBe(
+      "2026-11-17 09:28".padEnd(SESSION_STAMP_LENGTH),
+    );
+  });
+});
+
+describe("formatSessionElapsed", () => {
+  it("keeps seconds, adds padded seconds to minutes and hours", () => {
+    expect(formatSessionElapsed(0)).toBe("0s");
+    expect(formatSessionElapsed(59_999)).toBe("59s");
+    expect(formatSessionElapsed(60_000)).toBe("1m");
+    expect(formatSessionElapsed(65_000)).toBe("1m05s");
+    expect(formatSessionElapsed(3_600_000)).toBe("1h00m");
+    expect(formatSessionElapsed(3_930_000)).toBe("1h05m");
+  });
+
+  it("never shows negative time when the clock is behind the start", () => {
+    expect(formatSessionElapsed(-5_000)).toBe("0s");
+  });
+});
+
+describe("sessionActivityColumns", () => {
+  it("reserves up to the activity cap while the title keeps its minimum", () => {
+    expect(sessionActivityColumns(80)).toBe(SESSION_ACTIVITY_MAX_COLUMNS);
+    expect(sessionActivityColumns(24)).toBe(8);
+  });
+
+  it("gives the whole width to the title when it is too narrow", () => {
+    expect(sessionActivityColumns(16)).toBe(0);
+    expect(sessionActivityColumns(23)).toBe(0);
   });
 });

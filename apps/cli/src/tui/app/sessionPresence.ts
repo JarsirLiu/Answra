@@ -40,6 +40,8 @@ export interface TuiSessionRuntimeFact {
   readonly status: TuiSessionRunStatus;
   /** 已交给 host、尚未开始的 turn 数。 */
   readonly queued: number;
+  /** 本轮 Turn 的本地开始时间；只在控制器观察到 busy 跃迁时记录。 */
+  readonly startedAt?: number;
 }
 
 /** 展示投影；活动会话同样在内，由 UI 决定是否展示。 */
@@ -49,6 +51,19 @@ export interface TuiSessionPresence extends TuiSessionRuntimeFact {
   readonly outcome?: TurnOutcome;
   /** 非活动会话有未查看的完成/失败时置位；切回会话清除。 */
   readonly attention: boolean;
+  /** 运行中的当前动作；由 durable 条目推进，`turn-end` 到达即清除。 */
+  readonly activity?: string;
+}
+
+/** activity 词汇只在这里生成，避免 UI 各自拼文案。 */
+const ACTIVITY_THINKING = "思考中";
+const ACTIVITY_REPLYING = "回复中";
+const ACTIVITY_WAITING = "等待模型";
+const ACTIVITY_TOOL_FALLBACK = "调用工具";
+
+function activityOfToolCall(toolName: string): string {
+  const name = toolName.trim();
+  return name === "" ? ACTIVITY_TOOL_FALLBACK : `运行 ${name}`;
 }
 
 /**
@@ -63,6 +78,7 @@ export type TuiPresenceFrame =
       readonly seq: number;
       readonly title?: string;
       readonly turnId?: string;
+      readonly activity: string;
     }
   | {
       readonly kind: "turn-end";
@@ -77,6 +93,7 @@ export type TuiPresenceFrame =
       readonly conversationId: string;
       readonly seq: number;
       readonly turnId: string;
+      readonly activity: string;
     }
   | { readonly kind: "other"; readonly conversationId: string; readonly seq: number };
 
@@ -89,6 +106,8 @@ export function presenceFrameOf(frame: SessionFrame): TuiPresenceFrame {
       return {
         ...base,
         kind: "user",
+        // 用户条目已落账、模型尚未产出：这是排队与发送阶段最准确的 activity。
+        activity: ACTIVITY_WAITING,
         ...(title === undefined ? {} : { title }),
         ...(item.turnId === undefined ? {} : { turnId: item.turnId }),
       };
@@ -104,12 +123,27 @@ export function presenceFrameOf(frame: SessionFrame): TuiPresenceFrame {
       };
     }
     case "text":
-    case "reasoning":
-    case "tool-call":
-    case "tool-result":
       return item.turnId === undefined
         ? { ...base, kind: "other" }
-        : { ...base, kind: "turn-progress", turnId: item.turnId };
+        : { ...base, kind: "turn-progress", turnId: item.turnId, activity: ACTIVITY_REPLYING };
+    case "reasoning":
+      return item.turnId === undefined
+        ? { ...base, kind: "other" }
+        : { ...base, kind: "turn-progress", turnId: item.turnId, activity: ACTIVITY_THINKING };
+    case "tool-call":
+      return item.turnId === undefined
+        ? { ...base, kind: "other" }
+        : {
+            ...base,
+            kind: "turn-progress",
+            turnId: item.turnId,
+            activity: activityOfToolCall(item.payload.toolName),
+          };
+    case "tool-result":
+      // 工具已返回、模型尚未继续：等待下一次模型调用比保留上一个工具名更准确。
+      return item.turnId === undefined
+        ? { ...base, kind: "other" }
+        : { ...base, kind: "turn-progress", turnId: item.turnId, activity: ACTIVITY_WAITING };
     default:
       return { ...base, kind: "other" };
   }
@@ -169,7 +203,9 @@ export function samePresence(
       session.queued === other.queued &&
       session.title === other.title &&
       session.outcome === other.outcome &&
-      session.attention === other.attention
+      session.attention === other.attention &&
+      session.activity === other.activity &&
+      session.startedAt === other.startedAt
     );
   });
 }

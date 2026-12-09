@@ -292,9 +292,11 @@ export class TuiViewStore {
         conversationId: fact.conversationId,
         status: fact.status,
         queued: fact.queued,
+        ...(fact.startedAt === undefined ? {} : { startedAt: fact.startedAt }),
         ...(previous?.openTurnId === undefined ? {} : { openTurnId: previous.openTurnId }),
         ...(previous?.title === undefined ? {} : { title: previous.title }),
         ...(previous?.outcome === undefined ? {} : { outcome: previous.outcome }),
+        ...(previous?.activity === undefined ? {} : { activity: previous.activity }),
         attention: previous?.attention ?? false,
       });
     }
@@ -312,6 +314,7 @@ export class TuiViewStore {
     if (record === undefined) return;
     record.outcome = "failed";
     record.attention = true;
+    record.activity = undefined;
     this.publishPresence();
   }
 
@@ -509,8 +512,10 @@ export class TuiViewStore {
         conversationId: record.conversationId,
         status,
         queued: record.queued,
+        ...(record.startedAt === undefined ? {} : { startedAt: record.startedAt }),
         ...(record.title === undefined ? {} : { title: record.title }),
         ...(record.outcome === undefined ? {} : { outcome: record.outcome }),
+        ...(record.activity === undefined ? {} : { activity: record.activity }),
         attention: record.attention,
       };
     });
@@ -536,14 +541,17 @@ export class TuiViewStore {
         record.attention = false;
         if (fact.title !== undefined) record.title ??= fact.title;
         if (fact.turnId !== undefined) record.openTurnId = fact.turnId;
+        record.activity = fact.activity;
         break;
       case "turn-progress":
         record.openTurnId = fact.turnId;
+        record.activity = fact.activity;
         break;
       case "turn-end":
         if (fact.turnId === undefined || record.openTurnId === fact.turnId) {
           record.openTurnId = undefined;
         }
+        record.activity = undefined;
         record.outcome = fact.outcome;
         if (fact.conversationId !== this.state.activeConversationId && fact.outcome !== "aborted") {
           record.attention = true;
@@ -605,9 +613,11 @@ interface PresenceRecord {
   readonly conversationId: string;
   status: TuiSessionRunStatus;
   queued: number;
+  startedAt?: number;
   openTurnId?: string;
   title?: string;
   outcome?: TurnOutcome;
+  activity?: string;
   attention: boolean;
 }
 

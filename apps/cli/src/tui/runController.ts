@@ -17,6 +17,8 @@ interface SessionRuntime {
   conversationId: string;
   readonly session: CodingSession;
   readonly runs: SessionRunQueue;
+  /** 本轮连续运行的起点；由队列 busy 跃迁维护，供后台耗时展示。 */
+  startedAt?: number;
 }
 
 export interface TuiRunControllerOptions {
@@ -101,6 +103,7 @@ export class TuiRunController {
         conversationId: runtime.conversationId,
         status,
         queued: runtime.runs.prompts.filter((prompt) => prompt.status === "queued").length,
+        ...(runtime.startedAt === undefined ? {} : { startedAt: runtime.startedAt }),
       };
     });
   }
@@ -222,6 +225,9 @@ export class TuiRunController {
   }
 
   private sync(runtime: SessionRuntime): void {
+    // 连续运行只记录一次起点；排队变化不重置耗时。
+    if (runtime.runs.busy) runtime.startedAt ??= Date.now();
+    else runtime.startedAt = undefined;
     // 任何会话的队列变化都先发布运行事实，再只对活动会话更新 phase 与排队投影。
     this.publishSessions();
     if (runtime !== this.activeRuntime()) return;

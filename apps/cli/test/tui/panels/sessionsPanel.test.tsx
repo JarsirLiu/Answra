@@ -321,6 +321,32 @@ describe("SessionsPanel", () => {
     instance.unmount();
   });
 
+  it("shows the current activity and elapsed time of a running session", async () => {
+    const instance = render(
+      <SessionsPanel
+        close={vi.fn()}
+        live={[
+          {
+            conversationId: "conversation-live",
+            title: "运行中",
+            status: "running",
+            queued: 0,
+            attention: false,
+            activity: "运行 Grep",
+            startedAt: Date.now() - 65_000,
+          },
+        ]}
+        load={async () => ({ current: "conversation-live", sessions: [] })}
+        remove={vi.fn()}
+        resume={vi.fn()}
+        stop={vi.fn()}
+      />,
+    );
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("运行 Grep"));
+    expect(instance.lastFrame()).toContain("1m05s");
+    instance.unmount();
+  });
+
   it("stops the selected running session with x", async () => {
     const stop = vi.fn(async () => {});
     const instance = render(

@@ -10,6 +10,7 @@ import type { SessionsPanelData } from "./panel";
 import {
   SESSION_STAMP_LENGTH,
   type SessionListRow,
+  sessionActivityColumns,
   sessionListRows,
   sessionRowMark,
   sessionRowStamp,
@@ -17,6 +18,8 @@ import {
 
 const VISIBLE_SESSIONS = 12;
 const PAGE_STEP = VISIBLE_SESSIONS - 1;
+/** 运行中会话的耗时刷新间隔；只在有计时行时启动。 */
+const ELAPSED_TICK_MS = 1000;
 /** `PanelFrame` 内容区左右各 padding 2 列；标题列必须扣除，否则长标题会挤压固定列。 */
 const PANEL_CONTENT_PADDING_COLUMNS = 4;
 /** 固定展示列：焦点标记 + 空格 + 状态标记 + 空格。 */
@@ -83,6 +86,18 @@ export function SessionsPanel({
       SESSION_ID_COLUMNS -
       SESSION_STAMP_COLUMNS,
   );
+  const activityColumns = sessionActivityColumns(titleColumns);
+  // 只有存在计时行时才走秒级重绘；空闲列表不该持续触发渲染。
+  const ticking = rows.some(
+    (row) => row.live && row.status === "running" && row.startedAt !== undefined,
+  );
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!ticking) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), ELAPSED_TICK_MS);
+    return () => clearInterval(timer);
+  }, [ticking]);
   const maxStart = Math.max(0, rows.length - VISIBLE_SESSIONS);
   const windowStart = Math.min(Math.max(0, selected - VISIBLE_SESSIONS + 1), maxStart);
   const visible = rows.slice(windowStart, windowStart + VISIBLE_SESSIONS);
@@ -314,6 +329,9 @@ export function SessionsPanel({
                 : mark.tone === "error"
                   ? TUI_THEME.error
                   : rowColor;
+          const activity = activityColumns > 0 ? row.activity : undefined;
+          const textColumns =
+            activity === undefined ? titleColumns : titleColumns - activityColumns;
           return (
             <Box key={row.conversationId}>
               <Text color={rowColor}>{focused ? POINTER : " "} </Text>
@@ -321,11 +339,14 @@ export function SessionsPanel({
                 {mark.glyph}{" "}
               </Text>
               <Text color={rowColor}>
-                {sessionId(row)} {sessionStamp(row)}{" "}
+                {sessionId(row)} {sessionStamp(row, now)}{" "}
               </Text>
               <Text bold={focused} color={rowColor} wrap="truncate">
-                {truncateToWidth(sessionTitle(row), titleColumns)}
+                {truncateToWidth(sessionTitle(row), textColumns)}
               </Text>
+              {activity === undefined ? null : (
+                <Text dimColor> {truncateToWidth(activity, activityColumns - 1)}</Text>
+              )}
             </Box>
           );
         })}
@@ -348,8 +369,8 @@ function sessionId(row: SessionListRow): string {
   return row.conversationId.slice(0, ID_LENGTH).padEnd(ID_LENGTH);
 }
 
-function sessionStamp(row: SessionListRow): string {
-  return sessionRowStamp(row);
+function sessionStamp(row: SessionListRow, now: number): string {
+  return sessionRowStamp(row, now);
 }
 
 /** 标题只保留单行：折叠换行与连续空白，宽度截断留给调用点按终端列宽处理。 */

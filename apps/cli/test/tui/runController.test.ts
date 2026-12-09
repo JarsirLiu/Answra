@@ -246,6 +246,21 @@ describe("TuiRunController", () => {
     expect(controller.activeSession).toBeUndefined();
   });
 
+  it("publishes a start time only while the session keeps running", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = createController(active.session, store);
+
+    controller.submit("hi");
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("running"));
+    expect(store.getSnapshot().sessions[0]?.startedAt).toEqual(expect.any(Number));
+
+    active.waits.shift()?.();
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("idle"));
+    expect(store.getSnapshot().sessions[0]?.startedAt).toBeUndefined();
+  });
+
   it("cancels a background session without changing the foreground phase", async () => {
     const store = new TuiViewStore();
     const background = createSession("conversation-1");
