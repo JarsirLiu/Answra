@@ -35,9 +35,15 @@ export function presentRunCommand(context: ToolPresenterContext): ToolPresentati
   const workdir = input ? stringField(input, "workdir") : undefined;
   const continuation = command === undefined && sessionIdInput !== undefined;
   const parsed = parseRunCommandOutput(context.output);
-  const legacy = parsed === undefined ? parseLegacyOutput(context.output) : undefined;
+  // 失败结果只保留模型可见文本（执行器契约），而会话快照在失败时就是一行 JSON；
+  // 先按同一形状还原，避免把整段 JSON 当成命令输出打印出来。
+  const failedSnapshot = parsed === undefined ? parseSnapshotJson(context.output) : undefined;
+  const legacy =
+    parsed === undefined && failedSnapshot === undefined
+      ? parseLegacyOutput(context.output)
+      : undefined;
   const result = parsed?.kind === "result" ? parsed.result : legacy;
-  const snapshot = parsed?.kind === "session" ? parsed.snapshot : undefined;
+  const snapshot = parsed?.kind === "session" ? parsed.snapshot : failedSnapshot;
   const details = outputDetails(result, snapshot);
   const resultLine = resultLineFor(context.state, result, snapshot);
   const sessionId = snapshot?.sessionId;
@@ -173,6 +179,18 @@ function parseSnapshot(value: unknown): ShellSnapshot | undefined {
     ...(typeof exitCode === "number" || exitCode === null ? { exitCode } : {}),
     outputTruncated: record.outputTruncated === true,
   };
+}
+
+/** 会话失败时执行器只把 `formatModelContent` 的文本交给 UI，而那是快照的 JSON 序列化。 */
+function parseSnapshotJson(value: unknown): ShellSnapshot | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  if (!text.startsWith("{")) return undefined;
+  try {
+    return parseSnapshot(JSON.parse(text));
+  } catch {
+    return undefined;
+  }
 }
 
 function parseLegacyOutput(value: unknown): ShellResult | undefined {

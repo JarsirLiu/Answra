@@ -400,6 +400,41 @@ describe("tool presentation", () => {
     expect(presentation.details[0]).toMatchObject({ text: "starting" });
   });
 
+  it("reads a failed session snapshot from its model text", () => {
+    const snapshot = {
+      status: "completed",
+      sessionId: "shell-9",
+      stdout: "",
+      stderr: "    at first()\r\n    at second()\r\nError: boom",
+      exitCode: 1,
+      outputTruncated: false,
+    };
+
+    const presentation = presentToolCall({
+      toolName: "Bash",
+      state: "failed",
+      input: { command: "pnpm vitest run" },
+      output: JSON.stringify(snapshot),
+      errorText: "命令退出码 1",
+    });
+
+    expect(presentation).toMatchObject({
+      primary: "pnpm vitest run",
+      meta: "session shell-9",
+      resultLine: "Exit code 1",
+      errorText: "命令退出码 1",
+    });
+    expect(presentation.details).toEqual([
+      {
+        kind: "text",
+        text: "    at first()\n    at second()\nError: boom",
+        wrap: false,
+        truncated: false,
+        totalLines: 3,
+      },
+    ]);
+  });
+
   it("parses legacy RunCommand status lines", () => {
     const presentation = presentToolCall({
       toolName: "RunCommand",

@@ -410,6 +410,59 @@ describe("TUI tool presentation", () => {
     instance.unmount();
   });
 
+  it("renders a failed session snapshot as lines instead of one JSON blob", async () => {
+    const output = JSON.stringify({
+      status: "completed",
+      sessionId: "shell-9",
+      stdout: "",
+      stderr: ["    at first()", "    at second()", "    at third()", "    at fourth()"].join(
+        "\r\n",
+      ),
+      exitCode: 1,
+      outputTruncated: false,
+    });
+
+    const instance = render(
+      <Transcript
+        view={{
+          lastSeq: 0,
+          messages: [
+            {
+              id: "assistant-1",
+              role: "assistant",
+              text: "",
+              status: "complete",
+              images: [],
+              parts: [
+                {
+                  id: "tool-1",
+                  kind: "tool",
+                  toolCallId: "call-1",
+                  toolName: "Bash",
+                  state: "failed",
+                  input: { command: "pnpm vitest run" },
+                  output,
+                  errorText: "命令退出码 1",
+                },
+              ],
+            },
+          ],
+        }}
+        workspaceRoot="D:\\workspace"
+      />,
+    );
+    await nextFrame();
+
+    const frame = instance.lastFrame();
+    expect(frame).toContain("Error: 命令退出码 1");
+    expect(frame).toContain("session shell-9");
+    expect(frame).toContain("at first()");
+    expect(frame).not.toContain("at fourth()");
+    expect(frame).not.toContain('"sessionId"');
+    expect(frame).not.toContain("\\r\\n");
+    instance.unmount();
+  });
+
   it("renders Edit as Update with a condensed diff", async () => {
     const instance = render(
       <Transcript
