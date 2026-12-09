@@ -281,6 +281,29 @@ describe("TuiRunController", () => {
     expect(store.getSnapshot().phase).toBe("running");
   });
 
+  it("refuses to delete the current session while compaction is running", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = createController(active.session, store);
+    store.beginCompaction();
+
+    await expect(controller.delete("conversation-1")).rejects.toThrow("正在压缩上下文");
+    expect(active.session.deleteSession).not.toHaveBeenCalled();
+  });
+
+  it("deletes a background session while the current one compacts", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = createController(active.session, store);
+    store.beginCompaction();
+
+    await controller.delete("conversation-9");
+
+    expect(active.session.deleteConversation).toHaveBeenCalledWith("conversation-9");
+  });
+
   it("requires a session factory to create a new conversation", async () => {
     const store = new TuiViewStore();
     const active = createSession("conversation-1");

@@ -112,9 +112,10 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
   {
     kind: "delete",
     name: "delete",
-    summary: "删除历史会话",
+    summary: "删除后台或历史会话",
     argumentHint: "<ID>",
-    access: idleOnly("删除会话", "active"),
+    // 后台/历史会话不依赖活动会话是否运行；当前会话仍由控制器要求空闲。
+    access: ALWAYS_AVAILABLE,
     availability: "any",
     requires: "session-delete",
   },

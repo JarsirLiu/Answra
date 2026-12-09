@@ -175,7 +175,7 @@ export class TuiRunController {
   async delete(conversationId: string): Promise<ConversationSnapshot | undefined> {
     const target = this.runtimes.get(conversationId);
     if (target?.runs.busy) {
-      throw new Error(`会话 ${conversationId} 正在运行或排队，先按 x 停止再删除。`);
+      throw new Error(`会话 ${conversationId} 正在运行或排队，先停止再删除。`);
     }
     const active = this.activeRuntime();
     if (active === undefined) throw new Error("尚未配置模型。");
@@ -189,6 +189,10 @@ export class TuiRunController {
       }
       this.publishSessions();
       return undefined;
+    }
+    // 压缩附着在活动会话上，删除它会打断正在进行的压缩。
+    if (this.store.getSnapshot().compactionActive) {
+      throw new Error("正在压缩上下文，等压缩完成后再删除当前会话。");
     }
     if (active.runs.busy) {
       throw new Error("当前会话正在运行或排队，先执行 Esc 中断再删除会话。");

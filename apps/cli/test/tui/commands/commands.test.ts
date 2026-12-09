@@ -182,18 +182,26 @@ describe("parseTuiCommand", () => {
 
 describe("catalog access", () => {
   it("keeps view-only commands available while a run is active", () => {
-    for (const name of ["help", "status", "sessions", "skills", "resume", "new", "exit"]) {
+    for (const name of [
+      "help",
+      "status",
+      "sessions",
+      "skills",
+      "resume",
+      "new",
+      "delete",
+      "exit",
+    ]) {
       expect(requireCommand(name).access).toEqual({ whileRunning: "allow" });
     }
   });
 
   it("scopes session mutations to the active run and global mutations to all runs", () => {
-    for (const name of ["clear", "delete"]) {
-      expect(requireCommand(name).access).toMatchObject({
-        whileRunning: "deny",
-        scope: "active",
-      });
-    }
+    // 删除后台/历史会话不依赖活动会话；当前会话由控制器按目标拒绝。
+    expect(requireCommand("clear").access).toMatchObject({
+      whileRunning: "deny",
+      scope: "active",
+    });
     for (const name of ["model", "provider", "effort", "compact"]) {
       expect(requireCommand(name).access).toMatchObject({
         whileRunning: "deny",
