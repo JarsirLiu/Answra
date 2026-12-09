@@ -48,6 +48,18 @@ export class ContextUsageAnchorTracker {
     pending.latest = { ...staged, inputTokens: input.inputTokens };
   }
 
+  /**
+   * 丢弃本 Turn 已测得的实报，但保留请求发出前登记的估算。
+   *
+   * 压缩成功会重写模型投影，压缩前的实报不再描述新请求；若继续当判定下界，
+   * 同一个 Turn 的下一步会被旧值顶过阈值再压一次。
+   */
+  discardMeasured(conversationId: string): void {
+    const pending = this.pending.get(conversationId);
+    if (pending === undefined) return;
+    pending.latest = undefined;
+  }
+
   /** 本 Turn 内最近一步的实报输入量；与已提交锚点同源，供同 Turn 下一步判定使用。 */
   latestMeasured(conversationId: string): number | undefined {
     const latest = this.pending.get(conversationId)?.latest;

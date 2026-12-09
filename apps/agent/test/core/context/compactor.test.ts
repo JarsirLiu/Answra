@@ -50,6 +50,13 @@ function createTranscript(items: MemorySessionItemStore) {
   return createContextTranscript({ items });
 }
 
+/** 生产注入的是 recorder 的窄写入口；测试用同一签名直接写条目。 */
+function writeCompaction(items: MemorySessionItemStore) {
+  return async (conversationId: string, draft: SessionItemDraft): Promise<void> => {
+    await items.appendItems(conversationId, [draft]);
+  };
+}
+
 async function appendUser(
   store: MemoryConversationStore,
   items: MemorySessionItemStore,
@@ -89,7 +96,7 @@ describe("ContextCompactor", () => {
     const snapshots: ConversationSnapshot[] = [];
     const compactor = new ContextCompactor({
       transcript,
-      items,
+      appendCompactionItem: writeCompaction(items),
       contextState: store,
       generate: async () => "压缩后的摘要",
       onStatus: async (conversationId) => {
@@ -145,7 +152,7 @@ describe("ContextCompactor", () => {
     await items.appendItems("conversation-1", [userDraft("m3", "当前请求")]);
     const compactor = new ContextCompactor({
       transcript,
-      items,
+      appendCompactionItem: writeCompaction(items),
       contextState: store,
       generate: async () => "压缩后的摘要",
       createOperationId: () => "operation-1",
@@ -169,7 +176,7 @@ describe("ContextCompactor", () => {
     const before = await transcript.sequencedMessages("conversation-1");
     const compactor = new ContextCompactor({
       transcript,
-      items,
+      appendCompactionItem: writeCompaction(items),
       contextState: store,
       generate: async ({ signal }) => {
         expect(signal).toBe(controller.signal);
@@ -194,7 +201,7 @@ describe("ContextCompactor", () => {
     const snapshots: ConversationSnapshot[] = [];
     const compactor = new ContextCompactor({
       transcript,
-      items,
+      appendCompactionItem: writeCompaction(items),
       contextState: store,
       generate: async () => {
         throw new Error("摘要模型不可用");
@@ -226,7 +233,7 @@ describe("ContextCompactor", () => {
     });
     const compactor = new ContextCompactor({
       transcript,
-      items,
+      appendCompactionItem: writeCompaction(items),
       contextState: store,
       generate,
       now: () => new Date("2026-11-14T10:00:00.000Z"),
@@ -259,7 +266,7 @@ describe("ContextCompactor", () => {
       .mockResolvedValueOnce("成功摘要");
     const compactor = new ContextCompactor({
       transcript,
-      items,
+      appendCompactionItem: writeCompaction(items),
       contextState: store,
       generate,
       createOperationId: () => "operation-1",
@@ -274,13 +281,43 @@ describe("ContextCompactor", () => {
     ).toBeUndefined();
   });
 
+  it("writes the compaction item through the injected funnel exactly once", async () => {
+    const { store, items, transcript } = await preparedHarness();
+    const writes: Array<{ conversationId: string; draft: SessionItemDraft }> = [];
+    const compactor = new ContextCompactor({
+      transcript,
+      appendCompactionItem: async (conversationId, draft) => {
+        writes.push({ conversationId, draft });
+        await items.appendItems(conversationId, [draft]);
+      },
+      contextState: store,
+      generate: async () => "压缩后的摘要",
+      now: () => new Date("2026-11-13T10:00:00.000Z"),
+      createOperationId: () => "operation-1",
+    });
+
+    await compactor.prepare(request());
+
+    // 压缩条目只经注入的写入口落地：写条目、发布帧、推进游标由该入口的宿主实现一次完成。
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toEqual({
+      conversationId: "conversation-1",
+      draft: {
+        itemId: "compaction:operation-1",
+        status: "complete",
+        createdAt: "2026-11-13T10:00:00.000Z",
+        payload: expect.objectContaining({ kind: "compaction", throughSeq: 2 }),
+      },
+    });
+  });
+
   it("does not request a token when no compaction is needed", async () => {
     const { store, items, transcript } = await preparedHarness();
     const getAccessToken = vi.fn(async () => "token");
     const generate = vi.fn(async () => "不应调用");
     const compactor = new ContextCompactor({
       transcript,
-      items,
+      appendCompactionItem: writeCompaction(items),
       contextState: store,
       generate,
       createOperationId: () => "operation-1",

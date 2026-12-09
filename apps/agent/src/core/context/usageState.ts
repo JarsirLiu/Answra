@@ -83,6 +83,11 @@ export class ContextStateCoordinator {
     await this.anchors.commitLatest(conversationId);
   }
 
+  /** 压缩重写了模型投影：压缩前测得的实报不再适用于新请求，必须丢弃。 */
+  discardMeasuredInputTokens(conversationId: string): void {
+    this.anchors.discardMeasured(conversationId);
+  }
+
   /** 本 Turn 内最近一步的实报输入量；未收口前也能被下一步判定使用。 */
   latestMeasuredInputTokens(conversationId: string): number | undefined {
     return this.anchors.latestMeasured(conversationId);

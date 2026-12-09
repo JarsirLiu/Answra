@@ -377,6 +377,38 @@ describe("ProviderStepRunner", () => {
     ]);
   });
 
+  it("prepares and gates the context of every step request before streaming", async () => {
+    const order: string[] = [];
+    let preparedCount = 0;
+    const contextManager: StepContextManager = {
+      prepare: vi.fn(async (input) => {
+        preparedCount += 1;
+        order.push("prepare");
+        return { ...input.modelRequest, system: `prepared-${preparedCount}` };
+      }),
+      recover: vi.fn(async () => undefined),
+      assertWithinLimit: vi.fn(() => {
+        order.push("assert");
+      }),
+    };
+    const { stream, options } = scriptedStream([completedParts("one"), completedParts("two")]);
+    if (stream === undefined) throw new Error("缺少脚本化 stream");
+    const orderedStream: ProviderStepRunnerOptions["stream"] = (input) => {
+      order.push("stream");
+      return stream(input);
+    };
+    const runner = createRunner({ contextManager, stream: orderedStream });
+    const signal = new AbortController().signal;
+
+    await runner.run(stepStart(), eventSink().context, signal);
+    await runner.run({ ...stepStart(), toolStepIndex: 1 }, eventSink().context, signal);
+
+    // 每个项目 Step 都按「准备上下文 → 预算断言 → 发送」执行，判定在请求发出之前。
+    expect(order).toEqual(["prepare", "assert", "stream", "prepare", "assert", "stream"]);
+    expect(options[0]).toMatchObject({ system: "prepared-1" });
+    expect(options[1]).toMatchObject({ system: "prepared-2" });
+  });
+
   it("injects queued tool images into the request before context preparation", async () => {
     clearPendingImages(TEST_SESSION_ID);
     enqueuePendingImages(TEST_SESSION_ID, [

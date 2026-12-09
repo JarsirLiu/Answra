@@ -8,7 +8,7 @@ import type {
   ContextCompactionRecord,
   ContextTranscript,
 } from "../../transcript/contextTranscript";
-import type { SessionItemStore } from "../../transcript/itemStore";
+import type { SessionItemDraft } from "../../transcript/itemStore";
 import type { ContextStateStore } from "../usageAnchor";
 import { type CompactionItemPayload, compactContext, type SummaryGeneratorInput } from "./compact";
 import {
@@ -29,8 +29,13 @@ export type ContextSummaryGenerator = (input: ContextSummaryRequest) => Promise<
 export interface ContextCompactorOptions {
   /** 上下文读取面：压缩边界与消息只从条目派生。 */
   transcript: ContextTranscript;
-  /** compaction 条目的唯一写入口；`seq` 由存储在事务内分配。 */
-  items: SessionItemStore;
+  /**
+   * compaction 条目的唯一写入口；`seq` 由存储在事务内分配。
+   *
+   * 刻意不暴露 `SessionItemStore`：压缩条目必须与普通条目走同一条漏斗
+   * （写条目 → 发布 durable 帧 → 推进快照 `lastSeq`），否则宿主游标会落后于真实条目。
+   */
+  appendCompactionItem: (conversationId: string, draft: SessionItemDraft) => Promise<void>;
   /** 压缩生命周期、失败熔断与 usage 锚点；不参与正文。 */
   contextState: ContextStateStore;
   generate: ContextSummaryGenerator;
@@ -87,7 +92,7 @@ export interface ContextCompactionRequest {
 
 export class ContextCompactor {
   private readonly transcript: ContextTranscript;
-  private readonly items: SessionItemStore;
+  private readonly appendCompactionItem: ContextCompactorOptions["appendCompactionItem"];
   private readonly contextState: ContextStateStore;
   private readonly generate: ContextSummaryGenerator;
   private readonly onStatus?: ContextCompactorOptions["onStatus"];
@@ -96,7 +101,7 @@ export class ContextCompactor {
 
   constructor({
     transcript,
-    items,
+    appendCompactionItem,
     contextState,
     generate,
     onStatus,
@@ -104,7 +109,7 @@ export class ContextCompactor {
     createOperationId = () => randomUUID(),
   }: ContextCompactorOptions) {
     this.transcript = transcript;
-    this.items = items;
+    this.appendCompactionItem = appendCompactionItem;
     this.contextState = contextState;
     this.generate = generate;
     this.onStatus = onStatus;
@@ -229,20 +234,23 @@ export class ContextCompactor {
     }
   }
 
-  /** 压缩成功先写条目再写状态；条目是权威事实，重启后从条目重建边界。 */
+  /**
+   * 压缩成功先写条目再写状态；条目是权威事实，重启后从条目重建边界。
+   *
+   * 写入口由宿主注入，必须与普通条目共用同一条漏斗：写条目、发布 durable 帧、
+   * 推进快照 `lastSeq` 三件事不能只做第一件。
+   */
   private async writeCompactionItem(
     conversationId: string,
     operationId: string,
     payload: CompactionItemPayload,
   ): Promise<void> {
-    await this.items.appendItems(conversationId, [
-      {
-        itemId: compactionItemId(operationId),
-        status: "complete",
-        createdAt: this.now().toISOString(),
-        payload,
-      },
-    ]);
+    await this.appendCompactionItem(conversationId, {
+      itemId: compactionItemId(operationId),
+      status: "complete",
+      createdAt: this.now().toISOString(),
+      payload,
+    });
   }
 
   private isFailureBreakerOpen(state: ContextState): boolean {

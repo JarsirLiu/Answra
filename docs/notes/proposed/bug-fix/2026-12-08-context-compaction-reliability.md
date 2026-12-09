@@ -33,11 +33,13 @@
 
 提案：在读取状态时校验 checkpoint 边界，失效则丢弃旧 checkpoint（或按当前 transcript 重建边界）并记录一次性诊断；不要在每次请求里重复返回同一个跳过原因。
 
-### 2. 触发判定不依赖陈旧实报（缺陷，影响有界）
+### 2. 触发判定不依赖陈旧实报（缺陷，影响有界）— 已实施
 
 `compactionStage` 用 `max(本地估算, provider 实报下界)` 判定，而 `latestMeasured` 在同一 Turn 的压缩成功后不会更新，直到 step 结算。压缩后紧接着的请求可能被旧下界再次顶过阈值，多压一次。
 
 提案：压缩成功并重建请求后，清空该会话的待定实报（或标记为不适用于新投影），下一次判定只使用与当前投影同源的估算或新实报。
+
+**已实施**，见 [压缩后不得沿用压缩前的实报下界](../../implemented/bug-fix/2026-12-09-compaction-stale-usage-anchor.md)：`ContextUsageAnchorTracker.discardMeasured` 只清 `pending.latest` 并保留 `pending.staged`，由 `ContextPreparation` 在 `compaction.status === "compacted"` 时调用。回归用例固定「同一 Turn 压缩后下一步不再压第二次」。
 
 ### 3. 摘要输入按角色分层预算（策略权衡）
 

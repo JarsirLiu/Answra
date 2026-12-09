@@ -175,6 +175,19 @@ describe("context compaction plan", () => {
     expect(result?.retainedUserItemIds).toEqual([]);
   });
 
+  it("drops the newest user message when it alone exceeds the retention budget", () => {
+    // 长程任务的开场描述通常是最长的用户消息。当前实现按预算从新到旧装，
+    // 超预算的消息整条跳过——于是最新的大任务描述只能由摘要转述承载。
+    // 这条用例锁定该行为；若要改成「最新用户消息无条件保留」，必须同步改这里。
+    const messages = [message("m1", "x".repeat(400)), message("m2", "长任务描述 ".repeat(400))];
+
+    const result = plan(messages, { retainedUserTokens: 100, force: true });
+
+    expect(result?.messagesToSummarize.map((entry) => entry.message.id)).toEqual(["m1", "m2"]);
+    // 400 个 ASCII 字符 ≈ 100 token 刚好装下，最新的长消息因超预算被丢弃。
+    expect(result?.retainedUserItemIds).toEqual(["m1"]);
+  });
+
   it("uses the supplied retention budget instead of a fixed default", () => {
     const messages = [message("m1", "x".repeat(2_000))];
 

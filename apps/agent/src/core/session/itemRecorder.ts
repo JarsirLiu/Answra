@@ -249,6 +249,16 @@ export class SessionItemRecorder implements StepEventRecorder, TurnRecorder {
     await this.publishItems(sessionId, appended.items, publish);
   }
 
+  /**
+   * compaction 条目的唯一写入口：与普通条目共用漏斗，写条目、发布 durable 帧、推进 `lastSeq`。
+   *
+   * 压缩是上下文事实，不属于任何 Turn，也不是模型流事件，因此走 `appendDrafts` 而不是 `append`。
+   * 上下文压缩器只拿到这个窄入口，拿不到 `SessionItemStore`，绕过发布在结构上不可能发生。
+   */
+  async appendCompactionItem(sessionId: SessionId, draft: SessionItemDraft): Promise<void> {
+    await this.appendDrafts(sessionId, [draft]);
+  }
+
   /** `StepEventRecorder` 的实现：先写内存视图，再按事件结算条目。 */
   async append(step: StepStart, event: AgentStreamEvent): Promise<void> {
     await this.store.applySessionStreamEvent(step.sessionId, step.messageId, event);

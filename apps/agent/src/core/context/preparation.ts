@@ -170,6 +170,10 @@ export class ContextPreparation {
     });
 
     const compaction = compactionOutcome(converged.evidence);
+    // 压缩重写了投影：压缩前的实报不能再作为下一步判定的下界，否则同一 Turn 会连压两次。
+    if (compaction.status === "compacted") {
+      this.contextState.discardMeasuredInputTokens(input.conversationId);
+    }
     const finalTokens = estimateContextRequestTokens(converged.request);
     const updatedAt = this.now().toISOString();
     const usage = nextContextUsage({

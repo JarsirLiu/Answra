@@ -27,6 +27,7 @@ import { createContextTranscript } from "../../../src/core/transcript/contextTra
 import type { SessionItemDraft } from "../../../src/core/transcript/itemStore";
 import { MemorySessionItemStore } from "../../../src/core/transcript/memoryItemStore";
 import { MemoryConversationStore } from "../../../src/core/transcript/memoryStore";
+import { loadSnapshotWithBoundaries } from "../../../src/core/transcript/snapshot";
 
 const SMALL_BUDGET: ContextBudgetPolicy = {
   maxInputTokens: 1_000,
@@ -77,6 +78,25 @@ const REBUILD_BUDGET: ContextBudgetPolicy = {
   pruneTarget: 100,
   minPruneSaving: 400,
   postCompactTarget: 2_000,
+  retainedUserTokens: 200,
+  summaryMaxTokens: 500,
+};
+
+/**
+ * 清理关闭时的长工具循环预算：ASCII 按 4 字符/token 估算，
+ * system 48k 字符约 12k token，必须越过 compactAt 才会触发压缩。
+ * 尾段预算刻意压到 `MIN_TAIL_TOKENS` 以下，确保整段工具循环都进入摘要。
+ */
+const TOOL_LOOP_BUDGET: ContextBudgetPolicy = {
+  maxInputTokens: 20_000,
+  outputReserveTokens: 50,
+  safetyTokens: 100,
+  fixedOverheadTokens: 100,
+  compactAt: 10_000,
+  pruneAt: 5_000,
+  pruneTarget: 1_000,
+  minPruneSaving: 400,
+  postCompactTarget: 1_000,
   retainedUserTokens: 200,
   summaryMaxTokens: 500,
 };
@@ -145,7 +165,9 @@ function preparation(
   const transcript = createTestTranscript(store, items);
   const compactor = new ContextCompactor({
     transcript,
-    items,
+    appendCompactionItem: async (conversationId, draft) => {
+      await items.appendItems(conversationId, [draft]);
+    },
     contextState: store,
     generate: options.generate ?? (async () => "压缩后的摘要"),
     ...(options.now ? { now: options.now } : {}),
@@ -377,6 +399,132 @@ describe("ContextPreparation", () => {
       throughMessageId: "m2",
       retainedUserItemIds: ["m1", "m2"],
     });
+  });
+
+  it("keeps compaction boundaries monotonic across repeated compactions", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn<ContextSummaryGenerator>(async () => "压缩后的摘要");
+    const prep = preparation(store, { generate });
+    const request = () =>
+      prep.prepareRequest({
+        conversationId: "conversation-1",
+        getAccessToken: async () => "token",
+        modelRequest: MODEL_REQUEST,
+        rebuild: async () => ({ system: "small", messages: [] }),
+      });
+
+    await request();
+    const first = await latestCompaction(store);
+    if (first === undefined) throw new Error("第一次压缩没有写条目");
+
+    await store.appendUserMessage("conversation-1", message("m3", "第一次压缩之后的新需求"));
+    await request();
+    const second = await latestCompaction(store);
+    if (second === undefined) throw new Error("第二次压缩没有写条目");
+
+    // 多轮长程的关键不变量：边界只前进、摘要条数只累加、保留用户消息不重复。
+    expect(second.seq).toBeGreaterThan(first.seq);
+    expect(second.throughSeq).toBeGreaterThan(first.throughSeq);
+    expect(second.messageCount).toBeGreaterThan(first.messageCount);
+    expect(second.retainedUserItemIds).toEqual(["m1", "m2", "m3"]);
+    expect(new Set(second.retainedUserItemIds).size).toBe(second.retainedUserItemIds?.length ?? 0);
+    // 第二次只压新增消息；每次压缩都调一次摘要模型，不因旧实报额外多压。
+    expect(generate).toHaveBeenCalledTimes(2);
+
+    // 边界必须能投影给宿主（TUI 的压缩行只读这份数据，不回读 context state）。
+    const harness = harnesses.get(store);
+    if (harness === undefined) throw new Error("测试未初始化 transcript");
+    const boundaries = await harness.transcript.boundaries("conversation-1");
+    expect(boundaries).toHaveLength(2);
+    expect(boundaries.at(-1)).toMatchObject({
+      throughMessageId: second.throughMessageId,
+      summary: "压缩后的摘要",
+      summarizedMessages: second.messageCount,
+    });
+
+    // 宿主（TUI）只消费快照：边界必须由快照叠加进 `contextCompactionBoundaries`。
+    const snapshot = await loadSnapshotWithBoundaries(store, harness.transcript, "conversation-1");
+    expect(snapshot.contextCompactionBoundaries?.map((item) => item.id)).toEqual(
+      boundaries.map((item) => item.id),
+    );
+    expect(snapshot.contextCompactionBoundaries?.at(-1)?.summary).toBe("压缩后的摘要");
+  });
+
+  it("keeps the post-compaction projection order after a second compaction", async () => {
+    const store = await preparedStore();
+    const prep = preparation(store);
+    const request = () =>
+      prep.prepareRequest({
+        conversationId: "conversation-1",
+        getAccessToken: async () => "token",
+        modelRequest: MODEL_REQUEST,
+        rebuild: async () => ({ system: "small", messages: [] }),
+      });
+
+    await request();
+    await store.appendUserMessage("conversation-1", message("m3", "第二次压缩前的需求"));
+    await request();
+
+    const harness = harnesses.get(store);
+    if (harness === undefined) throw new Error("测试未初始化 transcript");
+    const view = await harness.transcript.contextView("conversation-1");
+
+    // 投影顺序固定为「保留用户消息 → 摘要 → 尾段」，多轮压缩不能打乱它。
+    expect(view.retained.map((item) => item.id)).toEqual(["m1", "m2", "m3"]);
+    expect(view.tail).toEqual([]);
+    expect(view.compaction).toMatchObject({ messageCount: 3 });
+  });
+
+  it("auto-compacts a long tool loop when tool result pruning is disabled", async () => {
+    const store = new MemoryConversationStore();
+    await store.create("conversation-1");
+    await store.beginSessionTurn("conversation-1", {
+      turnId: "turn-1",
+      messageId: "run-1",
+      authorAgentId: "general",
+      userMessage: message("m1", "修复这个 bug"),
+    });
+    for (let index = 0; index < 8; index += 1) {
+      const toolCallId = `call-${index}`;
+      await store.applySessionStreamEvent("conversation-1", "run-1", {
+        type: "tool-call",
+        toolCallId,
+        toolName: READ_TOOL_NAME,
+        input: { path: `src/file-${index}.ts` },
+      });
+      await store.applySessionStreamEvent("conversation-1", "run-1", {
+        type: "tool-result",
+        toolCallId,
+        output: `文件内容 ${index} ${"y".repeat(300)}`,
+      });
+    }
+    const generate = vi.fn<ContextSummaryGenerator>(async ({ prompt }) => {
+      // 生产默认不清理工具结果，摘要输入必须直接承载原始工具输出。
+      expect(prompt).toContain("文件内容 7");
+      expect(prompt).toContain("文件内容 0");
+      return "长工具循环摘要";
+    });
+
+    const result = await preparation(store, {
+      generate,
+      pruneToolResults: false,
+      // 清理关闭时长工具循环更要靠摘要收敛；预算按 ASCII 4 字符/token 估算对齐。
+      budget: TOOL_LOOP_BUDGET,
+    }).prepareRequest({
+      conversationId: "conversation-1",
+      getAccessToken: async () => "token",
+      modelRequest: { system: "x".repeat(48_000), messages: [] },
+      rebuild: async () => ({ system: "small", messages: [] }),
+    });
+
+    expect(result).toEqual({ system: "small", messages: [] });
+    expect(generate).toHaveBeenCalledOnce();
+    expect(await latestCompaction(store)).toMatchObject({
+      throughMessageId: "run-1",
+      retainedUserItemIds: ["m1"],
+    });
+    // 清理关闭时不写清理水印，压缩仍必须给出可用边界。
+    expect((await store.loadContextState("conversation-1"))?.prunedToolCallIds).toBeUndefined();
   });
 
   it("auto-compacts a single user turn while its tool loop is still running", async () => {
@@ -995,6 +1143,33 @@ describe("ContextPreparation", () => {
       usedTokens: 900,
       source: "provider",
     });
+  });
+
+  it("does not reuse a measurement taken before compaction on the next step", async () => {
+    const store = await preparedStore();
+    const generate = vi.fn(async () => "压缩后的摘要");
+    const prep = preparation(store, { generate });
+    const tiny = { system: "", messages: [{ role: "user" as const, content: "hi" }] };
+    const prepare = () =>
+      prep.prepareRequest({
+        conversationId: "conversation-1",
+        getAccessToken: async () => "token",
+        modelRequest: tiny,
+        rebuild: async () => tiny,
+      });
+
+    await prepare();
+    // provider 实报 900，超过 compactAt=750；该实报属于压缩前的投影。
+    await prep.recordStepFinished("conversation-1", { index: 0, anchorInputTokens: 900 });
+    await prepare();
+    expect(generate).toHaveBeenCalledOnce();
+
+    // 压缩后才写入的新消息；下一步没有 provider 实报，只能依赖本地估算。
+    await store.appendUserMessage("conversation-1", message("m3", "压缩后的新需求"));
+    await prepare();
+
+    // 压缩改变了投影，压缩前的实报不得继续充当新请求的判定下界。
+    expect(generate).toHaveBeenCalledOnce();
   });
 
   it("reuses a step measurement on the next step of the same turn", async () => {

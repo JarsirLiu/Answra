@@ -100,9 +100,41 @@ export function assembleSession(options: SessionAssemblyOptions): SessionAssembl
     await onSnapshot(await loadSnapshot(sessionId));
   };
 
+  const inbox = options.sessionInbox ?? new MemoryInboxStore();
+  const frames = options.sessionFrames ?? new SessionFrameBus();
+
+  // 装配顺序是契约：recorder 必须先于 compactor 存在，压缩条目才能走同一条漏斗；
+  // 而 recorder 的 Turn 终态回调需要 compactor 装配出的 ContextPreparation，因此晚绑定。
+  let preparation: ContextPreparation | undefined;
+  const requirePreparation = (): ContextPreparation => {
+    if (preparation === undefined) {
+      throw new Error("会话装配未完成：Turn 终态早于 ContextPreparation 创建");
+    }
+    return preparation;
+  };
+
+  const recorder = new SessionItemRecorder({
+    items,
+    store,
+    frames,
+    onSnapshot: (sessionId) => pushSnapshot(sessionId),
+    onTurnFinished: async (sessionId, outcome) => {
+      await requirePreparation().recordTurnFinished(sessionId, outcome);
+      await options.onTurnFinished?.(sessionId, outcome);
+    },
+    ...(options.authorizeHandoff === undefined
+      ? {}
+      : { authorizeHandoff: options.authorizeHandoff }),
+    ...(options.onAssistantMessageFinished === undefined
+      ? {}
+      : { onAssistantMessageFinished: options.onAssistantMessageFinished }),
+  });
+
   const contextCompactor = new ContextCompactor({
     transcript: contextTranscript,
-    items,
+    // 压缩条目必须走条目漏斗：写条目、发布 durable 帧、推进快照 `lastSeq` 一次完成。
+    appendCompactionItem: (conversationId, draft) =>
+      recorder.appendCompactionItem(asSessionId(conversationId), draft),
     contextState: store,
     generate: ({ prompt, maxOutputTokens, accessToken, signal }) =>
       agentRuntime.generateText({
@@ -121,25 +153,7 @@ export function assembleSession(options: SessionAssemblyOptions): SessionAssembl
     modelCapacityTokens: () => agentRuntime.chatContextWindow(),
     pruneToolResults: options.pruneToolResults ?? false,
   });
-
-  const inbox = options.sessionInbox ?? new MemoryInboxStore();
-  const frames = options.sessionFrames ?? new SessionFrameBus();
-  const recorder = new SessionItemRecorder({
-    items,
-    store,
-    frames,
-    onSnapshot: (sessionId) => pushSnapshot(sessionId),
-    onTurnFinished: async (sessionId, outcome) => {
-      await contextPreparation.recordTurnFinished(sessionId, outcome);
-      await options.onTurnFinished?.(sessionId, outcome);
-    },
-    ...(options.authorizeHandoff === undefined
-      ? {}
-      : { authorizeHandoff: options.authorizeHandoff }),
-    ...(options.onAssistantMessageFinished === undefined
-      ? {}
-      : { onAssistantMessageFinished: options.onAssistantMessageFinished }),
-  });
+  preparation = contextPreparation;
 
   const runner =
     options.stepRunner ??

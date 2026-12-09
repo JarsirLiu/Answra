@@ -484,10 +484,12 @@ function makeApp({
   store,
   items,
   runner,
+  sessionFrames,
 }: {
   store: MemoryConversationStore;
   items: SessionItemStore;
   runner: StepRunner;
+  sessionFrames?: SessionFrameBus;
 }): CodingApplication {
   return new CodingApplication({
     agentRuntime: fakeRuntime(),
@@ -495,6 +497,7 @@ function makeApp({
     bot: makeBot(),
     sessionItems: items,
     stepRunner: runner,
+    ...(sessionFrames === undefined ? {} : { sessionFrames }),
     onSnapshot: () => undefined,
   });
 }
@@ -537,17 +540,20 @@ describe("CodingApplication steer and recovery", () => {
   it("records the manual compaction lifecycle in the context state", async () => {
     const store = new MemoryConversationStore();
     const items = new MemorySessionItemStore();
+    const frames = new SessionFrameBus();
+    const durable: SessionFrame[] = [];
+    frames.subscribe({ onFrame: (frame) => durable.push(frame) });
     const runner: StepRunner = {
       async run() {
         return { outcome: "completed", finishReason: "stop" };
       },
     };
-    const app = makeApp({ store, items, runner });
+    const app = makeApp({ store, items, runner, sessionFrames: frames });
     await app.createConversation("coding-compact");
     const { turnId } = await app.send("coding-compact", { text: "旧问题", images: [] }, "token");
     await app.waitForTurn("coding-compact", turnId);
 
-    const { result } = await app.compactConversation("coding-compact", "token");
+    const { result, snapshot } = await app.compactConversation("coding-compact", "token");
     expect(result.status).toBe("compacted");
 
     const state = await store.loadContextState("coding-compact");
@@ -559,6 +565,27 @@ describe("CodingApplication steer and recovery", () => {
     expect(
       await createContextTranscript({ items }).latestCompaction("coding-compact"),
     ).toMatchObject({ trigger: "manual", summary: expect.any(String) });
+    // 宿主（TUI）只读快照：边界必须随快照下发，否则界面上没有压缩行。
+    expect(snapshot.contextCompactionBoundaries).toHaveLength(1);
+    expect(snapshot.contextCompactionBoundaries?.[0]).toMatchObject({
+      summary: expect.any(String),
+      throughMessageId: expect.any(String),
+    });
+
+    // 压缩条目与普通条目共用条目漏斗：写条目、发布 durable 帧、推进快照 lastSeq。
+    // 三者缺一都会让宿主游标落后于真实条目，进而被「过期快照」守卫静默丢弃。
+    const [compactionItem] = await items.readItemsOfKind("coding-compact", "compaction");
+    if (compactionItem === undefined) throw new Error("压缩条目未写入");
+    expect(snapshot.lastSeq).toBeGreaterThanOrEqual(compactionItem.seq);
+
+    const compactionFrame = durable.find(
+      (frame) => frame.event.item.itemId === compactionItem.itemId,
+    );
+    expect(compactionFrame).toMatchObject({
+      sessionId: "coding-compact",
+      seq: compactionItem.seq,
+      event: { type: "session-item", item: { payload: { kind: "compaction" } } },
+    });
   });
 
   it("drops an undelivered steer when the active run is cancelled", async () => {
