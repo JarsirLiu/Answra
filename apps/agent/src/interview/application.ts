@@ -298,6 +298,21 @@ export class InterviewApplication {
     return this.loadRecoverySnapshot(conversationId);
   }
 
+  /**
+   * 删除持久化会话后释放宿主内存状态。
+   *
+   * 面试会话按模式分属三个 Application；调用方必须按持久化的 `mode`
+   * 选到正确实例，否则释放不到该会话真正的 scheduler。只丢内存，不写 store。
+   */
+  async releaseConversation(conversationId: string): Promise<void> {
+    const session = asSessionId(conversationId);
+    await this.sessionRuntime.cancelSession(session);
+    this.pendingHandoffs.delete(conversationId);
+    this.handoffTurns.delete(conversationId);
+    this.recovery.forget(session);
+    await this.sessionRuntime.forget(session);
+  }
+
   cancel(conversationId: string, turnId: string): void {
     void this.sessionRuntime
       .cancel(asSessionId(conversationId), asTurnId(turnId))

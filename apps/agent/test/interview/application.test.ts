@@ -45,10 +45,12 @@ function createHarness({
   hold,
   withoutEndpoint,
   mode = "rehearsal",
+  abortable = false,
 }: {
   hold?: boolean;
   withoutEndpoint?: boolean;
   mode?: InterviewSessionMode;
+  abortable?: boolean;
 } = {}) {
   const store = new MemoryConversationStore();
   const snapshots: ConversationSnapshot[] = [];
@@ -62,9 +64,27 @@ function createHarness({
     }),
   };
   const stepRunner: StepRunner = {
-    async run(step: StepStart, _context: StepRunContext): Promise<StepRunnerResult> {
+    async run(
+      step: StepStart,
+      _context: StepRunContext,
+      signal: AbortSignal,
+    ): Promise<StepRunnerResult> {
       steps.push(step);
-      if (gate) await gate.promise;
+      if (gate) {
+        if (abortable) {
+          await new Promise<void>((resolve) => {
+            if (signal.aborted) {
+              resolve();
+              return;
+            }
+            signal.addEventListener("abort", () => resolve(), { once: true });
+            void gate.promise.then(resolve);
+          });
+        } else {
+          await gate.promise;
+        }
+      }
+      if (signal.aborted) return { outcome: "aborted" };
       return { outcome: "completed", finishReason: "stop" };
     },
   };
@@ -124,6 +144,27 @@ describe("InterviewApplication", () => {
     expect(snapshot.messages.map((message) => [message.role, message.status])).toEqual([
       ["user", "complete"],
       ["assistant", "complete"],
+    ]);
+  });
+
+  it("releases a conversation by aborting its active reply", async () => {
+    const { app } = createHarness({ hold: true, abortable: true });
+
+    await app.createConversation("conversation-1");
+    app.start();
+    await app.turnSettled("conversation-1", [turn()], "请自我介绍");
+    const active = await app.getSnapshot("conversation-1");
+    expect(active.activeTurnId).toBeDefined();
+
+    await app.releaseConversation("conversation-1");
+
+    const snapshot = await app.getSnapshot("conversation-1");
+    expect(snapshot.activeTurnId).toBeUndefined();
+    expect(snapshot.activeMessageId).toBeUndefined();
+    // 释放只丢运行时，不改写已落账的事实：活动回复正常收口为 interrupted。
+    expect(snapshot.messages.map((message) => [message.role, message.status])).toEqual([
+      ["user", "complete"],
+      ["assistant", "interrupted"],
     ]);
   });
 

@@ -1155,7 +1155,7 @@ describe("agent worker host", () => {
     expect(harness.responses()[1]).toMatchObject({
       id: "iv-delete-1",
       ok: false,
-      error: "面试会话不存在或不属于当前模式",
+      error: "会话不存在或不属于当前 scope",
     });
 
     getSession.mockResolvedValueOnce(summary("rehearsal", "conversation"));
@@ -1169,7 +1169,7 @@ describe("agent worker host", () => {
     expect(harness.responses()[2]).toMatchObject({
       id: "iv-delete-2",
       ok: false,
-      error: "面试会话不存在或不属于当前模式",
+      error: "会话不存在或不属于当前 scope",
     });
     expect(remove).not.toHaveBeenCalled();
 
@@ -1183,6 +1183,75 @@ describe("agent worker host", () => {
     await vi.waitFor(() => expect(harness.responses()).toHaveLength(4));
     expect(harness.responses()[3]).toMatchObject({ id: "iv-delete-3", ok: true });
     expect(remove).toHaveBeenCalledWith("iv-1");
+    host.dispose();
+  });
+
+  it("deletes persisted rows before releasing the conversation runtime", async () => {
+    const harness = createHarness();
+    const order: string[] = [];
+    const host = startAgentHost({
+      transport: harness.transport,
+      vad: silenceVadSource(),
+      recognizer: scriptedRecognizer("识别文本"),
+      catalog: {
+        list: async () => ({ items: [] }),
+        getSession: async () => ({
+          conversationId: "chat-1",
+          scope: "conversation",
+          title: "对话",
+          messageCount: 1,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        }),
+        delete: async () => {
+          order.push("delete");
+        },
+      } as unknown as ConversationSessionCatalog,
+    });
+    vi.spyOn(host.runtime, "releaseConversation").mockImplementation(async () => {
+      order.push("release");
+    });
+
+    harness.dispatch({ id: "delete-1", type: "session-delete", conversationId: "chat-1" });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(1));
+
+    expect(harness.responses()[0]).toMatchObject({ id: "delete-1", ok: true });
+    // 删除顺序是契约：先删持久化条目，再释放领域运行时。
+    expect(order).toEqual(["delete", "release"]);
+    host.dispose();
+  });
+
+  it("refuses to delete a scope this worker does not host", async () => {
+    const harness = createHarness();
+    const remove = vi.fn(async () => undefined);
+    const host = startAgentHost({
+      transport: harness.transport,
+      vad: silenceVadSource(),
+      recognizer: scriptedRecognizer("识别文本"),
+      catalog: {
+        list: async () => ({ items: [] }),
+        getSession: async () => ({
+          conversationId: "coding-1",
+          scope: "coding",
+          title: "coding",
+          messageCount: 1,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:00:00.000Z",
+        }),
+        delete: remove,
+      } as unknown as ConversationSessionCatalog,
+    });
+
+    harness.dispatch({ id: "delete-2", type: "session-delete", conversationId: "coding-1" });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(1));
+
+    // coding 会话由 CLI 宿主持有，桌面 worker 不能只删库而留下运行时。
+    expect(harness.responses()[0]).toMatchObject({
+      id: "delete-2",
+      ok: false,
+      error: "当前宿主不支持删除该会话",
+    });
+    expect(remove).not.toHaveBeenCalled();
     host.dispose();
   });
 

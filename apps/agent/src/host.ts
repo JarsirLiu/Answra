@@ -43,6 +43,7 @@ import {
 } from "./interview/tts/rehearsalSpeech";
 import type { TenVadSource } from "./interview/vad/tenVadEngine";
 import { toInterviewWorkerEvent } from "./interview/workerProjection";
+import { createSessionDeletion, resolveWorkerSessionReleaser } from "./sessionDeletion";
 import type { AgentCommand, AgentFrame } from "./worker/protocol";
 
 /**
@@ -416,6 +417,27 @@ export function startAgentHost({
     transport.send({ version: 1, type: "conversation-snapshot", snapshot });
   }
 
+  // 删除是跨「持久化 + 领域运行时」的生命周期用例：命令只做参数校验，
+  // 顺序与路由由这一个组合入口持有，避免各入口各自拼 catalog.delete。
+  const deleteSession =
+    catalog === undefined
+      ? undefined
+      : createSessionDeletion({
+          catalog,
+          resolve: resolveWorkerSessionReleaser({
+            conversation: runtime,
+            interview,
+            interviewAssist: interviewCoach,
+            interviewIntake,
+          }),
+          onReleased: (conversationId) => {
+            // 这些是宿主自有、不在 Application 内的会话级残留。
+            interviewRoles.delete(conversationId);
+            ttsSequences.delete(conversationId);
+            profileReviewRequests.clear(conversationId);
+          },
+        });
+
   let disposed = false;
   let shutdownPromise: Promise<void> | undefined;
 
@@ -651,13 +673,11 @@ export function startAgentHost({
         });
       }
       case "interview-session-delete": {
-        if (!catalog) throw new Error("面试会话历史不可用");
-        const summary = await catalog.getSession(command.conversationId);
-        if (summary?.scope !== "interview" || summary.mode !== command.role)
-          throw new Error("面试会话不存在或不属于当前模式");
-        await catalog.delete(command.conversationId);
-        interviewRoles.delete(command.conversationId);
-        return undefined;
+        if (!deleteSession) throw new Error("面试会话历史不可用");
+        return deleteSession.deleteConversation(command.conversationId, {
+          scope: "interview",
+          mode: command.role,
+        });
       }
       case "interview-intake-open":
         interviewRoles.set(command.conversationId, "intake");
@@ -699,8 +719,8 @@ export function startAgentHost({
         if (!catalog) throw new Error("会话历史不可用");
         return catalog.list(command.query);
       case "session-delete":
-        if (!catalog) throw new Error("会话历史不可用");
-        return catalog.delete(command.conversationId);
+        if (!deleteSession) throw new Error("会话历史不可用");
+        return deleteSession.deleteConversation(command.conversationId);
       // 条目帧按会话领域读取：Answer 的条目只存在内存里，与会话共用读取契约。
       case "read-frames": {
         const scope = await store.scopeOf(command.conversationId);

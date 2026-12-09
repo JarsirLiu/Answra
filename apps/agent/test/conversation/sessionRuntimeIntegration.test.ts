@@ -185,6 +185,42 @@ describe("ConversationApplication session integration", () => {
     }
   });
 
+  it("releases a conversation by aborting its active turn", async () => {
+    const store = new MemoryConversationStore();
+    const items = new MemorySessionItemStore();
+    const runner: StepRunner = {
+      run: (_step, _context, signal) =>
+        new Promise((resolve) => {
+          if (signal.aborted) {
+            resolve({ outcome: "aborted" });
+            return;
+          }
+          signal.addEventListener("abort", () => resolve({ outcome: "aborted" }), { once: true });
+        }),
+    };
+    const app = makeApp({ store, items, runner });
+    await app.createConversation("chat-release");
+
+    const started = await app.enqueue(
+      undefined,
+      "chat-release",
+      { text: "长任务", images: [] },
+      "token",
+    );
+    expect(started.status).toBe("started");
+
+    await app.releaseConversation("chat-release");
+
+    const snapshot = await app.getSnapshot("chat-release");
+    expect(snapshot.activeTurnId).toBeUndefined();
+    expect(snapshot.activeMessageId).toBeUndefined();
+    // 释放只丢运行时，不改写已落账的事实：活动 Turn 正常收口为 interrupted。
+    expect(snapshot.messages.map((message) => [message.role, message.status])).toEqual([
+      ["user", "complete"],
+      ["assistant", "interrupted"],
+    ]);
+  });
+
   it("settles a turn sent immediately after clearing a persisted conversation", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "answra-conversation-clear-send-"));
     const conversationId = "chat-clear-and-send";
