@@ -2,6 +2,9 @@
  * 独立浏览器窗口的宿主：持有 BrowserWindow、renderer 就绪与全屏等窗口事实。
  * 标签页、原生视图与页面生命周期全部委托给 `browserSession`；对 agent 只暴露 CDP
  * 平台原语（`execute`），工具语义、校验与预算仍留在 agent 进程。
+ *
+ * 窗口可见性按来源区分：用户主动打开才 show/focus；Agent 命令静默创建窗口并保持隐藏，
+ * 避免每次工具调用都把浏览器弹到用户面前。用户可以从浮窗入口或快捷键把隐藏窗口调出。
  */
 import path from "node:path";
 import {
@@ -74,6 +77,8 @@ export function createBrowserWindowController(
   let session: BrowserSession | undefined;
   let rendererReady = false;
   let readyToShow = false;
+  /** 创建来源是否要求在就绪后显示；Agent 静默创建时为 false。 */
+  let showOnReady = false;
 
   function getState(): BrowserWindowState {
     const facts = session?.getActiveFacts();
@@ -119,12 +124,12 @@ export function createBrowserWindowController(
 
   function handleReady(): void {
     rendererReady = true;
-    if (readyToShow) showWhenReady();
+    if (readyToShow && showOnReady) showWhenReady();
   }
 
   function showWhenReady(): void {
     const window = getWindow();
-    if (!window) return;
+    if (!window || !showOnReady) return;
     session?.ensureTab();
     // 窗口就绪后再对齐一次原生 view bounds：首帧 contentBounds 可能为空，
     // 若不重算，WebContentsView 会按默认全尺寸盖住顶部 DOM chrome（页签/地址栏）。
@@ -136,14 +141,23 @@ export function createBrowserWindowController(
   function open(): boolean {
     const window = getWindow();
     if (!window) {
-      createWindow();
+      createWindow({ show: true });
       return true;
     }
     session?.ensureTab();
-    if (!window.isVisible() && host.prepareWindowToShow(window)) window.show();
-    window.focus();
+    // 隐藏窗口可能在渲染器就绪前被调出：让 ready 回调负责显示，避免先亮出空白壳。
+    showOnReady = true;
+    if (rendererReady && readyToShow) showWhenReady();
+    if (window.isVisible()) window.focus();
     sendState();
     return true;
+  }
+
+  /** 为 Agent 命令静默准备窗口：创建后保持隐藏，用户主动打开时才显示。 */
+  function createSessionSilently(): boolean {
+    if (session !== undefined) return true;
+    createWindow({ show: false });
+    return session !== undefined;
   }
 
   function close(): void {
@@ -216,11 +230,12 @@ export function createBrowserWindowController(
   }
 
   async function execute(command: BrowserExecuteCommand): Promise<BrowserExecuteResult> {
-    if (session === undefined && !open())
-      return { ok: false, code: "browser-closed", message: "无法打开浏览器窗口" };
-    if (session === undefined)
+    if (!createSessionSilently())
+      return { ok: false, code: "browser-closed", message: "无法创建浏览器窗口" };
+    const activeSession = session;
+    if (activeSession === undefined)
       return { ok: false, code: "browser-closed", message: "浏览器会话不可用" };
-    return session.execute(command);
+    return activeSession.execute(command);
   }
 
   /** 遮蔽式全屏；隐身开启时 fail-closed 拒绝，返回 blocked 给 UI 提示。
@@ -249,7 +264,7 @@ export function createBrowserWindowController(
     });
   }
 
-  function createWindow(): void {
+  function createWindow(options: { show: boolean }): void {
     const area = screen.getPrimaryDisplay().workArea;
     const width = clampDimension(DEFAULT_WIDTH, area.width, MIN_WIDTH);
     const height = clampDimension(DEFAULT_HEIGHT, area.height, MIN_HEIGHT);
@@ -298,12 +313,13 @@ export function createBrowserWindowController(
 
     rendererReady = false;
     readyToShow = false;
+    showOnReady = options.show;
     created.on("resize", () => windowSession.setContentBounds(created.getContentBounds()));
     created.on("enter-full-screen", () => sendState());
     created.on("leave-full-screen", () => sendState());
     created.once("ready-to-show", () => {
       readyToShow = true;
-      if (rendererReady) showWhenReady();
+      if (rendererReady && showOnReady) showWhenReady();
     });
     created.on("closed", () => {
       if (windowRef !== created) return;
@@ -312,6 +328,7 @@ export function createBrowserWindowController(
       session = undefined;
       rendererReady = false;
       readyToShow = false;
+      showOnReady = false;
     });
 
     if (app.isPackaged) {

@@ -4,7 +4,7 @@ import {
   BrowserChannels,
   parseBrowserTabId,
 } from "@answra/shared";
-import { BrowserWindow } from "electron";
+import { BrowserWindow, WebContentsView } from "electron";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 interface FakeContents {
@@ -195,6 +195,42 @@ describe("browser window controller", () => {
 
     expect(host.prepareWindowToShow).toHaveBeenCalledWith(mocks.window);
     expect(mocks.window.show).toHaveBeenCalled();
+  });
+
+  it("creates the browser window hidden for agent commands", async () => {
+    const controller = createBrowserWindowController(createHost());
+
+    const result = await controller.execute({ method: "list-tabs" });
+    expect(result).toMatchObject({ ok: true, kind: "tabs" });
+
+    (mocks.window as FakeWindow & { emitReady: () => void }).emitReady();
+    controller.handleReady();
+
+    expect(mocks.window.show).not.toHaveBeenCalled();
+    expect(mocks.window.focus).not.toHaveBeenCalled();
+  });
+
+  it("shows the agent-created window when the user opens it", async () => {
+    const controller = createBrowserWindowController(createHost());
+    await controller.execute({ method: "list-tabs" });
+    (mocks.window as FakeWindow & { emitReady: () => void }).emitReady();
+    controller.handleReady();
+
+    expect(controller.open()).toBe(true);
+
+    expect(mocks.window.show).toHaveBeenCalled();
+    expect(mocks.window.focus).toHaveBeenCalled();
+  });
+
+  it("keeps page timers running while the window stays hidden", async () => {
+    const controller = createBrowserWindowController(createHost());
+    await controller.execute({ method: "list-tabs" });
+
+    expect(WebContentsView).toHaveBeenCalledWith(
+      expect.objectContaining({
+        webPreferences: expect.objectContaining({ backgroundThrottling: false }),
+      }),
+    );
   });
 
   it("rejects non-network addresses and publishes navigation facts", () => {

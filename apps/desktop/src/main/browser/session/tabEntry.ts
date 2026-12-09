@@ -82,6 +82,9 @@ export function createTabEntry(tabId: BrowserTabId, host: TabEntryHost): TabEntr
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Agent 静默创建的窗口保持隐藏；不关节流会让隐藏页面的定时器/异步任务被降速，
+      // 截图与等待条件都可能停在旧帧。
+      backgroundThrottling: false,
     },
   });
   const entry: TabEntry = {
