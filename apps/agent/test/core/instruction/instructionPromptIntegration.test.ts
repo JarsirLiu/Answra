@@ -26,14 +26,18 @@ async function makeWorkspace(): Promise<string> {
   return root;
 }
 
+function lastUserText(messages: readonly { role: string; content: unknown }[]): string {
+  return JSON.stringify(messages[messages.length - 1]);
+}
+
 afterEach(async () => {
   await Promise.all(
     tempRoots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true })),
   );
 });
 
-describe("AGENTS.md reaches agent system prompts", () => {
-  it("injects workspace instructions into the coding request", async () => {
+describe("AGENTS.md index reaches agent prompts", () => {
+  it("gives the coding agent a path index instead of the file body", async () => {
     const workspaceRoot = await makeWorkspace();
     const store = new MemoryConversationStore();
     const tools = createBuiltinToolRegistry();
@@ -60,14 +64,13 @@ describe("AGENTS.md reaches agent system prompts", () => {
       new AbortController().signal,
     );
 
-    expect(prepared.system).toContain(
-      `Instructions from: ${path.join(workspaceRoot, "AGENTS.md")}`,
-    );
-    expect(prepared.system).toContain("先写测试再改代码。");
+    expect(prepared.system).toContain("<available_instructions>");
+    expect(prepared.system).toContain(`<file path="${path.join(workspaceRoot, "AGENTS.md")}" />`);
+    expect(prepared.system).not.toContain("先写测试再改代码。");
     await tools.dispose();
   });
 
-  it("injects workspace instructions into the conversation request", async () => {
+  it("gives the conversation agent the same path index", async () => {
     const workspaceRoot = await makeWorkspace();
     const store = new MemoryConversationStore();
     const tools = createBuiltinToolRegistry();
@@ -100,10 +103,54 @@ describe("AGENTS.md reaches agent system prompts", () => {
       new AbortController().signal,
     );
 
-    expect(prepared.system).toContain(
-      `Instructions from: ${path.join(workspaceRoot, "AGENTS.md")}`,
+    expect(prepared.system).toContain("<available_instructions>");
+    expect(prepared.system).toContain(`<file path="${path.join(workspaceRoot, "AGENTS.md")}" />`);
+    expect(prepared.system).not.toContain("先写测试再改代码。");
+    await tools.dispose();
+  });
+
+  it("notifies the next user message once after the file changes", async () => {
+    const workspaceRoot = await makeWorkspace();
+    const store = new MemoryConversationStore();
+    const tools = createBuiltinToolRegistry();
+    const definition = createCodingAgentDefinition({
+      store,
+      transcript: storeBackedTranscript(store),
+      tools,
+    });
+    const conversationId = "coding-instruction-change";
+    const request = { text: "改一下实现", images: [] };
+
+    await store.create(conversationId, {
+      activeAgentId: CODING_AGENT_ID,
+      participantAgentIds: [CODING_AGENT_ID],
+    });
+    await store.beginSessionTurn(conversationId, {
+      turnId: "turn-1",
+      messageId: "run-1",
+      userMessage: createUserMessage("user-1", request),
+      authorAgentId: CODING_AGENT_ID,
+    });
+    const first = await definition.prepare(
+      { conversationId, runId: "run-1", request, policy: CODING_POLICY, workspaceRoot },
+      new AbortController().signal,
     );
-    expect(prepared.system).toContain("先写测试再改代码。");
+    expect(lastUserText(first.messages)).not.toContain("已过期");
+
+    await fs.writeFile(path.join(workspaceRoot, "AGENTS.md"), "先写测试再改代码，并更新文档。");
+
+    const second = await definition.prepare(
+      { conversationId, runId: "run-1", request, policy: CODING_POLICY, workspaceRoot },
+      new AbortController().signal,
+    );
+    expect(lastUserText(second.messages)).toContain("已过期");
+    expect(lastUserText(second.messages)).toContain("AGENTS.md 已更新：");
+
+    const third = await definition.prepare(
+      { conversationId, runId: "run-1", request, policy: CODING_POLICY, workspaceRoot },
+      new AbortController().signal,
+    );
+    expect(lastUserText(third.messages)).not.toContain("已过期");
     await tools.dispose();
   });
 });

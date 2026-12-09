@@ -16,7 +16,7 @@ import type {
 import { agentId } from "../../core/agent/definition";
 import { createToolStepLimit } from "../../core/agent/toolStepLimit";
 import type { InstructionLoader } from "../../core/instruction";
-import { createInstructionLoader, renderInstructionContext } from "../../core/instruction";
+import { createInstructionIndex, withInstructionNotice } from "../../core/instruction";
 import type { SkillCatalog } from "../../core/skill/catalog";
 import { renderSkillIndex } from "../../core/skill/guidance";
 import type { ToolRegistry } from "../../core/tool";
@@ -64,7 +64,7 @@ export interface ConversationAgentOptions {
   profile?: ConversationAgentProfile;
   /** 会话级 skill 目录；缺省表示本会话没有可用 skill。 */
   skills?: SkillCatalog;
-  /** AGENTS.md 加载器；缺省只加载当前工作区，不读全局文件。 */
+  /** AGENTS.md 索引加载器；缺省只索引当前工作区。 */
   instructions?: InstructionLoader;
   /** 测试或结构化输出实现注入；缺省视为普通回复。 */
   result?: (input: ConversationAgentInput, runId: string) => Promise<BotTurnResult | undefined>;
@@ -79,7 +79,7 @@ export function createAgentDefinition({
   discovery = GENERAL_DISCOVERY,
   profile = CHAT_PROFILES["general-chat"],
   skills,
-  instructions = createInstructionLoader({ globalFile: null }),
+  instructions = createInstructionIndex(),
   result,
 }: ConversationAgentOptions): AgentDefinition<ConversationAgentInput> {
   return {
@@ -99,9 +99,7 @@ export function createAgentDefinition({
         ...(input.viewerAgentId ? { viewerAgentId: input.viewerAgentId } : {}),
         ...(input.agentNames ? { agentNames: input.agentNames } : {}),
       });
-      const instructionContext = renderInstructionContext(
-        await instructions.load(input.workspaceRoot),
-      );
+      const instructionIndex = await instructions.load(input.workspaceRoot);
       const authorizedToolIds = skills
         ? [...activeProfile.tools, SKILL_TOOL_ID]
         : activeProfile.tools;
@@ -129,13 +127,13 @@ export function createAgentDefinition({
             activeProfile.systemPrompt,
             buildEnvironmentSystemContext(readRuntimeEnvironment()),
             buildWorkspaceSystemContext(input.workspaceRoot),
-            ...(instructionContext ? [instructionContext] : []),
+            ...(instructionIndex.system ? [instructionIndex.system] : []),
             ...(skillIndex ? [skillIndex] : []),
           ].join("\n\n")
         : activeProfile.systemPrompt;
       return {
         system,
-        messages,
+        messages: toolSet ? withInstructionNotice(messages, instructionIndex.changed) : messages,
         ...(toolSet ? { tools: toolSet, ...createToolStepLimit() } : {}),
       };
     },

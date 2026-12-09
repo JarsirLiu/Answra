@@ -18,7 +18,6 @@ import { createProviderModelCredentials } from "./adapters/providerModelCredenti
 import { createSharedModelStore } from "./adapters/sharedModelStore";
 import { runCli } from "./cli/runCli";
 import { isPackagedCliRuntime, resolveCliCloudEndpoints } from "./config/cloudEndpoints";
-import { resolveCliInstructionFile } from "./config/instructionFile";
 import { resolveCliSkillRoots } from "./config/skillRoots";
 import { ModelSettingsService } from "./model/settingsService";
 import { resolveCliDeviceDescriptor } from "./remote/auth/deviceInfo";
@@ -106,7 +105,6 @@ async function main(): Promise<void> {
               catalog: sessionStore,
               sessionItems: sessionStore.items,
               sessionInbox: sessionStore.inbox,
-              globalInstructionFile: resolveCliInstructionFile(),
               skillRoots: resolveCliSkillRoots(workspaceRoot),
               ...(mcpEntries === undefined ? {} : { mcpTools: mcpEntries }),
             }),

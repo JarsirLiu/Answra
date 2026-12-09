@@ -1,17 +1,14 @@
-/** AGENTS.md 指令上下文的唯一契约：文件、加载器与容量边界。 */
+/** AGENTS.md 索引的唯一契约：索引结果与加载器。 */
 
-/** 从磁盘读取到的一条项目指令文件。 */
-export interface InstructionFile {
-  /** 实际读取的绝对路径，渲染进 system prompt 供模型追溯来源。 */
-  readonly path: string;
-  /** 文件原文；空文件也保留，表示该路径存在但未写内容。 */
-  readonly content: string;
+/** 一步之内看到的指令索引。 */
+export interface InstructionIndex {
+  /** system 片段：只有路径索引与一行硬指令；没有任何 AGENTS.md 时为空字符串。 */
+  readonly system: string;
+  /** 本步检测到内容变化的绝对路径；没有变化时为空数组。 */
+  readonly changed: readonly string[];
 }
 
-/** 按工作区加载 AGENTS.md；全局文件路径由宿主在创建时注入。 */
+/** 按工作区加载 AGENTS.md 索引；只取路径与文件元数据，不读正文。 */
 export interface InstructionLoader {
-  load(workspaceRoot: string | null): Promise<readonly InstructionFile[]>;
+  load(workspaceRoot: string | null): Promise<InstructionIndex>;
 }
-
-/** 单个指令文件大小上限；超过直接跳过，避免异常大文件撑爆 system prompt。 */
-export const INSTRUCTION_FILE_MAX_BYTES = 256_000;

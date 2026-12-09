@@ -68,7 +68,7 @@
 | `src/core/tool` | 跨领域工具契约、静态注册表与单次调用执行管理；通用工具在 `builtin/` | 不导入领域、不写工具事件；领域专属工具留在 `<domain>/tools/`，执行器只返回结果 |
 | `src/core/tool/mcp` | MCP tool → `ToolEntry` 映射、模型名转义与冲突处理、连接目录与结果投影 | 只依赖 `@answra/mcp`、`@answra/shared/schema` 与工具契约；不读任何配置文件、不启动 UI、不解析 renderer 输入；单个 server 失败只跳过该 server |
 | `src/core/skill` | 三类来源的 skill 扫描（工作区来源从工作区根逐层到项目根）、frontmatter 校验、索引渲染与按名查表契约 | 不读领域 prompt、不接受模型传入路径；宿主注入根目录（工作区来源传工作区根，不是 `.agents/skills`），缺省即没有 skill |
-| `src/core/instruction` | 全局与项目 `AGENTS.md` 的发现、逐层读取、去重和 system prompt 渲染 | 不 import 领域或配置包、不猜测配置目录、不写 transcript；宿主注入全局文件路径，发现边界止于项目根 |
+| `src/core/instruction` | 项目 `AGENTS.md` 的路径索引、每步 `stat` 变更检测与 system prompt 索引渲染 | 不 import 领域或配置包、不读正文、不写 transcript；发现边界止于项目根，只索引启动目录的祖先链 |
 | `src/core/workspace` | 项目根发现：从起始目录向上找最近的 `.git`，供 AGENTS.md 与 skill 共用同一发现边界 | 只读本地磁盘事实；没有 `.git` 时止于起始目录，不猜测项目根，不拼接具体文件 |
 | `src/execution` | run/attempt/step 状态迁移规则、事件 envelope 工厂、进程内 store 和查询投影 | 跨包事件 payload 与状态词汇唯一来自 `packages/shared/src/schema/`；当前只实现进程内 store，不得声称已有 durable store 或恢复流程 |
 | `src/conversation/application.ts` | Conversation 唯一编排循环：按 Bot/团队选择创建会话、运行当前 Bot、执行交接链 | 只组合 catalog/store/run；不复制消息或 run 语义，不让 renderer 选择 Bot 之外的能力 |

@@ -9,7 +9,7 @@ import type { AgentDefinition, BotDiscovery, BotIdentity } from "../../core/agen
 import { agentId } from "../../core/agent/definition";
 import { createToolStepLimit } from "../../core/agent/toolStepLimit";
 import type { InstructionLoader } from "../../core/instruction";
-import { createInstructionLoader, renderInstructionContext } from "../../core/instruction";
+import { createInstructionIndex, withInstructionNotice } from "../../core/instruction";
 import type { SkillCatalog } from "../../core/skill/catalog";
 import { renderSkillIndex } from "../../core/skill/guidance";
 import type { ToolRegistry } from "../../core/tool";
@@ -44,7 +44,7 @@ export function createAgentDefinition({
   transcript,
   tools,
   skills,
-  instructions = createInstructionLoader({ globalFile: null }),
+  instructions = createInstructionIndex(),
 }: {
   store: ConversationStore;
   /** 条目化上下文读取面；摘要与尾段只从条目切分。 */
@@ -52,7 +52,7 @@ export function createAgentDefinition({
   tools: ToolRegistry;
   /** 会话级 skill 目录；缺省表示本会话没有可用 skill。 */
   skills?: SkillCatalog;
-  /** AGENTS.md 加载器；缺省只加载当前工作区，不读全局文件。 */
+  /** AGENTS.md 索引加载器；缺省只索引当前工作区。 */
   instructions?: InstructionLoader;
 }): AgentDefinition<CodingAgentInput> {
   return {
@@ -68,9 +68,7 @@ export function createAgentDefinition({
         store,
         transcript,
       });
-      const instructionContext = renderInstructionContext(
-        await instructions.load(input.workspaceRoot),
-      );
+      const instructionIndex = await instructions.load(input.workspaceRoot);
       const authorizedToolIds = skills
         ? [...input.policy.tools, SKILL_TOOL_ID]
         : input.policy.tools;
@@ -98,13 +96,13 @@ export function createAgentDefinition({
             input.policy.systemPrompt,
             buildCodingEnvironmentContext(),
             buildCodingWorkspaceContext(input.workspaceRoot),
-            ...(instructionContext ? [instructionContext] : []),
+            ...(instructionIndex.system ? [instructionIndex.system] : []),
             ...(skillIndex ? [skillIndex] : []),
           ].join("\n\n")
         : input.policy.systemPrompt;
       return {
         system,
-        messages,
+        messages: toolSet ? withInstructionNotice(messages, instructionIndex.changed) : messages,
         ...(toolSet ? { tools: toolSet, ...createToolStepLimit() } : {}),
       };
     },

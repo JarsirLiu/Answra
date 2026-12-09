@@ -1,15 +1,14 @@
-/** 把 AGENTS.md 文件渲染成 system prompt 片段；不读盘、不判断来源。 */
-import type { InstructionFile } from "./contracts";
+/** 把 AGENTS.md 路径渲染成 system prompt 索引块；不读盘、不判断来源。 */
 
-const INSTRUCTION_HEADING = "## AGENTS.md";
-const INSTRUCTION_PREAMBLE =
-  "以下内容来自本地 AGENTS.md，按项目根到当前工作区排序；越靠后的文件越具体，冲突时优先遵守。";
+const INDEX_TAG = "available_instructions";
+const INDEX_GUIDE = "修改文件前先阅读上面列出的 AGENTS.md；其中的项目约定优先于默认习惯。";
 
-export function renderInstructionContext(files: readonly InstructionFile[]): string {
-  if (files.length === 0) return "";
+export function renderInstructionIndex(paths: readonly string[]): string {
+  if (paths.length === 0) return "";
   return [
-    INSTRUCTION_HEADING,
-    INSTRUCTION_PREAMBLE,
-    ...files.map((file) => `Instructions from: ${file.path}\n${file.content}`),
-  ].join("\n\n");
+    `<${INDEX_TAG}>`,
+    ...paths.map((filePath) => `  <file path="${filePath}" />`),
+    `</${INDEX_TAG}>`,
+    INDEX_GUIDE,
+  ].join("\n");
 }

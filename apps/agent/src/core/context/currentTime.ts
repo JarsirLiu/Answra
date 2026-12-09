@@ -1,5 +1,6 @@
 /** 当前时间上下文的纯渲染与消息追加；不读取产品状态，也不写 transcript。 */
 import type { ModelMessage } from "ai";
+import { appendReminder } from "./reminder";
 
 export interface CurrentTimeContextOptions {
   readonly now?: Date;
@@ -88,12 +89,7 @@ export function appendCurrentTimeContext(
   messages: readonly ModelMessage[],
   options: CurrentTimeContextOptions = {},
 ): ModelMessage[] {
-  const reminder = buildCurrentTimeContext(options);
-  const last = messages[messages.length - 1];
-  if (last?.role !== "user") {
-    return [...messages, { role: "user", content: [{ type: "text", text: reminder }] }];
-  }
-  return [...messages.slice(0, -1), appendText(last, reminder)];
+  return appendReminder(messages, buildCurrentTimeContext(options));
 }
 
 /**
@@ -111,12 +107,4 @@ export function isCurrentTimeReminderMessage(message: ModelMessage): boolean {
 function isReminderText(text: string): boolean {
   const trimmed = text.trim();
   return trimmed.startsWith(REMINDER_OPEN) && trimmed.endsWith(REMINDER_CLOSE);
-}
-
-function appendText(message: Extract<ModelMessage, { role: "user" }>, text: string): ModelMessage {
-  const content =
-    typeof message.content === "string"
-      ? [{ type: "text" as const, text: message.content }]
-      : message.content;
-  return { ...message, content: [...content, { type: "text" as const, text }] };
 }

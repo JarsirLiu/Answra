@@ -3,7 +3,7 @@ import type { ConversationSnapshot } from "@answra/shared";
 import type { LiveFrame, SessionFrame } from "@answra/shared/schema";
 import { createCodingBot } from "../bots/coding/bot";
 import { AgentRuntime } from "../core/agent/runtime";
-import { createInstructionLoader } from "../core/instruction";
+import { createInstructionIndex } from "../core/instruction";
 import type { SessionInboxStore } from "../core/session/inboxStore";
 import { SessionFrameBus } from "../core/session/sessionFrameBus";
 import { createLazySkillCatalog, type SkillRefreshResult } from "../core/skill/catalog";
@@ -33,8 +33,6 @@ export interface CodingHostOptions {
   /** 帧广播口；缺省在宿主内新建。CLI UI 暂不消费，供 P2 第 3 步切换。 */
   sessionFrames?: SessionFrameBus;
   workspaceRoot?: string | null;
-  /** 用户级 AGENTS.md 绝对路径；缺省只加载工作区。 */
-  globalInstructionFile?: string | null;
   /** 宿主注入的 Grep WASI worker 脚本路径；缺省时在 Agent 进程内执行。 */
   grepWorkerPath?: string;
   /**
@@ -95,14 +93,12 @@ export function startCodingHost({
   sessionInbox,
   sessionFrames = new SessionFrameBus(),
   workspaceRoot = null,
-  globalInstructionFile = null,
   grepWorkerPath,
   skillRoots,
   mcpTools = [],
 }: CodingHostOptions): CodingHost {
   const agentRuntime = new AgentRuntime({ tokenProvider });
-  const instructions = createInstructionLoader({
-    globalFile: globalInstructionFile,
+  const instructions = createInstructionIndex({
     onWarning: (message) => console.warn("[coding][instruction]", message),
   });
   const skillsReady = skillRoots ? createLazySkillCatalog(skillRoots) : undefined;

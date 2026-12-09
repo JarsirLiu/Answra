@@ -13,7 +13,7 @@ import { ConversationApplication } from "./conversation/application";
 import { createConversationBots } from "./conversation/bots";
 import { AgentRuntime } from "./core/agent/runtime";
 import { createBotCatalog } from "./core/bot/catalog";
-import { createInstructionLoader } from "./core/instruction";
+import { createInstructionIndex } from "./core/instruction";
 import type { SessionInboxStore } from "./core/session/inboxStore";
 import { MemoryInboxStore } from "./core/session/memoryInboxStore";
 import { SessionFrameBus } from "./core/session/sessionFrameBus";
@@ -87,8 +87,6 @@ export interface AgentHostOptions {
   grepWorkerPath?: string;
   /** 宿主注入的 BrowserUse Worker 脚本路径；缺省时浏览器工具不可用。 */
   browserWorkerPath?: string;
-  /** 用户级 AGENTS.md 绝对路径；缺省只加载工作区。 */
-  globalInstructionFile?: string | null;
   /**
    * skill 来源根目录，由宿主解析后注入；缺省表示本会话没有可用 skill。
    * 不提供任何默认目录——不回退到猜测路径。
@@ -126,7 +124,6 @@ export function startAgentHost({
   turnSettler,
   grepWorkerPath,
   browserWorkerPath,
-  globalInstructionFile = null,
   skillRoots,
 }: AgentHostOptions): AgentHost {
   /** 云端令牌的等待表：run 启动与 401 刷新共用同一条反向请求。 */
@@ -170,8 +167,7 @@ export function startAgentHost({
   const skills = skillsReady?.catalog;
   // 一个 agent 进程只有一个帧广播口：领域只发布，宿主决定谁订阅。
   const sessionFrames = new SessionFrameBus();
-  const instructions = createInstructionLoader({
-    globalFile: globalInstructionFile,
+  const instructions = createInstructionIndex({
     onWarning: (message) => console.warn("[conversation][instruction]", message),
   });
   const tools = createBuiltinToolRegistry({

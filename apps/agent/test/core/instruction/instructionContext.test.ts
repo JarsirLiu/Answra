@@ -2,9 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadInstructionFiles } from "../../../src/core/instruction/catalog";
-import { INSTRUCTION_FILE_MAX_BYTES } from "../../../src/core/instruction/contracts";
-import { renderInstructionContext } from "../../../src/core/instruction/guidance";
+import { createInstructionIndex } from "../../../src/core/instruction/catalog";
 
 const tempRoots: string[] = [];
 
@@ -25,88 +23,86 @@ afterEach(async () => {
   );
 });
 
-describe("AGENTS.md instruction loading", () => {
-  it("loads global and project-root-to-workspace files, stopping at the git root", async () => {
+describe("AGENTS.md index", () => {
+  it("indexes project-root-to-workspace files in order without any body", async () => {
     const root = await makeRoot();
     const repo = path.join(root, "repo");
     const workspace = path.join(repo, "packages", "app");
-    const globalFile = path.join(root, "global", "AGENTS.md");
     await fs.mkdir(path.join(repo, ".git"), { recursive: true });
     await fs.mkdir(workspace, { recursive: true });
-    await writeFile(path.join(root, "AGENTS.md"), "outside");
-    await writeFile(globalFile, "global");
-    await writeFile(path.join(repo, "AGENTS.md"), "project");
-    await writeFile(path.join(repo, "packages", "AGENTS.md"), "packages");
-    await writeFile(path.join(workspace, "AGENTS.md"), "app");
+    await writeFile(path.join(root, "AGENTS.md"), "仓库之外的约定");
+    await writeFile(path.join(repo, "AGENTS.md"), "项目根约定");
+    await writeFile(path.join(repo, "packages", "AGENTS.md"), "子包约定");
+    await writeFile(path.join(workspace, "AGENTS.md"), "工作区约定");
 
-    const files = await loadInstructionFiles({ globalFile, workspaceRoot: workspace });
+    const index = await createInstructionIndex().load(workspace);
 
-    expect(files.map((file) => file.content)).toEqual(["global", "project", "packages", "app"]);
-    expect(files.map((file) => file.path)).toEqual([
-      globalFile,
-      path.join(repo, "AGENTS.md"),
-      path.join(repo, "packages", "AGENTS.md"),
-      path.join(workspace, "AGENTS.md"),
-    ]);
+    expect(index.system).toBe(
+      [
+        "<available_instructions>",
+        `  <file path="${path.join(repo, "AGENTS.md")}" />`,
+        `  <file path="${path.join(repo, "packages", "AGENTS.md")}" />`,
+        `  <file path="${path.join(workspace, "AGENTS.md")}" />`,
+        "</available_instructions>",
+        "修改文件前先阅读上面列出的 AGENTS.md；其中的项目约定优先于默认习惯。",
+      ].join("\n"),
+    );
+    for (const body of ["项目根约定", "子包约定", "工作区约定", "仓库之外的约定"]) {
+      expect(index.system).not.toContain(body);
+    }
+    expect(index.changed).toEqual([]);
   });
 
-  it("does not read parent directories when no git root exists", async () => {
+  it("only indexes the workspace itself when no git root exists", async () => {
     const root = await makeRoot();
     const workspace = path.join(root, "workspace");
-    await writeFile(path.join(root, "AGENTS.md"), "outside");
-    await writeFile(path.join(workspace, "AGENTS.md"), "inside");
+    await writeFile(path.join(root, "AGENTS.md"), "父目录约定");
+    await writeFile(path.join(workspace, "AGENTS.md"), "工作区约定");
 
-    const files = await loadInstructionFiles({ globalFile: null, workspaceRoot: workspace });
+    const index = await createInstructionIndex().load(workspace);
 
-    expect(files.map((file) => file.content)).toEqual(["inside"]);
+    expect(index.system).toContain(`<file path="${path.join(workspace, "AGENTS.md")}" />`);
+    expect(index.system).not.toContain(path.join(root, "AGENTS.md"));
   });
 
-  it("keeps an empty file and skips a missing global file", async () => {
-    const root = await makeRoot();
-    const workspace = path.join(root, "workspace");
-    const globalFile = path.join(root, "missing", "AGENTS.md");
-    await writeFile(path.join(workspace, "AGENTS.md"), "");
+  it("returns an empty index when there is no workspace or no AGENTS.md", async () => {
+    expect(await createInstructionIndex().load(null)).toEqual({ system: "", changed: [] });
 
-    const files = await loadInstructionFiles({ globalFile, workspaceRoot: workspace });
-
-    expect(files).toEqual([{ path: path.join(workspace, "AGENTS.md"), content: "" }]);
+    const workspace = await makeRoot();
+    expect(await createInstructionIndex().load(workspace)).toEqual({ system: "", changed: [] });
   });
 
-  it("deduplicates the same file without dropping its content", async () => {
-    const root = await makeRoot();
-    const file = path.join(root, "AGENTS.md");
-    await writeFile(file, "shared");
+  it("indexes a file without imposing a size limit", async () => {
+    const workspace = await makeRoot();
+    await writeFile(path.join(workspace, "AGENTS.md"), "x".repeat(1_000_000));
 
-    const files = await loadInstructionFiles({ globalFile: file, workspaceRoot: root });
+    const index = await createInstructionIndex().load(workspace);
 
-    expect(files).toEqual([{ path: file, content: "shared" }]);
+    expect(index.system).toContain(`<file path="${path.join(workspace, "AGENTS.md")}" />`);
   });
 
-  it("skips an oversized file and reports it as a warning", async () => {
-    const root = await makeRoot();
-    const file = path.join(root, "AGENTS.md");
-    await writeFile(file, "x".repeat(INSTRUCTION_FILE_MAX_BYTES + 1));
-    const warnings: string[] = [];
+  it("reports a changed file once and stays quiet afterwards", async () => {
+    const workspace = await makeRoot();
+    const file = path.join(workspace, "AGENTS.md");
+    await writeFile(file, "第一版");
+    const instructions = createInstructionIndex();
 
-    const files = await loadInstructionFiles({
-      globalFile: null,
-      workspaceRoot: root,
-      onWarning: (message) => warnings.push(message),
-    });
+    expect((await instructions.load(workspace)).changed).toEqual([]);
 
-    expect(files).toEqual([]);
-    expect(warnings[0]).toContain("AGENTS.md 超过");
-    expect(warnings[0]).toContain(file);
+    await writeFile(file, "第二版，内容更长一些");
+    expect((await instructions.load(workspace)).changed).toEqual([file]);
+    expect((await instructions.load(workspace)).changed).toEqual([]);
   });
 
-  it("renders file paths and keeps specificity order in the prompt fragment", async () => {
-    const rendered = renderInstructionContext([
-      { path: "/repo/AGENTS.md", content: "project" },
-      { path: "/repo/app/AGENTS.md", content: "app" },
-    ]);
+  it("drops a removed file from the index without reporting it", async () => {
+    const workspace = await makeRoot();
+    const file = path.join(workspace, "AGENTS.md");
+    await writeFile(file, "约定");
+    const instructions = createInstructionIndex();
+    await instructions.load(workspace);
 
-    expect(rendered).toContain("Instructions from: /repo/AGENTS.md\nproject");
-    expect(rendered).toContain("Instructions from: /repo/app/AGENTS.md\napp");
-    expect(rendered.indexOf("project")).toBeLessThan(rendered.indexOf("app"));
+    await fs.rm(file);
+
+    expect(await instructions.load(workspace)).toEqual({ system: "", changed: [] });
   });
 });

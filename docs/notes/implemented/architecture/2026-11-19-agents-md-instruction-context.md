@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 加载策略已被 [AGENTS.md 从正文注入改为索引注入，并作为可整体卸载的独立模块](2026-12-09-agents-md-index-injection-and-removable-module.md) 取代：索引注入、每步 `stat` 变更提示、全局文件已移除。本 Note 保留为当时决定与 prompt injection 风险的记录。
+
 ## 问题
 
 仓库长期把项目约束写在 `AGENTS.md`。此前 Agent 只在编码 prompt 里提示"目录中存在 `AGENTS.md` 时先阅读"，但没有自动读取：模型必须先发起 `Read` 才能看到内容，在没有工具调用或工具被裁剪的回合里，项目约束等于不存在。
