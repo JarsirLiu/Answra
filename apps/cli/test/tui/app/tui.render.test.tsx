@@ -207,4 +207,33 @@ describe("TUI rendering", () => {
     instance.unmount();
     store.dispose();
   });
+
+  it("opens the session list with shift+down", async () => {
+    const store = new TuiViewStore();
+    store.initialize({
+      conversationId: "conversation-1",
+      lastSeq: 0,
+      messages: [],
+    });
+    const onOpenSessions = vi.fn();
+    const instance = render(
+      <App
+        botName="coding.engineer"
+        onCancel={vi.fn()}
+        onOpenSessions={onOpenSessions}
+        onSubmit={vi.fn()}
+        store={store}
+        panelHandlers={PANEL_HANDLERS}
+        workspaceRoot="D:\\workspace"
+      />,
+    );
+    await nextFrame();
+
+    instance.stdin.write("\u001b[1;2B");
+    await nextFrame();
+
+    expect(onOpenSessions).toHaveBeenCalledTimes(1);
+    instance.unmount();
+    store.dispose();
+  });
 });

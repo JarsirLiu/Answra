@@ -80,6 +80,8 @@ export interface TuiPanelHandlers {
   loadSessions(cursor?: string): Promise<SessionsPanelData>;
   resumeSession(conversationId: string): Promise<void>;
   deleteSession(conversationId: string): Promise<void>;
+  /** 按会话停止当前回合；后台会话不影响活动视图。 */
+  stopSession(conversationId: string): Promise<void>;
   loadSkills(): Promise<SkillsPanelData>;
   /** `/mcp` 列表与详情：最近一次加载快照，不重新读盘。 */
   loadMcp(): Promise<McpSnapshot>;

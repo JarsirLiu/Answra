@@ -50,6 +50,7 @@ interface HandlerOptions {
   readonly snapshot?: () => Promise<ModelSettingsSnapshot>;
   readonly readKey?: () => Promise<string | null>;
   readonly keys?: ProviderKeyStore;
+  readonly cancelSession?: (conversationId: string) => boolean;
 }
 
 function createHandlers({
@@ -65,6 +66,7 @@ function createHandlers({
   }),
   readKey = async () => "sk-new",
   keys,
+  cancelSession = vi.fn(() => true),
 }: HandlerOptions = {}) {
   const store = new TuiViewStore();
   const activeSession =
@@ -72,6 +74,7 @@ function createHandlers({
   const controller = {
     activeSession,
     runtime: () => ({ runActive, compactionActive: false }),
+    cancelSession,
   } as unknown as TuiRunController;
   const modelSettings: ModelSettings = {
     resolve: vi.fn(async () => MODEL),
@@ -108,6 +111,7 @@ function createHandlers({
     modelSettings,
     modelCredentials,
     ensureSession,
+    cancelSession,
   };
 }
 
@@ -443,6 +447,23 @@ describe("panel handlers / reasoning", () => {
 
     expect(activeSession?.setModel).toHaveBeenCalledWith(MODEL);
     expect(store.getSnapshot().reasoningLabel).toBe("最高");
+  });
+});
+
+describe("panel handlers /sessions", () => {
+  it("forwards stop to the run controller", async () => {
+    const { handlers, cancelSession } = createHandlers();
+
+    await handlers.stopSession("conversation-2");
+
+    expect(cancelSession).toHaveBeenCalledWith("conversation-2");
+  });
+
+  it("rejects stopping a session that has no turn", async () => {
+    const cancelSession = vi.fn(() => false);
+    const { handlers } = createHandlers({ cancelSession });
+
+    await expect(handlers.stopSession("conversation-2")).rejects.toThrow("没有可停止的回合");
   });
 });
 

@@ -46,7 +46,7 @@ function createSession(conversationId: string) {
           waits.push(resolve);
         }),
     ),
-    cancel: vi.fn(),
+    cancel: vi.fn(() => true),
     cancelTurn: vi.fn(),
     clear: vi.fn(async () => snapshot(currentId)),
     compact: vi.fn(async () => ({
@@ -58,6 +58,7 @@ function createSession(conversationId: string) {
       return snapshot(currentId);
     }),
     deleteSession: vi.fn(async () => undefined),
+    deleteConversation: vi.fn(async () => {}),
     setModel: vi.fn(),
     setAccessToken: vi.fn(),
     close: vi.fn(),
@@ -243,6 +244,41 @@ describe("TuiRunController", () => {
     expect(created.session.close).toHaveBeenCalledTimes(1);
     expect(controller.sessions()).toEqual([]);
     expect(controller.activeSession).toBeUndefined();
+  });
+
+  it("cancels a background session without changing the foreground phase", async () => {
+    const store = new TuiViewStore();
+    const background = createSession("conversation-1");
+    const foreground = createSession("generated-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = createController(background.session, store, () => foreground.session);
+
+    controller.submit("background");
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("running"));
+    await controller.createNew();
+
+    expect(controller.cancelSession("conversation-1")).toBe(true);
+    expect(background.session.cancelTurn).toHaveBeenCalledWith("run-1");
+    expect(store.getSnapshot().phase).toBe("idle");
+  });
+
+  it("deletes a background session while the foreground keeps running", async () => {
+    const store = new TuiViewStore();
+    const background = createSession("conversation-1");
+    const foreground = createSession("generated-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = createController(background.session, store, () => foreground.session);
+
+    await controller.createNew();
+    controller.submit("foreground");
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("running"));
+
+    await controller.delete("conversation-1");
+
+    expect(foreground.session.deleteConversation).toHaveBeenCalledWith("conversation-1");
+    expect(background.session.close).toHaveBeenCalledTimes(1);
+    expect(controller.sessions().map((session) => session.conversationId)).toEqual(["generated-1"]);
+    expect(store.getSnapshot().phase).toBe("running");
   });
 
   it("requires a session factory to create a new conversation", async () => {

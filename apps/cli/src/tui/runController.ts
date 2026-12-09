@@ -120,6 +120,15 @@ export class TuiRunController {
     return true;
   }
 
+  /** 按会话取消；后台取消只影响自己的队列与 Turn，不改变活动相位。 */
+  cancelSession(conversationId: string): boolean {
+    const runtime = this.runtimes.get(conversationId);
+    if (runtime === undefined) return false;
+    if (runtime === this.activeRuntime()) return this.cancel();
+    if (runtime.runs.cancel()) return true;
+    return runtime.session.cancel();
+  }
+
   async activate(conversationId: string): Promise<void> {
     if (this.activeSession?.currentConversationId === conversationId) return;
     if (this.store.getSnapshot().compactionActive) {
@@ -166,20 +175,26 @@ export class TuiRunController {
   async delete(conversationId: string): Promise<ConversationSnapshot | undefined> {
     const target = this.runtimes.get(conversationId);
     if (target?.runs.busy) {
-      throw new Error(`会话 ${conversationId} 正在运行或排队，先切换回会话执行 Esc 中断。`);
+      throw new Error(`会话 ${conversationId} 正在运行或排队，先按 x 停止再删除。`);
     }
     const active = this.activeRuntime();
     if (active === undefined) throw new Error("尚未配置模型。");
+    const previousId = active.session.currentConversationId;
+    if (conversationId !== previousId) {
+      // 后台/历史会话只转发宿主删除；不要求活动会话空闲，也不切换视图。
+      await active.session.deleteConversation(conversationId);
+      if (target !== undefined) {
+        target.session.close();
+        this.runtimes.delete(conversationId);
+      }
+      this.publishSessions();
+      return undefined;
+    }
     if (active.runs.busy) {
       throw new Error("当前会话正在运行或排队，先执行 Esc 中断再删除会话。");
     }
-    const previousId = active.session.currentConversationId;
     const next = await active.session.deleteSession(conversationId);
-    if (target !== undefined && target !== active) {
-      target.session.close();
-      this.runtimes.delete(conversationId);
-    }
-    if (target === active && next !== undefined) {
+    if (next !== undefined) {
       this.runtimes.delete(previousId);
       active.conversationId = active.session.currentConversationId;
       this.runtimes.set(active.conversationId, active);

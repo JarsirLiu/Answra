@@ -14,6 +14,7 @@ import type { CodingSession } from "../session/codingSession";
 import type { OpenBrowser } from "../transport/openBrowser";
 import { App } from "./app/App";
 import type { TuiViewStore } from "./app/viewStore";
+import { capabilityDenial } from "./commands/availability";
 import { dispatchTuiCommand } from "./commands/dispatch";
 import { parseTuiCommand } from "./commands/parse";
 import type {
@@ -23,6 +24,7 @@ import type {
   TuiRemoteConnectInput,
   TuiRemoteConnection,
 } from "./commands/ports";
+import { createExitConfirmation } from "./exitConfirmation";
 import { createClipboardWriter } from "./interaction/clipboard";
 import { createPointerInput } from "./interaction/pointerInput";
 import { createSelectionActions } from "./interaction/selectionActions";
@@ -40,6 +42,9 @@ export type TuiRemoteTargetFactory = (
   input: TuiRemoteConnectInput,
   requestCode: (label: string) => Promise<string>,
 ) => Promise<TuiTarget>;
+
+/** `/exit` 的确认窗口：后台仍在运行时，第二次输入必须在这个时间内完成。 */
+const EXIT_CONFIRM_MS = 5000;
 
 export interface TuiRunOptions {
   session?: CodingSession;
@@ -254,6 +259,16 @@ export async function runInkTui({
     store.setPanel(panel);
   };
 
+  /** Shift+↓ 的入口：与 `/sessions` 共用能力检查，不绕过 target 能力。 */
+  const openSessions = (): void => {
+    const denial = capabilityDenial("sessions", targetController.target.capabilities);
+    if (denial !== undefined) {
+      store.notify({ key: "sessions", text: denial, tone: "warning" });
+      return;
+    }
+    store.setPanel("sessions");
+  };
+
   const runtime = () => targetController.runtime();
 
   const compactConversation = async (instructions?: string): Promise<ManualCompactionResult> => {
@@ -306,6 +321,23 @@ export async function runInkTui({
     await target.dispose();
   };
 
+  const exitConfirmation = createExitConfirmation(EXIT_CONFIRM_MS);
+
+  /** `/exit`：后台仍有运行时先警告一次；确认后退出并中断它们。 */
+  const requestExit = (): void => {
+    const running = targetController.controller
+      .sessions()
+      .filter((session) => session.status !== "idle" || session.queued > 0).length;
+    const ready = exitConfirmation.request(running, (count) =>
+      store.notify({
+        key: "exit",
+        text: `仍有 ${count} 个会话在运行；再执行一次 /exit 退出并中断它们。`,
+        tone: "warning",
+      }),
+    );
+    if (ready) exitTui?.();
+  };
+
   const commandDeps: TuiCommandDeps = {
     store,
     modelSettings: activeModelSettings,
@@ -318,7 +350,7 @@ export async function runInkTui({
     deleteSession: (conversationId) => targetController.controller.delete(conversationId),
     compactConversation,
     configureSession: ensureSession,
-    requestExit: () => exitTui?.(),
+    requestExit,
     openPanel,
     remoteAuth,
     login,
@@ -460,6 +492,7 @@ export async function runInkTui({
         onExitReady={registerExit}
         onSelectAll={selectionActions?.selectAllAndCopy}
         onPasteError={(message) => store.notify({ key: "paste", text: message, tone: "error" })}
+        onOpenSessions={openSessions}
         onSubmit={submit}
         imageReader={imageReader}
         panelHandlers={panelHandlers}

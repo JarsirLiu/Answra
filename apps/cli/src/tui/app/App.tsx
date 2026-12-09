@@ -57,6 +57,7 @@ export function App({
   onClearSelection,
   imageReader,
   onPasteError,
+  onOpenSessions,
   panelHandlers,
 }: {
   store: TuiViewStore;
@@ -73,6 +74,8 @@ export function App({
   onCopyText?: (text: string) => void;
   onSelectAll?: () => void;
   onClearSelection?: () => void;
+  /** Shift+↓ 入口；能力检查与 /sessions 一致，由宿主注入。 */
+  onOpenSessions?: () => void;
   panelHandlers: TuiPanelHandlers;
 }) {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
@@ -133,6 +136,10 @@ export function App({
   useInput(
     (input, key) => {
       if (commandPaletteOpen && key.escape) return;
+      if (onOpenSessions !== undefined && key.shift && key.downArrow) {
+        onOpenSessions();
+        return;
+      }
       const shortcut = input.toLowerCase();
       if (
         onCopySelection !== undefined &&
@@ -215,9 +222,11 @@ export function App({
             <SessionsPanel
               close={() => panelHandlers.close("resumed")}
               copyText={onCopyText}
+              live={state.sessions}
               load={panelHandlers.loadSessions}
               remove={panelHandlers.deleteSession}
               resume={panelHandlers.resumeSession}
+              stop={panelHandlers.stopSession}
             />
           ) : state.panel === "skills" ? (
             <SkillsPanel close={() => panelHandlers.close()} load={panelHandlers.loadSkills} />

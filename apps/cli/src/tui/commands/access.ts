@@ -23,7 +23,8 @@ export function idleOnly(action: string, scope: TuiAccessScope = "all"): TuiAcce
 /** 面板内动作的 access；与命令分开声明，但共用同一条判定与文案。 */
 export const PANEL_ACTION_ACCESS = {
   resumeSession: ALWAYS_AVAILABLE,
-  deleteSession: idleOnly("删除会话", "active"),
+  // 删除后台空闲会话不依赖活动会话是否运行；运行中的目标由控制器按会话拒绝。
+  deleteSession: ALWAYS_AVAILABLE,
   selectModel: idleOnly("切换模型"),
   setReasoning: idleOnly("设置推理强度"),
   activateProvider: idleOnly("切换模型厂商"),

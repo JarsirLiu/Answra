@@ -29,6 +29,7 @@ interface AppProps {
   onCopySelection?: () => void;
   onSelectAll?: () => void;
   onClearSelection?: () => void;
+  onOpenSessions?: () => void;
   panelHandlers: TuiPanelHandlers;
 }
 

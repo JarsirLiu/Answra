@@ -30,18 +30,19 @@ describe("SessionsPanel", () => {
           sessions: [session("conversation-a"), session("conversation-b")],
         })}
         remove={vi.fn()}
+        stop={vi.fn()}
         resume={resume}
       />,
     );
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("title-conversation-a"));
 
     const frame = instance.lastFrame() ?? "";
-    expect(frame).toContain("历史会话");
+    expect(frame).toContain("Ctrl+D 删除");
     expect(frame).toContain("conversa");
     expect(frame).toContain("title-conversation-b");
     expect(frame).not.toContain("Current session");
     const focusedLine = frame.split("\n").find((line) => line.includes("title-conversation-a"));
-    expect(focusedLine).toContain(`${POINTER} conversa`);
+    expect(focusedLine).toContain(`${POINTER}   conversa`);
 
     instance.stdin.write("\u001b[B");
     await tick();
@@ -63,6 +64,7 @@ describe("SessionsPanel", () => {
           ],
         })}
         remove={vi.fn()}
+        stop={vi.fn()}
         resume={vi.fn()}
       />,
     );
@@ -86,6 +88,7 @@ describe("SessionsPanel", () => {
         close={vi.fn()}
         load={async () => ({ current: "conversation-00", sessions })}
         remove={vi.fn()}
+        stop={vi.fn()}
         resume={vi.fn()}
       />,
     );
@@ -110,7 +113,13 @@ describe("SessionsPanel", () => {
         : { current: "conversation-a", sessions: [session("conversation-b")] },
     );
     const instance = render(
-      <SessionsPanel close={vi.fn()} load={load} remove={vi.fn()} resume={vi.fn()} />,
+      <SessionsPanel
+        close={vi.fn()}
+        load={load}
+        remove={vi.fn()}
+        resume={vi.fn()}
+        stop={vi.fn()}
+      />,
     );
     await vi.waitFor(() => expect(instance.lastFrame()).toContain("title-conversation-a"));
 
@@ -126,16 +135,15 @@ describe("SessionsPanel", () => {
         close={vi.fn()}
         load={async () => ({ current: "", sessions: [] })}
         remove={vi.fn()}
+        stop={vi.fn()}
         resume={vi.fn()}
       />,
     );
-    await vi.waitFor(() =>
-      expect(instance.lastFrame()).toContain("当前 workspace 还没有历史会话。"),
-    );
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("当前 workspace 还没有会话。"));
 
     instance.stdin.write("\u001b[6~");
     await tick();
-    expect(instance.lastFrame()).toContain("当前 workspace 还没有历史会话。");
+    expect(instance.lastFrame()).toContain("当前 workspace 还没有会话。");
     instance.unmount();
   });
 
@@ -145,6 +153,7 @@ describe("SessionsPanel", () => {
         close={vi.fn()}
         load={async () => ({ current: "", sessions: [], error: "当前宿主不支持会话历史。" })}
         remove={vi.fn()}
+        stop={vi.fn()}
         resume={vi.fn()}
       />,
     );
@@ -163,6 +172,7 @@ describe("SessionsPanel", () => {
           sessions: [session("conversation-long", longTitle)],
         })}
         remove={vi.fn()}
+        stop={vi.fn()}
         resume={vi.fn()}
       />,
     );
@@ -189,6 +199,7 @@ describe("SessionsPanel", () => {
           sessions: [session("ab"), session("conversation-wide")],
         })}
         remove={vi.fn()}
+        stop={vi.fn()}
         resume={vi.fn()}
       />,
     );
@@ -214,6 +225,7 @@ describe("SessionsPanel", () => {
         close={close}
         load={async () => ({ current: "", sessions: [session("conversation-a")] })}
         remove={vi.fn()}
+        stop={vi.fn()}
         resume={async () => {
           throw new Error("当前运行中，先按 Esc 中断后再恢复会话。");
         }}
@@ -240,6 +252,7 @@ describe("SessionsPanel", () => {
           sessions: [session("conversation-a"), session("conversation-b")],
         })}
         remove={vi.fn()}
+        stop={vi.fn()}
         resume={vi.fn()}
       />,
     );
@@ -261,6 +274,7 @@ describe("SessionsPanel", () => {
           sessions: [session("conversation-a"), session("conversation-b")],
         })}
         remove={remove}
+        stop={vi.fn()}
         resume={vi.fn()}
       />,
     );
@@ -274,6 +288,115 @@ describe("SessionsPanel", () => {
     instance.stdin.write("\u0004");
     await vi.waitFor(() => expect(remove).toHaveBeenCalledWith("conversation-a"));
     await vi.waitFor(() => expect(instance.lastFrame()).not.toContain("title-conversation-a"));
+    instance.unmount();
+  });
+
+  it("lists live sessions before history and does not duplicate them", async () => {
+    const instance = render(
+      <SessionsPanel
+        close={vi.fn()}
+        live={[
+          {
+            conversationId: "conversation-b",
+            title: "后台标题",
+            status: "running",
+            queued: 1,
+            attention: false,
+          },
+        ]}
+        load={async () => ({
+          current: "conversation-a",
+          sessions: [session("conversation-a"), session("conversation-b", "旧标题")],
+        })}
+        remove={vi.fn()}
+        resume={vi.fn()}
+        stop={vi.fn()}
+      />,
+    );
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("后台标题"));
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("title-conversation-a"));
+    const frame = instance.lastFrame() ?? "";
+    expect(frame).not.toContain("旧标题");
+    expect(frame.indexOf("后台标题")).toBeLessThan(frame.indexOf("title-conversation-a"));
+    instance.unmount();
+  });
+
+  it("stops the selected running session with x", async () => {
+    const stop = vi.fn(async () => {});
+    const instance = render(
+      <SessionsPanel
+        close={vi.fn()}
+        live={[
+          {
+            conversationId: "conversation-live",
+            title: "运行中",
+            status: "running",
+            queued: 0,
+            attention: false,
+          },
+        ]}
+        load={async () => ({ current: "", sessions: [] })}
+        remove={vi.fn()}
+        resume={vi.fn()}
+        stop={stop}
+      />,
+    );
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("运行中"));
+
+    instance.stdin.write("x");
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledWith("conversation-live"));
+    await vi.waitFor(() =>
+      expect(instance.lastFrame()).toContain("已请求停止会话：conversation-live"),
+    );
+    instance.unmount();
+  });
+
+  it("does not try to stop an already idle session", async () => {
+    const stop = vi.fn(async () => {});
+    const instance = render(
+      <SessionsPanel
+        close={vi.fn()}
+        load={async () => ({ current: "", sessions: [session("conversation-a")] })}
+        remove={vi.fn()}
+        resume={vi.fn()}
+        stop={stop}
+      />,
+    );
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("title-conversation-a"));
+
+    instance.stdin.write("x");
+    await tick();
+    expect(stop).not.toHaveBeenCalled();
+    expect(instance.lastFrame()).toContain("该会话已空闲，无需停止。");
+    instance.unmount();
+  });
+
+  it("refuses to delete a running session", async () => {
+    const remove = vi.fn(async () => {});
+    const instance = render(
+      <SessionsPanel
+        close={vi.fn()}
+        live={[
+          {
+            conversationId: "conversation-live",
+            title: "运行中",
+            status: "running",
+            queued: 0,
+            attention: false,
+          },
+        ]}
+        load={async () => ({ current: "", sessions: [] })}
+        remove={remove}
+        resume={vi.fn()}
+        stop={vi.fn()}
+      />,
+    );
+    await vi.waitFor(() => expect(instance.lastFrame()).toContain("运行中"));
+
+    instance.stdin.write("\u0004");
+    await tick();
+    expect(remove).not.toHaveBeenCalled();
+    expect(instance.lastFrame()).toContain("运行中的会话不能删除，先按 x 停止。");
     instance.unmount();
   });
 });

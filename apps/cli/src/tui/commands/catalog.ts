@@ -226,7 +226,7 @@ export const TUI_COMMANDS: readonly TuiCommandSpec[] = [
     name: "exit",
     aliases: ["quit"],
     summary: "退出 TUI（/quit 同义）",
-    access: idleOnly("退出"),
+    access: ALWAYS_AVAILABLE,
     availability: "any",
   },
 ];

@@ -1,22 +1,29 @@
-/** `/sessions` 会话浏览器：固定列展示并随焦点滚动；处理恢复、复制 ID 与二次确认删除。 */
+/** `/sessions` 会话浏览器：live 会话在前、历史摘要其后；支持切换、停止与二次确认删除。 */
 import type { ConversationSessionSummary } from "@answra/shared";
 import { Box, Text, useInput, useWindowSize } from "ink";
 import { useEffect, useState } from "react";
+import type { TuiSessionPresence } from "../app/sessionPresence";
 import { PanelFrame } from "../chrome/PanelFrame";
 import { POINTER, TUI_THEME } from "../chrome/theme";
 import { truncateToWidth } from "../commands/paletteLayout";
 import type { SessionsPanelData } from "./panel";
+import {
+  SESSION_STAMP_LENGTH,
+  type SessionListRow,
+  sessionListRows,
+  sessionRowMark,
+  sessionRowStamp,
+} from "./sessions/sessionRows";
 
 const VISIBLE_SESSIONS = 12;
 const PAGE_STEP = VISIBLE_SESSIONS - 1;
 /** `PanelFrame` 内容区左右各 padding 2 列；标题列必须扣除，否则长标题会挤压固定列。 */
 const PANEL_CONTENT_PADDING_COLUMNS = 4;
-/** 固定展示列：焦点标记 + 空格 + 8 位 ID + 空格 + 时间戳 + 空格。 */
-const LABEL_PREFIX_COLUMNS = 2;
+/** 固定展示列：焦点标记 + 空格 + 状态标记 + 空格。 */
+const LABEL_PREFIX_COLUMNS = 4;
 const ID_LENGTH = 8;
-const STAMP_LENGTH = 16;
 const SESSION_ID_COLUMNS = ID_LENGTH + 1;
-const SESSION_STAMP_COLUMNS = STAMP_LENGTH + 1;
+const SESSION_STAMP_COLUMNS = SESSION_STAMP_LENGTH + 1;
 
 type LoadState =
   | { readonly kind: "loading" }
@@ -27,12 +34,17 @@ export function SessionsPanel({
   load,
   resume,
   remove,
+  stop,
+  live = [],
   copyText,
   close,
 }: {
   load(cursor?: string): Promise<SessionsPanelData>;
   resume(conversationId: string): Promise<void>;
   remove(conversationId: string): Promise<void>;
+  stop(conversationId: string): Promise<void>;
+  /** 本进程已注册会话；由 store 发布，变化时列表实时刷新。 */
+  live?: readonly TuiSessionPresence[];
   copyText?(text: string): void;
   close(): void;
 }) {
@@ -60,7 +72,9 @@ export function SessionsPanel({
   }, [load]);
 
   const { columns } = useWindowSize();
-  const sessions = state.kind === "ready" ? state.data.sessions : [];
+  const history: readonly ConversationSessionSummary[] =
+    state.kind === "ready" ? state.data.sessions : [];
+  const rows = sessionListRows(live, history);
   const titleColumns = Math.max(
     1,
     columns -
@@ -69,15 +83,20 @@ export function SessionsPanel({
       SESSION_ID_COLUMNS -
       SESSION_STAMP_COLUMNS,
   );
-  const maxStart = Math.max(0, sessions.length - VISIBLE_SESSIONS);
+  const maxStart = Math.max(0, rows.length - VISIBLE_SESSIONS);
   const windowStart = Math.min(Math.max(0, selected - VISIBLE_SESSIONS + 1), maxStart);
-  const visible = sessions.slice(windowStart, windowStart + VISIBLE_SESSIONS);
+  const visible = rows.slice(windowStart, windowStart + VISIBLE_SESSIONS);
   const above = windowStart;
-  const below = sessions.length - windowStart - visible.length;
+  const below = rows.length - windowStart - visible.length;
   const hasMore = state.kind === "ready" && state.data.nextCursor !== undefined;
   const loadError =
     state.kind === "error" ? state.message : state.kind === "ready" ? state.data.error : undefined;
   const shownError = error ?? loadError;
+
+  // live 会话可能在面板打开期间被停止或删除，焦点必须跟着列表收缩。
+  useEffect(() => {
+    setSelected((index) => Math.min(index, Math.max(0, rows.length - 1)));
+  }, [rows.length]);
 
   const choose = async (conversationId: string): Promise<void> => {
     if (busy) return;
@@ -93,15 +112,40 @@ export function SessionsPanel({
     }
   };
 
-  const removeSelected = async (item: ConversationSessionSummary): Promise<void> => {
+  const stopSelected = async (row: SessionListRow): Promise<void> => {
     if (busy) return;
+    if (row.status === "idle" && row.queued === 0) {
+      setNotice("该会话已空闲，无需停止。");
+      return;
+    }
     setBusy(true);
     setError(undefined);
     setNotice(undefined);
     setPendingDelete(undefined);
     try {
-      await remove(item.conversationId);
-      if (state.kind === "ready" && item.conversationId === state.data.current) {
+      await stop(row.conversationId);
+      setNotice(`已请求停止会话：${row.conversationId}`);
+    } catch (cause) {
+      setError(messageOf(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeSelected = async (row: SessionListRow): Promise<void> => {
+    if (busy) return;
+    if (!isDeletable(row)) {
+      setPendingDelete(undefined);
+      setNotice("运行中的会话不能删除，先按 x 停止。");
+      return;
+    }
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    setPendingDelete(undefined);
+    try {
+      await remove(row.conversationId);
+      if (state.kind === "ready" && row.conversationId === state.data.current) {
         close();
         return;
       }
@@ -112,13 +156,12 @@ export function SessionsPanel({
           data: {
             ...previous.data,
             sessions: previous.data.sessions.filter(
-              (session) => session.conversationId !== item.conversationId,
+              (session) => session.conversationId !== row.conversationId,
             ),
           },
         };
       });
-      setSelected((index) => Math.max(0, Math.min(index, sessions.length - 2)));
-      setNotice(`已删除会话：${item.conversationId}`);
+      setNotice(`已删除会话：${row.conversationId}`);
       setBusy(false);
     } catch (cause) {
       setBusy(false);
@@ -160,7 +203,7 @@ export function SessionsPanel({
     (input, key) => {
       if (busy || loadingMore) return;
       if (key.ctrl && input === "y") {
-        const target = sessions[selected];
+        const target = rows[selected];
         if (target !== undefined) {
           copyText?.(target.conversationId);
           setNotice(`已复制会话 ID：${target.conversationId}`);
@@ -168,8 +211,13 @@ export function SessionsPanel({
         return;
       }
       if (key.ctrl && input === "d") {
-        const target = sessions[selected];
+        const target = rows[selected];
         if (target === undefined) return;
+        if (!isDeletable(target)) {
+          setPendingDelete(undefined);
+          setNotice("运行中的会话不能删除，先按 x 停止。");
+          return;
+        }
         if (pendingDelete === target.conversationId) {
           void removeSelected(target);
         } else {
@@ -178,25 +226,30 @@ export function SessionsPanel({
         }
         return;
       }
+      if (!key.ctrl && !key.meta && input === "x") {
+        const target = rows[selected];
+        if (target !== undefined) void stopSelected(target);
+        return;
+      }
       if (key.escape) {
         close();
         return;
       }
-      if (sessions.length === 0) return;
+      if (rows.length === 0) return;
       if (key.upArrow) {
         setPendingDelete(undefined);
         setNotice(undefined);
-        setSelected((index) => (index - 1 + sessions.length) % sessions.length);
+        setSelected((index) => (index - 1 + rows.length) % rows.length);
         return;
       }
       if (key.downArrow) {
         setPendingDelete(undefined);
         setNotice(undefined);
-        if (selected === sessions.length - 1 && state.kind === "ready" && state.data.nextCursor) {
+        if (selected === rows.length - 1 && state.kind === "ready" && state.data.nextCursor) {
           void loadMore();
           return;
         }
-        setSelected((index) => (index + 1) % sessions.length);
+        setSelected((index) => (index + 1) % rows.length);
         return;
       }
       if (key.pageUp) {
@@ -208,15 +261,15 @@ export function SessionsPanel({
       if (key.pageDown) {
         setPendingDelete(undefined);
         setNotice(undefined);
-        if (selected === sessions.length - 1 && state.kind === "ready" && state.data.nextCursor) {
+        if (selected === rows.length - 1 && state.kind === "ready" && state.data.nextCursor) {
           void loadMore();
           return;
         }
-        setSelected((index) => Math.min(sessions.length - 1, index + PAGE_STEP));
+        setSelected((index) => Math.min(rows.length - 1, index + PAGE_STEP));
         return;
       }
       if (!key.return) return;
-      const target = sessions[selected];
+      const target = rows[selected];
       if (target !== undefined) void choose(target.conversationId);
     },
     { isActive: !busy && !loadingMore },
@@ -224,20 +277,20 @@ export function SessionsPanel({
 
   return (
     <PanelFrame
-      title="历史会话"
-      description="选择要恢复的会话；Enter 恢复，Ctrl+Y 复制完整 ID，Ctrl+D 删除，Esc 关闭。"
+      title="会话"
+      description="Enter 切换，x 停止，Ctrl+Y 复制完整 ID，Ctrl+D 删除，Esc 关闭。"
       footer={
         busy
           ? "正在处理会话…"
           : loadingMore
             ? "正在加载更多会话…"
-            : sessions.length === 0
+            : rows.length === 0
               ? "Esc 关闭"
-              : "↑/↓ 选择 · PgUp/PgDn 翻页 · Enter 恢复 · Ctrl+Y 复制 ID · Ctrl+D 删除 · Esc 关闭"
+              : "↑/↓ 选择 · PgUp/PgDn 翻页 · Enter 切换 · x 停止 · Ctrl+Y 复制 ID · Ctrl+D 删除 · Esc 关闭"
       }
     >
       <Box flexDirection="column">
-        {state.kind === "loading" ? <Text dimColor>正在读取历史会话…</Text> : null}
+        {state.kind === "loading" ? <Text dimColor>正在读取会话…</Text> : null}
         {shownError === undefined ? null : (
           <Box marginBottom={1}>
             <Text color={TUI_THEME.error}>{shownError}</Text>
@@ -249,16 +302,29 @@ export function SessionsPanel({
           </Box>
         )}
         {above > 0 ? <Text dimColor> ↑ {above} more…</Text> : null}
-        {visible.map((item, index) => {
+        {visible.map((row, index) => {
           const focused = windowStart + index === selected;
           const rowColor = focused ? TUI_THEME.suggestion : TUI_THEME.text;
+          const mark = sessionRowMark(row);
+          const markColor =
+            mark.tone === "running"
+              ? TUI_THEME.suggestion
+              : mark.tone === "success"
+                ? TUI_THEME.success
+                : mark.tone === "error"
+                  ? TUI_THEME.error
+                  : rowColor;
           return (
-            <Box key={item.conversationId}>
+            <Box key={row.conversationId}>
+              <Text color={rowColor}>{focused ? POINTER : " "} </Text>
+              <Text color={markColor} dimColor={mark.tone === "muted"}>
+                {mark.glyph}{" "}
+              </Text>
               <Text color={rowColor}>
-                {focused ? POINTER : " "} {sessionId(item)} {sessionStamp(item)}{" "}
+                {sessionId(row)} {sessionStamp(row)}{" "}
               </Text>
               <Text bold={focused} color={rowColor} wrap="truncate">
-                {truncateToWidth(sessionTitle(item), titleColumns)}
+                {truncateToWidth(sessionTitle(row), titleColumns)}
               </Text>
             </Box>
           );
@@ -266,25 +332,29 @@ export function SessionsPanel({
         {below > 0 || hasMore ? (
           <Text dimColor> ↓ {below > 0 ? `${below} more…` : "more…"}</Text>
         ) : null}
-        {state.kind === "ready" && sessions.length === 0 && shownError === undefined ? (
-          <Text dimColor>当前 workspace 还没有历史会话。</Text>
+        {state.kind === "ready" && rows.length === 0 && shownError === undefined ? (
+          <Text dimColor>当前 workspace 还没有会话。</Text>
         ) : null}
       </Box>
     </PanelFrame>
   );
 }
 
-function sessionId(item: ConversationSessionSummary): string {
-  return item.conversationId.slice(0, ID_LENGTH).padEnd(ID_LENGTH);
+function isDeletable(row: SessionListRow): boolean {
+  return row.status === "idle" && row.queued === 0;
 }
 
-function sessionStamp(item: ConversationSessionSummary): string {
-  return item.updatedAt.slice(0, STAMP_LENGTH).replace("T", " ");
+function sessionId(row: SessionListRow): string {
+  return row.conversationId.slice(0, ID_LENGTH).padEnd(ID_LENGTH);
+}
+
+function sessionStamp(row: SessionListRow): string {
+  return sessionRowStamp(row);
 }
 
 /** 标题只保留单行：折叠换行与连续空白，宽度截断留给调用点按终端列宽处理。 */
-function sessionTitle(item: ConversationSessionSummary): string {
-  return item.title.replace(/\s+/g, " ").trim();
+function sessionTitle(row: SessionListRow): string {
+  return row.title.replace(/\s+/g, " ").trim();
 }
 
 function messageOf(error: unknown): string {

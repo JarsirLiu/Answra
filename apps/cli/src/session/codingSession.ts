@@ -201,6 +201,17 @@ export class CodingSession {
     return this.startNewConversation();
   }
 
+  /**
+   * 删除任意已持久化会话，只转发宿主。
+   *
+   * 非活动会话的删除不依赖活动会话是否空闲；运行中的目标由控制器按会话拒绝。
+   */
+  async deleteConversation(conversationId: string): Promise<void> {
+    if (this.closed) throw new Error("会话已关闭。");
+    if (this.host.deleteSession === undefined) throw new Error("当前宿主不支持会话历史。");
+    await this.host.deleteSession(conversationId);
+  }
+
   private requireIdle(action: string): void {
     if (this.closed) throw new Error("会话已关闭。");
     if (!this.opened) throw new Error("会话尚未打开。");

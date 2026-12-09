@@ -313,6 +313,11 @@ export function createTuiPanelHandlers({
         tone: "success",
       });
     },
+    stopSession: async (conversationId) => {
+      if (!controller().cancelSession(conversationId)) {
+        throw new Error(`会话 ${conversationId} 当前没有可停止的回合。`);
+      }
+    },
     loadSkills: async () => {
       const activeSession = controller().activeSession;
       if (activeSession === undefined) {

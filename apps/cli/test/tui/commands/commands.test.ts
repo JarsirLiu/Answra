@@ -182,7 +182,7 @@ describe("parseTuiCommand", () => {
 
 describe("catalog access", () => {
   it("keeps view-only commands available while a run is active", () => {
-    for (const name of ["help", "status", "sessions", "skills", "resume", "new"]) {
+    for (const name of ["help", "status", "sessions", "skills", "resume", "new", "exit"]) {
       expect(requireCommand(name).access).toEqual({ whileRunning: "allow" });
     }
   });
@@ -194,7 +194,7 @@ describe("catalog access", () => {
         scope: "active",
       });
     }
-    for (const name of ["model", "provider", "effort", "compact", "exit"]) {
+    for (const name of ["model", "provider", "effort", "compact"]) {
       expect(requireCommand(name).access).toMatchObject({
         whileRunning: "deny",
         scope: "all",
