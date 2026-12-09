@@ -26,7 +26,9 @@ describe("Read tool image branch", () => {
   const roots: string[] = [];
 
   const createRoot = async (): Promise<string> => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), "answra-read-image-"));
+    // Windows CI 的 TEMP 可能是 8.3 短路径；工具目标会 realpath 成长路径，
+    // 夹具不先 realpath 会让展示路径算不出相对路径。
+    const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "answra-read-image-")));
     roots.push(root);
     return root;
   };
