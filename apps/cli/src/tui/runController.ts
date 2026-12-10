@@ -42,6 +42,7 @@ export class TuiRunController {
   private readonly onConversationChange?: (conversationId: string) => void;
   private readonly residents: ResidentSessions | undefined;
   private readonly runtimes = new Map<string, SessionRuntime>();
+  private readonly unsubscribeStore: () => void;
   private activeId?: string;
   /** 驻留变更单飞队列：创建、回收与删除不在同一刻交叉。 */
   private residencyOrder: Promise<unknown> = Promise.resolve();
@@ -59,6 +60,8 @@ export class TuiRunController {
     this.onConversationChange = onConversationChange;
     this.residents =
       maxResidentSessions === undefined ? undefined : new ResidentSessions(maxResidentSessions);
+    // steered 投影只能由 transcript 的 user 条目收口；store 是唯一能观察到帧落账的地方。
+    this.unsubscribeStore = store.subscribe(() => this.reconcileSteeredPrompts());
   }
 
   get activeSession(): CodingSession | undefined {
@@ -77,7 +80,6 @@ export class TuiRunController {
       session: next,
       onChange: () => this.sync(runtime),
       onFailure: (error) => this.reportFailure(runtime, error),
-      onSteered: () => this.reportSteered(runtime),
     });
     runtime = {
       conversationId: next.currentConversationId,
@@ -129,11 +131,11 @@ export class TuiRunController {
   cancel(): boolean {
     const active = this.activeRuntime();
     if (active === undefined) return false;
-    if (active.runs.cancel()) return true;
+    const cancelled = active.runs.cancel();
     // 本地队列已空但 agent 侧 Turn 仍在运行（例如异常收口后提升的 steer）：按 snapshot 取消。
     const turnId = this.store.getSnapshot().view.activeTurnId;
-    if (turnId === undefined) return false;
-    active.session.cancelTurn(turnId);
+    if (turnId === undefined) return cancelled.length > 0;
+    if (!cancelled.includes(turnId)) active.session.cancelTurn(turnId);
     return true;
   }
 
@@ -142,7 +144,7 @@ export class TuiRunController {
     const runtime = this.runtimes.get(conversationId);
     if (runtime === undefined) return false;
     if (runtime === this.activeRuntime()) return this.cancel();
-    if (runtime.runs.cancel()) return true;
+    if (runtime.runs.cancel().length > 0) return true;
     return runtime.session.cancel();
   }
 
@@ -242,6 +244,7 @@ export class TuiRunController {
 
   /** 目标释放：关闭本目标全部会话；store 由下一个目标重新发布，不在这里清空。 */
   closeAll(): void {
+    this.unsubscribeStore();
     for (const runtime of this.runtimes.values()) runtime.session.close();
     this.runtimes.clear();
     this.activeId = undefined;
@@ -338,6 +341,24 @@ export class TuiRunController {
     this.store.setSessionRuntimes(this.sessions());
   }
 
+  /** 把已落进 transcript 的 user 消息从 steered 投影里移除；没有待对账项时直接返回。 */
+  private reconcileSteeredPrompts(): void {
+    let hasSteered = false;
+    for (const runtime of this.runtimes.values()) {
+      if (runtime.runs.hasSteered) {
+        hasSteered = true;
+        break;
+      }
+    }
+    if (!hasSteered) return;
+    const view = this.store.getSnapshot().view;
+    const delivered = new Set<string>();
+    for (const message of view.messages) {
+      if (message.role === "user") delivered.add(message.id);
+    }
+    for (const runtime of this.runtimes.values()) runtime.runs.settleDelivered(delivered);
+  }
+
   private reportFailure(runtime: SessionRuntime, error: unknown): void {
     if (runtime === this.activeRuntime()) {
       this.store.fail(messageOf(error));
@@ -348,19 +369,6 @@ export class TuiRunController {
       key: `run-error:${runtime.conversationId}`,
       text: `后台会话 ${runtime.conversationId} 发送失败：${messageOf(error)}`,
       tone: "error",
-    });
-  }
-
-  private reportSteered(runtime: SessionRuntime): void {
-    const text = "已插入当前回合，下一步生效。";
-    if (runtime === this.activeRuntime()) {
-      this.store.notify({ key: "steer", text, tone: "info" });
-      return;
-    }
-    this.store.notify({
-      key: `steer:${runtime.conversationId}`,
-      text: `后台会话 ${runtime.conversationId}：${text}`,
-      tone: "info",
     });
   }
 }

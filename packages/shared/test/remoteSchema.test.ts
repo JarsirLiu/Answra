@@ -269,6 +269,19 @@ describe("remote frame schema", () => {
         turnId: undefined,
       }).success,
     ).toBe(false);
+
+    const steered = {
+      status: "steered",
+      turnId: "turn-1",
+      messageId: "message-1",
+      position: 0,
+    } as const;
+    expect(remoteSendResultSchema.parse(steered)).toEqual(steered);
+    expect(remoteSendResultSchema.parse({ ...steered, messageId: undefined })).toEqual({
+      status: "steered",
+      turnId: "turn-1",
+      position: 0,
+    });
   });
 
   it("requires a conversation id and turn id for cancel commands", () => {

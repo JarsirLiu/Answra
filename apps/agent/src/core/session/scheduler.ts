@@ -203,6 +203,7 @@ export class TurnScheduler {
     return {
       status: "steered",
       turnId: active.start.turnId,
+      messageId: input.id,
       position: STARTED_POSITION,
     };
   }

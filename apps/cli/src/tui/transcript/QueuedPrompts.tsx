@@ -1,4 +1,9 @@
-/** 本地排队输入投影：显示待发送正文，但不写入 transcript 或伪装成已启动的 run。 */
+/**
+ * 排队输入投影：与 transcript 的 user 消息同形，正文持续可见，直到真正落账。
+ *
+ * 对齐 Claude Code 的 `PromptInputQueuedCommands`：排队项就是一条普通的 user 消息气泡，
+ * 没有额外的状态标签，也不写入 transcript。
+ */
 import { Box, Text } from "ink";
 import type { TuiQueuedPrompt } from "../app/viewStore";
 import { TUI_THEME } from "../chrome/theme";
@@ -9,20 +14,15 @@ export function QueuedPrompts({ prompts }: { prompts: readonly TuiQueuedPrompt[]
   return (
     <Box flexDirection="column">
       {prompts.map((prompt) => (
-        <Box flexDirection="column" key={prompt.id} marginTop={1}>
-          <Box paddingX={1}>
-            <Text color={TUI_THEME.suggestion} dimColor>
-              {prompt.status === "sending" ? "正在发送…" : "已排队 · 当前回合结束后发送"}
-            </Text>
-          </Box>
-          <Box
-            backgroundColor={TUI_THEME.userMessageBackground}
-            flexDirection="column"
-            paddingX={1}
-          >
-            {prompt.text.length > 0 ? <MarkdownText text={prompt.text} /> : null}
-            {prompt.imageCount > 0 ? <Text dimColor>{`[${prompt.imageCount} 张图片]`}</Text> : null}
-          </Box>
+        <Box
+          backgroundColor={TUI_THEME.userMessageBackground}
+          flexDirection="column"
+          key={prompt.id}
+          marginTop={1}
+          paddingX={1}
+        >
+          {prompt.text.length > 0 ? <MarkdownText text={prompt.text} /> : null}
+          {prompt.imageCount > 0 ? <Text dimColor>{`[${prompt.imageCount} 张图片]`}</Text> : null}
         </Box>
       ))}
     </Box>

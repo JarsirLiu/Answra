@@ -218,7 +218,12 @@ export class CodingApplication {
     });
     this.tokens.set(conversationId, async () => accessToken);
     if (submission.status === "steered") {
-      return { status: "steered", turnId: submission.turnId, position: 0 };
+      return {
+        status: "steered",
+        turnId: submission.turnId,
+        messageId: submission.messageId,
+        position: 0,
+      };
     }
     const position = this.sessionRuntime.cachedPosition(session, submission.turnId);
     if (position !== 0 && position !== undefined) {

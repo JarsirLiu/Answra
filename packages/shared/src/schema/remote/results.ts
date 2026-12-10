@@ -21,6 +21,7 @@ export const remoteSendResultSchema = z.discriminatedUnion("status", [
   z.strictObject({
     status: z.literal("steered"),
     turnId: z.string(),
+    messageId: z.string().optional(),
     position: z.literal(0),
   }),
 ]);

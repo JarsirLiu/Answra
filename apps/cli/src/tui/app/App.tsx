@@ -184,8 +184,8 @@ export function App({
             view={state.view}
             workspaceRoot={state.targetWorkspaceRoot ?? workspaceRoot}
           />
-          <QueuedPrompts prompts={state.queuedPrompts} />
           {activity}
+          <QueuedPrompts prompts={state.queuedPrompts} />
           <NotificationLine notification={state.notifications.current} />
           <BackgroundSessions
             activeConversationId={state.activeConversationId}

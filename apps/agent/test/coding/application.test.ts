@@ -267,7 +267,12 @@ describe("CLI coding host", () => {
       { text: "second requirement", images: [] },
       ACCESS_TOKEN,
     );
-    expect(second).toEqual({ status: "steered", turnId: first.turnId, position: 0 });
+    expect(second).toEqual({
+      status: "steered",
+      turnId: first.turnId,
+      messageId: expect.any(String),
+      position: 0,
+    });
 
     await host.runtime.waitForTurn("coding-turn-steer", first.turnId);
 
@@ -317,7 +322,12 @@ describe("CLI coding host", () => {
       { text: "stay in this turn", images: [] },
       ACCESS_TOKEN,
     );
-    expect(second).toEqual({ status: "steered", turnId: first.turnId, position: 0 });
+    expect(second).toEqual({
+      status: "steered",
+      turnId: first.turnId,
+      messageId: expect.any(String),
+      position: 0,
+    });
 
     release();
     await host.runtime.waitForTurn("coding-turn-steer-final", first.turnId);
@@ -524,7 +534,12 @@ describe("CodingApplication steer and recovery", () => {
     const first = await app.enqueue("coding-steer", { text: "first", images: [] }, "token");
     if (first.status !== "started") throw new Error("first message did not start");
     const second = await app.enqueue("coding-steer", { text: "second", images: [] }, "token");
-    expect(second).toEqual({ status: "steered", turnId: first.turnId, position: 0 });
+    expect(second).toEqual({
+      status: "steered",
+      turnId: first.turnId,
+      messageId: expect.any(String),
+      position: 0,
+    });
 
     gate.resolve();
     await app.waitForTurn("coding-steer", first.turnId);

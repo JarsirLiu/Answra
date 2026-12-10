@@ -73,6 +73,8 @@ export type TurnSubmissionResult =
       /** 输入已进入当前活动 Turn 的收件箱，没有创建新 Turn，也没有新的 assistant 消息。 */
       status: "steered";
       turnId: TurnId;
+      /** 插入消息的 id；投递后就是 transcript 里 user 条目的 id。 */
+      messageId: string;
       position: 0;
     };
 

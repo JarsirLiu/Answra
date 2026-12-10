@@ -430,7 +430,7 @@ describe("TuiRunController", () => {
     await Promise.resolve();
   });
 
-  it("removes a steered prompt without waiting for a new turn", async () => {
+  it("keeps a steered prompt visible until the message reaches the transcript", async () => {
     const store = new TuiViewStore();
     const active = createSession("conversation-1");
     store.initialize(snapshot("conversation-1"));
@@ -444,17 +444,95 @@ describe("TuiRunController", () => {
     vi.mocked(active.session.enqueue).mockResolvedValueOnce({
       status: "steered",
       turnId: "run-1",
+      messageId: "steer-message-1",
       position: 0,
     });
     controller.submit("inserted");
-    await vi.waitFor(() => expect(store.getSnapshot().queuedPrompts).toEqual([]));
+    await vi.waitFor(() =>
+      expect(store.getSnapshot().queuedPrompts).toMatchObject([
+        { text: "inserted", imageCount: 0, status: "steered" },
+      ]),
+    );
 
     expect(store.getSnapshot().phase).toBe("running");
     expect(active.waits).toHaveLength(1);
-    expect(store.getSnapshot().notifications.current?.text).toContain("已插入当前回合");
+    // 正文本身就是持续投影，不再叠加瞬时通知。
+    expect(store.getSnapshot().notifications.current).toBeNull();
+
+    store.applySnapshot({
+      conversationId: "conversation-1",
+      lastSeq: 1,
+      messages: [
+        {
+          id: "steer-message-1",
+          role: "user",
+          text: "inserted",
+          images: [],
+          status: "complete",
+        },
+      ],
+    });
+    await vi.waitFor(() => expect(store.getSnapshot().queuedPrompts).toEqual([]));
 
     active.waits.shift()?.();
     await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("idle"));
+  });
+
+  it("cancels a steered turn even when no local run is waiting", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize({
+      conversationId: "conversation-1",
+      lastSeq: 0,
+      messages: [],
+      activeTurnId: "run-remote",
+    });
+    const controller = createController(active.session, store);
+    vi.mocked(active.session.enqueue).mockResolvedValueOnce({
+      status: "steered",
+      turnId: "run-remote",
+      messageId: "steer-message-1",
+      position: 0,
+    });
+
+    controller.submit("inserted");
+    await vi.waitFor(() =>
+      expect(store.getSnapshot().queuedPrompts).toMatchObject([
+        { text: "inserted", status: "steered" },
+      ]),
+    );
+
+    expect(controller.cancel()).toBe(true);
+    expect(active.session.cancelTurn).toHaveBeenCalledWith("run-remote");
+    await vi.waitFor(() => expect(store.getSnapshot().queuedPrompts).toEqual([]));
+  });
+
+  it("drops an unidentified steered prompt when the turn goes idle", async () => {
+    const store = new TuiViewStore();
+    const active = createSession("conversation-1");
+    store.initialize(snapshot("conversation-1"));
+    const controller = createController(active.session, store);
+
+    controller.submit("first");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // 旧版远端 host 不返回 messageId：无法按消息 id 对账。
+    vi.mocked(active.session.enqueue).mockResolvedValueOnce({
+      status: "steered",
+      turnId: "run-1",
+      position: 0,
+    });
+    controller.submit("inserted");
+    await vi.waitFor(() =>
+      expect(store.getSnapshot().queuedPrompts).toMatchObject([
+        { text: "inserted", status: "steered" },
+      ]),
+    );
+
+    active.waits.shift()?.();
+    await vi.waitFor(() => expect(store.getSnapshot().phase).toBe("idle"));
+    await vi.waitFor(() => expect(store.getSnapshot().queuedPrompts).toEqual([]));
   });
 
   it("does not drop a prompt queued after cancellation clears an in-flight send", async () => {

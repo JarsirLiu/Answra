@@ -578,6 +578,7 @@ describe("TurnScheduler", () => {
     await expect(submitWithDelivery(scheduler, "steer-1", "steer")).resolves.toEqual({
       status: "steered",
       turnId: TEST_TURN_ID,
+      messageId: expect.any(String),
       position: 0,
     });
 

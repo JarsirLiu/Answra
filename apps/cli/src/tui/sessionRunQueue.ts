@@ -12,20 +12,29 @@ interface QueuedTurn {
   started: boolean;
 }
 
+interface SteeredPrompt {
+  readonly id: string;
+  readonly text: string;
+  readonly images: readonly ImageAttachment[];
+  /** 输入所属的活动 Turn；取消时即使没有本地 run 也要能定位。 */
+  readonly turnId: string;
+  /** 投递后 transcript 中 user 消息的 id；旧版远端 host 可能缺省。 */
+  readonly messageId?: string;
+}
+
 export interface SessionRunQueueOptions {
   readonly session: CodingSession;
   readonly onChange: () => void;
   readonly onFailure: (error: unknown) => void;
-  /** steer 已插入当前 Turn 时通知 UI；不新建本地 run，也不等待该 Turn。 */
-  readonly onSteered?: () => void;
 }
 
 export class SessionRunQueue {
   private readonly session: CodingSession;
   private readonly onChange: () => void;
   private readonly onFailure: (error: unknown) => void;
-  private readonly onSteered?: () => void;
   private readonly turns: QueuedTurn[] = [];
+  /** 已插入活动 Turn、但还没在 transcript 落账的输入；不代表本地 run。 */
+  private readonly steered: SteeredPrompt[] = [];
   private readonly sendingIds = new Set<string>();
   private inFlight = 0;
   private activeTurnId?: string;
@@ -33,11 +42,10 @@ export class SessionRunQueue {
   private cancelVersion = 0;
   private sequence = 0;
 
-  constructor({ session, onChange, onFailure, onSteered }: SessionRunQueueOptions) {
+  constructor({ session, onChange, onFailure }: SessionRunQueueOptions) {
     this.session = session;
     this.onChange = onChange;
     this.onFailure = onFailure;
-    this.onSteered = onSteered;
   }
 
   get busy(): boolean {
@@ -48,13 +56,25 @@ export class SessionRunQueue {
     return this.cancelling;
   }
 
+  get hasSteered(): boolean {
+    return this.steered.length > 0;
+  }
+
   get prompts(): readonly TuiQueuedPrompt[] {
-    return this.turns.map((turn) => ({
-      id: turn.id,
-      text: turn.text,
-      imageCount: turn.images.length,
-      status: this.sendingIds.has(turn.id) ? "sending" : "queued",
-    }));
+    return [
+      ...this.turns.map((turn) => ({
+        id: turn.id,
+        text: turn.text,
+        imageCount: turn.images.length,
+        status: this.sendingIds.has(turn.id) ? ("sending" as const) : ("queued" as const),
+      })),
+      ...this.steered.map((prompt) => ({
+        id: prompt.id,
+        text: prompt.text,
+        imageCount: prompt.images.length,
+        status: "steered" as const,
+      })),
+    ];
   }
 
   submit(text: string, images: readonly ImageAttachment[] = []): void {
@@ -70,15 +90,40 @@ export class SessionRunQueue {
     if (!this.cancelling) this.startQueued();
   }
 
-  cancel(): boolean {
-    if (!this.busy) return false;
+  /** 取消本地队列与 steered 投影；返回已经定位并取消的 Turn，供上层补齐快照 Turn。 */
+  cancel(): readonly string[] {
+    if (!this.busy && this.steered.length === 0) return [];
     this.cancelVersion += 1;
+    const turnIds = new Set(this.steered.map((prompt) => prompt.turnId));
     this.turns.length = 0;
+    this.steered.length = 0;
     this.sendingIds.clear();
     this.cancelling = this.inFlight > 0;
     this.notify();
-    if (this.activeTurnId !== undefined) this.session.cancelTurn(this.activeTurnId);
-    return true;
+    if (this.activeTurnId !== undefined) turnIds.add(this.activeTurnId);
+    for (const turnId of turnIds) this.session.cancelTurn(turnId);
+    return [...turnIds];
+  }
+
+  /** transcript 已出现对应 user 消息：移除本地 steered 投影。 */
+  settleDelivered(messageIds: ReadonlySet<string>): void {
+    let changed = false;
+    for (let index = this.steered.length - 1; index >= 0; index -= 1) {
+      const prompt = this.steered[index];
+      if (prompt?.messageId === undefined || !messageIds.has(prompt.messageId)) continue;
+      this.steered.splice(index, 1);
+      changed = true;
+    }
+    if (changed) this.notify();
+  }
+
+  /** 旧版远端 host 不返回 messageId：Turn 空闲后无法再对账，只能清掉投影。 */
+  settleUnidentified(): void {
+    if (!this.steered.some((prompt) => prompt.messageId === undefined)) return;
+    const identified = this.steered.filter((prompt) => prompt.messageId !== undefined);
+    this.steered.length = 0;
+    this.steered.push(...identified);
+    this.notify();
   }
 
   private notify(): void {
@@ -109,8 +154,16 @@ export class SessionRunQueue {
       }
       if (accepted.status === "steered") {
         // 已插入当前 Turn：不新建本地 run，原 Turn 的等待者继续负责收口。
+        // 保留正文投影，直到下一步投递后 transcript 出现这条 user 消息。
         this.removeTurn(turn);
-        this.onSteered?.();
+        this.steered.push({
+          id: turn.id,
+          text: turn.text,
+          images: turn.images,
+          turnId: accepted.turnId,
+          ...(accepted.messageId === undefined ? {} : { messageId: accepted.messageId }),
+        });
+        this.notify();
         return;
       }
       turnId = accepted.status === "started" ? accepted.turnId : await this.waitForStart(accepted);
@@ -132,6 +185,7 @@ export class SessionRunQueue {
       this.sendingIds.delete(turn.id);
       if (this.activeTurnId === turnId) this.activeTurnId = undefined;
       if (this.cancelling && this.inFlight === 0) this.cancelling = false;
+      if (!this.busy) this.settleUnidentified();
       this.notify();
       this.startQueued();
     }

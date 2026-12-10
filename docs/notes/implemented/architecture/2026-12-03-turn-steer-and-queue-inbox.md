@@ -23,6 +23,7 @@
   - `docs/notes/implemented/architecture/2026-11-21-agent-step-boundary-queue.md`（旧的 step 边界让位，被本 Note 取代）
   - `docs/notes/proposed/architecture/2026-11-21-turn-boundary-queue-and-handoff.md`（Turn 边界与 handoff 部分保留，本 Note 补充 steer）
   - `docs/notes/implemented/architecture/2026-11-17-sqlite-transcript-store.md`
+  - `docs/notes/implemented/bug-fix/2026-12-10-cli-steered-prompt-visibility.md`（steered 的本地可见性与收口）
 
 ## 决定
 
@@ -83,11 +84,11 @@
 
 ### 7. 结果契约与跨端投影
 
-- `TurnSubmissionResult` 是判别联合：`started` 带 `messageId` 与 `position: 0`；`queued` 只有 `turnId` 与正整数 `position`（assistant 消息尚未分配）；`steered` 只有 `turnId` 与 `position: 0`。不再用可选字段表达分支。
-- `ConversationSendResult` 增加 `{ status: "steered"; turnId; position: 0 }`，remote 结果 schema 同步。
-- CLI TUI 收到 `steered` 时移除本地 prompt、不新建本地 run，并提示“已插入当前回合，下一步生效”；原 Turn 的等待者继续负责收口。远端 controller 收到 `steered` 直接使用当前 `turnId`，不等待 queue start。
+- `TurnSubmissionResult` 是判别联合：`started` 带 `messageId` 与 `position: 0`；`queued` 只有 `turnId` 与正整数 `position`（assistant 消息尚未分配）；`steered` 带 `messageId`（投递后的 user 条目 id）与 `position: 0`。不再用可选字段表达分支。
+- `ConversationSendResult` 增加 `{ status: "steered"; turnId; messageId?; position: 0 }`，remote 结果 schema 同步；`messageId` 对旧版远端 host 可选。
+- CLI TUI 收到 `steered` 时保留本地正文气泡（与 transcript 的 user 消息同形，无状态标签、无额外通知），不新建本地 run；待 transcript 出现同一 `messageId` 的 user 条目后移除投影，原 Turn 的等待者继续负责收口。远端 controller 收到 `steered` 直接使用当前 `turnId`，不等待 queue start。
 - `sealed` 之后的新提交回到普通 `queued` 路径，TUI 用 `waitForQueueStart` + `wait` 正常跟踪，不会出现无主的运行中 Turn。
-- `pending` 在投递前不参与任何消息投影；UI 只消费 `started | steered | queued` 结果，不自行推断消息何时可见。
+- `pending` 在投递前不参与任何消息投影；`steered` 已由 host 接纳，TUI 用返回的 `messageId` 做本地可见投影，并在 user 条目落账后收口，不把 pending 当成 transcript。
 
 ### 8. 本阶段启用范围
 
@@ -147,7 +148,7 @@
 - `apps/agent/test/core/session/turnExecutor.test.ts`：首个 step 前投递 steer 不轮换 assistant；step 中途到达的 steer 在下一步前投递并轮换 assistant；**模型已给出 `stop` 后才到达的 steer 仍留在同一 Turn**；写 transcript 失败时 pending 保留；Turn 级 `index` 跨工具步递增、steer 投递后继续递增；abort、handoff 场景不回归。
 - `apps/agent/test/core/session/scheduler.test.ts`：活动 Turn 中 steer 不创建新 Turn；空闲时 steer 当普通 Turn 启动；queue 在收口后启动；**有 pending steer 时收口闸门返回 `false`**；**Turn 封闭后的 steer 按新 Turn 排队而不是改写成 queue 行**；**异常收口在 idle 边界把残留 steer 提升为新 Turn 并立即启动、收件箱清空**；取消活动 Turn 丢弃全部 pending；按 message id 取消 inbox queue；恢复时已投递 steer 不重复启动、未投递 steer 改挂为新 Turn。
 - `apps/agent/test/coding/application.test.ts`：真实 HTTP 假模型下，第二条消息返回 `steered`，同一 Turn 的第二步请求包含新消息，transcript 顺序为 user/assistant/user/assistant；**最终回答流式期间插入的消息仍由同一 Turn 处理**；取消活动 Turn 后未投递 steer 不出现；shutdown 清空 pending。
-- `apps/cli/test/tui/*` 与 `apps/cli/test/remote/*`：TUI 收到 `steered` 不新建本地 run、不覆盖活动 phase；`queued` 继续用 `waitForQueueStart` + `wait` 跟踪；**只有 snapshot `activeTurnId` 的 Turn 仍显示 busy，Esc 用该 turnId 取消**；remote 收到 `steered` 直接使用当前 `turnId`，不等待 queue start。
+- `apps/cli/test/tui/*` 与 `apps/cli/test/remote/*`：TUI 收到 `steered` 不新建本地 run、不覆盖活动 phase，并在 transcript 出现同一 `messageId` 的 user 条目后移除本地投影；`queued` 继续用 `waitForQueueStart` + `wait` 跟踪；**只有 snapshot `activeTurnId` 的 Turn 仍显示 busy，Esc 用该 turnId 取消**；remote 收到 `steered` 直接使用当前 `turnId`，不等待 queue start。
 - `apps/agent/test/conversation/*`：未传 `delivery` 的团队消息与 handoff 行为不变，只做 `status` 类型收窄。
 - 命令结果：`pnpm --filter @answra/agent test`、`pnpm --filter @answra/cli test`、`pnpm db:check`、`pnpm notes:check`、`pnpm verify` 全部通过。
 - 需要的实机验证：CLI TUI 连续发送，确认 steer 在当前 Turn 内生效、取消后无残留；重启后确认已投递 steer 不重复、未投递 steer 续跑。

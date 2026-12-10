@@ -46,7 +46,7 @@ export interface TuiQueuedPrompt {
   readonly id: string;
   readonly text: string;
   readonly imageCount: number;
-  readonly status: "queued" | "sending";
+  readonly status: "queued" | "sending" | "steered";
 }
 
 export interface TuiState {

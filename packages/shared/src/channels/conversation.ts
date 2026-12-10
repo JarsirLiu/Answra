@@ -164,7 +164,13 @@ export type ConversationSendResult =
       snapshot: ConversationSnapshot;
     }
   | { queueId: string; status: "queued"; position: number }
-  | { status: "steered"; turnId: string; position: 0 };
+  | {
+      status: "steered";
+      turnId: string;
+      /** 插入消息的 id；本地 host 必填，旧版远端 host 可能缺省。 */
+      messageId?: string;
+      position: 0;
+    };
 
 /** 同步等待型发送（CLI / 团队消息）的完成结果。 */
 export interface ConversationTurnResult {
