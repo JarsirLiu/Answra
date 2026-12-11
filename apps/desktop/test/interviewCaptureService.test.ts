@@ -69,4 +69,31 @@ describe("InterviewCaptureService", () => {
     expect(service.acceptFrame(pcmFrame("other-session"))).toBe(false);
     expect(agent.sendInterviewPcmFrame).not.toHaveBeenCalled();
   });
+
+  it("takes over a capture whose panel left before the Agent start settled", async () => {
+    const agent = createAgent();
+    let finishFirst: (() => void) | undefined;
+    agent.startInterview.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirst = resolve;
+        }),
+    );
+    const service = new InterviewCaptureService(agent as never);
+
+    const first = service.start("active-interview-conversation");
+    // 第一次启动已进入 Agent；此时第二次开麦代表上一个面板已经卸载。
+    await vi.waitFor(() => expect(finishFirst).toBeDefined());
+    const second = service.start("active-interview-conversation");
+    finishFirst?.();
+    const [oldSession, newSession] = await Promise.all([first, second]);
+
+    expect(newSession.sessionId).not.toBe(oldSession.sessionId);
+    // 旧会话必须等启动落定后再停，新的 start 才能安全接管单活动采集。
+    expect(agent.stopInterview).toHaveBeenCalledWith(oldSession.sessionId);
+    expect(agent.stopInterview).not.toHaveBeenCalledWith(newSession.sessionId);
+    expect(agent.stopInterview.mock.invocationCallOrder[0]).toBeLessThan(
+      agent.startInterview.mock.invocationCallOrder[1] ?? Number.POSITIVE_INFINITY,
+    );
+  });
 });

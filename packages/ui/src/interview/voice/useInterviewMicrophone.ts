@@ -50,6 +50,8 @@ interface CaptureRun {
   lastCreditAt: number;
   creditWatchdog?: ReturnType<typeof setTimeout>;
   cleanupPromise?: Promise<void>;
+  /** 交回 agent 会话的单次承诺：stop 与 start 的放弃路径共用，避免重复 IPC。 */
+  releasePromise?: Promise<void>;
   stopPromise?: Promise<void>;
 }
 
@@ -141,6 +143,30 @@ export function useInterviewMicrophone(
     async (run: CaptureRun) => {
       if (run.sessionId)
         await platform?.failInterviewCapture?.(run.sessionId).catch(() => undefined);
+    },
+    [platform],
+  );
+
+  /**
+   * 把已建立的 agent 会话交回主进程，结束这段单活动采集。
+   * 会话可能仍在建立中（冷启动要等模型与 VAD），因此先等 sessionId 返回再停；
+   * 面板在建立期间卸载时若不交回，下一次开麦只会得到「采集已经启动」。
+   */
+  const releaseSession = useCallback(
+    (run: CaptureRun): Promise<void> => {
+      if (run.releasePromise) return run.releasePromise;
+      run.releasePromise = (async () => {
+        let sessionId = run.sessionId;
+        if (sessionId === undefined && run.sessionPromise) {
+          sessionId = await run.sessionPromise
+            .then((value) => value.sessionId)
+            .catch(() => undefined);
+          run.sessionId = sessionId;
+        }
+        if (sessionId !== undefined)
+          await platform?.stopInterview?.(sessionId).catch(() => undefined);
+      })();
+      return run.releasePromise;
     },
     [platform],
   );
@@ -243,11 +269,11 @@ export function useInterviewMicrophone(
     run.stopPromise = (async () => {
       publish({ starting: false, active: false, level: 0, levels: [] });
       await cleanup(run);
-      if (run.sessionId) await platform?.stopInterview?.(run.sessionId).catch(() => undefined);
+      await releaseSession(run);
       if (runRef.current === run) runRef.current = undefined;
     })();
     return run.stopPromise;
-  }, [cleanup, platform, publish]);
+  }, [cleanup, publish, releaseSession]);
 
   const start = useCallback(async () => {
     if (runRef.current) return;
@@ -327,6 +353,7 @@ export function useInterviewMicrophone(
       run.stream = streamResult.value;
       if (run.cancelled || runRef.current !== run) {
         await cleanup(run);
+        await releaseSession(run);
         return;
       }
 
@@ -336,6 +363,7 @@ export function useInterviewMicrophone(
       await context.audioWorklet.addModule(new URL("pcmFrameProcessor.js", document.baseURI).href);
       if (run.cancelled || runRef.current !== run) {
         await cleanup(run);
+        await releaseSession(run);
         return;
       }
 
@@ -357,12 +385,14 @@ export function useInterviewMicrophone(
       await context.resume();
       if (run.cancelled || runRef.current !== run) {
         await cleanup(run);
+        await releaseSession(run);
         return;
       }
 
       await platform.markInterviewCaptureReady(run.sessionId);
       if (run.cancelled || runRef.current !== run) {
         await cleanup(run);
+        await releaseSession(run);
         return;
       }
       run.worklet.port.postMessage({
@@ -384,6 +414,7 @@ export function useInterviewMicrophone(
     handleWorkletMessage,
     platform,
     publish,
+    releaseSession,
     role,
     scheduleCreditWatchdog,
   ]);

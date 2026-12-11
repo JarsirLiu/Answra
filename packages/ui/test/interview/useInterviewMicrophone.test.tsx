@@ -283,6 +283,39 @@ describe("useInterviewMicrophone", () => {
     expect(contexts[0]?.close).toHaveBeenCalled();
   });
 
+  it("releases a session that resolves after the run was stopped", async () => {
+    const bridge = createBridge();
+    let resolveStart: ((value: { sessionId: string }) => void) | undefined;
+    vi.mocked(bridge.startInterview).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+    const { result } = renderHook(() =>
+      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
+    );
+
+    await act(async () => {
+      result.current.toggle();
+    });
+    // 面板在会话建立前卸载会走 stop：迟到返回的 sessionId 仍必须交回主进程，
+    // 否则单活动采集会一直被占用，下一次开麦只会得到「已经启动」。
+    let stopping: Promise<void> | undefined;
+    await act(async () => {
+      stopping = result.current.stop();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolveStart?.({ sessionId: "session-late" });
+      await stopping;
+    });
+
+    expect(bridge.stopInterview).toHaveBeenCalledWith("session-late");
+    expect(bridge.stopInterview.mock.calls).toEqual([["session-late"]]);
+    expect(bridge.markInterviewCaptureReady).not.toHaveBeenCalled();
+  });
+
   it("fails closed when microphone permission is denied", async () => {
     const bridge = createBridge();
     const denied = Object.assign(new Error("denied"), { name: "NotAllowedError" });

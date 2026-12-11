@@ -10,6 +10,8 @@ interface ActiveCapture {
   sessionId: string;
   conversationId: string;
   state: "starting" | "listening";
+  /** Agent 启动完成信号；接管尚未收口的上一次采集时必须等它落定，避免 stop 与 start 交叉。 */
+  started: Promise<void>;
 }
 
 /** Main-process owner for the single active microphone capture run. */
@@ -20,23 +22,42 @@ export class InterviewCaptureService {
 
   async start(conversationId: string, role?: InterviewChatRole): Promise<{ sessionId: string }> {
     if (process.platform !== "win32") throw new Error("面试语音采集当前仅支持 Windows");
-    if (this.active) throw new Error("面试语音采集已经启动");
+    await this.releaseUnfinished();
 
     const active: ActiveCapture = {
       sessionId: randomUUID(),
       conversationId,
       state: "starting",
+      started: Promise.resolve(),
     };
     this.active = active;
-    try {
+    active.started = (async () => {
       if (role === undefined)
         await this.agent.startInterview(active.sessionId, active.conversationId);
       else await this.agent.startInterview(active.sessionId, active.conversationId, role);
+    })();
+    try {
+      await active.started;
       return { sessionId: active.sessionId };
     } catch (error) {
       if (this.active === active) this.active = undefined;
       throw error;
     }
+  }
+
+  /**
+   * 上一次采集的发起方已不再持有它（典型：面板在冷启动期间被切走）时，由新一次开麦接管：
+   * 主进程只允许一段活动采集，先等旧会话启动落定再停，避免 stop 抢在 start 之前到达 Agent。
+   */
+  private async releaseUnfinished(): Promise<void> {
+    const previous = this.active;
+    if (!previous) return;
+    await previous.started.catch(() => undefined);
+    if (this.active !== previous) return;
+    this.active = undefined;
+    await this.agent.stopInterview(previous.sessionId).catch((error: unknown) => {
+      console.warn("[interview] failed to release stale capture", error);
+    });
   }
 
   async captureReady(sessionId: string): Promise<boolean> {
