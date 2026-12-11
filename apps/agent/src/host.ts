@@ -354,6 +354,15 @@ export function startAgentHost({
 
   function emitInterviewEvent(event: InterviewDomainEvent): void {
     if (disposed) return;
+    // 转录错误目前没有 renderer 消费者：至少在 dev 终端留下会话、错误码与可重试性，
+    // 否则云端 ASR 失败时表现为「说话没有任何反应」。Key 与响应正文不进日志。
+    if (event.type === "transcript-event" && event.event.kind === "error") {
+      console.warn("[interview-transcription] segment failed", {
+        sessionId: event.event.sessionId,
+        code: event.event.code,
+        retryable: event.event.retryable,
+      });
+    }
     transport.send({ version: 1, type: "interview-event", event: toInterviewWorkerEvent(event) });
   }
 

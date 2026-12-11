@@ -33,6 +33,20 @@ const scriptedRecognizer = (...texts: string[]) => {
   };
 };
 
+/** 假转录引擎：解码抛错，验证失败路径会留下终端日志与错误事件。 */
+const failingRecognizer = () => ({
+  load: async () => ({
+    module: {
+      create: (_recipe: unknown) => ({
+        transcribeOnce: () => {
+          throw new Error("decode failed");
+        },
+      }),
+    },
+    recipe: { modelPath: "model.int8.onnx", tokensPath: "tokens.txt", numThreads: 1 },
+  }),
+});
+
 /** 无语音假 VAD：所有 hop 判为非语音，证明宿主接线不依赖真实推理。 */
 const silenceVadSource = (): TenVadSource => ({
   load: async () => ({
@@ -411,6 +425,64 @@ describe("agent worker host", () => {
         }),
       );
     });
+  });
+
+  it("logs a provider failure while still publishing the transcript error event", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const harness = createHarness();
+      startAgentHost({
+        transport: harness.transport,
+        vad: scriptedVadEngine(hopProgram(138, [{ fromHop: 0, untilHop: 42 }])),
+        recognizer: failingRecognizer(),
+      });
+
+      harness.dispatch({
+        id: "start-error",
+        type: "interview-start",
+        sessionId: "capture-1",
+        conversationId: "active-interview-conversation",
+      });
+      await vi.waitFor(() => expect(harness.responses()).toHaveLength(1));
+      harness.dispatch({
+        id: "ready-error",
+        type: "interview-capture-ready",
+        sessionId: "capture-1",
+      });
+      await vi.waitFor(() => expect(harness.responses()).toHaveLength(2));
+
+      for (let index = 0; index < 23; index += 1) {
+        harness.dispatch({
+          type: "interview-audio-frame",
+          frame: {
+            ...makeFrame("candidate", index, TEST_FRAME_SAMPLES),
+            sessionId: "capture-1",
+          },
+        });
+      }
+
+      await vi.waitFor(() => {
+        expect(harness.frames).toContainEqual(
+          expect.objectContaining({
+            type: "interview-event",
+            event: expect.objectContaining({
+              type: "transcript-event",
+              event: expect.objectContaining({
+                kind: "error",
+                code: "provider-error",
+                retryable: true,
+              }),
+            }),
+          }),
+        );
+      });
+      expect(warn).toHaveBeenCalledWith(
+        "[interview-transcription] segment failed",
+        expect.objectContaining({ sessionId: "capture-1", code: "provider-error" }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("keeps a naturally ended microphone turn as one user message when reply cannot start", async () => {
