@@ -95,7 +95,7 @@ export function AsrSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
     // settings 摘要不含 Key，不能用它覆盖刚保存并回填的明文。
     setForm((value) => ({ ...formOfProvider(saved), apiKey: value.apiKey }));
     setRevealed(false);
-    setNotice("已保存；需要新建会话生效");
+    setNotice("已保存");
   }
 
   async function clearProvider(): Promise<void> {
@@ -103,7 +103,7 @@ export function AsrSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
     if (next === undefined) return;
     setForm(blankProviderForm());
     setRevealed(false);
-    setNotice("已清除；下次会话使用本地识别");
+    setNotice("已清除");
   }
 
   async function showApiKey(): Promise<void> {

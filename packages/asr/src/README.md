@@ -29,7 +29,7 @@ const result = await recognizer.transcribe({
 
 ## 协议与厂商
 
-- **协议（Protocol）**是 wire 格式，数量少且稳定：`openai-transcriptions`、`mimo-chat-audio`。每个协议一个 adapter 文件，只负责音频封装、请求构造、鉴权头、响应解析与错误归一。
+- **协议（Protocol）**是 wire 格式，数量少且稳定：`openai-transcriptions`、`mimo-chat-audio`、`deepseek-asr`。每个协议一个 adapter 文件，只负责音频封装、请求构造、鉴权头、响应解析与错误归一。
 - **厂商（Provider）**是一条配置数据：`id` + `label` + `protocol` + `baseUrl` + `model`。预设在 `packages/shared/src/asr/catalog.ts`，不是运行时解析源。
 - 同一协议的多家厂商共用 adapter；新增一家只改 catalog 一行，新增一种 wire 格式才加 adapter 文件 + 注册表一行 + 枚举一个值。
 

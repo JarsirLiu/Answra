@@ -41,6 +41,15 @@ export const ASR_PROVIDER_CATALOG: readonly AsrProviderPreset[] = [
     model: "whisper-1",
     apiKeyUrl: "https://platform.openai.com/api-keys",
   },
+  {
+    id: "deepseek",
+    label: "DeepSeek ASR",
+    protocol: "deepseek-asr",
+    baseUrl: "https://api.deepseek.com/v1",
+    // 端点不接收 model 参数；该值只占位，adapter 不发送。
+    model: "deepseek-asr",
+    apiKeyUrl: "https://platform.deepseek.com/api_keys",
+  },
 ];
 
 /** 按目录 id 查预设；未命中等同「自定义」，不做猜测或降级。 */

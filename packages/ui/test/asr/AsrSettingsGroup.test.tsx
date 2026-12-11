@@ -74,6 +74,18 @@ describe("AsrSettingsGroup", () => {
     );
   });
 
+  it("shows only 已保存 and 已清除 without timing hints", async () => {
+    const { bridge } = createBridge(settingsView());
+    render(<AsrSettingsGroup bridge={bridge} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "保存" }));
+    await waitFor(() => expect(screen.getByText("已保存")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "清除" }));
+    await waitFor(() => expect(screen.getByText("已清除")).toBeInTheDocument());
+    expect(screen.queryByText(/新建会话|下次会话/)).toBeNull();
+  });
+
   it("opens the vendor API key page from the form link", async () => {
     const { bridge, openExternal } = createBridge(settingsView());
     render(<AsrSettingsGroup bridge={bridge} />);

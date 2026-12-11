@@ -28,6 +28,7 @@ describe("asr provider catalog", () => {
 
   it("looks presets up by catalog id without guessing", () => {
     expect(findAsrProviderPreset("mimo")?.apiKeyUrl).toMatch(/^https:\/\//);
+    expect(findAsrProviderPreset("deepseek")?.protocol).toBe("deepseek-asr");
     expect(findAsrProviderPreset("unknown")).toBeUndefined();
   });
 });

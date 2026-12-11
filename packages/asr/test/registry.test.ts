@@ -1,3 +1,4 @@
+import { ASR_PROTOCOLS } from "@answra/shared/asr";
 import { describe, expect, it } from "vitest";
 import { createAsrRecognizer } from "../src/recognizer";
 import { createAsrProviderPort } from "../src/registry";
@@ -10,11 +11,10 @@ const OPTIONS = {
 };
 
 describe("ASR registry and recognizer", () => {
-  it("constructs both registered protocols", () => {
-    expect(createAsrProviderPort("openai-transcriptions", OPTIONS).capabilities.streaming).toBe(
-      false,
-    );
-    expect(createAsrProviderPort("mimo-chat-audio", OPTIONS).capabilities.streaming).toBe(false);
+  it("constructs every registered protocol", () => {
+    for (const protocol of ASR_PROTOCOLS) {
+      expect(createAsrProviderPort(protocol, OPTIONS).capabilities.streaming).toBe(false);
+    }
   });
 
   it("fails closed on an unknown protocol", () => {

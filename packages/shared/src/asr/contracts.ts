@@ -6,7 +6,7 @@
  */
 
 /** 转录协议（wire 格式）。新增协议 = 新增 adapter + 注册表一行 + 这里加一个值。 */
-export const ASR_PROTOCOLS = ["openai-transcriptions", "mimo-chat-audio"] as const;
+export const ASR_PROTOCOLS = ["openai-transcriptions", "mimo-chat-audio", "deepseek-asr"] as const;
 export type AsrProtocol = (typeof ASR_PROTOCOLS)[number];
 
 /**

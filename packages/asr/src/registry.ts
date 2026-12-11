@@ -2,12 +2,14 @@
 import type { AsrProtocol } from "@answra/shared/asr";
 import { AsrProviderError } from "./errors";
 import type { AsrProviderFactory, AsrProviderPort } from "./port";
+import { createDeepSeekAsrProvider } from "./protocols/deepseekAsr";
 import { createMimoChatAudioProvider } from "./protocols/mimoChatAudio";
 import { createOpenAiTranscriptionsProvider } from "./protocols/openAiTranscriptions";
 
 const FACTORIES: Readonly<Record<AsrProtocol, AsrProviderFactory>> = {
   "openai-transcriptions": createOpenAiTranscriptionsProvider,
   "mimo-chat-audio": createMimoChatAudioProvider,
+  "deepseek-asr": createDeepSeekAsrProvider,
 };
 
 export function createAsrProviderPort(
