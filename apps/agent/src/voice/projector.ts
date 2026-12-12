@@ -10,7 +10,7 @@ import type { VoiceSurface } from "./contracts";
 import { voicePolicyFor } from "./policy";
 
 /** 一条正文增量；同一 messageId 内 sequence 必须递增。 */
-export function rehearsalSpeechDelta(
+export function speechDelta(
   conversationId: string,
   messageId: string,
   sequence: number,
@@ -20,7 +20,7 @@ export function rehearsalSpeechDelta(
 }
 
 /** 正文收口：空 delta 关闭宿主侧增量通道，让 chunker 用 flush 吐出尾部。 */
-export function rehearsalSpeechFinal(
+export function speechFinal(
   conversationId: string,
   messageId: string,
   sequence: number,
@@ -33,7 +33,7 @@ export function rehearsalSpeechFinal(
  *
  * 桌面收到 `aborted` 直接停掉该消息的合成与已排队音频。
  */
-export function rehearsalSpeechAbort(
+export function speechAbort(
   conversationId: string,
   messageId: string,
   sequence: number,
@@ -42,15 +42,15 @@ export function rehearsalSpeechAbort(
 }
 
 /** Turn 收口时按结果二选一：只有 `completed` 允许朗读缓冲尾巴。 */
-export function rehearsalSpeechClose(
+export function speechClose(
   conversationId: string,
   messageId: string,
   sequence: number,
   outcome: TurnOutcome,
 ): TtsSpeakIntent {
   return outcome === "completed"
-    ? rehearsalSpeechFinal(conversationId, messageId, sequence)
-    : rehearsalSpeechAbort(conversationId, messageId, sequence);
+    ? speechFinal(conversationId, messageId, sequence)
+    : speechAbort(conversationId, messageId, sequence);
 }
 
 export interface SpeechProjectorOptions {
@@ -100,7 +100,7 @@ export class SpeechProjector {
     if (stream.mutedAtEpoch !== undefined) return;
     const sequence = stream.sequence;
     stream.sequence += 1;
-    this.emit(rehearsalSpeechDelta(frame.sessionId, frame.messageId, sequence, frame.event.delta));
+    this.emit(speechDelta(frame.sessionId, frame.messageId, sequence, frame.event.delta));
   }
 
   /** 回复首帧：由宿主在 startReply 前调用，登记一条新的朗读流。 */
@@ -119,7 +119,7 @@ export class SpeechProjector {
     const stream = this.streams.get(conversationId)?.get(messageId);
     if (stream === undefined || stream.mutedAtEpoch !== undefined) return;
     this.streams.get(conversationId)?.delete(messageId);
-    this.emit(rehearsalSpeechFinal(conversationId, messageId, stream.sequence));
+    this.emit(speechFinal(conversationId, messageId, stream.sequence));
   }
 
   onTurnFinished(conversationId: string, outcome: TurnOutcome): void {
@@ -127,7 +127,7 @@ export class SpeechProjector {
     if (byMessage === undefined) return;
     for (const [messageId, stream] of byMessage) {
       if (stream.mutedAtEpoch !== undefined) continue;
-      this.emit(rehearsalSpeechClose(conversationId, messageId, stream.sequence, outcome));
+      this.emit(speechClose(conversationId, messageId, stream.sequence, outcome));
     }
     this.streams.delete(conversationId);
   }
@@ -139,7 +139,7 @@ export class SpeechProjector {
     if (byMessage === undefined) return;
     for (const [messageId, stream] of byMessage) {
       stream.mutedAtEpoch = epoch;
-      this.emit(rehearsalSpeechAbort(conversationId, messageId, stream.sequence));
+      this.emit(speechAbort(conversationId, messageId, stream.sequence));
     }
     // 保留静音标记到 Turn 收口：迟到的 text-delta 用同一 messageId，必须继续丢弃。
   }

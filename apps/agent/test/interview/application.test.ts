@@ -1,4 +1,8 @@
-import type { ConversationSnapshot, InterviewSessionMode } from "@answra/shared";
+import type {
+  ConversationMessage,
+  ConversationSnapshot,
+  InterviewSessionMode,
+} from "@answra/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentExecutor, AgentModelRequest } from "../../src/core/agent/definition";
 import type {
@@ -7,6 +11,7 @@ import type {
   StepRunnerResult,
   StepStart,
 } from "../../src/core/session/contracts";
+import { SessionFrameBus } from "../../src/core/session/sessionFrameBus";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
 import type { InterviewRehearsalInput } from "../../src/interview/agent";
 import { INTERVIEW_REHEARSAL_AGENT_ID } from "../../src/interview/agent";
@@ -46,11 +51,18 @@ function createHarness({
   withoutEndpoint,
   mode = "rehearsal",
   abortable = false,
+  stepRunner: injectedStepRunner,
+  sessionFrames,
+  onAssistantReply,
 }: {
   hold?: boolean;
   withoutEndpoint?: boolean;
   mode?: InterviewSessionMode;
   abortable?: boolean;
+  /** 需要在流式过程中产出正文或断言 live 帧的用例显式注入执行器。 */
+  stepRunner?: StepRunner;
+  sessionFrames?: SessionFrameBus;
+  onAssistantReply?: (conversationId: string, message: ConversationMessage) => void;
 } = {}) {
   const store = new MemoryConversationStore();
   const snapshots: ConversationSnapshot[] = [];
@@ -63,7 +75,7 @@ function createHarness({
       return MODEL_REQUEST;
     }),
   };
-  const stepRunner: StepRunner = {
+  const stepRunner: StepRunner = injectedStepRunner ?? {
     async run(
       step: StepStart,
       _context: StepRunContext,
@@ -103,6 +115,8 @@ function createHarness({
     mode,
     requestAccessToken: vi.fn(async () => "token"),
     stepRunner,
+    sessionFrames,
+    onAssistantReply,
     onSnapshot: async (snapshot) => {
       snapshots.push(snapshot);
     },
@@ -353,5 +367,42 @@ describe("InterviewApplication", () => {
 
     expect(steps).toHaveLength(1);
     expect(steps[0]).toEqual(expect.objectContaining({ source: "reply" }));
+  });
+
+  it("reports a settled assistant message with the same id as its live text deltas", async () => {
+    const sessionFrames = new SessionFrameBus();
+    const liveMessageIds = new Set<string>();
+    sessionFrames.subscribe({
+      onLiveFrame: (frame) => {
+        if (frame.event.type === "text-delta") liveMessageIds.add(frame.messageId);
+      },
+    });
+    const replies: Array<{ conversationId: string; messageId: string }> = [];
+    const { app } = createHarness({
+      sessionFrames,
+      onAssistantReply: (conversationId, message) =>
+        replies.push({ conversationId, messageId: message.id }),
+      stepRunner: {
+        async run(_step, context) {
+          const partId = "part-1";
+          await context.events.append({ type: "text-start", partId });
+          await context.events.append({ type: "text-delta", partId, delta: "你好，我们先从" });
+          await context.events.append({ type: "text-delta", partId, delta: "自我介绍开始。" });
+          await context.events.append({ type: "text-end", partId });
+          return { outcome: "completed", finishReason: "stop" };
+        },
+      },
+    });
+
+    await app.createConversation("conversation-1");
+    const result = await app.sendText("conversation-1", "开始演练");
+    await app.waitForTurn("conversation-1", result.turnId);
+
+    expect(replies).toHaveLength(1);
+    const reply = replies[0];
+    if (reply === undefined) throw new Error("assistant reply was not reported");
+    expect(reply.conversationId).toBe("conversation-1");
+    // 收口 final 必须命中同一条流；否则桌面会同时留下未关闭的旧流和新流。
+    expect([...liveMessageIds]).toEqual([reply.messageId]);
   });
 });
