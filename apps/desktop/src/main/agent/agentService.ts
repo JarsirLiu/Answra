@@ -17,6 +17,7 @@ import {
   emptyInterviewProfileSeed,
   type InterviewChatOpenResult,
   type InterviewChatRole,
+  type InterviewInputSignal,
   type InterviewIntakeOpenResult,
   type InterviewPcmFrame,
   type InterviewProfileSeed,
@@ -501,6 +502,10 @@ export class AgentService {
 
   sendInterviewPcmFrame(frame: InterviewPcmFrame): void {
     this.workerHost.sendInterviewPcmFrame(frame);
+  }
+
+  reportInterviewInputSignal(signal: InterviewInputSignal): void {
+    this.workerHost.sendInterviewInputSignal(signal);
   }
 
   async stop(): Promise<void> {

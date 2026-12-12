@@ -155,4 +155,32 @@ describe("interview reply loop", () => {
     expect(harness.appendUserTurn).toHaveBeenCalledTimes(2);
     expect(harness.startReply).toHaveBeenCalledTimes(1);
   });
+
+  it("cancels the active reply at speech onset without waiting for the turn to settle", async () => {
+    const harness = createHarness();
+    await harness.loop.turnSettled("conversation-1", [turn("u1")], "第一句");
+
+    // 开口打断：取消立即发生，返回前不等 waitForReply 落账。
+    expect(harness.loop.interruptNow("conversation-1")).toBe(true);
+    expect(harness.cancelReply).toHaveBeenCalledWith("conversation-1", "turn-1");
+    // 当前回复已被取走，重复打断是 no-op。
+    expect(harness.loop.interruptNow("conversation-1")).toBe(false);
+
+    // 旧 Turn 收口后，新结算照常追加并启动下一回复，不会被已取消 Turn 卡住。
+    harness.finish("turn-1");
+    await harness.loop.turnSettled("conversation-1", [turn("u2")], "第二句");
+
+    expect(harness.appendUserTurn).toHaveBeenCalledTimes(2);
+    expect(harness.startReply).toHaveBeenCalledTimes(2);
+    expect(harness.cancelReply).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not cancel another conversation's active reply", async () => {
+    const harness = createHarness();
+    await harness.loop.turnSettled("conversation-1", [turn("u1")], "第一句");
+
+    expect(harness.loop.interruptNow("conversation-2")).toBe(false);
+
+    expect(harness.cancelReply).not.toHaveBeenCalled();
+  });
 });

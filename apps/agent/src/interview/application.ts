@@ -224,6 +224,16 @@ export class InterviewApplication {
     return this.replyLoop.turnSettled(conversationId, turns, text);
   }
 
+  /**
+   * 开口打断入口：立即取消当前回复，不等待 Turn 落账。
+   *
+   * 只由语音策略为 `onset` 的模式调用；辅助保持 turn 结算后再取消。
+   * 朗读中止由宿主在调用前完成，这里只负责模型 Turn。
+   */
+  interruptReply(conversationId: string): boolean {
+    return this.replyLoop.interruptNow(conversationId);
+  }
+
   /** 演练文本输入：先落 user 消息，再用同一 Agent 开始回复。 */
   async sendText(
     conversationId: string,

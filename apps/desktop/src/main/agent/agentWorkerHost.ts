@@ -12,6 +12,7 @@ import {
 import {
   agentServiceDisconnectedError,
   type ConversationSnapshot,
+  type InterviewInputSignal,
   type InterviewPcmFrame,
   isAgentServiceDisconnectedError,
   type TtsSpeakIntent,
@@ -205,6 +206,12 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
     const worker = this.worker;
     if (!worker) return;
     worker.postMessage({ type: "interview-audio-frame", frame } satisfies AgentCommand);
+  }
+
+  sendInterviewInputSignal(signal: InterviewInputSignal): void {
+    const worker = this.worker;
+    if (!worker) return;
+    worker.postMessage({ type: "interview-input-signal", signal } satisfies AgentCommand);
   }
 
   private handleExit(worker: UtilityProcess, code: number | null): void {

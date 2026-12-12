@@ -111,6 +111,7 @@ export function startAnswerAgentHost({
       return;
     }
     if (command.type === "interview-audio-frame") return;
+    if (command.type === "interview-input-signal") return;
 
     try {
       transport.send({

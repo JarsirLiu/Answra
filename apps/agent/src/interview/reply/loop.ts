@@ -70,6 +70,21 @@ export class InterviewReplyLoop {
     return task;
   }
 
+  /**
+   * 开口打断：立即取消当前回复，但不等 Turn 收口。
+   *
+   * 与 `settle()` 里的 `interruptActive()` 不同：打断发生在 VAD onset，用户还在说话，
+   * 不能阻塞后续 settle；已取消 Turn 的落账仍由 adopt 的完成观察负责。
+   * 返回是否真的取消了当前回复。
+   */
+  interruptNow(conversationId: string): boolean {
+    const active = this.active;
+    if (!active || active.conversationId !== conversationId) return false;
+    this.active = undefined;
+    this.ports.cancelReply(active.conversationId, active.turnId);
+    return true;
+  }
+
   /** 停止会话：取消在途回复，但让已排队的 turn 仍然落账。 */
   async stop(): Promise<void> {
     this.stopped = true;

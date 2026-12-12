@@ -6,6 +6,7 @@ export type {
   DesktopAnnouncement,
   InterviewAudioSource,
   InterviewChange,
+  InterviewInputSignal,
   InterviewIntakeOpenResult,
   InterviewOnboardingPatch,
   InterviewOnboardingProject,

@@ -1015,6 +1015,96 @@ describe("agent worker host", () => {
     host.dispose();
   });
 
+  it("stops reading and cancels the reply when the candidate starts speaking", async () => {
+    const harness = createHarness();
+    // 0–42 hop 连续判为语音：3 帧（18 hop）后跨过 250ms 起点确认。
+    const host = startAgentHost({
+      transport: harness.transport,
+      vad: scriptedVadEngine(hopProgram(138, [{ fromHop: 0, untilHop: 42 }])),
+      recognizer: scriptedRecognizer(""),
+      turnSettler: { settleMs: 0, minTurnChars: 2 },
+    });
+    const baseUrl = await startSlowChatServer("这是一段会被开口打断的朗读。");
+    host.runtime.configure({
+      chat: { baseUrl, model: "text.chat" },
+      answer: { baseUrl, model: "image.answer" },
+    });
+    const answeredTokens = new Set<string>();
+    const answerPendingTokens = async () => {
+      for (const request of harness.tokenRequests()) {
+        if (answeredTokens.has(request.id)) continue;
+        answeredTokens.add(request.id);
+        harness.dispatch({ id: request.id, type: "token", accessToken: "fresh-token" });
+      }
+    };
+    const responseFor = (id: string) =>
+      harness.responses().find((frame) => frame.type === "response" && frame.id === id);
+
+    const conversationId = "iv-rehearsal-barge-in";
+    harness.dispatch({
+      id: "new-barge-in",
+      type: "interview-new-conversation",
+      conversationId,
+      role: "rehearsal",
+    });
+    harness.dispatch({
+      id: "start-barge-in",
+      type: "interview-start",
+      sessionId: "capture-1",
+      conversationId,
+    });
+    await vi.waitFor(() => expect(responseFor("start-barge-in")).toMatchObject({ ok: true }));
+    harness.dispatch({
+      id: "ready-barge-in",
+      type: "interview-capture-ready",
+      sessionId: "capture-1",
+    });
+    await vi.waitFor(() => expect(responseFor("ready-barge-in")).toMatchObject({ ok: true }));
+
+    harness.dispatch({
+      id: "begin-barge-in",
+      type: "interview-rehearsal-begin",
+      conversationId,
+    });
+    // 等到回复确实已经在朗读，再让 VAD 报开口。
+    await vi.waitFor(async () => {
+      await answerPendingTokens();
+      expect(harness.frames.some((frame) => frame.type === "tts-speak" && !frame.final)).toBe(true);
+    });
+
+    for (let index = 0; index < 3; index += 1) {
+      harness.dispatch({
+        type: "interview-audio-frame",
+        frame: {
+          ...makeFrame("candidate", index, TEST_FRAME_SAMPLES),
+          sessionId: "capture-1",
+        },
+      });
+    }
+
+    const abortedFrames = () =>
+      harness.frames.filter(
+        (frame): frame is Extract<AgentFrame, { type: "tts-speak" }> =>
+          frame.type === "tts-speak" && frame.aborted === true,
+      );
+    await vi.waitFor(() => expect(abortedFrames()).toHaveLength(1));
+    // 打断只关流：不带文本尾巴，且指向被打断的那条消息。
+    const [aborted] = abortedFrames();
+    expect(aborted).toMatchObject({
+      conversationId,
+      delta: "",
+      final: true,
+      aborted: true,
+    });
+    // 取消后迟到的增量不能再开一条新流。
+    expect(
+      harness.frames.filter(
+        (frame) => frame.type === "tts-speak" && frame.aborted !== true && !frame.final,
+      ),
+    ).toHaveLength(1);
+    host.dispose();
+  });
+
   it("keeps sub-threshold short utterances out of the conversation", async () => {
     const harness = createHarness();
     const host = startAgentHost({

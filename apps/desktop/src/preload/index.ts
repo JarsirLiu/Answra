@@ -24,6 +24,7 @@ import {
   type InterviewChange,
   InterviewChannels,
   type InterviewChatRole,
+  type InterviewInputSignal,
   type InterviewOnboardingPatch,
   type InterviewOnboardingState,
   type InterviewPcmFrame,
@@ -309,6 +310,9 @@ const bridge: DesktopBridge = {
     ipcRenderer.invoke(InterviewChannels.CaptureFailed, { sessionId }),
   sendInterviewPcmFrame: (frame: InterviewPcmFrame) => {
     ipcRenderer.send(InterviewChannels.AudioFrame, frame);
+  },
+  reportInterviewInputSignal: (signal: InterviewInputSignal) => {
+    ipcRenderer.send(InterviewChannels.InputSignal, signal);
   },
   onInterviewAudioCredit: (listener: (credit: { sessionId: string; count: number }) => void) => {
     const wrapped = (

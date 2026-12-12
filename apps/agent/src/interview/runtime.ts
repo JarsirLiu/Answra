@@ -2,9 +2,12 @@
 import type { InterviewApplication } from "./application";
 import { InterviewAudioIngress } from "./audio/ingress";
 import {
+  type AudioSegment,
   conversationId as asConversationId,
   sessionId as asSessionId,
+  utteranceId as asUtteranceId,
   type InterviewDomainEvent,
+  type SpeechActivityEvent,
 } from "./contracts";
 import type { RecognizerSource } from "./transcription/local/recognizerPort";
 import {
@@ -34,13 +37,35 @@ export interface InterviewRuntimeOptions {
   /** 可选的会话级 provider 装配点；缺省从 recognizer 构造本地 source。 */
   providerSource?: TranscriptionProviderSource;
   turnSettler?: CandidateTurnSettlerOptions;
+  /**
+   * 语音起止观察口（开口打断的输入）。会话映射在 runtime 内完成，
+   * 宿主拿到的一定是持久 `conversationId`，不是采集 `sessionId`。
+   * `echo` 是该窗口最近一次采集侧回声证据；尚未上报时为 undefined。
+   */
+  onSpeechActivity?: (
+    event: SpeechActivityEvent,
+    conversationId: string | undefined,
+    echo: InterviewEchoEvidence | undefined,
+  ) => void;
   emit: (event: InterviewDomainEvent) => void;
+}
+
+/** 采集侧回声证据；只参与门控，不进入转录或会话状态。 */
+export interface InterviewEchoEvidence {
+  readonly echoScore: number;
+  readonly micEnergy: number;
+  readonly noiseFloor: number;
 }
 
 export class InterviewRuntime {
   private readonly resolveApplication: (conversationId: string) => InterviewApplication;
   private readonly providerSource: TranscriptionProviderSource;
   private readonly emit: (event: InterviewDomainEvent) => void;
+  private readonly onSpeechActivity?: (
+    event: SpeechActivityEvent,
+    conversationId: string | undefined,
+    echo: InterviewEchoEvidence | undefined,
+  ) => void;
   private readonly audio: InterviewAudioIngress;
   private readonly transcription: TranscriptionPump;
   private readonly vad: InterviewVadPipeline;
@@ -49,6 +74,10 @@ export class InterviewRuntime {
   private readonly conversations = new Map<string, string>();
   /** 已经开始过的会话；dispose 时逐个收口，避免只停一个领域。 */
   private readonly startedApplications = new Set<string>();
+  /** 每个采集会话最近一次回声证据：按会话覆盖，不做历史累积。 */
+  private readonly echoEvidence = new Map<string, InterviewEchoEvidence>();
+  /** 被回声门控判为“自回声”的 utterance；分段在进入转录前直接丢弃。 */
+  private readonly suppressedUtterances = new Map<string, Set<string>>();
   private disposed = false;
 
   constructor(options: InterviewRuntimeOptions) {
@@ -56,6 +85,7 @@ export class InterviewRuntime {
     this.providerSource =
       options.providerSource ?? createTranscriptionProviderSource(options.recognizer);
     this.emit = options.emit;
+    this.onSpeechActivity = options.onSpeechActivity;
     this.settler = new CandidateTurnSettler(
       options.turnSettler ?? {
         settleMs: DEFAULT_CANDIDATE_TURN_SETTLE_MS,
@@ -104,6 +134,14 @@ export class InterviewRuntime {
         this.transcription.fail(id);
         this.audio.fail(id, code);
       },
+      onSpeechActivity: (event) => {
+        this.onSpeechActivity?.(
+          event,
+          this.conversations.get(event.sessionId),
+          this.echoEvidence.get(event.sessionId),
+        );
+      },
+      acceptSegment: (segment) => this.acceptSegment(segment),
       onSegment: (segment) => {
         const conversationId = this.conversations.get(segment.sessionId);
         if (!conversationId) return;
@@ -159,6 +197,43 @@ export class InterviewRuntime {
     return this.audio.acceptFrame(frame);
   }
 
+  /** 采集侧回声证据：按会话覆盖，只保留最近一个窗口。 */
+  acceptInputSignal(signal: {
+    sessionId: string;
+    echoScore: number;
+    micEnergy: number;
+    noiseFloor: number;
+  }): void {
+    if (!this.conversations.has(signal.sessionId)) return;
+    this.echoEvidence.set(asSessionId(signal.sessionId), {
+      echoScore: signal.echoScore,
+      micEnergy: signal.micEnergy,
+      noiseFloor: signal.noiseFloor,
+    });
+  }
+
+  /**
+   * 把一段已判定为自回声的 utterance 从输入链路移除。
+   * 必须在分段产出后、进入 assembler/transcription 之前生效。
+   */
+  suppressUtterance(sessionId: string, id: string): void {
+    const key = asSessionId(sessionId);
+    let set = this.suppressedUtterances.get(key);
+    if (set === undefined) {
+      set = new Set();
+      this.suppressedUtterances.set(key, set);
+    }
+    set.add(asUtteranceId(id));
+  }
+
+  private acceptSegment(segment: AudioSegment): boolean {
+    const suppressed = this.suppressedUtterances.get(segment.sessionId);
+    if (suppressed === undefined || !suppressed.has(segment.utteranceId)) return true;
+    // 只在这一段收尾时移除标记；continuation 仍要继续丢弃。
+    if (segment.boundary === "utterance-end") suppressed.delete(segment.utteranceId);
+    return false;
+  }
+
   stop(sessionId: string): void {
     const id = asSessionId(sessionId);
     const conversationId = this.conversations.get(sessionId);
@@ -166,6 +241,8 @@ export class InterviewRuntime {
     this.stopApplication(conversationId);
     this.assembler.reset(id);
     this.conversations.delete(sessionId);
+    this.echoEvidence.delete(id);
+    this.suppressedUtterances.delete(id);
     this.vad.stop(id);
     this.transcription.stop(id);
     this.audio.stop(id);

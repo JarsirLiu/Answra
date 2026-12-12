@@ -20,6 +20,8 @@ export const InterviewChannels = {
   CaptureFailed: "answra:interview:capture-failed",
   AudioFrame: "answra:interview:audio-frame",
   AudioCredit: "answra:interview:audio-credit",
+  /** 采集侧回声证据：只用于 agent 打断门控，不进入 transcript。 */
+  InputSignal: "answra:interview:input-signal",
   Change: "answra:interview:change",
   OnboardingGetState: "answra:interview:onboarding-get-state",
   OnboardingPickResume: "answra:interview:onboarding-pick-resume",
@@ -209,6 +211,23 @@ export interface InterviewPcmFrame {
   pcm: Uint8Array;
 }
 
+/**
+ * 采集侧回声证据：worklet 用「麦克风 + TTS 参考」估算当前麦克风能量里有多少
+ * 只是 AI 自己的声音。只用于 agent 的打断门控，不写 transcript、不进 ASR。
+ *
+ * `echoScore` 与 `noiseFloor` 都是 0..1 的归一化值，设备增益已被估算吸收；
+ * 不要求宿主或用户配置扬声器音量。
+ */
+export interface InterviewInputSignal {
+  sessionId: string;
+  /** 当前窗口麦克风能量中被播放参考解释掉的比例（0..1）。 */
+  echoScore: number;
+  /** 当前窗口麦克风 RMS（0..1）。 */
+  micEnergy: number;
+  /** 无播放时的底噪 RMS（0..1）；用于区分 AEC 残留与真实近端语音。 */
+  noiseFloor: number;
+}
+
 export interface InterviewChannelMap {
   [InterviewChannels.Start]: {
     request: { conversationId: string; role?: InterviewChatRole };
@@ -260,6 +279,10 @@ export interface InterviewChannelMap {
   [InterviewChannels.AudioFrame]: { request: InterviewPcmFrame; response: undefined };
   [InterviewChannels.AudioCredit]: {
     request: { sessionId: string; count: number };
+    response: undefined;
+  };
+  [InterviewChannels.InputSignal]: {
+    request: InterviewInputSignal;
     response: undefined;
   };
   [InterviewChannels.Change]: { request: undefined; response: undefined };

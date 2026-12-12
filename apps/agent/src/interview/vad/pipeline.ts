@@ -35,6 +35,11 @@ export interface InterviewVadPipelineOptions {
    * 音频链路本身不因该回调改变。
    */
   onSpeechActivity?(event: SpeechActivityEvent): void;
+  /**
+   * 分段准入：回声门控判定为自回声的 utterance 在进入暂存与消费者之前丢弃。
+   * 缺省全部接受；回调只能读分段，不能改写音频。
+   */
+  acceptSegment?(segment: AudioSegment): boolean;
 }
 
 interface SourceRuntime {
@@ -154,11 +159,12 @@ export class InterviewVadPipeline {
 
   /** 有界暂存；注入消费者时同时投递（暂存保留为测试/评测观察点）。 */
   private stage(runtime: SessionRuntime, segments: readonly AudioSegment[]): void {
-    if (segments.length === 0) return;
-    runtime.staged.push(...segments);
+    const accepted = segments.filter((segment) => this.options.acceptSegment?.(segment) ?? true);
+    if (accepted.length === 0) return;
+    runtime.staged.push(...accepted);
     const overflow = runtime.staged.length - VAD_STAGING_SEGMENT_LIMIT;
     if (overflow > 0) runtime.staged.splice(0, overflow);
-    for (const segment of segments) this.options.onSegment?.(segment);
+    for (const segment of accepted) this.options.onSegment?.(segment);
   }
 
   private failSession(runtime: SessionRuntime, error: unknown): void {

@@ -6,6 +6,7 @@ import type {
   ConversationSelection,
   ConversationSnapshot,
   InterviewChatRole,
+  InterviewInputSignal,
   InterviewPcmFrame,
   InterviewProfileSeed,
   TeamSendCommand,
@@ -162,6 +163,8 @@ export type AgentCommand =
     }
   /** High-frequency audio frames are one-way to avoid a worker response per frame. */
   | { type: "interview-audio-frame"; frame: InterviewPcmFrame }
+  /** 采集侧回声证据；只用于打断门控，不产生响应帧、不进入 transcript。 */
+  | { type: "interview-input-signal"; signal: InterviewInputSignal }
   | { id: string; type: "configure"; config: ConversationModelConfig }
   | { id: string; type: "workspace-context"; root: string | null }
   | {

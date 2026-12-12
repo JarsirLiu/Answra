@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   INTERVIEW_AUDIO_CREDIT_WINDOW,
   type InterviewChatRole,
+  type InterviewInputSignal,
   type InterviewPcmFrame,
 } from "@answra/shared";
 import type { AgentService } from "../agent/agentService";
@@ -112,6 +113,14 @@ export class InterviewCaptureService {
       count > 0 &&
       count <= INTERVIEW_AUDIO_CREDIT_WINDOW
     );
+  }
+
+  /** 只接收当前活动采集的监听期证据；停采后的迟到信号不进入门控。 */
+  acceptInputSignal(signal: InterviewInputSignal): boolean {
+    const active = this.getActive(signal.sessionId);
+    if (active?.state !== "listening") return false;
+    this.agent.reportInterviewInputSignal(signal);
+    return true;
   }
 
   private getActive(sessionId: string): ActiveCapture | undefined {

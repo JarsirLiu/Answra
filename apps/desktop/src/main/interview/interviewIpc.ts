@@ -2,6 +2,7 @@ import {
   ActiveInterviewAssistConversationId,
   ActiveInterviewConversationId,
   InterviewChannels,
+  type InterviewInputSignal,
   type InterviewPcmFrame,
   isInterviewChatRole,
   isInterviewConversationId,
@@ -192,6 +193,11 @@ export function registerInterviewIpc(agent: AgentService) {
     capture.acceptFrame(frame);
   };
   ipcMain.on(InterviewChannels.AudioFrame, onAudioFrame);
+  const onInputSignal = (event: IpcMainEvent, signal: unknown) => {
+    if (!isWindowFromSender(getWindow(), event) || !isInputSignal(signal)) return;
+    capture.acceptInputSignal(signal);
+  };
+  ipcMain.on(InterviewChannels.InputSignal, onInputSignal);
   const unsubscribeAudioCredits = agent.onInterviewAudioCredit((credit) => {
     if (!capture.acceptAudioCredit(credit.sessionId, credit.count)) return;
     getWindow()?.webContents.send(InterviewChannels.AudioCredit, credit);
@@ -267,6 +273,7 @@ export function registerInterviewIpc(agent: AgentService) {
       ipcMain.removeHandler(InterviewChannels.CaptureFailed);
       ipcMain.removeHandler(InterviewChannels.Stop);
       ipcMain.removeListener(InterviewChannels.AudioFrame, onAudioFrame);
+      ipcMain.removeListener(InterviewChannels.InputSignal, onInputSignal);
       unsubscribeAudioCredits();
     },
   };
@@ -310,5 +317,20 @@ function isPcmFrame(value: unknown): value is InterviewPcmFrame {
     frame.pcm.byteLength > 0 &&
     frame.pcm.byteLength <= 3_200 &&
     frame.pcm.byteLength % 2 === 0
+  );
+}
+
+function isInputSignal(value: unknown): value is InterviewInputSignal {
+  if (typeof value !== "object" || value === null) return false;
+  const signal = value as Partial<InterviewInputSignal>;
+  const ratio = (input: unknown): input is number =>
+    typeof input === "number" && Number.isFinite(input) && input >= 0 && input <= 1;
+  return (
+    typeof signal.sessionId === "string" &&
+    signal.sessionId.length > 0 &&
+    signal.sessionId.length <= 128 &&
+    ratio(signal.echoScore) &&
+    ratio(signal.micEnergy) &&
+    ratio(signal.noiseFloor)
   );
 }

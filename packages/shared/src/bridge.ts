@@ -20,6 +20,7 @@ import type {
   InterviewChange,
   InterviewChatOpenResult,
   InterviewChatRole,
+  InterviewInputSignal,
   InterviewIntakeOpenResult,
   InterviewOnboardingPatch,
   InterviewOnboardingState,
@@ -291,6 +292,11 @@ export interface DesktopBridge {
   markInterviewCaptureReady?: (sessionId: string) => Promise<void>;
   failInterviewCapture?: (sessionId: string) => Promise<void>;
   sendInterviewPcmFrame?: (frame: InterviewPcmFrame) => void;
+  /**
+   * 上报采集侧回声证据（麦克风能量与参考解释比例）。
+   * 只用于 agent 打断门控；浏览器预览/测试环境可未实现。
+   */
+  reportInterviewInputSignal?: (signal: InterviewInputSignal) => void;
   onInterviewAudioCredit?: (
     listener: (credit: { sessionId: string; count: number }) => void,
   ) => () => void;
