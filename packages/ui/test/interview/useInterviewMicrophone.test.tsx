@@ -348,6 +348,39 @@ describe("useInterviewMicrophone", () => {
     expect(bridge.markInterviewCaptureReady).not.toHaveBeenCalled();
   });
 
+  it("stops a media stream that resolves after the panel unmounted", async () => {
+    const bridge = createBridge();
+    let resolveStream: ((value: MediaStream) => void) | undefined;
+    getUserMedia.mockImplementation(
+      () =>
+        new Promise<MediaStream>((resolve) => {
+          resolveStream = resolve;
+        }),
+    );
+    const trackStop = vi.fn();
+    const stream = {
+      getTracks: () => [{ stop: trackStop, addEventListener: vi.fn() }],
+      getAudioTracks: () => [{ stop: trackStop, addEventListener: vi.fn() }],
+    } as unknown as MediaStream;
+    const { result, unmount } = renderHook(() =>
+      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
+    );
+
+    act(() => {
+      result.current.toggle();
+    });
+    // 面板收起时会先跑一次清理，但 getUserMedia 还没返回；流是之后才拿到的。
+    // 这次清理结果不能被缓存成唯一一次收口，否则麦克风会在面板不可见时继续录音。
+    unmount();
+    await act(async () => {
+      resolveStream?.(stream);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(trackStop).toHaveBeenCalled());
+    expect(bridge.stopInterview).toHaveBeenCalledWith("session-1");
+  });
+
   it("fails closed when microphone permission is denied", async () => {
     const bridge = createBridge();
     const denied = Object.assign(new Error("denied"), { name: "NotAllowedError" });

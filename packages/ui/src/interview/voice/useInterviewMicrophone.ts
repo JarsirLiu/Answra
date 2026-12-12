@@ -68,7 +68,8 @@ interface CaptureRun {
   availableCredits: number;
   lastCreditAt: number;
   creditWatchdog?: ReturnType<typeof setTimeout>;
-  cleanupPromise?: Promise<void>;
+  /** 串行清理链：后到的资源（如卸载后才返回的 MediaStream）必须还能被释放。 */
+  cleanupChain?: Promise<void>;
   /** 交回 agent 会话的单次承诺：stop 与 start 的放弃路径共用，避免重复 IPC。 */
   releasePromise?: Promise<void>;
   stopPromise?: Promise<void>;
@@ -142,31 +143,49 @@ export function useInterviewMicrophone(
     if (patch.needsModelSetup !== undefined) setNeedsModelSetup(patch.needsModelSetup);
   }, []);
 
-  const cleanup = useCallback(async (run: CaptureRun) => {
-    if (run.cleanupPromise) return run.cleanupPromise;
-    run.cleanupPromise = (async () => {
-      if (run.creditWatchdog) clearTimeout(run.creditWatchdog);
-      run.creditWatchdog = undefined;
-      if (run.worklet) {
-        run.worklet.port.postMessage({ type: "stop" });
-        run.worklet.disconnect();
-      }
-      run.sourceNode?.disconnect();
-      run.silentGain?.disconnect();
-      const reference = run.referenceGain;
-      run.referenceGain = undefined;
-      if (reference) {
-        reference.disconnect();
-        if (mountedRef.current)
-          setReference((current) => (current === reference ? undefined : current));
-      }
-      for (const track of run.stream?.getTracks() ?? []) track.stop();
-      const context = run.context;
-      run.context = undefined;
-      if (context && context.state !== "closed") await context.close().catch(() => undefined);
-    })();
-    return run.cleanupPromise;
+  /**
+   * 释放当前已拿到的资源。每项都先摘除再释放，重复调用只会处理新出现的资源：
+   * 面板在 getUserMedia 返回前收起时，第一次清理看不到流，流返回后还要再清一次。
+   */
+  const releaseResources = useCallback(async (run: CaptureRun) => {
+    if (run.creditWatchdog) clearTimeout(run.creditWatchdog);
+    run.creditWatchdog = undefined;
+    const worklet = run.worklet;
+    run.worklet = undefined;
+    if (worklet) {
+      worklet.port.postMessage({ type: "stop" });
+      worklet.disconnect();
+    }
+    const sourceNode = run.sourceNode;
+    run.sourceNode = undefined;
+    sourceNode?.disconnect();
+    const silentGain = run.silentGain;
+    run.silentGain = undefined;
+    silentGain?.disconnect();
+    const reference = run.referenceGain;
+    run.referenceGain = undefined;
+    if (reference) {
+      reference.disconnect();
+      if (mountedRef.current)
+        setReference((current) => (current === reference ? undefined : current));
+    }
+    const stream = run.stream;
+    run.stream = undefined;
+    for (const track of stream?.getTracks() ?? []) track.stop();
+    const context = run.context;
+    run.context = undefined;
+    if (context && context.state !== "closed") await context.close().catch(() => undefined);
   }, []);
+
+  const cleanup = useCallback(
+    (run: CaptureRun): Promise<void> => {
+      // 不能只缓存第一次清理的结果：启动中途被取消时，流与 AudioContext 往往在
+      // 第一次清理之后才创建，缓存的 Promise 会让它们一直存活（麦克风继续录音）。
+      run.cleanupChain = (run.cleanupChain ?? Promise.resolve()).then(() => releaseResources(run));
+      return run.cleanupChain;
+    },
+    [releaseResources],
+  );
 
   const failAgent = useCallback(
     async (run: CaptureRun) => {
