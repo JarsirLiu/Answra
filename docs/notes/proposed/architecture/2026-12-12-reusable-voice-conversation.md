@@ -216,6 +216,17 @@ VAD speech-started（candidate）
 - 不改持久化结构，不新增会话表。
 - 第一阶段不支持 team/handoff 或多 Bot 语音。
 
+## 实施进展（2026-12-12）
+
+Phase A 的链路已落地：
+
+- **agent 侧**：`voice/policy.ts` 按模式给出 `onset` / `settled` / `off`；`voice/echoGate.ts` 只读 `micEnergy`、`echoScore`、`noiseFloor`；`host.ts` 固定“先 abort TTS → 再 cancel Turn → 采集/VAD/ASR 不动”，并把自回声 utterance 在进入 assembler/transcription 前丢弃。
+- **采集侧**：`pcmFrameProcessor.js` 改为双输入（输入 0 麦克风、输入 1 TTS 参考），在 0–100 ms 延迟内搜索最小二乘对齐，每 100 ms 上报 `echo`；`useInterviewMicrophone` 暴露参考总线、转发 `reportInterviewInputSignal`，只记录一次 `getSettings().echoCancellation`，不把它当门控前提。
+- **播放侧**：`useTtsPlayback` 通过 `createMediaElementSource` 把每个 clip 接入与麦克风共享的参考总线，播放结束或停止时 disconnect；没有参考总线时仍回退到裸媒体元素输出。
+- **测试**：worklet 双输入回声评分、`echoGate` 分支、`useTtsPlayback` 参考接线/断开、`useInterviewMicrophone` 证据上报均已覆盖。
+
+尚未完成：真实外放设备（Windows 11 + 普通扬声器、不戴耳机）的阈值校准，以及“朗读中插话 300–400 ms 停声、首字不丢、连续 10 分钟无自打断/自回复”验收。在该验收完成前，本 Note 保持提案状态。
+
 ## 模块边界
 
 - `apps/agent/src/voice/`：只放与模式无关的语音会话、输入管线、回声门控和朗读投影；不 import `interview`、`conversation`、`bots` 或具体 Application。

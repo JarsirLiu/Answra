@@ -21,6 +21,7 @@ const tts = vi.hoisted(() => ({
 }));
 
 vi.mock("../../src/tts/useTtsPlayback", () => ({
+  createReferenceOutput: () => undefined,
   useTtsPlayback: () => tts,
 }));
 
@@ -47,6 +48,7 @@ vi.mock("../../src/interview/voice/useInterviewMicrophone", () => ({
     modelFailure: mic.modelFailure,
     needsSignIn: mic.needsSignIn,
     needsModelSetup: mic.needsModelSetup,
+    reference: undefined,
     level: mic.level,
     levels: mic.levels,
     toggle: mic.toggle,

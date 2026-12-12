@@ -2,7 +2,12 @@
  * 面试语音输入的 renderer 适配器：用户手势内申请麦克风，用 AudioWorklet 重采样成
  * 16 kHz PCM16 帧，再经 bridge 交给 main/Agent。凭证、会话 ID 与领域判断都在主进程。
  */
-import type { DesktopBridge, InterviewChatRole, InterviewPcmFrame } from "@answra/shared";
+import type {
+  DesktopBridge,
+  InterviewChatRole,
+  InterviewInputSignal,
+  InterviewPcmFrame,
+} from "@answra/shared";
 import { INTERVIEW_AUDIO_CREDIT_WINDOW } from "@answra/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toUserFacingFailure } from "../../modelFailure";
@@ -31,11 +36,23 @@ interface WorkletLevelMessage {
   level: number;
 }
 
+/** 麦克风与 TTS 参考的 100 ms 回声证据；只上报给 agent 做打断门控。 */
+interface WorkletEchoMessage {
+  type: "echo";
+  echoScore: number;
+  micEnergy: number;
+  noiseFloor: number;
+}
+
 interface WorkletStoppedMessage {
   type: "stopped";
 }
 
-type WorkletMessage = WorkletFrameMessage | WorkletLevelMessage | WorkletStoppedMessage;
+type WorkletMessage =
+  | WorkletFrameMessage
+  | WorkletLevelMessage
+  | WorkletEchoMessage
+  | WorkletStoppedMessage;
 
 interface CaptureRun {
   cancelled: boolean;
@@ -46,6 +63,8 @@ interface CaptureRun {
   sourceNode?: MediaStreamAudioSourceNode;
   worklet?: AudioWorkletNode;
   silentGain?: GainNode;
+  /** TTS 参考总线：一路出声，一路进 worklet 输入 1 做回声估算。 */
+  referenceGain?: GainNode;
   availableCredits: number;
   lastCreditAt: number;
   creditWatchdog?: ReturnType<typeof setTimeout>;
@@ -64,6 +83,8 @@ export interface InterviewMicrophoneHandle {
   modelFailure: boolean;
   needsSignIn: boolean;
   needsModelSetup: boolean;
+  /** 与麦克风共享 AudioContext 的参考总线；TTS 播放接进来后 worklet 才能估算回声。 */
+  reference: AudioNode | undefined;
   /** 来自 worklet 的最新 0..1 输入电平。 */
   level: number;
   /** 最近的输入电平窗口（0..1），供底部波形按槽位展示。 */
@@ -101,6 +122,7 @@ export function useInterviewMicrophone(
   const [needsModelSetup, setNeedsModelSetup] = useState(false);
   const [level, setLevel] = useState(0);
   const [levels, setLevels] = useState<readonly number[]>([]);
+  const [reference, setReference] = useState<AudioNode>();
   const levelsRef = useRef<readonly number[]>([]);
   const runRef = useRef<CaptureRun | undefined>(undefined);
   const mountedRef = useRef(true);
@@ -131,6 +153,13 @@ export function useInterviewMicrophone(
       }
       run.sourceNode?.disconnect();
       run.silentGain?.disconnect();
+      const reference = run.referenceGain;
+      run.referenceGain = undefined;
+      if (reference) {
+        reference.disconnect();
+        if (mountedRef.current)
+          setReference((current) => (current === reference ? undefined : current));
+      }
       for (const track of run.stream?.getTracks() ?? []) track.stop();
       const context = run.context;
       run.context = undefined;
@@ -233,6 +262,17 @@ export function useInterviewMicrophone(
         const level = Number.isFinite(message.level) ? Math.min(1, Math.max(0, message.level)) : 0;
         const nextLevels = [...levelsRef.current, level].slice(-INTERVIEW_INPUT_LEVEL_WINDOW);
         publish({ level, levels: nextLevels });
+        return;
+      }
+      if (message.type === "echo") {
+        if (!run.sessionId) return;
+        const signal: InterviewInputSignal = {
+          sessionId: run.sessionId,
+          echoScore: clampRatio(message.echoScore),
+          micEnergy: clampRatio(message.micEnergy),
+          noiseFloor: clampRatio(message.noiseFloor),
+        };
+        platform?.reportInterviewInputSignal?.(signal);
         return;
       }
       if (
@@ -370,24 +410,36 @@ export function useInterviewMicrophone(
       const track = run.stream.getAudioTracks()[0];
       if (!track) throw new Error("没有获得麦克风音轨");
       track.addEventListener("ended", () => void fail(run));
+      // AEC 只作为诊断：门控不依赖它是否生效，开/关/声称开但没开都走同一套回声评分。
+      const settings = typeof track.getSettings === "function" ? track.getSettings() : undefined;
+      console.info("[interview-audio] capture", {
+        echoCancellation: settings?.echoCancellation,
+        sampleRate: context.sampleRate,
+      });
       run.sourceNode = context.createMediaStreamSource(run.stream);
       run.worklet = new AudioWorkletNode(context, WORKLET_NAME, {
-        numberOfInputs: 1,
+        numberOfInputs: 2,
         numberOfOutputs: 1,
         outputChannelCount: [1],
       });
       run.silentGain = context.createGain();
       run.silentGain.gain.value = 0;
+      run.referenceGain = context.createGain();
+      run.referenceGain.gain.value = 1;
       run.worklet.port.onmessage = (event: MessageEvent<WorkletMessage>) =>
         handleWorkletMessage(run, event.data);
       run.worklet.addEventListener("processorerror", () => void fail(run));
       run.sourceNode.connect(run.worklet).connect(run.silentGain).connect(context.destination);
+      // 参考总线同时承担两个职责：把 TTS 播出来，以及作为 worklet 输入 1 供回声估算。
+      run.referenceGain.connect(context.destination);
+      run.referenceGain.connect(run.worklet, 0, 1);
       await context.resume();
       if (run.cancelled || runRef.current !== run) {
         await cleanup(run);
         await releaseSession(run);
         return;
       }
+      if (mountedRef.current) setReference(run.referenceGain);
 
       await platform.markInterviewCaptureReady(run.sessionId);
       if (run.cancelled || runRef.current !== run) {
@@ -460,11 +512,16 @@ export function useInterviewMicrophone(
     modelFailure,
     needsSignIn,
     needsModelSetup,
+    reference,
     level,
     levels,
     toggle,
     stop,
   };
+}
+
+function clampRatio(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 }
 
 function captureErrorMessage(error: unknown): string {

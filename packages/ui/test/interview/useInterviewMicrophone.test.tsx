@@ -30,7 +30,7 @@ class FakeNode {
   removeEventListener(): void {}
 }
 
-const worklets: FakeNode[] = [];
+const worklets: FakeAudioWorkletNode[] = [];
 
 class FakeAudioWorkletNode extends FakeNode {
   constructor(
@@ -73,6 +73,7 @@ function createBridge() {
     failInterviewCapture: vi.fn(async () => undefined),
     stopInterview: vi.fn(async () => undefined),
     sendInterviewPcmFrame: vi.fn(),
+    reportInterviewInputSignal: vi.fn(),
     onInterviewAudioCredit: vi.fn(() => () => undefined),
   } as unknown as DesktopBridge & {
     startInterview: ReturnType<typeof vi.fn>;
@@ -80,6 +81,7 @@ function createBridge() {
     failInterviewCapture: ReturnType<typeof vi.fn>;
     stopInterview: ReturnType<typeof vi.fn>;
     sendInterviewPcmFrame: ReturnType<typeof vi.fn>;
+    reportInterviewInputSignal: ReturnType<typeof vi.fn>;
     onInterviewAudioCredit: ReturnType<typeof vi.fn>;
   };
 }
@@ -152,12 +154,41 @@ describe("useInterviewMicrophone", () => {
     });
     expect(bridge.markInterviewCaptureReady).toHaveBeenCalledWith("session-1");
     expect(worklets).toHaveLength(1);
+    expect(worklets[0]?.options).toMatchObject({ numberOfInputs: 2 });
     expect(worklets[0]?.port.postMessage).toHaveBeenCalledWith({
       type: "start",
       source: "candidate",
       sampleRate: 48_000,
       credits: INTERVIEW_AUDIO_CREDIT_WINDOW,
       maxCredits: INTERVIEW_AUDIO_CREDIT_WINDOW,
+    });
+    expect(result.current.reference).toBeDefined();
+  });
+
+  it("reports echo evidence from the dual-input worklet", async () => {
+    const bridge = createBridge();
+    const { result } = renderHook(() =>
+      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
+    );
+
+    await act(async () => {
+      result.current.toggle();
+    });
+    await waitFor(() => expect(result.current.active).toBe(true));
+
+    act(() => {
+      worklets[0]?.port.emit({
+        type: "echo",
+        echoScore: 0.82,
+        micEnergy: 0.03,
+        noiseFloor: 0.002,
+      });
+    });
+    expect(bridge.reportInterviewInputSignal).toHaveBeenCalledWith({
+      sessionId: "session-1",
+      echoScore: 0.82,
+      micEnergy: 0.03,
+      noiseFloor: 0.002,
     });
   });
 
@@ -278,6 +309,7 @@ describe("useInterviewMicrophone", () => {
     });
 
     expect(result.current.active).toBe(false);
+    expect(result.current.reference).toBeUndefined();
     expect(bridge.stopInterview).toHaveBeenCalledWith("session-1");
     expect(stream).toBeDefined();
     expect(contexts[0]?.close).toHaveBeenCalled();

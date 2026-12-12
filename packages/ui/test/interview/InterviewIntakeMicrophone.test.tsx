@@ -24,6 +24,7 @@ vi.mock("../../src/interview/voice/useInterviewMicrophone", () => ({
     modelFailure: mic.modelFailure,
     needsSignIn: mic.needsSignIn,
     needsModelSetup: mic.needsModelSetup,
+    reference: undefined,
     level: mic.level,
     toggle: mic.toggle,
     stop: mic.stop,

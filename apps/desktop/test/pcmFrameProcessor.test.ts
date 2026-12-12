@@ -19,6 +19,13 @@ interface PostedFrame {
   pcm?: ArrayBuffer;
 }
 
+interface PostedEcho {
+  type: "echo";
+  echoScore: number;
+  micEnergy: number;
+  noiseFloor: number;
+}
+
 function createProcessor() {
   let Processor: (new () => AudioWorkletProcessorHarness) | undefined;
   const source = readFileSync(
@@ -40,6 +47,40 @@ function feedSamples(processor: ProcessorInstance, sampleCount: number, value = 
     const length = Math.min(128, sampleCount - offset);
     processor.process([[new Float32Array(length).fill(value)]], [[new Float32Array(length)]]);
   }
+}
+
+/** 同时喂麦克风与参考；两路输入必须是同一个 AudioContext 的块长。 */
+function feedDualSamples(
+  processor: ProcessorInstance,
+  sampleCount: number,
+  micAt: (index: number) => number,
+  refAt: (index: number) => number,
+): void {
+  for (let offset = 0; offset < sampleCount; offset += 128) {
+    const length = Math.min(128, sampleCount - offset);
+    const mic = new Float32Array(length);
+    const reference = new Float32Array(length);
+    for (let index = 0; index < length; index += 1) {
+      mic[index] = micAt(offset + index);
+      reference[index] = refAt(offset + index);
+    }
+    processor.process([[mic], [reference]], [[new Float32Array(length)]]);
+  }
+}
+
+function postedEchoes(processor: ProcessorInstance): PostedEcho[] {
+  return processor.port.postMessage.mock.calls
+    .map(([message]) => message as PostedEcho)
+    .filter((message) => message.type === "echo");
+}
+
+/** 确定性伪随机信号，避免测试依赖 Math.random。 */
+function deterministicNoise(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1_664_525 + 1_013_904_223) >>> 0;
+    return (state / 0xffff_ffff) * 2 - 1;
+  };
 }
 
 function postedFrames(processor: ProcessorInstance): PostedFrame[] {
@@ -136,5 +177,49 @@ describe("PCM AudioWorklet processor", () => {
       sequence: 2,
       startSample: 3_200,
     });
+  });
+
+  it("scores a delayed copy of the TTS reference as self-echo", () => {
+    const processor = createProcessor() as ProcessorInstance;
+    processor.port.onmessage({
+      data: { type: "start", credits: 100, maxCredits: 100, sampleRate: 16_000 },
+    });
+
+    const noise = deterministicNoise(7);
+    const reference = Float32Array.from({ length: 48_000 }, () => noise() * 0.4);
+    const delay = 320; // 20 ms
+    feedDualSamples(
+      processor,
+      reference.length,
+      (index) => (index >= delay ? reference[index - delay] * 0.3 : 0),
+      (index) => reference[index] ?? 0,
+    );
+
+    const last = postedEchoes(processor).at(-1);
+    expect(last).toBeDefined();
+    expect(last?.echoScore).toBeGreaterThan(0.8);
+    expect(last?.micEnergy).toBeGreaterThan(0);
+    expect(last?.noiseFloor).toBeGreaterThanOrEqual(0);
+    expect(last?.noiseFloor).toBeLessThanOrEqual(1);
+  });
+
+  it("does not treat unrelated microphone sound as echo", () => {
+    const processor = createProcessor() as ProcessorInstance;
+    processor.port.onmessage({
+      data: { type: "start", credits: 100, maxCredits: 100, sampleRate: 16_000 },
+    });
+
+    const referenceNoise = deterministicNoise(11);
+    const microphoneNoise = deterministicNoise(23);
+    feedDualSamples(
+      processor,
+      48_000,
+      () => microphoneNoise() * 0.3,
+      () => referenceNoise() * 0.4,
+    );
+
+    const last = postedEchoes(processor).at(-1);
+    expect(last).toBeDefined();
+    expect(last?.echoScore).toBeLessThan(0.5);
   });
 });

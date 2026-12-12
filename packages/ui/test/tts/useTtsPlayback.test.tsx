@@ -1,7 +1,12 @@
 import type { DesktopBridge, TtsAudioFrame, TtsFailureEvent, TtsStopPayload } from "@answra/shared";
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { type PlayableAudio, useTtsPlayback } from "../../src/tts/useTtsPlayback";
+import {
+  type AttachPlaybackOutput,
+  createReferenceOutput,
+  type PlayableAudio,
+  useTtsPlayback,
+} from "../../src/tts/useTtsPlayback";
 
 class FakeAudio implements PlayableAudio {
   onended: ((event: Event) => void) | null = null;
@@ -53,12 +58,24 @@ function frame(overrides: Partial<TtsAudioFrame> = {}): TtsAudioFrame {
   };
 }
 
-function Harness({ bridge, created }: { bridge: DesktopBridge; created: FakeAudio[] }) {
-  const tts = useTtsPlayback(bridge, (url) => {
-    const audio = new FakeAudio(url);
-    created.push(audio);
-    return audio;
-  });
+function Harness({
+  bridge,
+  created,
+  attachOutput,
+}: {
+  bridge: DesktopBridge;
+  created: FakeAudio[];
+  attachOutput?: AttachPlaybackOutput;
+}) {
+  const tts = useTtsPlayback(
+    bridge,
+    (url) => {
+      const audio = new FakeAudio(url);
+      created.push(audio);
+      return audio;
+    },
+    attachOutput,
+  );
   return (
     <div>
       <span data-testid="failure">{tts.failure ?? ""}</span>
@@ -142,5 +159,62 @@ describe("useTtsPlayback", () => {
       }),
     );
     expect(screen.getByTestId("failure")).toHaveTextContent("无法连接语音合成服务。");
+  });
+
+  it("attaches the shared reference output and detaches it when the clip ends", () => {
+    const { bridge, listeners } = createBridge();
+    const created: FakeAudio[] = [];
+    const detach = vi.fn();
+    const attach = vi.fn(() => detach);
+    render(<Harness attachOutput={attach} bridge={bridge} created={created} />);
+
+    act(() => listeners.audio?.(frame()));
+    expect(attach).toHaveBeenCalledWith(created[0]);
+
+    act(() => created[0]?.end());
+    expect(detach).toHaveBeenCalledOnce();
+  });
+
+  it("detaches the reference output when playback is stopped", () => {
+    const { bridge, listeners } = createBridge();
+    const created: FakeAudio[] = [];
+    const detach = vi.fn();
+    render(<Harness attachOutput={() => detach} bridge={bridge} created={created} />);
+
+    act(() => listeners.audio?.(frame()));
+    act(() => listeners.stopped?.({ conversationId: "conversation-1" }));
+    expect(detach).toHaveBeenCalledOnce();
+  });
+});
+
+describe("createReferenceOutput", () => {
+  it("routes a media element into the shared AudioContext", () => {
+    const disconnect = vi.fn();
+    const source = { connect: vi.fn(), disconnect };
+    const createMediaElementSource = vi.fn(() => source);
+    const reference = {
+      context: { createMediaElementSource },
+    } as unknown as AudioNode;
+    const element = document.createElement("audio");
+
+    const attach = createReferenceOutput(reference);
+    const detach = attach?.(element as unknown as PlayableAudio);
+
+    expect(createMediaElementSource).toHaveBeenCalledWith(element);
+    expect(source.connect).toHaveBeenCalledWith(reference);
+    detach?.();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("does nothing when there is no reference bus or the audio is a test double", () => {
+    expect(createReferenceOutput(undefined)).toBeUndefined();
+
+    const createMediaElementSource = vi.fn();
+    const reference = {
+      context: { createMediaElementSource },
+    } as unknown as AudioNode;
+    const attach = createReferenceOutput(reference);
+    expect(attach?.(new FakeAudio("blob:no-element"))).toBeUndefined();
+    expect(createMediaElementSource).not.toHaveBeenCalled();
   });
 });

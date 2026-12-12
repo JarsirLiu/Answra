@@ -17,6 +17,36 @@ export interface PlayableAudio {
 
 export type CreatePlayableAudio = (url: string) => PlayableAudio;
 
+/**
+ * 把播放元素接入共享 AudioContext 的端口；返回解除连接函数。
+ * 测试可以省略；没有参考总线时播放仍走元素默认输出。
+ */
+export type AttachPlaybackOutput = (audio: PlayableAudio) => (() => void) | undefined;
+
+/**
+ * 用麦克风侧暴露的参考总线给每个 clip 建 `MediaElementAudioSourceNode`。
+ * 参考节点与麦克风 worklet 在同一个 AudioContext，播放和采集才能逐窗对齐。
+ */
+export function createReferenceOutput(
+  reference: AudioNode | undefined,
+): AttachPlaybackOutput | undefined {
+  if (reference === undefined) return undefined;
+  return (audio) => {
+    if (typeof HTMLMediaElement === "undefined" || !(audio instanceof HTMLMediaElement))
+      return undefined;
+    const context = reference.context as AudioContext;
+    try {
+      const source = context.createMediaElementSource(audio);
+      source.connect(reference);
+      return () => source.disconnect();
+    } catch (error) {
+      // 参考总线已关闭或元素已被其它上下文接管：回退到元素默认输出，不能静默丢声。
+      console.warn("[tts] reference routing failed", error);
+      return undefined;
+    }
+  };
+}
+
 export interface TtsPlayback {
   failure: string | undefined;
   dismissFailure: () => void;
@@ -31,14 +61,19 @@ function createAudioElement(url: string): PlayableAudio {
 export function useTtsPlayback(
   platform: DesktopBridge | undefined,
   createAudio: CreatePlayableAudio = createAudioElement,
+  attachOutput?: AttachPlaybackOutput,
 ): TtsPlayback {
   const [failure, setFailure] = useState<string>();
   const queue = useRef<TtsAudioFrame[]>([]);
   const played = useRef(new Set<string>());
   const urls = useRef(new Set<string>());
   const current = useRef<PlayableAudio | undefined>(undefined);
+  const currentDetach = useRef<(() => void) | undefined>(undefined);
   const playing = useRef(false);
   const disposed = useRef(false);
+  // 参考总线随麦克风启停出现/消失；播放逻辑只读最新值，避免重建订阅清空队列。
+  const attachRef = useRef(attachOutput);
+  attachRef.current = attachOutput;
 
   const playNext = useCallback(() => {
     if (playing.current || disposed.current) return;
@@ -51,10 +86,14 @@ export function useTtsPlayback(
     urls.current.add(url);
     const audio = createAudio(url);
     current.current = audio;
+    currentDetach.current = attachRef.current?.(audio);
 
     const finish = (failed: boolean): void => {
       if (current.current !== audio) return;
       current.current = undefined;
+      const detach = currentDetach.current;
+      currentDetach.current = undefined;
+      detach?.();
       audio.onended = null;
       audio.onerror = null;
       URL.revokeObjectURL(url);
@@ -77,8 +116,11 @@ export function useTtsPlayback(
     queue.current = [];
     const audio = current.current;
     current.current = undefined;
+    const detach = currentDetach.current;
+    currentDetach.current = undefined;
     playing.current = false;
     if (audio !== undefined) {
+      detach?.();
       audio.onended = null;
       audio.onerror = null;
       audio.pause();

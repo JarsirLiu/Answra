@@ -2,12 +2,12 @@
 
 import type { ConversationSessionSummary, DesktopBridge } from "@answra/shared";
 import { Bot, Mic, MicOff, Square, User } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { ChatPanel } from "../../components/panels/ChatPanel";
 import { ICON } from "../../tokens";
-import { useTtsPlayback } from "../../tts/useTtsPlayback";
+import { createReferenceOutput, useTtsPlayback } from "../../tts/useTtsPlayback";
 import {
   INTERVIEW_INPUT_LEVEL_GAIN,
   INTERVIEW_INPUT_LEVEL_WINDOW,
@@ -81,7 +81,17 @@ export function InterviewTextChatPanel({
   startupNotice,
   onDismissStartupNotice,
 }: InterviewTextChatPanelProps) {
-  const { stop: stopPlayback, failure: ttsFailure, dismissFailure } = useTtsPlayback(platform);
+  // 麦克风必须先启动：它提供与采集共享时钟的参考总线，TTS 播放要接进去才能估算回声。
+  const microphone = useInterviewMicrophone(platform, conversationId, mode);
+  const attachOutput = useMemo(
+    () => createReferenceOutput(microphone.reference),
+    [microphone.reference],
+  );
+  const {
+    stop: stopPlayback,
+    failure: ttsFailure,
+    dismissFailure,
+  } = useTtsPlayback(platform, undefined, attachOutput);
   const stopSpeech = useCallback(
     (id: string) => {
       // stopTts 要等 IPC 回包才生效，开麦不能等：先同步停本地播放，再让主进程停合成。
@@ -91,7 +101,6 @@ export function InterviewTextChatPanel({
     [platform, stopPlayback],
   );
   const chat = useInterviewTextChat(platform, mode, conversationId, stopSpeech);
-  const microphone = useInterviewMicrophone(platform, conversationId, mode);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [actionError, setActionError] = useState<string>();
 
