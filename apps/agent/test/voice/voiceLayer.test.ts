@@ -9,7 +9,7 @@ import { InterviewVoiceTarget } from "../../src/voice/targets/interview";
 import { scriptedVadEngine } from "../interview/vad/fixtures";
 
 function liveDelta(sessionId: string, messageId: string, delta: string): LiveFrame {
-  return { sessionId, messageId, event: { type: "text-delta", delta } };
+  return { sessionId, messageId, event: { type: "text-delta", partId: "part-1", delta } };
 }
 
 function projectorFor(surface: VoiceSurface | undefined) {
@@ -125,7 +125,7 @@ describe("InterviewVoiceTarget", () => {
     target.activate();
     await target.submitUserTurn("c", [], "你好");
     expect(target.cancelReply("c")).toBe(true);
-    target.stop("c");
+    target.stop();
     expect(prepare).toHaveBeenCalledWith("c");
     expect(submit).toHaveBeenCalledWith("c", [], "你好");
     expect(cancel).toHaveBeenCalledWith("c");
