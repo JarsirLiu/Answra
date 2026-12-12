@@ -4,7 +4,7 @@
  * sherpa、VAD、turn 或任何平台层。
  */
 
-import type { AudioSegment, TranscriptEvent } from "../../contracts";
+import type { AudioSegment, TranscriptEvent } from "../../../contracts";
 import { MIN_TRANSCRIBABLE_SEGMENT_MS } from "../../vad/config";
 import { isUntranscribableTail, segmentDurationMs } from "../segmentRules";
 import { transcriptErrorEvent, transcriptEvent } from "../transcriptEvents";

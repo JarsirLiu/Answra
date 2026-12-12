@@ -13,7 +13,7 @@ import {
   isTranscriptionError,
 } from "@answra/asr";
 import type { AsrTranscriptionConfig, TranscriptionErrorCode } from "@answra/shared/asr";
-import type { AudioSegment, TranscriptEvent } from "../contracts";
+import type { AudioSegment, TranscriptEvent } from "../../contracts";
 import { MIN_TRANSCRIBABLE_SEGMENT_MS } from "../vad/config";
 import { LocalParaformerAdapter } from "./local/adapter";
 import type { RecognizerSource } from "./local/recognizerPort";

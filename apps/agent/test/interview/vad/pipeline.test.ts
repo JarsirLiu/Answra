@@ -4,14 +4,14 @@ import {
   TEN_VAD_HOP_SAMPLES,
   VAD_STAGING_SEGMENT_LIMIT,
   VAD_WARMUP_PENDING_FRAMES,
-} from "../../../src/interview/vad/config";
-import { InterviewVadPipeline } from "../../../src/interview/vad/pipeline";
+} from "../../../src/voice/input/vad/config";
+import { InterviewVadPipeline } from "../../../src/voice/input/vad/pipeline";
 import type {
   HopVerdict,
   TenVadEngine,
   TenVadHop,
   TenVadSource,
-} from "../../../src/interview/vad/tenVadEngine";
+} from "../../../src/voice/input/vad/tenVadEngine";
 import {
   hopProgram,
   loudSpeechValue,

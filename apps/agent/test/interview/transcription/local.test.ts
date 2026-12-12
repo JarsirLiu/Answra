@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   type AudioSegment,
   utteranceId as newUtteranceId,
@@ -8,11 +8,11 @@ import {
 import {
   LocalParaformerAdapter,
   type LocalParaformerProviderOptions,
-} from "../../../src/interview/transcription/local/adapter";
+} from "../../../src/voice/input/transcription/local/adapter";
 import type {
   OfflineRecognizerRecipe,
   OfflineRecognizerSession,
-} from "../../../src/interview/transcription/local/recognizerPort";
+} from "../../../src/voice/input/transcription/local/recognizerPort";
 
 /** 假引擎：记录调用与喂入音频，可配置解码失败与解码中的取消时机，不加载真模型。 */
 class FakeSession implements OfflineRecognizerSession {

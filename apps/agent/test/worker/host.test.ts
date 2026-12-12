@@ -134,6 +134,46 @@ describe("agent worker host", () => {
     return `http://127.0.0.1:${address.port}/v1`;
   }
 
+  it("accepts voice-* commands and reports voice frames over the worker transport", async () => {
+    const harness = createHarness();
+    startAgentHost({
+      transport: harness.transport,
+      vad: silenceVadSource(),
+      recognizer: scriptedRecognizer("识别文本"),
+    });
+
+    harness.dispatch({
+      id: "voice-start-1",
+      type: "voice-start",
+      sessionId: "capture-v",
+      conversationId: "voice-conversation",
+    });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(1));
+    expect(harness.responses()[0]).toMatchObject({ id: "voice-start-1", ok: true });
+    harness.dispatch({ id: "voice-ready-1", type: "voice-capture-ready", sessionId: "capture-v" });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(2));
+    harness.dispatch({
+      type: "voice-input-signal",
+      signal: { sessionId: "capture-v", echoScore: 0, micEnergy: 0, noiseFloor: 0 },
+    });
+    harness.dispatch({
+      type: "voice-audio-frame",
+      frame: {
+        sessionId: "capture-v",
+        source: "candidate",
+        sequence: 0,
+        startSample: 0,
+        sampleRate: 16_000,
+        channels: 1,
+        encoding: "pcm_s16le",
+        pcm: new Uint8Array(3_200),
+      },
+    });
+    harness.dispatch({ id: "voice-stop-1", type: "voice-stop", sessionId: "capture-v" });
+    await vi.waitFor(() => expect(harness.responses()).toHaveLength(3));
+    expect(harness.frames.some((frame) => frame.type === "voice-event")).toBe(true);
+  });
+
   it("publishes typed interview domain events over the worker transport", () => {
     const harness = createHarness();
     const host = startAgentHost({
@@ -151,7 +191,7 @@ describe("agent worker host", () => {
 
     expect(harness.frames).toContainEqual({
       version: 1,
-      type: "interview-event",
+      type: "voice-event",
       event,
     });
     host.dispose();
@@ -203,7 +243,7 @@ describe("agent worker host", () => {
     const frame = harness.frames[0];
     expect(frame).toMatchObject({
       version: 1,
-      type: "interview-event",
+      type: "voice-event",
       event: {
         type: "transcript-event",
         event: {
@@ -267,7 +307,7 @@ describe("agent worker host", () => {
 
     expect(harness.frames).toContainEqual({
       version: 1,
-      type: "interview-event",
+      type: "voice-event",
       event: {
         type: "audio-gap",
         sessionId: "capture-1",
@@ -301,7 +341,7 @@ describe("agent worker host", () => {
     }
     expect(harness.frames).toContainEqual({
       version: 1,
-      type: "interview-audio-credit",
+      type: "voice-audio-credit",
       sessionId: "capture-1",
       count: 5,
     });
@@ -331,7 +371,7 @@ describe("agent worker host", () => {
     });
     expect(harness.frames).toContainEqual({
       version: 1,
-      type: "interview-event",
+      type: "voice-event",
       event: {
         type: "session-failed",
         sessionId: "capture-9",
@@ -366,7 +406,7 @@ describe("agent worker host", () => {
     });
     expect(harness.frames).toContainEqual({
       version: 1,
-      type: "interview-event",
+      type: "voice-event",
       event: {
         type: "session-failed",
         sessionId: "capture-8",
@@ -412,7 +452,7 @@ describe("agent worker host", () => {
     await vi.waitFor(() => {
       expect(harness.frames).toContainEqual(
         expect.objectContaining({
-          type: "interview-event",
+          type: "voice-event",
           event: expect.objectContaining({
             type: "transcript-event",
             event: expect.objectContaining({
@@ -464,7 +504,7 @@ describe("agent worker host", () => {
       await vi.waitFor(() => {
         expect(harness.frames).toContainEqual(
           expect.objectContaining({
-            type: "interview-event",
+            type: "voice-event",
             event: expect.objectContaining({
               type: "transcript-event",
               event: expect.objectContaining({
@@ -716,7 +756,7 @@ describe("agent worker host", () => {
     await vi.waitFor(() => {
       expect(harness.frames).toContainEqual(
         expect.objectContaining({
-          type: "interview-event",
+          type: "voice-event",
           event: expect.objectContaining({
             type: "transcript-event",
             event: expect.objectContaining({ kind: "chunk-final", text: "请介绍一下你负责的项目" }),
@@ -1140,7 +1180,7 @@ describe("agent worker host", () => {
     await vi.waitFor(() => {
       expect(harness.frames).toContainEqual(
         expect.objectContaining({
-          type: "interview-event",
+          type: "voice-event",
           event: expect.objectContaining({
             type: "transcript-event",
             event: expect.objectContaining({ kind: "chunk-final", text: "嗯" }),

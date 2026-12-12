@@ -8,7 +8,7 @@ import {
   type SessionId,
   type SpeechActivityEvent,
   type UtteranceId,
-} from "../contracts";
+} from "../../contracts";
 import {
   MIN_TRANSCRIBABLE_SEGMENT_MS,
   msToSamples,

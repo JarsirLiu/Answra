@@ -8,13 +8,13 @@ import {
 import {
   isUntranscribableTail,
   segmentDurationMs,
-} from "../../../src/interview/transcription/segmentRules";
+} from "../../../src/voice/input/transcription/segmentRules";
 import {
   MIN_TRANSCRIBABLE_SEGMENT_MS,
   VAD_CHUNK_OVERLAP_SAMPLES,
   VAD_MAX_GAP_FRAMES,
-} from "../../../src/interview/vad/config";
-import { VadSegmenter, type VadSegmenterOptions } from "../../../src/interview/vad/segmenter";
+} from "../../../src/voice/input/vad/config";
+import { VadSegmenter, type VadSegmenterOptions } from "../../../src/voice/input/vad/segmenter";
 import {
   loudSpeechValue,
   makeFrame,

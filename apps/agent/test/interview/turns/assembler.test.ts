@@ -6,7 +6,7 @@ import {
   type TranscriptEvent,
   utteranceId,
 } from "../../../src/interview/contracts";
-import { InterviewTurnAssembler } from "../../../src/interview/turns/assembler";
+import { InterviewTurnAssembler } from "../../../src/voice/input/turns/assembler";
 
 const session = sessionId("session-a");
 const utterance = utteranceId("utterance-a");

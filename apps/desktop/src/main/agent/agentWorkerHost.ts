@@ -237,7 +237,7 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
       for (const listener of this.snapshotListeners) listener(frame.snapshot);
       return;
     }
-    if (frame.type === "interview-event") {
+    if (frame.type === "interview-event" || frame.type === "voice-event") {
       for (const listener of this.interviewListeners) listener(frame.event);
       return;
     }
@@ -261,7 +261,7 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
       }
       return;
     }
-    if (frame.type === "interview-audio-credit") {
+    if (frame.type === "interview-audio-credit" || frame.type === "voice-audio-credit") {
       for (const listener of this.interviewAudioCreditListeners)
         listener({ sessionId: frame.sessionId, count: frame.count });
       return;

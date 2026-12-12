@@ -6,7 +6,7 @@ import {
   type UtteranceId,
   utteranceId,
   type VadDetector,
-} from "../contracts";
+} from "../../contracts";
 import { msToSamples, VAD_CLOSE_SILENCE_MS, VAD_MAX_GAP_FRAMES, VAD_MIN_SPEECH_MS } from "./config";
 import type { HopVerdict } from "./tenVadEngine";
 

@@ -110,8 +110,8 @@ export function startAnswerAgentHost({
       settle({ accessToken: command.accessToken, error: command.error });
       return;
     }
-    if (command.type === "interview-audio-frame") return;
-    if (command.type === "interview-input-signal") return;
+    if (command.type === "interview-audio-frame" || command.type === "voice-audio-frame") return;
+    if (command.type === "interview-input-signal" || command.type === "voice-input-signal") return;
 
     try {
       transport.send({

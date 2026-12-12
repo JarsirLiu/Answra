@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PcmFrameValidator } from "../../../src/interview/audio/pcmFrameValidator";
 import { conversationId, type InterviewSession, sessionId } from "../../../src/interview/contracts";
+import { PcmFrameValidator } from "../../../src/voice/input/pcmFrameValidator";
 
 function createSession(id = "capture-1", state: InterviewSession["state"] = "listening") {
   return {

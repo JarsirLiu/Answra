@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AudioSegment, TranscriptEvent } from "../../../src/interview/contracts";
 import { sessionId, utteranceId } from "../../../src/interview/contracts";
-import { LocalParaformerAdapter } from "../../../src/interview/transcription/local/adapter";
+import { LocalParaformerAdapter } from "../../../src/voice/input/transcription/local/adapter";
 import type {
   OfflineRecognizerModule,
   OfflineRecognizerRecipe,
   OfflineRecognizerSession,
-} from "../../../src/interview/transcription/local/recognizerPort";
-import { TranscriptionPump } from "../../../src/interview/transcription/pump";
+} from "../../../src/voice/input/transcription/local/recognizerPort";
+import { TranscriptionPump } from "../../../src/voice/input/transcription/pump";
 
 /**
  * 转录泵：分段按到达顺序串行解码；会话停止后迟到分段与在途结果一律丢弃；

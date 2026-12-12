@@ -5,7 +5,7 @@ import {
   type SessionId,
   type SpeechActivityEvent,
   sessionId as toSessionId,
-} from "../contracts";
+} from "../../contracts";
 import {
   TEN_VAD_ONSET_THRESHOLD,
   VAD_STAGING_SEGMENT_LIMIT,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SpeechActivityEvent } from "../../../src/interview/contracts";
-import { SpeechActivityDetector } from "../../../src/interview/vad/speechDetector";
+import { SpeechActivityDetector } from "../../../src/voice/input/vad/speechDetector";
 import { hopProgram, makeFrame, scriptedHop, TEST_FRAME_SAMPLES, TEST_SESSION } from "./fixtures";
 
 const SOURCE = "interviewer" as const;

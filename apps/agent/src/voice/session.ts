@@ -1,71 +1,72 @@
-/** Interview media runtime：编排音频、VAD、ASR、turn 结算与 InterviewApplication。 */
-import type { InterviewApplication } from "./application";
-import { InterviewAudioIngress } from "./audio/ingress";
+/**
+ * 语音会话状态机：持有采集、VAD、ASR、轮次结算与打断代际。
+ *
+ * 与产品领域无关：结算与取消都经 `VoiceTarget` 端口落到发起采集的领域；
+ * 宿主只负责把 worker 命令转发进来、把领域事件投影出去。
+ */
 import {
   type AudioSegment,
   conversationId as asConversationId,
   sessionId as asSessionId,
   utteranceId as asUtteranceId,
-  type InterviewDomainEvent,
   type SpeechActivityEvent,
+  type VoiceDomainEvent,
+  type VoiceTarget,
 } from "./contracts";
-import type { RecognizerSource } from "./transcription/local/recognizerPort";
+import { InterviewAudioIngress } from "./input/ingress";
+import type { RecognizerSource } from "./input/transcription/local/recognizerPort";
 import {
   type CloudTranscriptionConfig,
   createTranscriptionProviderSource,
   type TranscriptionProviderSource,
-} from "./transcription/providerSource";
-import { TranscriptionPump } from "./transcription/pump";
-import { InterviewTurnAssembler } from "./turns/assembler";
+} from "./input/transcription/providerSource";
+import { TranscriptionPump } from "./input/transcription/pump";
+import { InterviewTurnAssembler } from "./input/turns/assembler";
 import {
   CandidateTurnSettler,
   type CandidateTurnSettlerOptions,
   DEFAULT_CANDIDATE_TURN_SETTLE_MS,
   MIN_CANDIDATE_TURN_CHARS,
-} from "./turns/settler";
-import { VAD_MAX_CHUNK_MS, VAD_MAX_CLOUD_CHUNK_MS } from "./vad/config";
-import { InterviewVadPipeline } from "./vad/pipeline";
-import type { TenVadSource } from "./vad/tenVadEngine";
+} from "./input/turns/settler";
+import { VAD_MAX_CHUNK_MS, VAD_MAX_CLOUD_CHUNK_MS } from "./input/vad/config";
+import { InterviewVadPipeline } from "./input/vad/pipeline";
+import type { TenVadSource } from "./input/vad/tenVadEngine";
 
-export interface InterviewRuntimeOptions {
-  /**
-   * 按会话解析所属领域的 application：演练、辅助与资料整理共用同一条
-   * VAD/ASR/turn 管线，结算与停止必须落回发起采集的那个领域。
-   */
-  resolveApplication: (conversationId: string) => InterviewApplication;
+/** 采集侧回声证据；只参与门控，不进入转录或会话状态。 */
+export interface VoiceEchoEvidence {
+  readonly echoScore: number;
+  readonly micEnergy: number;
+  readonly noiseFloor: number;
+}
+
+export interface VoiceSessionOptions {
+  /** 按会话解析所属领域的 target；采集与结算共享同一条 VAD/ASR/turn 管线。 */
+  resolveTarget: (conversationId: string) => VoiceTarget;
   vad: TenVadSource;
   recognizer: RecognizerSource;
   /** 可选的会话级 provider 装配点；缺省从 recognizer 构造本地 source。 */
   providerSource?: TranscriptionProviderSource;
   turnSettler?: CandidateTurnSettlerOptions;
   /**
-   * 语音起止观察口（开口打断的输入）。会话映射在 runtime 内完成，
-   * 宿主拿到的一定是持久 `conversationId`，不是采集 `sessionId`。
-   * `echo` 是该窗口最近一次采集侧回声证据；尚未上报时为 undefined。
+   * 语音起止观察口（开口打断的输入）。宿主拿到的是持久 `conversationId`，
+   * 不是采集 `sessionId`；`echo` 是最近一次采集侧回声证据。
    */
   onSpeechActivity?: (
     event: SpeechActivityEvent,
     conversationId: string | undefined,
-    echo: InterviewEchoEvidence | undefined,
+    echo: VoiceEchoEvidence | undefined,
   ) => void;
-  emit: (event: InterviewDomainEvent) => void;
+  emit: (event: VoiceDomainEvent) => void;
 }
 
-/** 采集侧回声证据；只参与门控，不进入转录或会话状态。 */
-export interface InterviewEchoEvidence {
-  readonly echoScore: number;
-  readonly micEnergy: number;
-  readonly noiseFloor: number;
-}
-
-export class InterviewRuntime {
-  private readonly resolveApplication: (conversationId: string) => InterviewApplication;
+export class VoiceSession {
+  private readonly resolveTarget: (conversationId: string) => VoiceTarget;
   private readonly providerSource: TranscriptionProviderSource;
-  private readonly emit: (event: InterviewDomainEvent) => void;
+  private readonly emit: (event: VoiceDomainEvent) => void;
   private readonly onSpeechActivity?: (
     event: SpeechActivityEvent,
     conversationId: string | undefined,
-    echo: InterviewEchoEvidence | undefined,
+    echo: VoiceEchoEvidence | undefined,
   ) => void;
   private readonly audio: InterviewAudioIngress;
   private readonly transcription: TranscriptionPump;
@@ -73,16 +74,18 @@ export class InterviewRuntime {
   private readonly assembler = new InterviewTurnAssembler();
   private readonly settler: CandidateTurnSettler;
   private readonly conversations = new Map<string, string>();
-  /** 已经开始过的会话；dispose 时逐个收口，避免只停一个领域。 */
-  private readonly startedApplications = new Set<string>();
+  /** 每个会话用过的 target；dispose 时逐个收口，避免只停一个领域。 */
+  private readonly startedTargets = new Map<string, VoiceTarget>();
   /** 每个采集会话最近一次回声证据：按会话覆盖，不做历史累积。 */
-  private readonly echoEvidence = new Map<string, InterviewEchoEvidence>();
+  private readonly echoEvidence = new Map<string, VoiceEchoEvidence>();
   /** 被回声门控判为“自回声”的 utterance；分段在进入转录前直接丢弃。 */
   private readonly suppressedUtterances = new Map<string, Set<string>>();
+  /** 每次打断递增；迟到文本按代际丢弃，不补读被打断的半句。 */
+  private readonly bargeEpochs = new Map<string, number>();
   private disposed = false;
 
-  constructor(options: InterviewRuntimeOptions) {
-    this.resolveApplication = options.resolveApplication;
+  constructor(options: VoiceSessionOptions) {
+    this.resolveTarget = options.resolveTarget;
     this.providerSource =
       options.providerSource ?? createTranscriptionProviderSource(options.recognizer);
     this.emit = options.emit;
@@ -96,7 +99,7 @@ export class InterviewRuntime {
         onSettled: (turns, text) => {
           const first = turns[0];
           if (first) {
-            void this.resolveApplication(first.conversationId).turnSettled(
+            void this.resolveTarget(first.conversationId).submitUserTurn(
               first.conversationId,
               turns,
               text,
@@ -117,7 +120,7 @@ export class InterviewRuntime {
         if (turn.status === "incomplete") {
           // 不完整轮次不会进入对话；留一条不含音频/文本的终端日志，
           // 否则用户看到的现象就是“说了一长段话直接消失”。
-          console.warn("[interview-transcription] turn incomplete", {
+          console.warn("[voice-transcription] turn incomplete", {
             sessionId: turn.sessionId,
             turnId: turn.turnId,
             missingChunkIndexes: turn.missingChunkIndexes,
@@ -138,7 +141,7 @@ export class InterviewRuntime {
       failSession: (id, code) => {
         this.assembler.reset(id);
         this.settler.discard(id);
-        this.stopApplication(this.conversations.get(id));
+        this.stopTarget(this.conversations.get(id));
         this.conversations.delete(id);
         this.transcription.fail(id);
         this.audio.fail(id, code);
@@ -165,11 +168,11 @@ export class InterviewRuntime {
     conversationId: string,
     transcription?: CloudTranscriptionConfig,
   ): Promise<void> {
-    const application = this.resolveApplication(conversationId);
+    const target = this.resolveTarget(conversationId);
     // 开麦只确保会话存在并开始采集：开场由显式 begin 触发，不能与用户第一句话抢同一个 Turn。
-    await application.createConversation(conversationId);
-    application.start();
-    this.startedApplications.add(conversationId);
+    await target.prepare(conversationId);
+    target.activate();
+    this.startedTargets.set(conversationId, target);
     this.conversations.set(sessionId, conversationId);
     this.audio.start(asSessionId(sessionId), asConversationId(conversationId));
     try {
@@ -185,7 +188,7 @@ export class InterviewRuntime {
     } catch (error) {
       this.vad.fail(asSessionId(sessionId));
       this.audio.fail(asSessionId(sessionId), "runtime-failed");
-      this.stopApplication(conversationId);
+      this.stopTarget(conversationId);
       this.conversations.delete(sessionId);
       throw error;
     }
@@ -199,7 +202,7 @@ export class InterviewRuntime {
     const id = asSessionId(sessionId);
     this.assembler.reset(id);
     this.settler.discard(id);
-    this.stopApplication(this.conversations.get(sessionId));
+    this.stopTarget(this.conversations.get(sessionId));
     this.conversations.delete(sessionId);
     this.vad.fail(id);
     this.transcription.fail(id);
@@ -239,6 +242,17 @@ export class InterviewRuntime {
     set.add(asUtteranceId(id));
   }
 
+  /** 打断发生：递增代际；朗读投影据此丢弃在飞的增量。 */
+  noteBarge(conversationId: string): number {
+    const epoch = (this.bargeEpochs.get(conversationId) ?? 0) + 1;
+    this.bargeEpochs.set(conversationId, epoch);
+    return epoch;
+  }
+
+  bargeEpochFor(conversationId: string): number {
+    return this.bargeEpochs.get(conversationId) ?? 0;
+  }
+
   private acceptSegment(segment: AudioSegment): boolean {
     const suppressed = this.suppressedUtterances.get(segment.sessionId);
     if (suppressed === undefined || !suppressed.has(segment.utteranceId)) return true;
@@ -251,7 +265,7 @@ export class InterviewRuntime {
     const id = asSessionId(sessionId);
     const conversationId = this.conversations.get(sessionId);
     this.settler.flush(id);
-    this.stopApplication(conversationId);
+    this.stopTarget(conversationId);
     this.assembler.reset(id);
     this.conversations.delete(sessionId);
     this.echoEvidence.delete(id);
@@ -265,18 +279,19 @@ export class InterviewRuntime {
     if (this.disposed) return;
     this.disposed = true;
     this.settler.discardAll();
-    for (const conversationId of this.startedApplications) {
-      void this.resolveApplication(conversationId).stop();
+    for (const [conversationId, target] of this.startedTargets) {
+      target.stop(conversationId);
     }
-    this.startedApplications.clear();
+    this.startedTargets.clear();
     this.vad.dispose();
     this.transcription.dispose();
   }
 
-  /** 结束采集时只收口发起该会话的 application，不误停其他领域。 */
-  private stopApplication(conversationId: string | undefined): void {
+  /** 结束采集时只收口发起该会话的领域，不误停其他领域。 */
+  private stopTarget(conversationId: string | undefined): void {
     if (conversationId === undefined) return;
-    this.startedApplications.delete(conversationId);
-    void this.resolveApplication(conversationId).stop();
+    const target = this.startedTargets.get(conversationId);
+    this.startedTargets.delete(conversationId);
+    target?.stop(conversationId);
   }
 }

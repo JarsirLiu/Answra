@@ -4,7 +4,7 @@ import type {
   TranscriptBase,
   TranscriptEvent,
   TranscriptionErrorCode,
-} from "../contracts";
+} from "../../contracts";
 
 /** 首个转录结果的 revision 从 0 起步（局部单调，重发才递增）。 */
 const FIRST_TRANSCRIPT_REVISION = 0;

@@ -1,4 +1,4 @@
-import { PCM_FRAME_MAX_SAMPLES } from "../contracts";
+import { PCM_FRAME_MAX_SAMPLES } from "../../contracts";
 
 /**
  * 会话 VAD 的调参加工值。全部为占位默认值：10-16 Note 约定真实阈值必须等到

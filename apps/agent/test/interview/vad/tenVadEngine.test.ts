@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { TEN_VAD_HOP_SAMPLES } from "../../../src/interview/vad/config";
-import { createTenVadEngine, type TenVadHop } from "../../../src/interview/vad/tenVadEngine";
+import { TEN_VAD_HOP_SAMPLES } from "../../../src/voice/input/vad/config";
+import { createTenVadEngine, type TenVadHop } from "../../../src/voice/input/vad/tenVadEngine";
 
 /**
  * tenVadEngine 的合成边界测试：真实 WASM/资源加载与端到端崩溃回归由 desktop 的
@@ -19,7 +19,7 @@ const FAKE_GLUE_SOURCE = `export default function createFakeModule(options) {
 
 const TEST_WASM_BYTES = new Uint8Array([0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 
-/** emscripten glue 工厂收到的注入选项；契约与 src/interview/vad/tenVadEngine.ts 对齐。 */
+/** emscripten glue 工厂收到的注入选项；契约与 src/voice/input/vad/tenVadEngine.ts 对齐。 */
 interface FakeFactoryOptions {
   wasmBinary: Uint8Array;
   noInitialRun: boolean;

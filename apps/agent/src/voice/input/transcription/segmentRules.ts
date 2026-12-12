@@ -1,5 +1,5 @@
 /** 分段时长与“是否还值得送去识别”的纯规则，本地与云端 adapter 共用。 */
-import type { AudioSegment } from "../contracts";
+import type { AudioSegment } from "../../contracts";
 import { MIN_TRANSCRIBABLE_SEGMENT_MS } from "../vad/config";
 
 /** 分段时长（毫秒）；采样范围是半开区间。 */

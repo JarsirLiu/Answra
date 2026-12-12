@@ -1,4 +1,4 @@
-import type { AudioSegment, SessionId, TranscriptEvent } from "../contracts";
+import type { AudioSegment, SessionId, TranscriptEvent } from "../../contracts";
 import type { SegmentTranscriptionProvider } from "./providerSource";
 
 /**

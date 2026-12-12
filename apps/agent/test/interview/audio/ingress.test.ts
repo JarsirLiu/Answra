@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { InterviewAudioIngress } from "../../../src/interview/audio/ingress";
 import {
   conversationId,
   type InterviewDomainEvent,
   sessionId,
 } from "../../../src/interview/contracts";
+import { InterviewAudioIngress } from "../../../src/voice/input/ingress";
 
 function frame(session = "capture-1", sequence = 0, startSample = 0) {
   return {

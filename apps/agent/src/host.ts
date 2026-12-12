@@ -29,24 +29,21 @@ import type { ConversationStore } from "./core/transcript/store";
 import { createInterviewRehearsalAgent, INTERVIEW_REHEARSAL_AGENT_ID } from "./interview/agent";
 import { InterviewApplication } from "./interview/application";
 import { createInterviewCoachAgent, INTERVIEW_COACH_AGENT_ID } from "./interview/coach/agent";
-import type { InterviewDomainEvent, SpeechActivityEvent } from "./interview/contracts";
+import type { InterviewDomainEvent } from "./interview/contracts";
 import { createInterviewIntakeAgent, INTERVIEW_INTAKE_AGENT_ID } from "./interview/intake/agent";
-import { type InterviewEchoEvidence, InterviewRuntime } from "./interview/runtime";
 import { InterviewProfileReviewRequests } from "./interview/tools/profileReviewRequests";
 import { createInterviewProfileReviewTool } from "./interview/tools/profileReviewTool";
-import type { RecognizerSource } from "./interview/transcription/local/recognizerPort";
-import type { TranscriptionProviderSource } from "./interview/transcription/providerSource";
-import {
-  rehearsalSpeechAbort,
-  rehearsalSpeechClose,
-  rehearsalSpeechDelta,
-  rehearsalSpeechFinal,
-} from "./interview/tts/rehearsalSpeech";
-import type { TenVadSource } from "./interview/vad/tenVadEngine";
 import { toInterviewWorkerEvent } from "./interview/workerProjection";
 import { createSessionDeletion, resolveWorkerSessionReleaser } from "./sessionDeletion";
+import type { SpeechActivityEvent, VoiceSurface, VoiceTarget } from "./voice/contracts";
 import { decideEchoGate } from "./voice/echoGate";
-import { type VoiceSurface, voicePolicyFor } from "./voice/policy";
+import type { RecognizerSource } from "./voice/input/transcription/local/recognizerPort";
+import type { TranscriptionProviderSource } from "./voice/input/transcription/providerSource";
+import type { TenVadSource } from "./voice/input/vad/tenVadEngine";
+import { voicePolicyFor } from "./voice/policy";
+import { SpeechProjector } from "./voice/projector";
+import { type VoiceEchoEvidence, VoiceSession } from "./voice/session";
+import { InterviewVoiceTarget } from "./voice/targets/interview";
 import type { AgentCommand, AgentFrame } from "./worker/protocol";
 
 /**
@@ -86,7 +83,7 @@ export interface AgentHostOptions {
    * candidate turn settle 合并参数（测试注入 settleMs:0 以获得同步结算）。
    * 缺省用默认窗口：真实面试延迟特征待校准后再收敛默认值。
    */
-  turnSettler?: import("./interview/turns/settler").CandidateTurnSettlerOptions;
+  turnSettler?: import("./voice/input/turns/settler").CandidateTurnSettlerOptions;
   /** 宿主注入的 Grep WASI worker 脚本路径；缺省时在 Agent 进程内执行。 */
   grepWorkerPath?: string;
   /** 宿主注入的 BrowserUse Worker 脚本路径；缺省时浏览器工具不可用。 */
@@ -267,27 +264,15 @@ export function startAgentHost({
     contextTranscript,
     onSnapshot: async (snapshot) => emitConversationSnapshot(snapshot),
     onTurnCommitted: (turn) => emitInterviewEvent({ type: "turn-committed", turn }),
+    // 朗读投影由 SpeechProjector 独占：这里只交付收口事实，不持有序号/静音状态。
     onAssistantReply: (conversationId, message) => {
-      const byMessage = ttsSequences.get(conversationId);
-      const sequence = byMessage?.get(message.id);
-      // 没有产出过正文增量（空回复或被抑制）时无需关流。
-      if (sequence === undefined) return;
-      byMessage?.delete(message.id);
-      emitTtsSpeak(rehearsalSpeechFinal(conversationId, message.id, sequence));
+      speechProjector.onAssistantReply(conversationId, message.id);
     },
     onTurnFinished: (conversationId, outcome) => {
       // 中止/失败不会走 onAssistantReply，仍要给已开的朗读流收口，否则桌面
       // 的 utterance 会挂在 auto map 里永不关闭；但只能丢弃缓冲，不能 flush
       // 尾巴——否则被打断那半句还会被合成出来读给用户。
-      const byMessage = ttsSequences.get(conversationId);
-      if (byMessage !== undefined) {
-        for (const [messageId, sequence] of byMessage) {
-          emitTtsSpeak(rehearsalSpeechClose(conversationId, messageId, sequence, outcome));
-        }
-        ttsSequences.delete(conversationId);
-      }
-      // Turn 已落账：迟到的增量不会再属于这条回复，解除屏蔽。
-      mutedSpeech.delete(conversationId);
+      speechProjector.onTurnFinished(conversationId, outcome);
       finishProfileReview(conversationId, outcome);
     },
     onError: (stage, error) => {
@@ -339,30 +324,34 @@ export function startAgentHost({
   });
 
   /**
-   * 语音结算与开口打断共用同一套领域解析：会话 ID 不带领域语义，只能读显式登记的角色，
-   * 固定 ID 只作为未登记时的兜底。
+   * 语音结算与开口打断共用同一套领域解析：会话 ID 不带领域语义，只能读显式登记的角色。
+   * 未登记时只对三个固定 ID 兜底；其余会话不进语音能力层（不朗读、不打断）。
    */
-  function resolveInterviewApplication(conversationId: string): InterviewApplication {
+  const rehearsalTarget = new InterviewVoiceTarget(interview, "rehearsal");
+  const assistTarget = new InterviewVoiceTarget(interviewCoach, "assist");
+  const intakeTarget = new InterviewVoiceTarget(interviewIntake, "intake");
+
+  function resolveVoiceTarget(conversationId: string): VoiceTarget {
     const role = interviewRoles.get(conversationId);
     if (role === "intake" || (!role && conversationId === ActiveInterviewIntakeConversationId))
-      return interviewIntake;
+      return intakeTarget;
     if (role === "assist" || (!role && conversationId === ActiveInterviewAssistConversationId))
-      return interviewCoach;
-    return interview;
+      return assistTarget;
+    return rehearsalTarget;
   }
 
-  function interviewSurface(conversationId: string): VoiceSurface {
+  function voiceSurfaceFor(conversationId: string): VoiceSurface | undefined {
     const role = interviewRoles.get(conversationId);
-    if (role === "intake" || (!role && conversationId === ActiveInterviewIntakeConversationId))
-      return "intake";
-    if (role === "assist" || (!role && conversationId === ActiveInterviewAssistConversationId))
-      return "assist";
-    return "rehearsal";
+    if (role !== undefined)
+      return role === "intake" ? "intake" : role === "assist" ? "assist" : "rehearsal";
+    if (conversationId === ActiveInterviewIntakeConversationId) return "intake";
+    if (conversationId === ActiveInterviewAssistConversationId) return "assist";
+    return undefined;
   }
 
-  const interviewRuntime = new InterviewRuntime({
+  const voiceSession = new VoiceSession({
     // 语音按显式登记的角色落到对应领域；未登记时只对三个固定 ID 兜底。
-    resolveApplication: resolveInterviewApplication,
+    resolveTarget: resolveVoiceTarget,
     vad,
     recognizer,
     providerSource: transcriptionProviderSource,
@@ -372,6 +361,13 @@ export function startAgentHost({
   });
   let audioCreditSessionId: string | undefined;
   let uncreditedAudioFrames = 0;
+
+  /** 朗读投影独占序号与静音状态；能否朗读由表面策略决定，不再按领域 hardcode。 */
+  const speechProjector = new SpeechProjector({
+    resolveSurface: voiceSurfaceFor,
+    noteBargeEpoch: (conversationId) => voiceSession.noteBarge(conversationId),
+    emit: emitTtsSpeak,
+  });
 
   function emitInterviewEvent(event: InterviewDomainEvent): void {
     if (disposed) return;
@@ -384,54 +380,12 @@ export function startAgentHost({
         retryable: event.event.retryable,
       });
     }
-    transport.send({ version: 1, type: "interview-event", event: toInterviewWorkerEvent(event) });
+    transport.send({ version: 1, type: "voice-event", event: toInterviewWorkerEvent(event) });
   }
 
-  /** 只有演练领域会调用；辅助与资料整理不接朗读。 */
   function emitTtsSpeak(intent: TtsSpeakIntent): void {
     if (disposed) return;
     transport.send({ version: 1, type: "tts-speak", ...intent });
-  }
-
-  /**
-   * 朗读序号按会话 + 消息分组，Turn 结束时整组丢弃：
-   * final 帧和增量帧共用同一 sequence 空间，桌面按 messageId 归并即可。
-   */
-  const ttsSequences = new Map<string, Map<string, number>>();
-
-  /**
-   * 被打断后仍在飞的正文增量：按会话记录已中止的 messageId。
-   *
-   * 取消 Turn 后 provider 可能还会推几帧 `text-delta`；若直接按新流处理，
-   * 桌面会重新合成并朗读“停了又读”。Turn 收口时统一清理。
-   */
-  const mutedSpeech = new Map<string, Set<string>>();
-
-  function nextTtsSequence(conversationId: string, messageId: string): number {
-    let byMessage = ttsSequences.get(conversationId);
-    if (byMessage === undefined) {
-      byMessage = new Map();
-      ttsSequences.set(conversationId, byMessage);
-    }
-    const sequence = byMessage.get(messageId) ?? 0;
-    byMessage.set(messageId, sequence + 1);
-    return sequence;
-  }
-
-  /** 立即中止该会话所有未关闭的朗读流；renderer 收到 `stopped` 后同步清队列。 */
-  function abortSpeech(conversationId: string): void {
-    const byMessage = ttsSequences.get(conversationId);
-    if (byMessage === undefined) return;
-    let muted = mutedSpeech.get(conversationId);
-    for (const [messageId, sequence] of byMessage) {
-      if (muted === undefined) {
-        muted = new Set();
-        mutedSpeech.set(conversationId, muted);
-      }
-      muted.add(messageId);
-      emitTtsSpeak(rehearsalSpeechAbort(conversationId, messageId, sequence));
-    }
-    ttsSequences.delete(conversationId);
   }
 
   /**
@@ -443,32 +397,27 @@ export function startAgentHost({
   function handleSpeechActivity(
     event: SpeechActivityEvent,
     conversationId: string | undefined,
-    echo: InterviewEchoEvidence | undefined,
+    echo: VoiceEchoEvidence | undefined,
   ): void {
     if (disposed || conversationId === undefined) return;
     if (event.type !== "speech-started" || event.source !== "candidate") return;
-    const policy = voicePolicyFor(interviewSurface(conversationId));
+    const surface = voiceSurfaceFor(conversationId);
+    if (surface === undefined) return;
+    const policy = voicePolicyFor(surface);
     if (policy.bargeIn !== "onset") return;
     // 先判回声：自回声整句丢弃，既不能打断，也不能进入 ASR/turn。
     if (policy.echoGate && decideEchoGate(echo) === "suppress") {
-      interviewRuntime.suppressUtterance(event.sessionId, event.utteranceId);
+      voiceSession.suppressUtterance(event.sessionId, event.utteranceId);
       return;
     }
-    if (policy.speakReplies) abortSpeech(conversationId);
-    if (policy.cancelReply)
-      resolveInterviewApplication(conversationId).interruptReply(conversationId);
+    if (policy.speakReplies) speechProjector.abort(conversationId);
+    if (policy.cancelReply) resolveVoiceTarget(conversationId).cancelReply(conversationId);
   }
 
-  /** 演练正文增量走 live 通道；丢帧只少读几个字，不能改走 durable 等收口。 */
+  /** 正文增量走 live 通道；丢帧只少读几个字，不能改走 durable 等收口。 */
   function handleLiveFrameForTts(frame: LiveFrame): void {
     if (disposed) return;
-    if (frame.event.type !== "text-delta") return;
-    if (interviewRoles.get(frame.sessionId) !== "rehearsal") return;
-    if (mutedSpeech.get(frame.sessionId)?.has(frame.messageId) === true) return;
-    const sequence = nextTtsSequence(frame.sessionId, frame.messageId);
-    emitTtsSpeak(
-      rehearsalSpeechDelta(frame.sessionId, frame.messageId, sequence, frame.event.delta),
-    );
+    speechProjector.onLiveFrame(frame);
   }
 
   /**
@@ -513,8 +462,7 @@ export function startAgentHost({
           onReleased: (conversationId) => {
             // 这些是宿主自有、不在 Application 内的会话级残留。
             interviewRoles.delete(conversationId);
-            ttsSequences.delete(conversationId);
-            mutedSpeech.delete(conversationId);
+            speechProjector.clear(conversationId);
             profileReviewRequests.clear(conversationId);
           },
         });
@@ -540,7 +488,7 @@ export function startAgentHost({
     if (disposed) return;
     disposed = true;
     // 运行时马上关闭：挂起内容不做异步结算，显式丢弃而非冒险 race。
-    interviewRuntime.dispose();
+    voiceSession.dispose();
     void interview.stop();
     void interviewIntake.stop();
     void interviewCoach.stop();
@@ -557,7 +505,7 @@ export function startAgentHost({
 
   function shutdown(): Promise<void> {
     shutdownPromise ??= (async () => {
-      interviewRuntime.dispose();
+      voiceSession.dispose();
       await interview
         .shutdown()
         .catch((error: unknown) => console.warn("[interview-reply] stop failed", error));
@@ -622,16 +570,16 @@ export function startAgentHost({
       browser.resolve(command);
       return;
     }
-    if (command.type === "interview-audio-frame") {
-      const result = interviewRuntime.acceptFrame(command.frame);
+    if (command.type === "interview-audio-frame" || command.type === "voice-audio-frame") {
+      const result = voiceSession.acceptFrame(command.frame);
       if (!result.accepted) {
-        console.warn("[interview-audio] frame rejected", result.code);
+        console.warn("[voice-audio] frame rejected", result.code);
       } else if (command.frame.sessionId === audioCreditSessionId) {
         uncreditedAudioFrames += 1;
         if (uncreditedAudioFrames >= INTERVIEW_AUDIO_CREDIT_BATCH) {
           transport.send({
             version: 1,
-            type: "interview-audio-credit",
+            type: "voice-audio-credit",
             sessionId: audioCreditSessionId,
             count: uncreditedAudioFrames,
           });
@@ -640,8 +588,8 @@ export function startAgentHost({
       }
       return;
     }
-    if (command.type === "interview-input-signal") {
-      interviewRuntime.acceptInputSignal(command.signal);
+    if (command.type === "interview-input-signal" || command.type === "voice-input-signal") {
+      voiceSession.acceptInputSignal(command.signal);
       return;
     }
     try {
@@ -665,29 +613,28 @@ export function startAgentHost({
 
   async function run(command: AgentCommand): Promise<unknown> {
     switch (command.type) {
-      case "interview-start": {
-        // 语音会话不一定先经过 open；角色随启动命令一起登记，结算才能落对 Application。
+      case "interview-start":
+      case "voice-start": {
+        // 语音会话不一定先经过 open；角色随启动命令一起登记，结算才能落对领域 target。
         if (command.role) interviewRoles.set(command.conversationId, command.role);
-        await interviewRuntime.start(
-          command.sessionId,
-          command.conversationId,
-          command.transcription,
-        );
+        await voiceSession.start(command.sessionId, command.conversationId, command.transcription);
         audioCreditSessionId = command.sessionId;
         uncreditedAudioFrames = 0;
         return undefined;
       }
       case "interview-capture-ready":
-        if (!interviewRuntime.captureReady(command.sessionId))
-          throw new Error("面试音频会话已失效");
+      case "voice-capture-ready":
+        if (!voiceSession.captureReady(command.sessionId)) throw new Error("语音会话已失效");
         return undefined;
       case "interview-capture-failed":
-        interviewRuntime.captureFailed(command.sessionId);
+      case "voice-capture-failed":
+        voiceSession.captureFailed(command.sessionId);
         clearAudioCredits(command.sessionId);
         return undefined;
       case "interview-stop":
+      case "voice-stop":
         // 停止即结算：用户刚说完就按停，不再等 settle 窗口，内容不丢。
-        interviewRuntime.stop(command.sessionId);
+        voiceSession.stop(command.sessionId);
         clearAudioCredits(command.sessionId);
         return undefined;
       case "configure":
@@ -867,6 +814,7 @@ export function startAgentHost({
       case "shutdown":
       case "token":
       case "interview-audio-frame":
+      case "voice-audio-frame":
         return undefined;
     }
   }

@@ -1,15 +1,15 @@
 import {
   type ConversationId,
-  type InterviewDomainEvent,
   type InterviewSession,
   type PcmFrame,
   type SessionId,
   transitionInterviewSession,
+  type VoiceDomainEvent,
 } from "../contracts";
 import { type PcmFrameValidation, PcmFrameValidator } from "./pcmFrameValidator";
 
 export interface InterviewAudioIngressPorts {
-  emit(event: InterviewDomainEvent): void;
+  emit(event: VoiceDomainEvent): void;
   onFrame(frame: PcmFrame): void;
 }
 

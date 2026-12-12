@@ -68,20 +68,32 @@ export type {
 export type { AgentHost, AgentHostOptions, AgentTransport } from "./host";
 export { startAgentHost } from "./host";
 export type {
+  ListenMode,
+  VoiceInputState,
+  VoiceOutputState,
+  VoiceState,
+  VoiceSurface,
+  VoiceTarget,
+} from "./voice/contracts";
+export { decideEchoGate } from "./voice/echoGate";
+export type {
   OfflineRecognizerModule,
   OfflineRecognizerRecipe,
   OfflineRecognizerSession,
   RecognizerAssembly,
   RecognizerSource,
-} from "./interview/transcription/local/recognizerPort";
-export { TEN_VAD_ONSET_THRESHOLD } from "./interview/vad/config";
-export type { InterviewVadPipelineOptions } from "./interview/vad/pipeline";
-export { InterviewVadPipeline } from "./interview/vad/pipeline";
+} from "./voice/input/transcription/local/recognizerPort";
+export { TEN_VAD_ONSET_THRESHOLD } from "./voice/input/vad/config";
+export type { InterviewVadPipelineOptions } from "./voice/input/vad/pipeline";
+export { InterviewVadPipeline } from "./voice/input/vad/pipeline";
 export type {
   HopVerdict,
   TenVadEngine,
   TenVadHop,
   TenVadSource,
-} from "./interview/vad/tenVadEngine";
-export { createTenVadEngine } from "./interview/vad/tenVadEngine";
+} from "./voice/input/vad/tenVadEngine";
+export { createTenVadEngine } from "./voice/input/vad/tenVadEngine";
+export { voicePolicyFor } from "./voice/policy";
+export { SpeechProjector } from "./voice/projector";
+export { type VoiceEchoEvidence, VoiceSession, type VoiceSessionOptions } from "./voice/session";
 export type { AgentCommand, AgentFrame, InterviewWorkerEvent } from "./worker/protocol";

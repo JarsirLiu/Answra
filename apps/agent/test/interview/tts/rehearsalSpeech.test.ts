@@ -11,7 +11,7 @@ import {
   rehearsalSpeechClose,
   rehearsalSpeechDelta,
   rehearsalSpeechFinal,
-} from "../../../src/interview/tts/rehearsalSpeech";
+} from "../../../src/voice/projector";
 
 const MODEL_REQUEST: AgentModelRequest = { system: "interview", messages: [] };
 

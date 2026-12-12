@@ -112,16 +112,14 @@ describe("Agent worker interview audio transport", () => {
     await vi.waitFor(() =>
       expect(
         harness.frames.filter(
-          (frame) => frame.type === "interview-audio-credit" && frame.sessionId === "capture-1",
+          (frame) => frame.type === "voice-audio-credit" && frame.sessionId === "capture-1",
         ),
       ).toHaveLength(2),
     );
     expect(
       harness.frames
-        .filter(
-          (frame) => frame.type === "interview-audio-credit" && frame.sessionId === "capture-1",
-        )
-        .map((frame) => (frame.type === "interview-audio-credit" ? frame.count : 0)),
+        .filter((frame) => frame.type === "voice-audio-credit" && frame.sessionId === "capture-1")
+        .map((frame) => (frame.type === "voice-audio-credit" ? frame.count : 0)),
     ).toEqual([5, 5]);
 
     harness.dispatch({ id: "stop-1", type: "interview-stop", sessionId: "capture-1" });
@@ -158,12 +156,12 @@ function response(frames: AgentFrame[], id: string) {
 
 function credit(frames: AgentFrame[], sessionId: string) {
   return frames.find(
-    (frame) => frame.type === "interview-audio-credit" && frame.sessionId === sessionId,
+    (frame) => frame.type === "voice-audio-credit" && frame.sessionId === sessionId,
   );
 }
 
 function gaps(frames: AgentFrame[]) {
   return frames.flatMap((frame) =>
-    frame.type === "interview-event" && frame.event.type === "audio-gap" ? [frame.event] : [],
+    frame.type === "voice-event" && frame.event.type === "audio-gap" ? [frame.event] : [],
   );
 }

@@ -6,7 +6,7 @@ import {
   turnId,
   utteranceId,
 } from "../../../src/interview/contracts";
-import { CandidateTurnSettler } from "../../../src/interview/turns/settler";
+import { CandidateTurnSettler } from "../../../src/voice/input/turns/settler";
 
 const session = sessionId("session-a");
 const conversation = conversationId("active-interview-conversation");

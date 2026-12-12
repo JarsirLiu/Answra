@@ -12,7 +12,7 @@ import {
   type SessionId,
   type TranscriptChunk,
   type TranscriptEvent,
-} from "../contracts";
+} from "../../contracts";
 
 interface PendingTurn {
   sessionId: SessionId;

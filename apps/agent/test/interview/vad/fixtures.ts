@@ -1,13 +1,13 @@
 import { vi } from "vitest";
 import type { AudioSource, PcmFrame } from "../../../src/interview/contracts";
 import { sessionId } from "../../../src/interview/contracts";
-import { TEN_VAD_HOP_SAMPLES } from "../../../src/interview/vad/config";
+import { TEN_VAD_HOP_SAMPLES } from "../../../src/voice/input/vad/config";
 import type {
   HopVerdict,
   TenVadEngine,
   TenVadHop,
   TenVadSource,
-} from "../../../src/interview/vad/tenVadEngine";
+} from "../../../src/voice/input/vad/tenVadEngine";
 
 /**
  * VAD 测试夹具：帧长取 1536 样本（= 6 个 hop），让 hop 时序与帧对齐、方便用

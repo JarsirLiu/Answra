@@ -9,7 +9,7 @@ import {
   type CommittedInterviewTurn,
   type ConversationId,
   type SessionId,
-} from "../contracts";
+} from "../../contracts";
 
 export interface CandidateTurnSettlerOptions {
   /** 上一个 committed turn 之后等待紧邻续句的墙钟窗口；每收到新 turn 顺延。 */

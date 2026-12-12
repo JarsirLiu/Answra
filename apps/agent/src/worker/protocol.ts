@@ -146,6 +146,21 @@ export type AgentCommand =
   | { id: string; type: "interview-capture-ready"; sessionId: string }
   | { id: string; type: "interview-capture-failed"; sessionId: string }
   | { id: string; type: "interview-stop"; sessionId: string }
+  /**
+   * `voice-*` 是语音能力层的线协议；`interview-*` 保留为兼容别名，
+   * 两者在 host 里落到同一个 VoiceSession，不再维护第二套采集语义。
+   */
+  | {
+      id: string;
+      type: "voice-start";
+      sessionId: string;
+      conversationId: string;
+      role?: InterviewChatRole;
+      transcription?: AsrTranscriptionConfig;
+    }
+  | { id: string; type: "voice-capture-ready"; sessionId: string }
+  | { id: string; type: "voice-capture-failed"; sessionId: string }
+  | { id: string; type: "voice-stop"; sessionId: string }
   /** 面试历史按显式角色查持久化的 `sessions.mode`，不与另一个子模式混列。 */
   | {
       id: string;
@@ -163,8 +178,10 @@ export type AgentCommand =
     }
   /** High-frequency audio frames are one-way to avoid a worker response per frame. */
   | { type: "interview-audio-frame"; frame: InterviewPcmFrame }
+  | { type: "voice-audio-frame"; frame: InterviewPcmFrame }
   /** 采集侧回声证据；只用于打断门控，不产生响应帧、不进入 transcript。 */
   | { type: "interview-input-signal"; signal: InterviewInputSignal }
+  | { type: "voice-input-signal"; signal: InterviewInputSignal }
   | { id: string; type: "configure"; config: ConversationModelConfig }
   | { id: string; type: "workspace-context"; root: string | null }
   | {
@@ -267,6 +284,10 @@ export type AgentFrame =
   | { version: 1; type: "conversation-snapshot"; snapshot: ConversationSnapshot }
   /** Worker DTOs cross to desktop-main for projection into renderer contracts. */
   | { version: 1; type: "interview-event"; event: InterviewWorkerEvent }
+  /** 语音能力层的领域中立事件帧；desktop 与 `interview-event` 同样投影。 */
+  | { version: 1; type: "voice-event"; event: InterviewWorkerEvent }
+  /** A batch acknowledgment releases a bounded number of renderer audio frames. */
+  | { version: 1; type: "voice-audio-credit"; sessionId: string; count: number }
   /** 演练回复的可朗读文本增量；切句与合成归桌面宿主，agent 不持凭证。 */
   | ({ version: 1; type: "tts-speak" } & TtsSpeakIntent)
   /** A batch acknowledgment releases a bounded number of renderer audio frames. */
