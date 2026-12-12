@@ -1,13 +1,14 @@
 /** 面试演练（语音输入器占底部）/辅助（文字输入框 + 麦克风）共用的对话页；消息流复用 ChatPanel。 */
 
 import type { ConversationSessionSummary, DesktopBridge } from "@answra/shared";
-import { Bot, Mic, MicOff, Square, User } from "lucide-react";
+import { Bot, Square, User } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { ChatPanel } from "../../components/panels/ChatPanel";
 import { ICON } from "../../tokens";
 import { createReferenceOutput, useTtsPlayback } from "../../tts/useTtsPlayback";
+import { MicrophoneButton } from "../voice/MicrophoneButton";
 import {
   INTERVIEW_INPUT_LEVEL_GAIN,
   INTERVIEW_INPUT_LEVEL_WINDOW,
@@ -123,14 +124,12 @@ export function InterviewTextChatPanel({
       {/* 辅助保留文字输入，麦克风仍在 header；演练的麦克风放到底部语音条。 */}
       {mode === "assist" ? (
         <>
-          <IconButton
-            aria-pressed={microphone.active}
+          <MicrophoneButton
+            active={microphone.active}
             disabled={microphone.starting}
-            icon={microphone.active ? MicOff : Mic}
-            label={microphone.active ? "停止语音输入" : "开始语音输入"}
+            offLabel="开始语音输入"
+            onLabel="停止语音输入"
             onClick={toggleMicrophone}
-            size="sm"
-            variant="quiet"
           />
           {microphone.active ? (
             <span aria-hidden="true" className="interview-mic-level">
@@ -203,14 +202,13 @@ export function InterviewTextChatPanel({
           })}
         </div>
         {/* 持续监听中随时点这里中断：停下来才能和面试官对话。 */}
-        <IconButton
-          aria-pressed={microphone.active}
+        <MicrophoneButton
+          active={microphone.active}
           disabled={microphone.starting}
-          icon={microphone.active ? MicOff : Mic}
-          label={microphone.active ? "停止监听（中断对话）" : "开始监听"}
+          offLabel="开始监听"
+          onLabel="停止监听（中断对话）"
           onClick={toggleRehearsalMicrophone}
           size="md"
-          variant="quiet"
         />
       </div>
     ) : undefined;

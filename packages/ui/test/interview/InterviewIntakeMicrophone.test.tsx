@@ -68,6 +68,7 @@ describe("interview intake microphone", () => {
 
     const button = await screen.findByRole("button", { name: "开始语音输入" });
     expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(button.querySelector("svg")).toHaveClass("lucide-mic-off");
     button.click();
     expect(mic.toggle).toHaveBeenCalledOnce();
   });
@@ -78,6 +79,7 @@ describe("interview intake microphone", () => {
 
     const button = await screen.findByRole("button", { name: "停止语音输入" });
     expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(button.querySelector("svg")).toHaveClass("lucide-mic");
   });
 
   it("surfaces microphone failures without blocking the chat", async () => {

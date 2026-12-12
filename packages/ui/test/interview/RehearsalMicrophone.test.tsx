@@ -140,7 +140,10 @@ describe("rehearsal microphone", () => {
     expect(screen.queryByText(/语音输入未启动/u)).not.toBeInTheDocument();
     const wave = screen.getByRole("img", { name: "麦克风实时音量" });
     expect(wave.children).toHaveLength(INTERVIEW_INPUT_LEVEL_WINDOW);
-    expect(screen.getByRole("button", { name: "开始监听" })).toBeInTheDocument();
+    const startButton = screen.getByRole("button", { name: "开始监听" });
+    expect(startButton).toBeInTheDocument();
+    // 未监听时必须显式显示关闭态，不能让普通 Mic 图标看着像已经开着。
+    expect(startButton.querySelector("svg")).toHaveClass("lucide-mic-off");
     // 进入面板只是读取空会话，不触发开场，也不加载任何消息。
     expect(bridge.beginInterviewRehearsal).not.toHaveBeenCalled();
     expect(
@@ -173,6 +176,7 @@ describe("rehearsal microphone", () => {
     const button = within(composer as HTMLElement).getByRole("button", {
       name: "停止监听（中断对话）",
     });
+    expect(button.querySelector("svg")).toHaveClass("lucide-mic");
     expect(wave.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const header = document.querySelector(".interview-mode-actions");
@@ -242,6 +246,7 @@ describe("rehearsal microphone", () => {
     const { bridge } = renderPanel("assist");
 
     const button = await screen.findByRole("button", { name: "开始语音输入" });
+    expect(button.querySelector("svg")).toHaveClass("lucide-mic-off");
     button.click();
     expect(bridge.stopTts).toHaveBeenCalledWith({
       conversationId: ActiveInterviewAssistConversationId,

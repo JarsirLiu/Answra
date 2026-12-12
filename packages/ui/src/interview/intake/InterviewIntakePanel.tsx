@@ -2,11 +2,10 @@
 
 import type { DesktopBridge } from "@answra/shared";
 import { ActiveInterviewIntakeConversationId } from "@answra/shared";
-import { Mic, MicOff } from "lucide-react";
 import { useRef, useState } from "react";
-import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { ChatPanel } from "../../components/panels/ChatPanel";
+import { MicrophoneButton } from "../voice/MicrophoneButton";
 import { useInterviewMicrophone } from "../voice/useInterviewMicrophone";
 import { useInterviewIntake } from "./useInterviewIntake";
 
@@ -57,14 +56,12 @@ export function InterviewIntakePanel({
 
   const headerAction = (
     <>
-      <IconButton
-        aria-pressed={microphone.active}
+      <MicrophoneButton
+        active={microphone.active}
         disabled={microphone.starting || starting}
-        icon={microphone.active ? MicOff : Mic}
-        label={microphone.active ? "停止语音输入" : "开始语音输入"}
+        offLabel="开始语音输入"
+        onLabel="停止语音输入"
         onClick={microphone.toggle}
-        size="sm"
-        variant="quiet"
       />
       {intake.error && intake.messages.length === 0 && !needsSignIn && !needsModelSetup ? (
         <SurfaceButton onClick={intake.retryOpen} variant="quiet">
