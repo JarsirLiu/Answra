@@ -87,6 +87,15 @@ describe("mimoChatAudio protocol", () => {
     }
   });
 
+  it("treats a matched but empty transcript as silence", async () => {
+    const recording = recordingFetch(() =>
+      jsonResponse({ choices: [{ message: { content: "   " } }] }),
+    );
+    const provider = createMimoChatAudioProvider({ ...OPTIONS, fetch: recording.fetch });
+
+    await expect(provider.transcribe({ audio: sampleAudio() })).resolves.toEqual({ text: "" });
+  });
+
   it("fails closed when no transcript shape matches", async () => {
     const recording = recordingFetch(() => jsonResponse({ choices: [] }));
     const provider = createMimoChatAudioProvider({ ...OPTIONS, fetch: recording.fetch });

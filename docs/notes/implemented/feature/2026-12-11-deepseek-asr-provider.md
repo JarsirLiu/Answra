@@ -34,7 +34,7 @@ DeepSeek 的 ASR 端点与两者都不同，直接复用现有 adapter 不成立
 - 请求：WAV 16-bit mono 封进 `file`，只带 `Authorization: Bearer <key>`，不发送 `model` 与 `language`；
 - 上限：文档 8 MiB，adapter 按 `8 * 1024 * 1024` 拒绝超长（比共享默认 10 MiB 保守）；时长上限 120 秒由 VAD 段长天然满足；
 - 能力声明：`supportsLanguageHint: false`、`languages: []`（空数组即自动检测，符合 shared 契约语义）；
-- 响应：只读 `text`，非字符串或空串按 `provider-error` 处理；HTTP 错误走共享 `httpStatusError`（`408`/`504` → `timeout`、`413` → `audio-too-long`、`429`/`5xx` → `provider-unavailable`）。
+- 响应：只读 `text`，字段缺失或非字符串按 `provider-error` 处理；字段存在但为空串表示这一段没有可识别语音，返回空转录（后续由 assembler 作为空 chunk-final 处理，2026-12-12 修复见[长段语音因空转录被整段丢弃](../bug-fix/2026-12-12-interview-long-utterance-dropped-on-empty-asr.md)）；HTTP 错误走共享 `httpStatusError`（`408`/`504` → `timeout`、`413` → `audio-too-long`、`429`/`5xx` → `provider-unavailable`）。
 
 ### 2. 目录模型字段是占位，不进请求
 

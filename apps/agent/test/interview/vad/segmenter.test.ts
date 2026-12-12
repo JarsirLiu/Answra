@@ -5,8 +5,16 @@ import {
   type SpeechActivityEvent,
   utteranceId,
 } from "../../../src/interview/contracts";
-import { VAD_CHUNK_OVERLAP_SAMPLES, VAD_MAX_GAP_FRAMES } from "../../../src/interview/vad/config";
-import { VadSegmenter } from "../../../src/interview/vad/segmenter";
+import {
+  isUntranscribableTail,
+  segmentDurationMs,
+} from "../../../src/interview/transcription/segmentRules";
+import {
+  MIN_TRANSCRIBABLE_SEGMENT_MS,
+  VAD_CHUNK_OVERLAP_SAMPLES,
+  VAD_MAX_GAP_FRAMES,
+} from "../../../src/interview/vad/config";
+import { VadSegmenter, type VadSegmenterOptions } from "../../../src/interview/vad/segmenter";
 import {
   loudSpeechValue,
   makeFrame,
@@ -54,11 +62,11 @@ function ended(utterance: string, atSample: number): SpeechActivityEvent {
   };
 }
 
-function buildSegmenter(): {
+function buildSegmenter(options: VadSegmenterOptions = {}): {
   segmenter: VadSegmenter;
   feed: (specs: readonly FrameSpec[]) => AudioSegment[];
 } {
-  const segmenter = new VadSegmenter(TEST_SESSION, "interviewer");
+  const segmenter = new VadSegmenter(TEST_SESSION, "interviewer", options);
   const feed = (specs: readonly FrameSpec[]): AudioSegment[] => {
     const segments: AudioSegment[] = [];
     specs.forEach((spec, sequence) => {
@@ -152,6 +160,45 @@ describe("vad segmenter folding frames and activity into segments", () => {
     expect(second?.pcm.subarray(0, VAD_CHUNK_OVERLAP_SAMPLES * 2)).toEqual(
       first?.pcm.subarray((first?.pcm.length ?? 0) - VAD_CHUNK_OVERLAP_SAMPLES * 2),
     );
+  });
+
+  it("keeps a ten-second answer in one chunk when the cloud limit is thirty seconds", () => {
+    // 云端 30s 上限下，10s 连续说话不应该被切开：切碎会丢跨句上下文。
+    const { feed } = buildSegmenter({ maxChunkMs: 30_000 });
+    const segments = feed([
+      { activity: [started("interviewer-1", 1_024)] },
+      ...Array.from({ length: 100 }, (): FrameSpec => ({})),
+    ]);
+
+    expect(segments).toHaveLength(0);
+  });
+
+  it("leaves a sub-minimum split tail that the adapters must close as an empty chunk", () => {
+    // 复现真实故障：强切的最低 RMS 窗落在句尾静音里，切点被钳到块尾前 300ms；
+    // 用户随后收口，尾块只剩约 200ms，旧逻辑把它当 audio-too-short，整轮作废。
+    const segmenter = new VadSegmenter(TEST_SESSION, "interviewer");
+    const valueAt = (sample: number): number => (sample < 70_000 ? loudSpeechValue(sample) : 0);
+    const segments: AudioSegment[] = [];
+    for (let sequence = 0; sequence < 47; sequence += 1) {
+      const activity = sequence === 0 ? [started("interviewer-1", 1_024)] : [];
+      segments.push(
+        ...segmenter.pushFrame(
+          makeFrame("interviewer", sequence, TEST_FRAME_SAMPLES, valueAt),
+          activity,
+        ),
+      );
+    }
+    segments.push(
+      ...segmenter.pushFrame(makeFrame("interviewer", 47, TEST_FRAME_SAMPLES, valueAt), [
+        ended("interviewer-1", 69_000),
+      ]),
+    );
+
+    expect(segments).toHaveLength(2);
+    const tail = segments[1];
+    expect(tail).toMatchObject({ boundary: "utterance-end", chunkIndex: 1 });
+    expect(tail && segmentDurationMs(tail)).toBeLessThan(MIN_TRANSCRIBABLE_SEGMENT_MS);
+    expect(tail && isUntranscribableTail(tail)).toBe(true);
   });
 
   it("uses a safe fallback cut when a narrow low valley cannot provide another cut", () => {

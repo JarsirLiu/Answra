@@ -79,8 +79,9 @@ export function createOpenAiTranscriptionsProvider(options: AsrProviderOptions):
         throw mapRequestError(error, signal);
       }
 
+      // 空串表示这一段没有可识别语音，是正常结果；缺字段才是坏响应。
       const text = asRecord(payload)?.text;
-      if (typeof text !== "string" || text.trim() === "") {
+      if (typeof text !== "string") {
         throw new AsrProviderError("provider-error", "ASR 端点响应缺少 text 字段。");
       }
       return { text: text.trim() };

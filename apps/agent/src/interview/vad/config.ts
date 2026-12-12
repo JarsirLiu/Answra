@@ -29,8 +29,19 @@ export const VAD_CLOSE_SILENCE_MS = 1_200;
 /** speech-started 事件回溯携带的最长 pre-roll 时长。 */
 export const VAD_PRE_ROLL_MS = 300;
 
-/** 单个 chunk 的目标上限；达到后按最低 RMS 强切为 continuation。 */
+/**
+ * 本地批式识别器的单个 chunk 上限；达到后按最低 RMS 强切为 continuation。
+ * 本地引擎逐段同步解码，块越长阻塞越久，这个值不是云端的最优解。
+ */
 export const VAD_MAX_CHUNK_MS = 4_500;
+
+/**
+ * 云端批式 ASR 的强切上限。云端端点能一次处理长语音（2026-12-12 用真实样本
+ * 实测 DeepSeek：64s 一次请求返回全文，而 4.5s 逐段返回出现
+ * 「线程池→现城池」「告警→告景」等错误），因此 30s 只是内存与请求体积的
+ * 安全阀，不是目标分段长度。低于该值的整段回答不会再被切碎。
+ */
+export const VAD_MAX_CLOUD_CHUNK_MS = 30_000;
 
 /** 任何 continuation 分片都必须满足本地批式识别器的最短可解码长度。 */
 export const MIN_TRANSCRIBABLE_SEGMENT_MS = 300;

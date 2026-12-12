@@ -69,6 +69,25 @@ describe("InterviewTurnAssembler", () => {
     expect(assembler.accept(finalEvent(1, "utterance-end", "第二段"))).toBeUndefined();
   });
 
+  it("commits the recognized chunks when a silence-only chunk returns empty text", () => {
+    const assembler = new InterviewTurnAssembler();
+    assembler.registerSegment(segment(0, "continuation"), conversation);
+    assembler.registerSegment(segment(1, "utterance-end"), conversation);
+
+    expect(assembler.accept(finalEvent(0, "continuation", "前半句"))).toBeUndefined();
+    const turn = assembler.accept(finalEvent(1, "utterance-end", ""));
+
+    // 空文本是“这一段没有语音”，不是缺片；前面的文本不能被整段丢弃。
+    expect(turn).toMatchObject({
+      status: "committed",
+      chunks: [
+        { chunkIndex: 0, text: "前半句" },
+        { chunkIndex: 1, text: "" },
+      ],
+      missingChunkIndexes: [],
+    });
+  });
+
   it("does not commit failed or non-microphone segments", () => {
     const assembler = new InterviewTurnAssembler();
     assembler.registerSegment(segment(0, "utterance-end"), conversation);

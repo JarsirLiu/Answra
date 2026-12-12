@@ -6,6 +6,7 @@
 
 import type { AudioSegment, TranscriptEvent } from "../../contracts";
 import { MIN_TRANSCRIBABLE_SEGMENT_MS } from "../../vad/config";
+import { isUntranscribableTail, segmentDurationMs } from "../segmentRules";
 import { transcriptErrorEvent, transcriptEvent } from "../transcriptEvents";
 import type {
   OfflineRecognizerModule,
@@ -15,7 +16,8 @@ import type {
 
 /**
  * 引擎约束（2026-10-21 spike 实测记档）：低于该时长的整段解码会触发引擎内部
- * Reshape 异常并产出空文本；此类超短段来自强切尾巴，不能静默跳过，必须显式报错。
+ * Reshape 异常并产出空文本；此类超短段来自强切尾巴，按空块收尾（见
+ * `isUntranscribableTail`），首块过短才是真正的 `audio-too-short`。
  */
 export type LocalParaformerProviderOptions = {
   module: OfflineRecognizerModule;
@@ -36,8 +38,11 @@ export class LocalParaformerAdapter {
     segment: AudioSegment,
     signal: AbortSignal,
   ): Promise<readonly TranscriptEvent[]> {
-    const durationSeconds = (segment.endSample - segment.startSample) / segment.sampleRate;
-    if (durationSeconds * 1_000 < MIN_TRANSCRIBABLE_SEGMENT_MS)
+    const durationMs = segmentDurationMs(segment);
+    // 强切尾块没有可转录语音：直接按空块收尾，不能把整段 utterance 判成失败。
+    if (isUntranscribableTail(segment))
+      return [transcriptEvent(segment, { kind: "chunk-final", text: "" })];
+    if (durationMs < MIN_TRANSCRIBABLE_SEGMENT_MS)
       return [transcriptErrorEvent(segment, "audio-too-short", false)];
     // 引擎解码是同步 native 调用、不可被事件循环抢占；取消语义只能在
     // 解码前后检查信号——解码中触发的 abort 会丢弃已完成结果并报 cancelled。

@@ -92,7 +92,21 @@ describe("LocalParaformerAdapter（阶段 2：本地批式转录 provider）", (
     expect(session.accepted).toEqual([{ samples: new Float32Array(12_800), sampleRate: 16_000 }]);
   });
 
-  it("将低于引擎最小时长的段显式标记为不可转写", async () => {
+  it("首块低于引擎最小时长时显式标记为不可转写", async () => {
+    const session = new FakeSession();
+    const adapter = new LocalParaformerAdapter(fakeModule(session));
+    const events = await adapter.transcribe(
+      segmentFixture({ chunkIndex: 0 }, 0.28 * SAMPLE_RATE),
+      new AbortController().signal,
+    );
+
+    expect(events).toMatchObject([
+      { kind: "error", code: "audio-too-short", retryable: false, chunkIndex: 0 },
+    ]);
+    expect(session.decodeCount).toBe(0);
+  });
+
+  it("强切尾块不可转录时按空块收尾，不触发引擎也不报错", async () => {
     const session = new FakeSession();
     const adapter = new LocalParaformerAdapter(fakeModule(session));
     const events = await adapter.transcribe(
@@ -100,8 +114,10 @@ describe("LocalParaformerAdapter（阶段 2：本地批式转录 provider）", (
       new AbortController().signal,
     );
 
+    // 尾块是强切落在句子尾部静音里的产物：整段 utterance 仍有前面已识别的块，
+    // 这里必须给 assembler 一个空 chunk-final，而不是让整轮作废。
     expect(events).toMatchObject([
-      { kind: "error", code: "audio-too-short", retryable: false, chunkIndex: 3 },
+      { kind: "chunk-final", text: "", chunkIndex: 3, boundary: "utterance-end" },
     ]);
     expect(session.decodeCount).toBe(0);
   });

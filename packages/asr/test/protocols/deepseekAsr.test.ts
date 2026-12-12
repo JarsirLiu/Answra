@@ -56,22 +56,31 @@ describe("deepseekAsr protocol", () => {
     for (const [status, code] of cases) {
       const recording = recordingFetch(() => jsonResponse({ error: "nope" }, status));
       const provider = createDeepSeekAsrProvider({ ...OPTIONS, fetch: recording.fetch });
-      await expect(provider.transcribe({ audio: sampleAudio() })).rejects.toMatchObject({ code });
+      await expect(provider.transcribe({ audio: sampleAudio() })).rejects.toMatchObject({
+        code,
+        status,
+      });
     }
   });
 
-  it("rejects a successful response without usable text", async () => {
-    for (const payload of [{ request_id: "req_1" }, { text: "   " }]) {
-      const recording = recordingFetch(() => jsonResponse(payload));
-      const provider = createDeepSeekAsrProvider({ ...OPTIONS, fetch: recording.fetch });
+  it("treats an empty transcript as silence but rejects a missing text field", async () => {
+    const silence = recordingFetch(() => jsonResponse({ request_id: "req_1", text: "   " }));
+    const silenceProvider = createDeepSeekAsrProvider({ ...OPTIONS, fetch: silence.fetch });
+    await expect(silenceProvider.transcribe({ audio: sampleAudio() })).resolves.toEqual({
+      text: "",
+    });
 
-      await expect(provider.transcribe({ audio: sampleAudio() })).rejects.toBeInstanceOf(
-        AsrProviderError,
-      );
-      await expect(provider.transcribe({ audio: sampleAudio() })).rejects.toMatchObject({
-        code: "provider-error",
-      });
-    }
+    const malformed = recordingFetch(() => jsonResponse({ request_id: "req_1" }));
+    const malformedProvider = createDeepSeekAsrProvider({
+      ...OPTIONS,
+      fetch: malformed.fetch,
+    });
+    await expect(malformedProvider.transcribe({ audio: sampleAudio() })).rejects.toBeInstanceOf(
+      AsrProviderError,
+    );
+    await expect(malformedProvider.transcribe({ audio: sampleAudio() })).rejects.toMatchObject({
+      code: "provider-error",
+    });
   });
 
   it("rejects empty audio before touching the network", async () => {

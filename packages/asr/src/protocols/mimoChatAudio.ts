@@ -108,14 +108,16 @@ function extractTranscript(payload: unknown): string {
   const first = asRecord(choices[0]);
   const content = asRecord(first?.message)?.content;
 
-  if (typeof content === "string" && content.trim() !== "") return content.trim();
+  // 命中字段但文本为空 = 这一段没有语音，交给上层按空 chunk 处理；
+  // 只有完全匹配不到任何转录形状时才 fail-closed。
+  if (typeof content === "string") return content.trim();
   if (Array.isArray(content)) {
     for (const part of content) {
       const text = asRecord(part)?.text;
-      if (typeof text === "string" && text.trim() !== "") return text.trim();
+      if (typeof text === "string") return text.trim();
     }
   }
-  if (typeof first?.text === "string" && first.text.trim() !== "") return first.text.trim();
+  if (typeof first?.text === "string") return first.text.trim();
 
   throw new AsrProviderError("provider-error", "ASR 端点响应缺少可识别的转录文本。");
 }

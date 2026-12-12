@@ -59,14 +59,25 @@ describe("openAiTranscriptions protocol", () => {
     }
   });
 
-  it("rejects a successful response without text", async () => {
-    const recording = recordingFetch(() => jsonResponse({ ok: true }));
-    const provider = createOpenAiTranscriptionsProvider({ ...OPTIONS, fetch: recording.fetch });
+  it("treats an empty transcript as silence but rejects a missing text field", async () => {
+    const silence = recordingFetch(() => jsonResponse({ text: "   " }));
+    const silenceProvider = createOpenAiTranscriptionsProvider({
+      ...OPTIONS,
+      fetch: silence.fetch,
+    });
+    await expect(silenceProvider.transcribe({ audio: sampleAudio() })).resolves.toEqual({
+      text: "",
+    });
 
-    await expect(provider.transcribe({ audio: sampleAudio() })).rejects.toBeInstanceOf(
+    const malformed = recordingFetch(() => jsonResponse({ ok: true }));
+    const malformedProvider = createOpenAiTranscriptionsProvider({
+      ...OPTIONS,
+      fetch: malformed.fetch,
+    });
+    await expect(malformedProvider.transcribe({ audio: sampleAudio() })).rejects.toBeInstanceOf(
       AsrProviderError,
     );
-    await expect(provider.transcribe({ audio: sampleAudio() })).rejects.toMatchObject({
+    await expect(malformedProvider.transcribe({ audio: sampleAudio() })).rejects.toMatchObject({
       code: "provider-error",
     });
   });

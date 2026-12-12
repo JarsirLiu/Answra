@@ -23,6 +23,7 @@ import {
   DEFAULT_CANDIDATE_TURN_SETTLE_MS,
   MIN_CANDIDATE_TURN_CHARS,
 } from "./turns/settler";
+import { VAD_MAX_CHUNK_MS, VAD_MAX_CLOUD_CHUNK_MS } from "./vad/config";
 import { InterviewVadPipeline } from "./vad/pipeline";
 import type { TenVadSource } from "./vad/tenVadEngine";
 
@@ -114,6 +115,14 @@ export class InterviewRuntime {
         const turn = this.assembler.accept(event);
         if (!turn) return;
         if (turn.status === "incomplete") {
+          // 不完整轮次不会进入对话；留一条不含音频/文本的终端日志，
+          // 否则用户看到的现象就是“说了一长段话直接消失”。
+          console.warn("[interview-transcription] turn incomplete", {
+            sessionId: turn.sessionId,
+            turnId: turn.turnId,
+            missingChunkIndexes: turn.missingChunkIndexes,
+            recognizedChunks: turn.chunks.length,
+          });
           this.emit({ type: "turn-incomplete", turn });
           return;
         }
@@ -164,7 +173,11 @@ export class InterviewRuntime {
     this.conversations.set(sessionId, conversationId);
     this.audio.start(asSessionId(sessionId), asConversationId(conversationId));
     try {
-      await this.vad.start(asSessionId(sessionId));
+      // 分段上限跟随转录目标：本地引擎逐段同步解码，4.5s 是它的上限；
+      // 云端能一次处理更长的语音，切碎只会丢上下文、降低识别准确率。
+      await this.vad.start(asSessionId(sessionId), {
+        maxChunkMs: transcription === undefined ? VAD_MAX_CHUNK_MS : VAD_MAX_CLOUD_CHUNK_MS,
+      });
       this.transcription.start(
         asSessionId(sessionId),
         await this.providerSource.load(transcription),

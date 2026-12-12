@@ -14,12 +14,19 @@ import {
 export class AsrProviderError extends Error {
   readonly code: AsrProviderErrorCode;
   readonly retryable: boolean;
+  /** HTTP 状态码；仅用于诊断，不进入 transcript 事件。 */
+  readonly status?: number;
 
-  constructor(code: AsrProviderErrorCode, message: string, options?: { cause?: unknown }) {
+  constructor(
+    code: AsrProviderErrorCode,
+    message: string,
+    options?: { cause?: unknown; status?: number },
+  ) {
     super(message, options);
     this.name = "AsrProviderError";
     this.code = code;
     this.retryable = isTranscriptionError(code) ? isRetryableTranscriptionErrorCode(code) : false;
+    this.status = options?.status;
   }
 }
 
@@ -39,13 +46,14 @@ export function abortedError(): AsrProviderError {
 export function httpStatusError(status: number, detail: string): AsrProviderError {
   const suffix = detail === "" ? "" : `：${detail}`;
   const message = `ASR 服务返回 HTTP ${status}${suffix}`;
-  if (status === 401 || status === 403) return new AsrProviderError("unauthorized", message);
-  if (status === 408 || status === 504) return new AsrProviderError("timeout", message);
+  if (status === 401 || status === 403)
+    return new AsrProviderError("unauthorized", message, { status });
+  if (status === 408 || status === 504) return new AsrProviderError("timeout", message, { status });
   if (status === 429 || status === 503 || status >= 500) {
-    return new AsrProviderError("provider-unavailable", message);
+    return new AsrProviderError("provider-unavailable", message, { status });
   }
-  if (status === 413) return new AsrProviderError("audio-too-long", message);
-  return new AsrProviderError("provider-error", message);
+  if (status === 413) return new AsrProviderError("audio-too-long", message, { status });
+  return new AsrProviderError("provider-error", message, { status });
 }
 
 /**

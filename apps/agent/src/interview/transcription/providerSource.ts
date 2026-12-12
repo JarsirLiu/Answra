@@ -17,6 +17,7 @@ import type { AudioSegment, TranscriptEvent } from "../contracts";
 import { MIN_TRANSCRIBABLE_SEGMENT_MS } from "../vad/config";
 import { LocalParaformerAdapter } from "./local/adapter";
 import type { RecognizerSource } from "./local/recognizerPort";
+import { isUntranscribableTail, segmentDurationMs } from "./segmentRules";
 import { transcriptErrorEvent, transcriptEvent } from "./transcriptEvents";
 
 /** pump 消费的段式转录端口；本地与云端实现同一形状。 */
@@ -71,7 +72,10 @@ class CloudSegmentTranscriptionAdapter implements SegmentTranscriptionProvider {
     segment: AudioSegment,
     signal: AbortSignal,
   ): Promise<readonly TranscriptEvent[]> {
-    const durationMs = ((segment.endSample - segment.startSample) / segment.sampleRate) * 1_000;
+    const durationMs = segmentDurationMs(segment);
+    // 强切尾块没有可转录语音：按空块收口，不能让它把整段 utterance 判成失败。
+    if (isUntranscribableTail(segment))
+      return [transcriptEvent(segment, { kind: "chunk-final", text: "" })];
     if (durationMs < MIN_TRANSCRIBABLE_SEGMENT_MS) {
       return [transcriptErrorEvent(segment, "audio-too-short", false)];
     }
@@ -88,6 +92,16 @@ class CloudSegmentTranscriptionAdapter implements SegmentTranscriptionProvider {
     } catch (error) {
       const code = isAsrProviderError(error) ? mapErrorCode(error.code) : "provider-error";
       const retryable = isAsrProviderError(error) ? error.retryable : false;
+      if (isAsrProviderError(error)) {
+        // 只记录稳定码与 HTTP 状态，不打印响应正文、音频或 Key。
+        console.warn("[interview-transcription] provider error", {
+          chunkIndex: segment.chunkIndex,
+          boundary: segment.boundary,
+          durationMs: Math.round(durationMs),
+          code,
+          status: error.status,
+        });
+      }
       return [transcriptErrorEvent(segment, code, retryable)];
     }
   }

@@ -81,8 +81,10 @@ export function createDeepSeekAsrProvider(options: AsrProviderOptions): AsrProvi
         throw mapRequestError(error, signal);
       }
 
+      // `text: ""` 是端点对静音/无语音段的正常回答，不是协议错误；
+      // 只有字段缺失或类型不对才是不可用的响应。
       const text = asRecord(payload)?.text;
-      if (typeof text !== "string" || text.trim() === "") {
+      if (typeof text !== "string") {
         throw new AsrProviderError("provider-error", "ASR 端点响应缺少 text 字段。");
       }
       return { text: text.trim() };

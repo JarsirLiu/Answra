@@ -51,6 +51,7 @@ interface SourceRuntime {
 
 interface SessionRuntime {
   sessionId: SessionId;
+  maxChunkMs?: number;
   engine?: TenVadEngine;
   sources: Map<AudioSource, SourceRuntime>;
   pendingFrames: PcmFrame[];
@@ -63,9 +64,10 @@ export class InterviewVadPipeline {
 
   constructor(private readonly options: InterviewVadPipelineOptions) {}
 
-  async start(sessionId: SessionId): Promise<void> {
+  async start(sessionId: SessionId, options: { maxChunkMs?: number } = {}): Promise<void> {
     const runtime: SessionRuntime = {
       sessionId,
+      maxChunkMs: options.maxChunkMs,
       sources: new Map(),
       pendingFrames: [],
       staged: [],
@@ -151,7 +153,7 @@ export class InterviewVadPipeline {
       source,
       hop,
       detector: new SpeechActivityDetector(hop, runtime.sessionId, source),
-      segmenter: new VadSegmenter(runtime.sessionId, source),
+      segmenter: new VadSegmenter(runtime.sessionId, source, { maxChunkMs: runtime.maxChunkMs }),
     };
     runtime.sources.set(source, created);
     return created;

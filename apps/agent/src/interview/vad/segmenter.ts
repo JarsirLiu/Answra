@@ -37,8 +37,10 @@ interface OpenChunk {
   utteranceId: UtteranceId;
   chunkIndex: number;
   chunkStartSample: number;
-  /** 与 chunkStartSample 对齐并随流增长的 PCM 字节。 */
+  /** 与 chunkStartSample 对齐的 PCM 缓冲；可能留有余量，有效长度见 pcmLength。 */
   pcm: Uint8Array;
+  /** pcm 中已写入的字节数。 */
+  pcmLength: number;
   /**
    * 最低 RMS 选点的窗口起点下限（相对 chunk）。切过一刀的新 chunk 必须超过
    * 上一刀窗口，否则同一低谷会被每刀重复选中，chunk 永不推进。
@@ -46,11 +48,16 @@ interface OpenChunk {
   rmsScanStart: number;
 }
 
+export interface VadSegmenterOptions {
+  /** 单个 chunk 的强切上限；缺省为本地批式识别器的 4.5s。 */
+  maxChunkMs?: number;
+}
+
 export class VadSegmenter implements AudioSegmenter {
   private readonly sessionId: SessionId;
   private readonly source: AudioSource;
   private readonly preRollSamples = msToSamples(VAD_PRE_ROLL_MS);
-  private readonly maxChunkSamples = msToSamples(VAD_MAX_CHUNK_MS);
+  private readonly maxChunkSamples: number;
   private readonly maxGapSamples = VAD_MAX_GAP_FRAMES * PCM_FRAME_MAX_SAMPLES;
   private open?: OpenChunk;
   private readonly ring: Uint8Array = new Uint8Array(this.preRollSamples * 2);
@@ -59,9 +66,10 @@ export class VadSegmenter implements AudioSegmenter {
   /** undefined = 尚未收到首帧；否则等于已接收流的末尾绝对采样位置。 */
   private streamEndSample?: number;
 
-  constructor(sessionId: SessionId, source: AudioSource) {
+  constructor(sessionId: SessionId, source: AudioSource, options: VadSegmenterOptions = {}) {
     this.sessionId = sessionId;
     this.source = source;
+    this.maxChunkSamples = msToSamples(options.maxChunkMs ?? VAD_MAX_CHUNK_MS);
   }
 
   pushFrame(frame: PcmFrame, activity: readonly SpeechActivityEvent[]): readonly AudioSegment[] {
@@ -137,11 +145,13 @@ export class VadSegmenter implements AudioSegmenter {
       event.atSample - this.preRollSamples,
       0,
     );
+    const pcm = this.ringWindow(chunkStartSample);
     this.open = {
       utteranceId: event.utteranceId,
       chunkIndex: 0,
       chunkStartSample,
-      pcm: this.ringWindow(chunkStartSample),
+      pcm,
+      pcmLength: pcm.length,
       rmsScanStart: 0,
     };
   }
@@ -149,10 +159,16 @@ export class VadSegmenter implements AudioSegmenter {
   private appendChunk(bytes: Uint8Array): void {
     const open = this.open;
     if (!open) return;
-    const pcm = new Uint8Array(open.pcm.length + bytes.length);
-    pcm.set(open.pcm);
-    pcm.set(bytes, open.pcm.length);
-    open.pcm = pcm;
+    // 按需倍增容量：长语音（云端 30s 上限）逐帧 append 不能每帧整块复制，
+    // 否则一次 30s 回答会产生上百 MB 的临时分配。
+    const needed = open.pcmLength + bytes.length;
+    if (needed > open.pcm.length) {
+      const grown = new Uint8Array(Math.max(open.pcm.length * 2, needed));
+      grown.set(open.pcm.subarray(0, open.pcmLength));
+      open.pcm = grown;
+    }
+    open.pcm.set(bytes, open.pcmLength);
+    open.pcmLength = needed;
   }
 
   private ringWindow(fromSample: number): Uint8Array {
@@ -164,8 +180,8 @@ export class VadSegmenter implements AudioSegmenter {
   private closeChunk(endSample: number, boundary: SegmentBoundary, segments: AudioSegment[]): void {
     const open = this.open;
     if (!open) return;
-    const endInPcm = Math.max(0, endSample - open.chunkStartSample);
-    const pcm = open.pcm.subarray(0, endInPcm * 2).slice();
+    const endInPcm = Math.min(open.pcmLength, Math.max(0, endSample - open.chunkStartSample)) * 2;
+    const pcm = open.pcm.subarray(0, endInPcm).slice();
     this.open = undefined;
     segments.push({
       sessionId: this.sessionId,
@@ -184,9 +200,10 @@ export class VadSegmenter implements AudioSegmenter {
 
   private splitLongChunk(segments: AudioSegment[]): void {
     const open = this.open;
-    if (!open || open.pcm.length / 2 < this.maxChunkSamples) return;
-    const chunkSamples = open.pcm.length / 2;
-    const cut = lowestRmsCenterOffset(open.pcm, open.rmsScanStart);
+    if (!open || open.pcmLength / 2 < this.maxChunkSamples) return;
+    const chunkSamples = open.pcmLength / 2;
+    const used = open.pcm.subarray(0, open.pcmLength);
+    const cut = lowestRmsCenterOffset(used, open.rmsScanStart);
     // 扫描窗口放不下（rmsScanStart 之后凑不满一个 10ms 窗）时本轮不切：
     // 等下一帧继续积累音频，避免钳到块尾产出只剩 overlap 的 100ms 微块。
     const minSegmentSamples = msToSamples(MIN_TRANSCRIBABLE_SEGMENT_MS);
@@ -202,7 +219,7 @@ export class VadSegmenter implements AudioSegmenter {
     const startSample = cutSample - VAD_CHUNK_OVERLAP_SAMPLES;
     // 后继 chunk 以重叠窗为头、保留切点后的全部已积累音频，保证采样范围
     // 连续；直接丢掉 [cut, tail) 会让这段语音既不在旧段也不在新段。
-    const pcm = open.pcm.subarray((cutOffset - VAD_CHUNK_OVERLAP_SAMPLES) * 2).slice();
+    const pcm = open.pcm.slice((cutOffset - VAD_CHUNK_OVERLAP_SAMPLES) * 2, open.pcmLength);
     this.closeChunk(cutSample, "continuation", segments);
     // 上一刀中心相对新 chunk 恰好落在 VAD_CHUNK_OVERLAP_SAMPLES；把扫描窗口
     // 起点收紧到该中心之后一个整窗，下一刀必然严格晚于上一刀所在窗口。
@@ -211,6 +228,7 @@ export class VadSegmenter implements AudioSegmenter {
       chunkIndex: open.chunkIndex + 1,
       chunkStartSample: startSample,
       pcm,
+      pcmLength: pcm.length,
       rmsScanStart: VAD_CHUNK_OVERLAP_SAMPLES,
     };
   }
