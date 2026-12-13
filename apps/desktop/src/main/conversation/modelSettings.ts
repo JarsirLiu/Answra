@@ -33,6 +33,7 @@ import {
   normalizeReasoningLevel,
   type ReasoningLevel,
   reasoningForProvider,
+  SAVED_MODEL_NOT_FOUND,
   type SavedModelSummary,
   type SavedModelTarget,
 } from "@answra/shared";
@@ -188,7 +189,11 @@ export class ModelSettingsStore {
 
   async save(settings: ModelSettings): Promise<void> {
     await this.init();
-    const providerId = chatProviderAccountId(settings.providerId ?? "");
+    // 缺省 providerId 时按端点反查，和配置写入使用同一身份规则；否则 Key 会落到
+    // custom，而重新读盘后的 model.local 属于目录厂商，切回来时找不到凭据。
+    const providerId = chatProviderAccountId(
+      settings.providerId ?? inferChatProviderId(settings.baseUrl),
+    );
     if (settings.source === "local" && settings.apiKey) {
       // Key 按 provider 各留一份：切走再切回来不用重填，也不会有别家的 Key
       // 被误用——读取永远只取当前 providerId 的 account。
@@ -209,10 +214,10 @@ export class ModelSettingsStore {
       });
       const nextModel = activateLocalModel(base.model, settings.source, local);
       // 推理强度按模型存：只改这次保存的模型键，其它模型的值原样保留。
-      const providerId = normalizeChatProviderId(
+      const reasoningProviderId = normalizeChatProviderId(
         local.providerId ?? inferChatProviderId(local.baseUrl),
       );
-      const reasoning = reasoningForProvider(providerId, settings.reasoning);
+      const reasoning = reasoningForProvider(reasoningProviderId, settings.reasoning);
       const reasoningMap = withModelReasoning(
         nextModel.reasoning,
         localModelReasoningKey(local, local.chatModel),
@@ -239,15 +244,13 @@ export class ModelSettingsStore {
    */
   async activateSaved(target: SavedModelTarget): Promise<void> {
     await this.init();
-    let activated = false;
+    // 在锁内查找并激活：目标被 CLI 删掉时直接抛错，不把未变化的配置再写一遍。
     await updateClientConfig(this.paths.configPath, (current) => {
-      if (current === null) return null;
+      if (current === null) throw new Error(SAVED_MODEL_NOT_FOUND);
       const entry = findSavedLocalModel(current.model.saved ?? [], target);
-      if (entry === undefined) return current;
-      activated = true;
+      if (entry === undefined) throw new Error(SAVED_MODEL_NOT_FOUND);
       return { ...current, model: activateLocalModel(current.model, "local", entry) };
     });
-    if (!activated) throw new Error("未找到该模型配置，请重新填写并保存");
   }
 
   async clear(): Promise<void> {

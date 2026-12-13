@@ -141,14 +141,6 @@ export function createTuiPanelHandlers({
         throw new Error(`${preset.label} 的端点由厂商决定，不能修改。`);
       }
       const baseUrl = preset?.baseUrl ?? input.baseUrl.trim();
-      if (input.providerId === CUSTOM_CHAT_PROVIDER_ID) {
-        const matched = CHAT_PROVIDER_CATALOG.find(
-          (item) => normalizeEndpoint(item.baseUrl) === normalizeEndpoint(baseUrl),
-        );
-        if (matched !== undefined) {
-          throw new Error(`该端点属于 ${matched.label}，请直接选择该厂商。`);
-        }
-      }
       if (baseUrl === "") throw new Error("请填写 Base URL。");
 
       let accessToken: string | undefined;
@@ -160,7 +152,10 @@ export function createTuiPanelHandlers({
         accessToken = value;
       }
 
+      // 厂商身份跟着保存请求一起落盘：自定义厂商可以指向任意端点（包括某家官方
+      // 地址），否则 `mergeLocalModel` 会把端点反查成目录厂商，Key 留在 custom。
       const model = await modelSettings.addLocal({
+        providerId: input.providerId,
         baseUrl,
         chatModel: input.chatModel,
         ...(input.answerModel === undefined ? {} : { answerModel: input.answerModel }),
@@ -354,11 +349,6 @@ export function createTuiPanelHandlers({
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "未知错误";
-}
-
-/** 端点比较忽略尾部斜杠，和厂商反查规则一致。 */
-function normalizeEndpoint(baseUrl: string): string {
-  return baseUrl.trim().replace(/\/+$/, "");
 }
 
 /** 目录全部厂商 + 当前/已保存条目，去重；Key 状态按该集合读取。 */

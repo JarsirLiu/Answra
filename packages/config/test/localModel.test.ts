@@ -12,13 +12,36 @@ describe("local model helpers", () => {
     ).toEqual({ baseUrl: "http://127.0.0.1:1234/v1", chatModel: "qwen" });
   });
 
-  it("replaces the endpoint and preserves the previous answer model when omitted", () => {
+  it("drops the previous answer model when the endpoint changes", () => {
+    // answerModel 属于端点：换厂商后旧 ID 在新端点上通常不存在。
     expect(
       mergeLocalModel(
         { baseUrl: "http://old/v1", chatModel: "old", answerModel: "old-vl" },
         { baseUrl: "http://new/v1/", chatModel: "new" },
       ),
-    ).toEqual({ baseUrl: "http://new/v1", chatModel: "new", answerModel: "old-vl" });
+    ).toEqual({ baseUrl: "http://new/v1", chatModel: "new" });
+  });
+
+  it("keeps the answer model when only the chat model changes", () => {
+    expect(
+      mergeLocalModel(
+        { baseUrl: "http://127.0.0.1:1234/v1", chatModel: "old", answerModel: "qwen-vl" },
+        { baseUrl: "http://127.0.0.1:1234/v1", chatModel: "new" },
+      ),
+    ).toEqual({
+      baseUrl: "http://127.0.0.1:1234/v1",
+      chatModel: "new",
+      answerModel: "qwen-vl",
+    });
+  });
+
+  it("keeps an explicitly submitted answer model even when the endpoint changes", () => {
+    expect(
+      mergeLocalModel(
+        { baseUrl: "http://old/v1", chatModel: "old", answerModel: "old-vl" },
+        { baseUrl: "http://new/v1", chatModel: "new", answerModel: "new-vl" },
+      ),
+    ).toEqual({ baseUrl: "http://new/v1", chatModel: "new", answerModel: "new-vl" });
   });
 
   it("keeps the local endpoint when switching the source to cloud", () => {
@@ -65,8 +88,26 @@ describe("local model helpers", () => {
     ).toEqual({ providerId: "qwen", baseUrl: "http://old/v1", chatModel: "new" });
   });
 
+  it("keeps an explicitly submitted provider id on a changed endpoint", () => {
+    // CLI `/provider` 会把表单身份一起提交：自定义端点即使等于官方地址也必须留成 custom。
+    expect(
+      mergeLocalModel(
+        { providerId: "qwen", baseUrl: "http://old/v1", chatModel: "old" },
+        {
+          providerId: "custom",
+          baseUrl: "https://api.deepseek.com/v1",
+          chatModel: "deepseek-chat",
+        },
+      ),
+    ).toEqual({
+      providerId: "custom",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+  });
+
   it("re-infers the provider when the endpoint changes", () => {
-    // CLI 只提交 baseUrl；沿用上一家的 providerId 会把 Key 写到错 account。
+    // 调用方没带身份时（如 `answra config set`）：沿用上一家的 providerId 会把 Key 写到错 account。
     expect(
       mergeLocalModel(
         { providerId: "qwen", baseUrl: "http://old/v1", chatModel: "old" },

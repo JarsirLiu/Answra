@@ -262,9 +262,14 @@ describe("remote host/controller sessions", () => {
     expect((await controller.settings().snapshot()).configured).toBe(true);
 
     const added = await controller.settings().addLocal({
+      providerId: "custom",
       baseUrl: "http://127.0.0.1:4321/v1",
       chatModel: "new-model",
     });
+    // 厂商身份必须原样过线：host 少了它会把自定义端点反查成目录厂商。
+    expect(hostPort.addedLocalInputs).toEqual([
+      { providerId: "custom", baseUrl: "http://127.0.0.1:4321/v1", chatModel: "new-model" },
+    ]);
     expect(added).toMatchObject({
       source: "local",
       baseUrl: "http://127.0.0.1:4321/v1",

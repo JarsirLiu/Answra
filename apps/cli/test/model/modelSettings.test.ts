@@ -230,6 +230,78 @@ describe("ModelSettingsService persistence", () => {
     });
   });
 
+  it("stores an explicit custom provider at a catalog endpoint", async () => {
+    const { settings, read } = createSettings(sharedConfig());
+
+    await settings.addLocal({
+      providerId: "custom",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+
+    // Key 按 custom 保存，配置也必须留成 custom，否则读取 Key 会找错 account。
+    expect(read()?.model.local).toEqual({
+      providerId: "custom",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+  });
+
+  it("keeps the answer model when the endpoint is unchanged", async () => {
+    const { settings, read } = createSettings(sharedConfig());
+
+    await settings.addLocal({
+      baseUrl: "http://127.0.0.1:1234/v1",
+      chatModel: "next-model",
+    });
+
+    expect(read()?.model.local).toEqual({
+      baseUrl: "http://127.0.0.1:1234/v1",
+      chatModel: "next-model",
+      answerModel: "shared-answer",
+    });
+  });
+
+  it("drops the previous answer model when the endpoint changes", async () => {
+    const { settings, read } = createSettings(sharedConfig());
+
+    await settings.addLocal({
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+
+    expect(read()?.model.local).toEqual({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+    // 旧条目保留自己的答题模型，切回去仍然可用。
+    expect(read()?.model.saved).toEqual([
+      {
+        baseUrl: "http://127.0.0.1:1234/v1",
+        chatModel: "shared-model",
+        answerModel: "shared-answer",
+      },
+    ]);
+  });
+
+  it("keeps an explicitly submitted answer model on a new endpoint", async () => {
+    const { settings, read } = createSettings(sharedConfig());
+
+    await settings.addLocal({
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+      answerModel: "deepseek-vl",
+    });
+
+    expect(read()?.model.local).toEqual({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+      answerModel: "deepseek-vl",
+    });
+  });
+
   it("clears saved entries along with the local model", async () => {
     const { settings, read } = createSettings();
 

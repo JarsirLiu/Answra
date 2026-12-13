@@ -95,7 +95,12 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
       const saved = await saveSettings(draftOfForm(state, next));
       setView(saved);
       setSource(saved.source);
-      setForm((value) => ({ ...formOfView(saved), apiKey: value.apiKey }));
+      setForm((value) => ({
+        ...formOfView(saved),
+        // Key 属于厂商：切来源或切厂商后旧输入框里的 Key 不能跟着新表单走，
+        // 否则下一次保存会把 A 家的 Key 写到 B 家的 account。
+        apiKey: value.providerId === saved.providerId ? value.apiKey : "",
+      }));
       return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "保存模型设置失败");
@@ -105,14 +110,19 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
     }
   }
 
-  /** 切来源即生效；本地端点/模型为空时只展开表单，等用户填完再保存。 */
+  /**
+   * 切来源即生效；本地端点/模型为空时只展开表单，等用户填完再保存。
+   *
+   * 切到云端提交磁盘上的当前配置，不提交表单草稿：此时表单可能是一个刚选中、
+   * 还没填完的厂商，把它的端点写进配置会产生端点与模型不成对的坏数据。
+   */
   function selectSource(next: ModelSource): void {
     if (next === source) return;
     if (next === "local" && (!form.baseUrl.trim() || !form.model.trim())) {
       setSource("local");
       return;
     }
-    void apply(next, form);
+    void apply(next, next === "cloud" ? formOfView(current) : form);
   }
 
   /**

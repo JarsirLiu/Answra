@@ -538,6 +538,7 @@ describe("runInkTui", () => {
     });
 
     expect(modelSettings.addLocal).toHaveBeenCalledWith({
+      providerId: "custom",
       baseUrl: "http://127.0.0.1:9999/v1",
       chatModel: "saved-model",
     });
@@ -776,6 +777,7 @@ describe("runInkTui", () => {
     });
 
     expect(modelSettings.addLocal).toHaveBeenCalledWith({
+      providerId: "custom",
       baseUrl: "http://127.0.0.1:9999/v1",
       chatModel: "added-model",
     });

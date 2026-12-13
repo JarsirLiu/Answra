@@ -302,6 +302,7 @@ describe("panel handlers /provider", () => {
     });
 
     expect(modelSettings.addLocal).toHaveBeenCalledWith({
+      providerId: "deepseek",
       baseUrl: "https://api.deepseek.com/v1",
       chatModel: "deepseek-chat",
     });
@@ -326,20 +327,26 @@ describe("panel handlers /provider", () => {
     expect(modelSettings.addLocal).not.toHaveBeenCalled();
   });
 
-  it("rejects a custom provider that reuses a catalog endpoint", async () => {
+  it("saves a custom provider that points at a catalog endpoint under custom", async () => {
+    const set = vi.fn(async () => {});
     const { handlers, modelSettings } = createHandlers({
-      keys: { has: async () => false, set: vi.fn(async () => {}) },
+      keys: { has: async () => false, set },
     });
 
-    await expect(
-      handlers.saveProvider({
-        providerId: "custom",
-        baseUrl: "https://api.deepseek.com/v1",
-        chatModel: "deepseek-chat",
-        apiKey: { kind: "keep" },
-      }),
-    ).rejects.toThrow("该端点属于");
-    expect(modelSettings.addLocal).not.toHaveBeenCalled();
+    await handlers.saveProvider({
+      providerId: "custom",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+      apiKey: { kind: "set", value: "sk-own" },
+    });
+
+    // 同一份官方端点可以用自己的 Key；身份必须落成 custom，不能被反查成 deepseek。
+    expect(modelSettings.addLocal).toHaveBeenCalledWith({
+      providerId: "custom",
+      baseUrl: "https://api.deepseek.com/v1",
+      chatModel: "deepseek-chat",
+    });
+    expect(set).toHaveBeenCalledWith("custom", "sk-own");
   });
 
   it("clears the provider key when the form asks to clear", async () => {

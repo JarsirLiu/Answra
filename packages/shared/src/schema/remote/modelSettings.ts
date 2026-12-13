@@ -4,6 +4,11 @@ import { z } from "zod";
 export const remoteModelSourceSchema = z.enum(["local", "cloud"]);
 
 export const remoteLocalModelInputSchema = z.strictObject({
+  /**
+   * 显式厂商身份；缺省由 host 按端点反查。controller 必须带上表单里的选择，
+   * 否则「自定义 + 官方地址」会在 host 落盘时被反查成目录厂商，Key 找错 account。
+   */
+  providerId: z.string().optional(),
   baseUrl: z.string(),
   chatModel: z.string(),
   answerModel: z.string().optional(),

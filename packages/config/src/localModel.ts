@@ -45,8 +45,10 @@ export function normalizeLocalModel(local: LocalModelConfig): LocalModelConfig {
 }
 
 /**
- * 合并一次保存：patch 同时给出 baseUrl/chatModel 时替换端点，否则保留当前端点；
- * answerModel 缺省时保留当前值。与桌面端“切回云端仍保留本地端点”的行为一致。
+ * 合并一次保存：patch 同时给出 baseUrl/chatModel 时替换端点，否则保留当前端点。
+ *
+ * `answerModel` 属于端点：端点变化且调用方没有显式给出时丢弃，避免把上一家的
+ * 答题模型带到新厂商；同一端点内缺省时保留。切回云端（两个字段都空）不算换端点。
  *
  * 端点变化时重新反查厂商：CLI 只提交 baseUrl，若沿用上一家的 providerId，
  * Key 会写到上一家的 account，换到别家后必然 401。
@@ -57,12 +59,17 @@ export function mergeLocalModel(
 ): LocalModelConfig {
   const baseUrl = normalizeModelEndpoint(patch.baseUrl);
   const chatModel = patch.chatModel.trim();
-  const answerModel = patch.answerModel?.trim() ?? current.answerModel;
   const next =
     baseUrl || chatModel
       ? { baseUrl, chatModel }
       : { baseUrl: current.baseUrl, chatModel: current.chatModel };
   const endpointChanged = next.baseUrl !== current.baseUrl;
+  const answerModel =
+    patch.answerModel !== undefined
+      ? patch.answerModel.trim()
+      : endpointChanged
+        ? ""
+        : current.answerModel;
   // 端点变化且调用方没指定厂商时按新端点反查；反查为自定义则保持不写字段。
   const providerId =
     patch.providerId !== undefined

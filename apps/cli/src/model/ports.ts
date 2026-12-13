@@ -20,8 +20,14 @@ export interface ModelOverrides {
   readonly chatModel?: string;
 }
 
-/** 用户通过 `answra config set` 或 `/model add` 提交的本地模型；不含 secret。 */
+/**
+ * 用户通过 `answra config set` 或 `/model add` 提交的本地模型；不含 secret。
+ *
+ * `providerId` 显式给出时按该身份落盘（`custom` 可指向任意端点，包括目录官方
+ * 地址）；缺省时由 `mergeLocalModel` 按端点反查。
+ */
 export interface LocalModelInput {
+  readonly providerId?: string;
   readonly baseUrl: string;
   readonly chatModel: string;
   readonly answerModel?: string;

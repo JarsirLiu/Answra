@@ -38,6 +38,7 @@ export interface FakeHostCommandPort extends HostCommandPort {
   readonly cancelledTurnIds: string[];
   readonly cancelledConversationIds: string[];
   readonly appliedModels: RemoteModelConfig[];
+  readonly addedLocalInputs: RemoteLocalModelInput[];
   readonly deletedConversationIds: string[];
   readonly compactedConversations: ReadonlyArray<{
     conversationId: string;
@@ -59,6 +60,7 @@ export function createFakeHostCommandPort(
   const cancelledTurnIds: string[] = [];
   const cancelledConversationIds: string[] = [];
   const appliedModels: RemoteModelConfig[] = [];
+  const addedLocalInputs: RemoteLocalModelInput[] = [];
   const deletedConversationIds: string[] = [];
   const compactedConversations: Array<{ conversationId: string; instructions?: string }> = [];
   const frames: SessionFrame[] = [];
@@ -75,6 +77,7 @@ export function createFakeHostCommandPort(
       return currentModelSettings;
     },
     async addLocal(input: RemoteLocalModelInput) {
+      addedLocalInputs.push(input);
       currentModelSettings = {
         source: "local",
         baseUrl: input.baseUrl,
@@ -137,6 +140,7 @@ export function createFakeHostCommandPort(
     cancelledTurnIds,
     cancelledConversationIds,
     appliedModels,
+    addedLocalInputs,
     deletedConversationIds,
     compactedConversations,
     codingHost: true,

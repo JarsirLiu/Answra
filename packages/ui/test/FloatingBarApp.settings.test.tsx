@@ -390,6 +390,86 @@ describe("floating bar settings", () => {
     expect(bridge.saveModelSettings).not.toHaveBeenCalled();
   });
 
+  it("switches to cloud without persisting another vendor's draft", async () => {
+    const currentView = {
+      source: "local" as const,
+      localAvailable: true,
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-max",
+      answerModel: "",
+      configured: true,
+    };
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue(currentView),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+      saveModelSettings: vi
+        .fn()
+        .mockImplementation(async (settings) => ({ ...currentView, source: settings.source })),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+
+    // 选了一个还没填的新厂商后直接切云端：只切来源，不能把 DeepSeek 的空表单写进配置。
+    fireEvent.click(screen.getByRole("button", { name: "模型供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "DeepSeek" }));
+    expect(screen.getByPlaceholderText("必填")).toHaveValue("");
+
+    fireEvent.click(screen.getByRole("button", { name: "云端订阅" }));
+    await waitFor(() =>
+      expect(bridge.saveModelSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: "cloud",
+          providerId: "qwen",
+          baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          model: "qwen-max",
+        }),
+      ),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("does not carry another vendor's typed key across a source switch", async () => {
+    const currentView = {
+      source: "local" as const,
+      localAvailable: true,
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-max",
+      answerModel: "",
+      configured: true,
+    };
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue(currentView),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+      saveModelSettings: vi
+        .fn()
+        .mockImplementation(async (settings) => ({ ...currentView, source: settings.source })),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+
+    fireEvent.click(screen.getByRole("button", { name: "模型供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "DeepSeek" }));
+    fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "deepseek-key" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "云端订阅" }));
+    await waitFor(() =>
+      expect(bridge.saveModelSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ source: "cloud", providerId: "qwen" }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "本地模型" }));
+
+    // 回到当前厂商后模型恢复为 qwen，DeepSeek 的 Key 不能留在输入框里。
+    await waitFor(() => expect(screen.getByPlaceholderText("必填")).toHaveValue("qwen-max"));
+    expect(screen.getByLabelText("API Key")).toHaveValue("");
+  });
+
   it("hides local model configuration in packaged builds", async () => {
     const bridge = {
       ...createConversationBridge(),

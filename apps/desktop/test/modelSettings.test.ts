@@ -204,6 +204,24 @@ describe("ModelSettingsStore", () => {
     expect(shared.model.local.providerId).toBe("deepseek");
   });
 
+  it("stores the key under the provider inferred from the endpoint", async () => {
+    // 旧载荷可能不带 providerId；Key 的 account 必须和写盘后的模型身份一致。
+    const paths = await createPaths();
+    const credentials = createCredentials();
+    const store = createStore(paths, credentials);
+
+    await store.save({
+      source: "local",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      apiKey: "deepseek-key",
+    });
+
+    expect(credentials.key("deepseek")).toBe("deepseek-key");
+    expect(credentials.key("custom")).toBeNull();
+    await expect(store.revealApiKey()).resolves.toBe("deepseek-key");
+  });
+
   it("folds an unknown provider id into custom and keeps it on disk", async () => {
     const paths = await createPaths();
     const credentials = createCredentials();
@@ -550,6 +568,37 @@ describe("ModelSettingsStore", () => {
         providerId: "deepseek",
         baseUrl: "https://api.deepseek.com/v1",
         chatModel: "deepseek-chat",
+      },
+    ]);
+  });
+
+  it("drops the previous answer model when saving another provider", async () => {
+    // answerModel 属于端点：换厂商后旧 ID 在新端点上通常不存在，不能跟着搬过去。
+    const paths = await createPaths();
+    const store = createStore(paths, createCredentials());
+
+    await store.save({
+      source: "local",
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-max",
+      answerModel: "qwen-vl",
+    });
+    await store.save({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+    });
+
+    expect((await store.snapshot()).answerModel).toBeUndefined();
+    const saved = JSON.parse(await readFile(paths.configPath, "utf8"));
+    expect(saved.model.saved).toEqual([
+      {
+        providerId: "qwen",
+        baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        chatModel: "qwen-max",
+        answerModel: "qwen-vl",
       },
     ]);
   });

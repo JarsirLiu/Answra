@@ -9,6 +9,9 @@ import type { ReasoningLevel } from "./reasoning";
 /** 本地来源已选中但没有端点时的统一失败文案；与登录失败一样属于正常引导，不是崩溃。 */
 export const MODEL_REQUIRED_NOTICE = "请先在设置 → 模型中配置本地模型服务";
 
+/** 切回已保存配置时目标已不存在；桌面与 CLI 共用同一文案。 */
+export const SAVED_MODEL_NOT_FOUND = "未找到该模型配置，请重新填写并保存";
+
 /** 本地来源缺端点时由 ModelRouter 抛出；渲染层按统一文案给出「配置本地模型」动作。 */
 export function isModelRequiredError(error: unknown): boolean {
   const message =

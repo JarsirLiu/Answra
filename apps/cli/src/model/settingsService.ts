@@ -8,6 +8,7 @@ import {
   isEmptyLocalModel,
   type LocalModelConfig,
   localModelReasoningKey,
+  mergeLocalModel,
   modelReasoning,
   normalizeLocalModel,
   savedModelSummary,
@@ -18,6 +19,7 @@ import {
   type ReasoningLevel,
   reasoningForProvider,
   reasoningOptions,
+  SAVED_MODEL_NOT_FOUND,
   type SavedModelTarget,
 } from "@answra/shared";
 import type {
@@ -52,9 +54,15 @@ export class ModelSettingsService implements ModelSettings {
   }
 
   async addLocal(input: LocalModelInput): Promise<ConversationModelConfig> {
-    const local = selectLocalModel(input);
-    const model = await this.writeModel("local", local);
-    return this.resolveStored(model);
+    // 与桌面保存共用 mergeLocalModel：同端点缺省 answerModel 时保留，换端点时丢弃；
+    // 缺省 providerId 按端点反查，显式 providerId 不会被改写。
+    const patch = selectLocalModel(input);
+    const model = await this.store.update((current) => {
+      const base = current ?? defaultClientConfig();
+      const local = mergeLocalModel(base.model.local, patch);
+      return { ...base, model: activateLocalModel(base.model, "local", local) };
+    });
+    return this.resolveStored(model.model);
   }
 
   async switchChatModel(chatModel: string): Promise<ConversationModelConfig> {
@@ -118,7 +126,7 @@ export class ModelSettingsService implements ModelSettings {
   async activateSaved(target: SavedModelTarget): Promise<ConversationModelConfig> {
     const config = await this.load();
     const entry = findSavedLocalModel(config.model.saved ?? [], target);
-    if (entry === undefined) throw new Error("未找到该模型配置，请重新填写并保存");
+    if (entry === undefined) throw new Error(SAVED_MODEL_NOT_FOUND);
     const model = await this.writeModel("local", entry);
     return this.resolveStored(model);
   }

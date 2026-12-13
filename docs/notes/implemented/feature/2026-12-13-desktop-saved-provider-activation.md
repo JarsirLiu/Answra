@@ -19,6 +19,8 @@
   - `apps/desktop/src/preload/index.ts`、`preload/answer.ts`：转发切换频道。
   - `packages/ui/src/model/providerDraft.ts`、`components/panels/{ModelSettingsGroup,ChatProviderForm}.tsx`：供应商下拉的切换入口。
   - `apps/cli/src/model/settingsService.ts`：改用它处的共享摘要函数，行为不变。
+  - `apps/cli/src/model/ports.ts`、`src/model/selection.ts`、`src/tui/panelHandlers.ts`：保存时把表单的 `providerId` 一起提交；删除「自定义 + 目录官方端点」的拦截。
+  - `packages/shared/src/schema/remote/modelSettings.ts`：`RemoteLocalModelInput.providerId` 可选字段，远程保存同样携带厂商身份。
 - UI/进程/协议/持久化表面：
   - 桌面「供应商」下拉选择已保存的厂商即激活，模型 ID、推理强度与答题模型跟随该条目，Key 留空沿用；
   - 新增 `answra:model:activate-saved`；
@@ -36,6 +38,10 @@
 - 视图摘要由 `@answra/config` 的 `savedModelSummary` 生成：目录外端点收敛到 `custom`，与 Key 的 account 规则一致。CLI 删除本地副本，两端只保留一份映射。
 - UI 选择顺序固定：同一厂商（正在编辑）不动表单 → 当前生效厂商恢复磁盘配置 → 已保存厂商直接激活 → 其余厂商按目录清空表单。这样切走再切回当前厂商不会留下空表单，保存时也就不会覆盖原有配置。`custom` 只有一条、共用一把 Key，选中「自定义」同样直接激活已保存条目，端点由表单呈现。已保存列表只由支持激活的宿主返回，因此下拉不保留「只回填、不激活」的旧宿主分支。
 - 激活只提交身份，不提交端点或 Key；Key 由主进程按目标 `providerId` 从 keychain 读取，切换后输入框留空并提示「留空沿用已保存的 Key」。
+- 保存与 CLI `addLocal` 统一走 `mergeLocalModel`：`answerModel` 属于端点，端点变化且未显式提交时丢弃；同一端点内缺省时保留。桌面不再把上一家的答题模型带到新厂商。
+- 切到云端只提交磁盘上的当前配置（`formOfView(view)`），不提交厂商下拉里的未保存草稿，避免端点与模型不成对或静默写入另一家配置。
+- 已保存目标不存在的错误文案收敛为 `SAVED_MODEL_NOT_FOUND`，桌面与 CLI 只保留一份。
+- CLI `/provider` 保存时携带表单里的 `providerId`（本地端口与远程协议各加一个可选字段）：显式 `custom` 原样落盘，可以指向任意端点（包括目录官方地址）并用自己的 Key。删除原来「该端点属于 X，请直接选择该厂商」的拦截——它只是补偿 CLI 不提交身份导致的 Key/配置错位，不是产品规则。
 
 ## 影响表面
 
@@ -59,13 +65,21 @@
 - 激活必须走 `findSavedLocalModel` + `activateLocalModel`，不得用 `save` 或表单值代替，否则会丢目标条目的 `answerModel`/端点并覆盖其它条目。
 - `savedModelSummary` 只能保留一处定义；CLI 与桌面各自再写一份身份映射会重新出现「显示厂商与 Key account 不一致」。
 - 端点归一只能走 `normalizeModelEndpoint`；再手写 `replace(/\/+$/, "")` 会让「已保存条目、Key account、激活目标」三处身份漂移。
+- CLI 保存必须把表单 `providerId` 一路带到 `addLocal`：本地 `LocalModelInput` 与远程 `RemoteLocalModelInput` 都是可选字段，host 直接透传给 `mergeLocalModel`。丢掉身份后 `custom + 官方地址` 会被反查成目录厂商，而 Key 仍写在 `custom`，下一次请求必然 401——不要再用「拒绝保存」来掩盖这个错位。
+- 远程 `RemoteLocalModelInput` 增加可选字段不升 `REMOTE_PROTOCOL_VERSION`：remote 尚未上线，按既有政策直接在 v1 上改线协议形状。
+- `answerModel` 只能在端点不变或调用方显式提交时保留；换端点继续沿用旧值会让答题请求打到新厂商上一个不存在的模型。
+- 切到云端不得提交厂商下拉的草稿；那会把未填完的厂商端点写进 `model.local`，并让 `baseUrl` 与 `chatModel` 不成对。
 - 选择当前厂商必须恢复 `formOfView(view)`，不能清空；否则切走再切回后点保存会覆盖磁盘配置。
 - `model.saved` 仍由 `activateLocalModel` 维护；桌面只是读取并激活，不新增删除入口。
 - 防回退测试：
-  - `packages/ui/test/FloatingBarApp.settings.test.tsx`：已保存厂商切换带出模型 ID 与 Key 提示、不调用保存；切走再切回当前厂商恢复模型 ID。
+  - `packages/ui/test/FloatingBarApp.settings.test.tsx`：已保存厂商切换带出模型 ID 与 Key 提示、不调用保存；切走再切回当前厂商恢复模型 ID；切云端不提交另一家草稿。
   - `packages/ui/test/model/providerDraft.test.ts`：下拉按厂商匹配已保存条目，`custom` 不受表单端点限制。
-  - `apps/desktop/test/modelSettings.test.ts`：按身份激活保留其它条目与目标 `answerModel`、未命中时报错。
+  - `apps/desktop/test/modelSettings.test.ts`：按身份激活保留其它条目与目标 `answerModel`、换厂商保存丢弃旧 `answerModel`、未命中时报错。
   - `apps/desktop/test/modelRouter.test.ts`：切换目标只去空白（端点归一走 `findSavedLocalModel`）、缺厂商/端点与打包版拒绝。
+  - `apps/cli/test/model/modelSettings.test.ts`：同端点保留 `answerModel`、换端点丢弃、显式提交时保留；显式 `custom` 落在目录官方端点时原样写盘。
+  - `packages/remote/test/session.test.ts`：`providerId` 随 `settings-add-local` 原样过线到 host。
+  - `apps/cli/test/tui/panelHandlers.test.ts`：保存携带表单 `providerId`；自定义厂商指向目录官方端点仍按 `custom` 落盘并写 `custom` 的 Key。
+  - `packages/config/test/localModel.test.ts`：`mergeLocalModel` 的端点/答题模型规则；显式 `providerId` 在端点变化时优先于反查。
   - `packages/config/test/modelPresets.test.ts`：摘要身份与 Key account 一致。
   - `packages/shared/test/model/catalog.test.ts`：端点归一与反查使用同一形式。
 
@@ -75,7 +89,8 @@
 - `pnpm --filter @answra/shared exec vitest run test/model/catalog.test.ts`
 - `pnpm --filter @answra/ui exec vitest run test/model/providerDraft.test.ts test/FloatingBarApp.settings.test.tsx`
 - `pnpm --filter @answra/desktop exec vitest run test/modelSettings.test.ts test/modelRouter.test.ts test/conversationIpc.test.ts`
-- `pnpm --filter @answra/cli exec vitest run test/model/modelSettings.test.ts`
+- `pnpm --filter @answra/cli exec vitest run test/model/modelSettings.test.ts test/tui/panelHandlers.test.ts`
+- `pnpm --filter @answra/shared exec vitest run`、`pnpm --filter @answra/remote exec vitest run`（远程 `addLocal` 载荷新增可选字段）
 - 门禁：`pnpm verify`、`pnpm notes:check`。
 - 实机：在 CLI 配好 DeepSeek 与通义千问两家后打开桌面设置，用供应商下拉往返切换，确认模型 ID 自动带出、Key 留空可发消息、另一家配置未被改写。
 
