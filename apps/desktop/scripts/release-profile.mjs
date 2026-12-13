@@ -7,6 +7,7 @@ const BUILDER_KEYS = new Set([
   "productName",
   "output",
   "nsisArtifactName",
+  "macArtifactName",
   "extraResources",
   "extraResourcesAppend",
   "asarUnpack",
@@ -30,7 +31,7 @@ function validateBuilder(builder, profile) {
   for (const key of Object.keys(builder)) {
     if (!BUILDER_KEYS.has(key)) throw new Error(`Profile ${profile} 的 builder 含未知键：${key}`);
   }
-  for (const key of ["appId", "productName", "output", "nsisArtifactName"]) {
+  for (const key of ["appId", "productName", "output", "nsisArtifactName", "macArtifactName"]) {
     if (key in builder && typeof builder[key] !== "string") {
       throw new Error(`Profile ${profile} 的 builder.${key} 必须是字符串`);
     }

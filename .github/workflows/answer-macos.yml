@@ -1,6 +1,6 @@
-name: Build Answer installers
+name: Build installers
 
-# Build platform installers independently, then publish one discoverable Answer release.
+# main 推送与手动触发都构建 answer + full；只有 answer 会发布成可下载的 Release。
 on:
   push:
     branches:
@@ -16,19 +16,31 @@ permissions:
 
 jobs:
   build:
-    name: Build Answer ${{ matrix.platform }} installer
+    name: Build ${{ matrix.platform }} ${{ matrix.profile }} installer
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: windows
             os: windows-latest
+            profile: answer
             script: dist:win
           - platform: macos
             os: macos-15
+            profile: answer
             script: dist:mac
+          - platform: windows
+            os: windows-latest
+            profile: full
+            script: dist:win:full
+          - platform: macos
+            os: macos-15
+            profile: full
+            script: dist:mac:full
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    # 内部 full 构建失败不应挡住 answer 的自动发布；失败仍保留在对应 job 日志里。
+    continue-on-error: ${{ matrix.profile == 'full' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -55,31 +67,64 @@ jobs:
           done
           exit 1
 
-      - name: Build Answer installer
+      - name: Build installer
         run: pnpm ${{ matrix.script }}
 
       - name: Validate Windows installer
         if: matrix.platform == 'windows'
         shell: bash
-        run: test -s apps/desktop/release/Answra-Setup-x64.exe
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          version="$(node -e 'const { readFileSync } = require("node:fs"); console.log(JSON.parse(readFileSync("apps/desktop/package.json", "utf8")).version)')"
+          if [ "$PROFILE" = "answer" ]; then
+            dir=apps/desktop/release
+            prefix=Answra-Setup
+          else
+            dir=apps/desktop/release/full
+            prefix=Answra-Internal-Setup
+          fi
+          shopt -s nullglob
+          files=("$dir/$prefix-$version-x64.exe")
+          test "${#files[@]}" -gt 0
 
       - name: Validate macOS installers
         if: matrix.platform == 'macos'
         shell: bash
+        env:
+          PROFILE: ${{ matrix.profile }}
         run: |
-          test -s apps/desktop/release/Answra-arm64.dmg
-          test -s apps/desktop/release/Answra-x64.dmg
+          set -euo pipefail
+          version="$(node -e 'const { readFileSync } = require("node:fs"); console.log(JSON.parse(readFileSync("apps/desktop/package.json", "utf8")).version)')"
+          if [ "$PROFILE" = "answer" ]; then
+            dir=apps/desktop/release
+            prefix=Answra
+          else
+            dir=apps/desktop/release/full
+            prefix=Answra-Internal
+          fi
+          shopt -s nullglob
+          arm=("$dir/$prefix-$version-arm64.dmg")
+          intel=("$dir/$prefix-$version-x64.dmg")
+          test "${#arm[@]}" -gt 0
+          test "${#intel[@]}" -gt 0
 
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: answra-answer-${{ matrix.platform }}
+          name: answra-${{ matrix.profile }}-${{ matrix.platform }}
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
             apps/desktop/release/*.blockmap
             apps/desktop/release/latest*.yml
+            apps/desktop/release/full/*.exe
+            apps/desktop/release/full/*.dmg
+            apps/desktop/release/full/*.zip
+            apps/desktop/release/full/*.blockmap
+            apps/desktop/release/full/latest*.yml
           if-no-files-found: error
           retention-days: 30
 
@@ -98,36 +143,72 @@ jobs:
           merge-multiple: true
           path: release-assets
 
+      # full 构建允许失败（continue-on-error），所以这里也允许拿不到产物；
+      # 拿不到时只是少了完整版下载链接，不影响 answer 发布。
+      - name: Download full installers
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: answra-full-*
+          merge-multiple: true
+          path: release-assets/full
+
       - name: Verify installers and publish download links
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          test -s release-assets/Answra-Setup-x64.exe
-          test -s release-assets/Answra-arm64.dmg
-          test -s release-assets/Answra-x64.dmg
-
           version="$(node -e 'const { readFileSync } = require("node:fs"); console.log(JSON.parse(readFileSync("apps/desktop/package.json", "utf8")).version)')"
+
+          shopt -s nullglob
+          exe=(release-assets/Answra-Setup-*-x64.exe)
+          arm=(release-assets/Answra-*-arm64.dmg)
+          intel=(release-assets/Answra-*-x64.dmg)
+          test "${#exe[@]}" -gt 0
+          test "${#arm[@]}" -gt 0
+          test "${#intel[@]}" -gt 0
+
+          # 完整版安装包与 answer 同名不同目录，可以挂到同一个 Release；
+          # 但 full 的 latest*.yml 与 answer 同名，绝不一起上传，否则自动更新清单会互相覆盖。
+          full_exe=(release-assets/full/Answra-Internal-Setup-*-x64.exe)
+          full_arm=(release-assets/full/Answra-Internal-*-arm64.dmg)
+          full_intel=(release-assets/full/Answra-Internal-*-x64.dmg)
+          full_assets=("${full_exe[@]}" "${full_arm[@]}" "${full_intel[@]}")
+
           release_tag="v${version}"
           base="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${release_tag}"
-          cat > release-notes.md <<EOF
-          ## 直接下载 Answer 安装包
-
-          - [Windows x64 安装包（.exe）](${base}/Answra-Setup-x64.exe)
-          - [macOS Apple Silicon 安装包（arm64 .dmg）](${base}/Answra-arm64.dmg)
-          - [macOS Intel 安装包（x64 .dmg）](${base}/Answra-x64.dmg)
-
-          EOF
+          {
+            echo "## Answer 安装包（答题版）"
+            echo ""
+            echo "- [Windows x64 安装包（.exe）](${base}/Answra-Setup-${version}-x64.exe)"
+            echo "- [macOS Apple Silicon 安装包（arm64 .dmg）](${base}/Answra-${version}-arm64.dmg)"
+            echo "- [macOS Intel 安装包（x64 .dmg）](${base}/Answra-${version}-x64.dmg)"
+            if [ "${#full_assets[@]}" -gt 0 ]; then
+              echo ""
+              echo "## 完整版安装包（内部使用）"
+              echo ""
+              for asset in "${full_assets[@]}"; do
+                echo "- [$(basename "$asset")](${base}/$(basename "$asset"))"
+              done
+            fi
+          } > release-notes.md
 
           if gh release view "$release_tag" >/dev/null 2>&1; then
-            gh release upload "$release_tag" release-assets/* --clobber
+            gh release upload "$release_tag" \
+              release-assets/*.exe release-assets/*.dmg release-assets/*.zip \
+              release-assets/*.blockmap release-assets/latest*.yml --clobber
+            if [ "${#full_assets[@]}" -gt 0 ]; then
+              gh release upload "$release_tag" "${full_assets[@]}" --clobber
+            fi
             gh release edit "$release_tag" \
               --title "Answra ${version}" \
               --notes-file release-notes.md
             release_id="$(gh release view "$release_tag" --json databaseId --jq .databaseId)"
           else
-            gh release create "$release_tag" release-assets/* \
+            gh release create "$release_tag" \
+              release-assets/*.exe release-assets/*.dmg release-assets/*.zip \
+              release-assets/*.blockmap release-assets/latest*.yml "${full_assets[@]}" \
               --title "Answra ${version}" \
               --notes-file release-notes.md \
               --target "$GITHUB_SHA" \

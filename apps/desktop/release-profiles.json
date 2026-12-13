@@ -40,7 +40,8 @@
         "appId": "dev.answra.desktop.internal",
         "productName": "Answra Internal",
         "output": "release/full",
-        "nsisArtifactName": "Answra-Internal-Setup-${arch}.${ext}",
+        "nsisArtifactName": "Answra-Internal-Setup-${version}-${arch}.${ext}",
+        "macArtifactName": "Answra-Internal-${version}-${arch}.${ext}",
         "extraResourcesAppend": [
           {
             "from": "resources/asr",

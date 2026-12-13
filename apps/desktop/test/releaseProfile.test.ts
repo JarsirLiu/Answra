@@ -79,6 +79,24 @@ describe("release profile resolution", () => {
     await expect(readViteReleaseConfig()).resolves.toEqual(config.profiles);
   });
 
+  it("keeps the version in every profile artifact name", async () => {
+    const packageJson = JSON.parse(await readFile("package.json", "utf8"));
+    const resolveConfig = async (profile: string) => {
+      const { builder } = await resolveReleaseProfile([`--profile=${profile}`]);
+      return applyReleaseBuilder(structuredClone(packageJson.build), builder);
+    };
+    const answer = await resolveConfig("answer");
+    const full = await resolveConfig("full");
+    const versionMacro = /\$\{version\}/;
+    for (const config of [answer, full]) {
+      expect(config.nsis.artifactName).toMatch(versionMacro);
+      expect(config.mac.artifactName).toMatch(versionMacro);
+    }
+    // 两个 Profile 输出到同一个 Release 页面，文件名必须能区分。
+    expect(full.nsis.artifactName).not.toBe(answer.nsis.artifactName);
+    expect(full.mac.artifactName).not.toBe(answer.mac.artifactName);
+  });
+
   it("applies the profile builder block over the packaged configuration", async () => {
     const packageJson = JSON.parse(await readFile("package.json", "utf8"));
     const { builder } = await resolveReleaseProfile(["--profile=answer"]);

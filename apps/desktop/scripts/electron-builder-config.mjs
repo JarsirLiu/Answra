@@ -10,6 +10,7 @@ export function applyReleaseBuilder(config, builder) {
   if (builder.productName !== undefined) config.productName = builder.productName;
   if (builder.output !== undefined) config.directories.output = builder.output;
   if (builder.nsisArtifactName !== undefined) config.nsis.artifactName = builder.nsisArtifactName;
+  if (builder.macArtifactName !== undefined) config.mac.artifactName = builder.macArtifactName;
   if (builder.asarUnpack !== undefined) config.asarUnpack = builder.asarUnpack;
   if (builder.extraResources !== undefined) config.extraResources = builder.extraResources;
   if (builder.extraResourcesAppend !== undefined) {

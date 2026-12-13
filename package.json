@@ -35,7 +35,9 @@
     "db:reset": "node scripts/db/reset.mjs",
     "verify": "pnpm lint && pnpm notes:hint && pnpm roadmap:check && pnpm typecheck && pnpm db:check && pnpm test && pnpm --filter @answra/desktop profiles:check && pnpm architecture:check && pnpm tokens:check",
     "dist:win": "pnpm --filter @answra/desktop dist:win",
+    "dist:win:full": "pnpm --filter @answra/desktop dist:win:full",
     "dist:mac": "pnpm --filter @answra/desktop dist:mac",
+    "dist:mac:full": "pnpm --filter @answra/desktop dist:mac:full",
     "release:win": "pnpm dist:win && node apps/desktop/scripts/upload-to-cos.mjs",
     "release:mac": "pnpm dist:mac && node apps/desktop/scripts/upload-to-cos.mjs",
     "prepare": "husky"

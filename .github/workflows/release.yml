@@ -1,12 +1,14 @@
 name: Release
 
-# 统一发布流水线：按平台矩阵各自构建，再由唯一 publish 作业汇总上传。
+# 统一发布流水线：按平台 × Profile 矩阵各自构建，再由唯一 publish 作业汇总上传。
 # 触发：打 v* tag（正式发布）或手动 workflow_dispatch（验证构建）。
 #
 # 需要的仓库 Secrets（Settings → Secrets and variables → Actions）：
 #   COS_SECRET_ID / COS_SECRET_KEY  腾讯云 COS 上传凭证（子账号，需对象写入 + 桶配置写）
 #
 # Tag 与 apps/desktop/package.json 的 version 必须一致，否则 publish 失败。
+# answer 是公开发布包（上传 COS + GitHub Release）；full 是内部包，只随 GitHub Release
+# 提供手工下载，不上传 COS 公开更新源（见 full Profile 的既有约束）。
 
 on:
   push:
@@ -22,8 +24,16 @@ on:
           - windows
           - all
         default: macos
+      profile:
+        description: "手动验证构建的 Profile（正式 tag 仍构建全部 Profile）"
+        type: choice
+        options:
+          - answer
+          - full
+          - all
+        default: answer
       upload:
-        description: "上传产物到 COS（未打 tag 时默认只做构建验证）"
+        description: "上传产物（未打 tag 时默认只做构建验证）"
         type: boolean
         default: false
 
@@ -35,8 +45,8 @@ permissions:
   contents: write
 
 jobs:
-  # job 级 if 拿不到 matrix 上下文，手动触发的平台筛选只能在矩阵生成前完成，
-  # 因此由 prepare 输出矩阵；标签触发时输出全平台。
+  # job 级 if 拿不到 matrix 上下文，手动触发的筛选只能在矩阵生成前完成，
+  # 因此由 prepare 输出矩阵；标签触发时输出全平台 × 全 Profile。
   prepare:
     name: Resolve build matrix
     runs-on: ubuntu-latest
@@ -44,33 +54,71 @@ jobs:
     outputs:
       matrix: ${{ steps.resolve.outputs.matrix }}
     steps:
-      - name: Resolve platforms
+      - name: Resolve platforms and profiles
         id: resolve
         env:
           EVENT_NAME: ${{ github.event_name }}
           PLATFORM: ${{ inputs.platform }}
+          PROFILE: ${{ inputs.profile }}
         shell: bash
         run: |
           node --input-type=module -e '
             import { appendFileSync } from "node:fs";
             const platforms = [
-              { platform: "windows", os: "windows-latest", script: "dist:win" },
-              { platform: "macos", os: "macos-14", script: "dist:mac" },
+              {
+                platform: "windows",
+                os: "windows-latest",
+                scripts: { answer: "dist:win", full: "dist:win:full" },
+                artifacts: {
+                  answer: ["apps/desktop/release/*.exe"],
+                  full: ["apps/desktop/release/full/*.exe"],
+                },
+              },
+              {
+                platform: "macos",
+                os: "macos-14",
+                scripts: { answer: "dist:mac", full: "dist:mac:full" },
+                artifacts: {
+                  answer: ["apps/desktop/release/*.dmg"],
+                  full: ["apps/desktop/release/full/*.dmg"],
+                },
+              },
             ];
-            const requested = process.env.PLATFORM || "all";
-            const selected =
-              process.env.EVENT_NAME === "workflow_dispatch"
-                ? platforms.filter((entry) => requested === "all" || entry.platform === requested)
-                : platforms;
-            if (selected.length === 0) {
-              console.error(`::error::未知平台 ${requested}`);
+            const profiles = ["answer", "full"];
+            const requestedPlatform = process.env.PLATFORM || "all";
+            const requestedProfile = process.env.PROFILE || "all";
+            const manual = process.env.EVENT_NAME === "workflow_dispatch";
+            const selectedPlatforms = manual
+              ? platforms.filter((entry) => requestedPlatform === "all" || entry.platform === requestedPlatform)
+              : platforms;
+            const selectedProfiles = manual
+              ? profiles.filter((profile) => requestedProfile === "all" || profile === requestedProfile)
+              : profiles;
+            if (selectedPlatforms.length === 0) {
+              console.error(`::error::未知平台 ${requestedPlatform}`);
               process.exit(1);
             }
-            appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include: selected })}\n`);
+            if (selectedProfiles.length === 0) {
+              console.error(`::error::未知 Profile ${requestedProfile}`);
+              process.exit(1);
+            }
+            const include = [];
+            for (const platform of selectedPlatforms) {
+              for (const profile of selectedProfiles) {
+                include.push({
+                  platform: platform.platform,
+                  os: platform.os,
+                  profile,
+                  script: platform.scripts[profile],
+                  artifact: platform.artifacts[profile][0],
+                });
+              }
+            }
+            appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({ include })}\n`);
           '
 
   build:
-    name: Build ${{ matrix.platform }}
+    name: Build ${{ matrix.platform }} ${{ matrix.profile }}
     needs: prepare
     strategy:
       fail-fast: false
@@ -103,26 +151,54 @@ jobs:
           done
           exit 1
 
+      # full 的安装包与 answer 输出到不同目录：answer 在 release/，full 在 release/full/。
       - name: Build installer
         run: pnpm ${{ matrix.script }}
+
+      - name: Validate installer name carries the version
+        shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          set -euo pipefail
+          version="$(node -e 'const { readFileSync } = require("node:fs"); console.log(JSON.parse(readFileSync("apps/desktop/package.json", "utf8")).version)')"
+          shopt -s nullglob
+          matches=($ARTIFACT)
+          if [ "${#matches[@]}" -eq 0 ]; then
+            echo "::error::没有找到安装包：${ARTIFACT}"
+            exit 1
+          fi
+          for file in "${matches[@]}"; do
+            if [[ "$(basename "$file")" != *"$version"* ]]; then
+              echo "::error::安装包名缺少版本号 ${version}：${file}"
+              exit 1
+            fi
+          done
+          printf '%s\n' "${matches[@]}"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: answra-${{ matrix.platform }}
+          name: answra-${{ matrix.profile }}-${{ matrix.platform }}
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.dmg
             apps/desktop/release/*.zip
             apps/desktop/release/*.blockmap
             apps/desktop/release/latest*.yml
+            apps/desktop/release/full/*.exe
+            apps/desktop/release/full/*.dmg
+            apps/desktop/release/full/*.zip
+            apps/desktop/release/full/*.blockmap
+            apps/desktop/release/full/latest*.yml
           if-no-files-found: error
           retention-days: 30
 
   publish:
     name: Publish to COS and GitHub Release
     needs: build
-    if: ${{ startsWith(github.ref, 'refs/tags/v') || (inputs.upload && inputs.platform == 'all') }}
+    # COS 是 answer 的公开更新源，只有平台与 Profile 都完整时才允许上传。
+    if: ${{ startsWith(github.ref, 'refs/tags/v') || (inputs.upload && inputs.platform == 'all' && inputs.profile == 'all') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -138,12 +214,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Collect platform artifacts
+      - name: Collect answer artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: answra-*
+          pattern: answra-answer-*
           merge-multiple: true
           path: apps/desktop/release
+
+      - name: Collect full artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: answra-full-*
+          merge-multiple: true
+          path: apps/desktop/release/full
 
       - name: Verify tag matches package version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -170,7 +253,8 @@ jobs:
             exit 1
           fi
 
-      - name: Upload to Tencent COS
+      # 只上传 answer：full 是内部包，不进公开更新源。
+      - name: Upload answer to Tencent COS
         env:
           COS_SECRET_ID: ${{ secrets.COS_SECRET_ID }}
           COS_SECRET_KEY: ${{ secrets.COS_SECRET_KEY }}
@@ -187,4 +271,7 @@ jobs:
             apps/desktop/release/*.dmg \
             apps/desktop/release/*.zip \
             apps/desktop/release/latest*.yml \
+            apps/desktop/release/full/*.exe \
+            apps/desktop/release/full/*.dmg \
+            apps/desktop/release/full/*.zip \
             --clobber

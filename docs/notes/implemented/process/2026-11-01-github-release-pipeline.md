@@ -61,3 +61,7 @@
 - 清单引用的更新链路安装包（exe/zip/appimage）缺 `.blockmap` 时上传脚本硬失败，禁止回退为只提示；相关更新行为见 [双平台自动更新与未签名 mac 自动换装](../feature/2026-11-01-cross-platform-auto-update.md)。
 - 更新清单必须最后发布，不能让客户端先读到尚未就绪的新版本元数据；上传集合不得扩展为整个 `release/` 目录，以免引入无用文件与额外分发流量。
 - tag 与版本号一致性校验不得移除，否则会出现 tag v0.1.2 但包内容为 0.1.1 的错版发布。
+
+## 后续变更（2026-12-13）
+
+安装包文件名已改为带 `${version}`，发布矩阵从「平台」扩展为「平台 × Profile」，full 也进入自动构建但只随 GitHub Release 提供下载、不上传 COS。详见 [安装包文件名带版本号，发布流水线同时构建 answer 与 full](2026-12-13-versioned-installers-and-full-build-ci.md)。

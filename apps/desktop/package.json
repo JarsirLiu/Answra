@@ -26,6 +26,7 @@
     "dist:win": "pnpm build:cli && pnpm build:answer && pnpm audit:packaged -- --profile=answer && node ./scripts/write-electron-builder-config.mjs --profile=answer && electron-builder --config .release-audit/answer/electron-builder.json --win nsis",
     "dist:win:full": "pnpm build:cli && pnpm vad:prepare && pnpm asr:prepare && pnpm skills:prepare && pnpm build && pnpm audit:packaged -- --profile=full && node ./scripts/write-electron-builder-config.mjs --profile=full && electron-builder --config .release-audit/full/electron-builder.json --win nsis",
     "dist:mac": "pnpm build:cli && pnpm build:answer && pnpm audit:packaged -- --profile=answer && node ./scripts/write-electron-builder-config.mjs --profile=answer && electron-builder --config .release-audit/answer/electron-builder.json --mac --arm64 --x64",
+    "dist:mac:full": "pnpm build:cli && pnpm vad:prepare && pnpm asr:prepare && pnpm skills:prepare && pnpm build && pnpm audit:packaged -- --profile=full && node ./scripts/write-electron-builder-config.mjs --profile=full && electron-builder --config .release-audit/full/electron-builder.json --mac --arm64 --x64",
     "icons": "node ./scripts/generate-icons.mjs"
   },
   "build": {
@@ -83,7 +84,7 @@
       ],
       "icon": "build/icon.icns",
       "category": "public.app-category.productivity",
-      "artifactName": "Answra-${arch}.${ext}",
+      "artifactName": "Answra-${version}-${arch}.${ext}",
       "identity": null,
       "hardenedRuntime": false,
       "extendInfo": {
@@ -107,7 +108,7 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "artifactName": "Answra-Setup-${arch}.${ext}"
+      "artifactName": "Answra-Setup-${version}-${arch}.${ext}"
     }
   },
   "dependencies": {
