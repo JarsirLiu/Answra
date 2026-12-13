@@ -1,26 +1,22 @@
 /**
- * 面试语音输入的 renderer 适配器：用户手势内申请麦克风，用 AudioWorklet 重采样成
- * 16 kHz PCM16 帧，再经 bridge 交给 main/Agent。凭证、会话 ID 与领域判断都在主进程。
+ * 与领域无关的语音采集宿主：用户手势内申请麦克风，用 AudioWorklet 重采样成
+ * 16 kHz PCM16 帧，经端口交给宿主；顺带提供与采集同源的真实电平。
+ *
+ * 这里只有媒体事实（是否在采、电平多少），不判断会话归属、不决定打断、不读业务配置。
+ * 复用方通过 `VoiceCapturePort` 绑定自己的会话与协议。
  */
-import type {
-  DesktopBridge,
-  InterviewChatRole,
-  InterviewInputSignal,
-  InterviewPcmFrame,
-} from "@answra/shared";
-import { INTERVIEW_AUDIO_CREDIT_WINDOW } from "@answra/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toUserFacingFailure } from "../../modelFailure";
+import { toUserFacingFailure } from "../modelFailure";
+import type {
+  VoiceAudioCredit,
+  VoiceCapturePort,
+  VoiceInputSignal,
+  VoicePcmFrame,
+} from "./contracts";
+import { VOICE_LEVEL_WINDOW } from "./levels";
 
 const AUDIO_CREDIT_TIMEOUT_MS = 3_000;
 const MAX_FRAME_BYTES = 3_200;
-/** 波形槽位数：采集侧按它保留最近电平，展示侧按同一数量铺满输入区。 */
-export const INTERVIEW_INPUT_LEVEL_WINDOW = 48;
-/**
- * 显示增益：worklet 给出的是原始 RMS，日常说话只有零点零几，直接画高度几乎是一条直线。
- * 波形按原始值放大后再映射到槽位高度，数据本身仍是真实电平，便于其他消费者复用。
- */
-export const INTERVIEW_INPUT_LEVEL_GAIN = 12;
 const WORKLET_NAME = "answra-pcm16-capture";
 
 interface WorkletFrameMessage {
@@ -36,7 +32,7 @@ interface WorkletLevelMessage {
   level: number;
 }
 
-/** 麦克风与 TTS 参考的 100 ms 回声证据；只上报给 agent 做打断门控。 */
+/** 麦克风与 TTS 参考的 100 ms 回声证据；只上报给宿主做打断门控。 */
 interface WorkletEchoMessage {
   type: "echo";
   echoScore: number;
@@ -56,6 +52,8 @@ type WorkletMessage =
 
 interface CaptureRun {
   cancelled: boolean;
+  /** 本次采集绑定的端口：绑定变化时旧 run 仍写回它自己的会话，不会串到新宿主。 */
+  port: VoiceCapturePort;
   sessionId?: string;
   sessionPromise?: Promise<{ sessionId: string }>;
   stream?: MediaStream;
@@ -70,13 +68,13 @@ interface CaptureRun {
   creditWatchdog?: ReturnType<typeof setTimeout>;
   /** 串行清理链：后到的资源（如卸载后才返回的 MediaStream）必须还能被释放。 */
   cleanupChain?: Promise<void>;
-  /** 交回 agent 会话的单次承诺：stop 与 start 的放弃路径共用，避免重复 IPC。 */
+  /** 交回宿主会话的单次承诺：stop 与 start 的放弃路径共用，避免重复 IPC。 */
   releasePromise?: Promise<void>;
   stopPromise?: Promise<void>;
 }
 
-export interface InterviewMicrophoneHandle {
-  /** 已经过主进程确认、正在接收音频帧。 */
+export interface VoiceCaptureHandle {
+  /** 已经过宿主确认、正在接收音频帧。 */
   active: boolean;
   starting: boolean;
   error?: string;
@@ -86,17 +84,23 @@ export interface InterviewMicrophoneHandle {
   needsModelSetup: boolean;
   /** 与麦克风共享 AudioContext 的参考总线；TTS 播放接进来后 worklet 才能估算回声。 */
   reference: AudioNode | undefined;
-  /** 来自 worklet 的最新 0..1 输入电平。 */
+  /** 来自 worklet 的最新 0..1 原始输入电平。 */
   level: number;
-  /** 最近的输入电平窗口（0..1），供底部波形按槽位展示。 */
+  /** 最近的原始输入电平窗口（0..1），供波形按槽位展示。 */
   levels: readonly number[];
-  toggle: () => void;
+  start: () => Promise<void>;
   stop: () => Promise<void>;
+  toggle: () => void;
 }
 
-type MicrophonePatch = Partial<
+export interface VoiceCaptureOptions {
+  /** 宿主允许在途的未发送帧上限；worklet 按此额度限流，宿主回补后继续。 */
+  creditWindow: number;
+}
+
+type CapturePatch = Partial<
   Pick<
-    InterviewMicrophoneHandle,
+    VoiceCaptureHandle,
     | "active"
     | "starting"
     | "error"
@@ -108,13 +112,11 @@ type MicrophonePatch = Partial<
   >
 >;
 
-/** 只处理 candidate（麦克风）一路；面试官声音采集不在本项目范围。 */
-export function useInterviewMicrophone(
-  platform: DesktopBridge | undefined,
-  conversationId: string,
-  /** 面试子模式；语音结算靠它落回正确 Application，制作分身不传。 */
-  role?: InterviewChatRole,
-): InterviewMicrophoneHandle {
+/** 只处理 candidate（麦克风）一路；对面说话人的音频采集不属于采集宿主。 */
+export function useVoiceCapture(
+  port: VoiceCapturePort | undefined,
+  { creditWindow }: VoiceCaptureOptions,
+): VoiceCaptureHandle {
   const [starting, setStarting] = useState(false);
   const [active, setActive] = useState(false);
   const [error, setError] = useState<string>();
@@ -128,7 +130,7 @@ export function useInterviewMicrophone(
   const runRef = useRef<CaptureRun | undefined>(undefined);
   const mountedRef = useRef(true);
 
-  const publish = useCallback((patch: MicrophonePatch) => {
+  const publish = useCallback((patch: CapturePatch) => {
     if (!mountedRef.current) return;
     if (patch.starting !== undefined) setStarting(patch.starting);
     if (patch.active !== undefined) setActive(patch.active);
@@ -145,7 +147,7 @@ export function useInterviewMicrophone(
 
   /**
    * 释放当前已拿到的资源。每项都先摘除再释放，重复调用只会处理新出现的资源：
-   * 面板在 getUserMedia 返回前收起时，第一次清理看不到流，流返回后还要再清一次。
+   * 宿主在 getUserMedia 返回前结束采集时，第一次清理看不到流，流返回后还要再清一次。
    */
   const releaseResources = useCallback(async (run: CaptureRun) => {
     if (run.creditWatchdog) clearTimeout(run.creditWatchdog);
@@ -187,37 +189,29 @@ export function useInterviewMicrophone(
     [releaseResources],
   );
 
-  const failAgent = useCallback(
-    async (run: CaptureRun) => {
-      if (run.sessionId)
-        await platform?.failInterviewCapture?.(run.sessionId).catch(() => undefined);
-    },
-    [platform],
-  );
+  const failAgent = useCallback(async (run: CaptureRun) => {
+    if (run.sessionId) await run.port.failCapture(run.sessionId).catch(() => undefined);
+  }, []);
 
   /**
-   * 把已建立的 agent 会话交回主进程，结束这段单活动采集。
+   * 把已建立的宿主会话交回，结束这段单活动采集。
    * 会话可能仍在建立中（冷启动要等模型与 VAD），因此先等 sessionId 返回再停；
-   * 面板在建立期间卸载时若不交回，下一次开麦只会得到「采集已经启动」。
+   * 建立期间卸载时若不交回，下一次开麦只会得到「采集已经启动」。
    */
-  const releaseSession = useCallback(
-    (run: CaptureRun): Promise<void> => {
-      if (run.releasePromise) return run.releasePromise;
-      run.releasePromise = (async () => {
-        let sessionId = run.sessionId;
-        if (sessionId === undefined && run.sessionPromise) {
-          sessionId = await run.sessionPromise
-            .then((value) => value.sessionId)
-            .catch(() => undefined);
-          run.sessionId = sessionId;
-        }
-        if (sessionId !== undefined)
-          await platform?.stopInterview?.(sessionId).catch(() => undefined);
-      })();
-      return run.releasePromise;
-    },
-    [platform],
-  );
+  const releaseSession = useCallback((run: CaptureRun): Promise<void> => {
+    if (run.releasePromise) return run.releasePromise;
+    run.releasePromise = (async () => {
+      let sessionId = run.sessionId;
+      if (sessionId === undefined && run.sessionPromise) {
+        sessionId = await run.sessionPromise
+          .then((value) => value.sessionId)
+          .catch(() => undefined);
+        run.sessionId = sessionId;
+      }
+      if (sessionId !== undefined) await run.port.stopSession(sessionId).catch(() => undefined);
+    })();
+    return run.releasePromise;
+  }, []);
 
   const fail = useCallback(
     async (run: CaptureRun, reason?: unknown, kind: "model" | "capture" = "capture") => {
@@ -261,7 +255,7 @@ export function useInterviewMicrophone(
         run.creditWatchdog = undefined;
         if (run.cancelled || runRef.current !== run) return;
         if (
-          run.availableCredits < INTERVIEW_AUDIO_CREDIT_WINDOW &&
+          run.availableCredits < creditWindow &&
           Date.now() - run.lastCreditAt >= AUDIO_CREDIT_TIMEOUT_MS
         ) {
           void fail(run);
@@ -270,7 +264,7 @@ export function useInterviewMicrophone(
         scheduleCreditWatchdog(run);
       }, AUDIO_CREDIT_TIMEOUT_MS);
     },
-    [fail],
+    [creditWindow, fail],
   );
 
   const handleWorkletMessage = useCallback(
@@ -278,20 +272,22 @@ export function useInterviewMicrophone(
       if (message.type === "stopped") return;
       if (run.cancelled || runRef.current !== run) return;
       if (message.type === "level") {
-        const level = Number.isFinite(message.level) ? Math.min(1, Math.max(0, message.level)) : 0;
-        const nextLevels = [...levelsRef.current, level].slice(-INTERVIEW_INPUT_LEVEL_WINDOW);
-        publish({ level, levels: nextLevels });
+        const nextLevel = Number.isFinite(message.level)
+          ? Math.min(1, Math.max(0, message.level))
+          : 0;
+        const nextLevels = [...levelsRef.current, nextLevel].slice(-VOICE_LEVEL_WINDOW);
+        publish({ level: nextLevel, levels: nextLevels });
         return;
       }
       if (message.type === "echo") {
         if (!run.sessionId) return;
-        const signal: InterviewInputSignal = {
+        const signal: VoiceInputSignal = {
           sessionId: run.sessionId,
           echoScore: clampRatio(message.echoScore),
           micEnergy: clampRatio(message.micEnergy),
           noiseFloor: clampRatio(message.noiseFloor),
         };
-        platform?.reportInterviewInputSignal?.(signal);
+        run.port.reportSignal(signal);
         return;
       }
       if (
@@ -305,7 +301,7 @@ export function useInterviewMicrophone(
         return;
       }
       run.availableCredits -= 1;
-      const frame: InterviewPcmFrame = {
+      const frame: VoicePcmFrame = {
         sessionId: run.sessionId,
         source: "candidate",
         sequence: message.sequence,
@@ -315,9 +311,9 @@ export function useInterviewMicrophone(
         encoding: "pcm_s16le",
         pcm: new Uint8Array(message.pcm),
       };
-      platform?.sendInterviewPcmFrame?.(frame);
+      run.port.sendFrame(frame);
     },
-    [fail, platform, publish],
+    [fail, publish],
   );
 
   const stop = useCallback(async () => {
@@ -336,13 +332,9 @@ export function useInterviewMicrophone(
 
   const start = useCallback(async () => {
     if (runRef.current) return;
-    if (
-      !platform?.startInterview ||
-      !platform.markInterviewCaptureReady ||
-      !platform.sendInterviewPcmFrame ||
-      !platform.failInterviewCapture ||
-      !platform.stopInterview
-    ) {
+    // 端口身份随会话/模式变化；本次点击对应的端口就是本次采集的归属，中途不再切换。
+    const activePort = port;
+    if (!activePort) {
       publish({
         error: "当前版本不支持语音输入",
         starting: false,
@@ -369,7 +361,8 @@ export function useInterviewMicrophone(
 
     const run: CaptureRun = {
       cancelled: false,
-      availableCredits: INTERVIEW_AUDIO_CREDIT_WINDOW,
+      port: activePort,
+      availableCredits: creditWindow,
       lastCreditAt: Date.now(),
     };
     runRef.current = run;
@@ -385,12 +378,8 @@ export function useInterviewMicrophone(
     });
 
     try {
-      // 必须在用户手势内同时发起会话与麦克风申请：主进程只在 starting 态放开媒体权限。
-      // 制作分身没有角色，不额外传 undefined；面试子模式显式携带角色。
-      run.sessionPromise =
-        role === undefined
-          ? platform.startInterview(conversationId)
-          : platform.startInterview(conversationId, role);
+      // 必须在用户手势内同时发起会话与麦克风申请：宿主只在 starting 态放开媒体权限。
+      run.sessionPromise = activePort.start();
       const streamPromise = navigator.mediaDevices.getUserMedia({
         audio: { autoGainControl: true, echoCancellation: true, noiseSuppression: true },
         video: false,
@@ -399,7 +388,7 @@ export function useInterviewMicrophone(
         run.sessionPromise,
         streamPromise,
       ]);
-      // 模型门禁在 startInterview：未登录/未配置模型是正常引导，不当成采集故障。
+      // 模型门禁在会话启动：未登录/未配置模型是正常引导，不当成采集故障。
       if (sessionResult.status === "rejected") {
         await fail(run, sessionResult.reason, "model");
         return;
@@ -431,7 +420,7 @@ export function useInterviewMicrophone(
       track.addEventListener("ended", () => void fail(run));
       // AEC 只作为诊断：门控不依赖它是否生效，开/关/声称开但没开都走同一套回声评分。
       const settings = typeof track.getSettings === "function" ? track.getSettings() : undefined;
-      console.info("[interview-audio] capture", {
+      console.info("[voice-capture] capture", {
         echoCancellation: settings?.echoCancellation,
         sampleRate: context.sampleRate,
       });
@@ -460,7 +449,7 @@ export function useInterviewMicrophone(
       }
       if (mountedRef.current) setReference(run.referenceGain);
 
-      await platform.markInterviewCaptureReady(run.sessionId);
+      await activePort.markReady(run.sessionId);
       if (run.cancelled || runRef.current !== run) {
         await cleanup(run);
         await releaseSession(run);
@@ -470,8 +459,8 @@ export function useInterviewMicrophone(
         type: "start",
         source: "candidate",
         sampleRate: context.sampleRate,
-        credits: INTERVIEW_AUDIO_CREDIT_WINDOW,
-        maxCredits: INTERVIEW_AUDIO_CREDIT_WINDOW,
+        credits: creditWindow,
+        maxCredits: creditWindow,
       });
       publish({ starting: false, active: true });
       scheduleCreditWatchdog(run);
@@ -480,19 +469,18 @@ export function useInterviewMicrophone(
     }
   }, [
     cleanup,
-    conversationId,
+    creditWindow,
     fail,
     handleWorkletMessage,
-    platform,
+    port,
     publish,
     releaseSession,
-    role,
     scheduleCreditWatchdog,
   ]);
 
-  // 只订阅 agent 的 credit 推送；会话归属由 run.sessionId 校验。
+  // 只订阅宿主的额度回补；会话归属由 run.sessionId 校验。
   useEffect(() => {
-    return platform?.onInterviewAudioCredit?.((credit) => {
+    return port?.onCredit((credit: VoiceAudioCredit) => {
       const run = runRef.current;
       if (
         !run ||
@@ -502,14 +490,14 @@ export function useInterviewMicrophone(
         credit.count <= 0
       )
         return;
-      const granted = Math.min(credit.count, INTERVIEW_AUDIO_CREDIT_WINDOW - run.availableCredits);
+      const granted = Math.min(credit.count, creditWindow - run.availableCredits);
       if (granted === 0) return;
       run.availableCredits += granted;
       run.lastCreditAt = Date.now();
       run.worklet?.port.postMessage({ type: "credit", count: granted });
       scheduleCreditWatchdog(run);
     });
-  }, [platform, scheduleCreditWatchdog]);
+  }, [port, creditWindow, scheduleCreditWatchdog]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -534,8 +522,9 @@ export function useInterviewMicrophone(
     reference,
     level,
     levels,
-    toggle,
+    start,
     stop,
+    toggle,
   };
 }
 

@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@answra/shared";
+import type { DesktopBridge, InterviewChatRole } from "@answra/shared";
 import {
   ActiveInterviewIntakeConversationId,
   AUTH_REQUIRED_NOTICE,
@@ -7,10 +7,9 @@ import {
 } from "@answra/shared";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  INTERVIEW_INPUT_LEVEL_WINDOW,
-  useInterviewMicrophone,
-} from "../../src/interview/voice/useInterviewMicrophone";
+import { createInterviewVoicePort } from "../../src/interview/voice/interviewVoicePort";
+import { VOICE_LEVEL_WINDOW } from "../../src/voice/levels";
+import { useVoiceConversation } from "../../src/voice/useVoiceConversation";
 
 class FakePort {
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -86,7 +85,23 @@ function createBridge() {
   };
 }
 
-describe("useInterviewMicrophone", () => {
+/**
+ * 这里测的是与领域无关的采集宿主：面试协议只是把它接到 bridge 的一个适配器。
+ * 面板（演练/制作分身）不再各自持有采集，因此时序锚点落在这个组合层。
+ */
+function renderCapture(bridge: DesktopBridge | undefined, role?: InterviewChatRole) {
+  const port = createInterviewVoicePort(bridge, ActiveInterviewIntakeConversationId, role);
+  return renderHook(() =>
+    useVoiceConversation({
+      capture: port,
+      creditWindow: INTERVIEW_AUDIO_CREDIT_WINDOW,
+      tts: undefined,
+      scope: ActiveInterviewIntakeConversationId,
+    }),
+  );
+}
+
+describe("voice conversation capture", () => {
   let getUserMedia: ReturnType<typeof vi.fn>;
   let originalAudioContext: unknown;
   let originalAudioWorkletNode: unknown;
@@ -138,15 +153,13 @@ describe("useInterviewMicrophone", () => {
 
   it("starts capture with the intake conversation and native device sample rate", async () => {
     const bridge = createBridge();
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
 
-    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() => expect(result.current.capture.active).toBe(true));
     expect(bridge.startInterview).toHaveBeenCalledWith(ActiveInterviewIntakeConversationId);
     expect(getUserMedia).toHaveBeenCalledWith({
       audio: { autoGainControl: true, echoCancellation: true, noiseSuppression: true },
@@ -162,19 +175,17 @@ describe("useInterviewMicrophone", () => {
       credits: INTERVIEW_AUDIO_CREDIT_WINDOW,
       maxCredits: INTERVIEW_AUDIO_CREDIT_WINDOW,
     });
-    expect(result.current.reference).toBeDefined();
+    expect(result.current.capture.reference).toBeDefined();
   });
 
   it("reports echo evidence from the dual-input worklet", async () => {
     const bridge = createBridge();
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
-    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() => expect(result.current.capture.active).toBe(true));
 
     act(() => {
       worklets[0]?.port.emit({
@@ -199,14 +210,12 @@ describe("useInterviewMicrophone", () => {
       creditListener = listener;
       return () => undefined;
     });
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
-    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() => expect(result.current.capture.active).toBe(true));
 
     act(() => {
       worklets[0]?.port.emit({
@@ -237,79 +246,71 @@ describe("useInterviewMicrophone", () => {
 
   it("reports input level from the worklet", async () => {
     const bridge = createBridge();
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
-    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() => expect(result.current.capture.active).toBe(true));
 
     act(() => {
       worklets[0]?.port.emit({ type: "level", level: 0.75 });
     });
-    expect(result.current.level).toBe(0.75);
+    expect(result.current.capture.level).toBe(0.75);
   });
 
   it("never starts listening until the user toggles the microphone", async () => {
     const bridge = createBridge();
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId, "rehearsal"),
-    );
+    const { result } = renderCapture(bridge, "rehearsal");
 
     await act(async () => {
       await Promise.resolve();
     });
-    expect(result.current.active).toBe(false);
+    expect(result.current.capture.active).toBe(false);
     expect(bridge.startInterview).not.toHaveBeenCalled();
     expect(worklets).toHaveLength(0);
   });
 
   it("keeps a bounded rolling window of input levels for the wave", async () => {
     const bridge = createBridge();
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
-    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() => expect(result.current.capture.active).toBe(true));
 
     act(() => {
       for (const level of [0.1, 0.4, 0.9]) {
         worklets[0]?.port.emit({ type: "level", level });
       }
     });
-    expect(result.current.levels).toEqual([0.1, 0.4, 0.9]);
+    expect(result.current.capture.levels).toEqual([0.1, 0.4, 0.9]);
 
     act(() => {
-      for (let index = 0; index < INTERVIEW_INPUT_LEVEL_WINDOW; index += 1) {
+      for (let index = 0; index < VOICE_LEVEL_WINDOW; index += 1) {
         worklets[0]?.port.emit({ type: "level", level: 0.5 });
       }
     });
-    expect(result.current.levels).toHaveLength(INTERVIEW_INPUT_LEVEL_WINDOW);
-    expect(result.current.levels.at(0)).toBe(0.5);
+    expect(result.current.capture.levels).toHaveLength(VOICE_LEVEL_WINDOW);
+    expect(result.current.capture.levels.at(0)).toBe(0.5);
   });
 
   it("stops tracks, closes context and ends the agent session", async () => {
     const bridge = createBridge();
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
-    await waitFor(() => expect(result.current.active).toBe(true));
+    await waitFor(() => expect(result.current.capture.active).toBe(true));
     const stream = await getUserMedia.mock.results[0]?.value;
 
     await act(async () => {
-      await result.current.stop();
+      await result.current.capture.stop();
     });
 
-    expect(result.current.active).toBe(false);
-    expect(result.current.reference).toBeUndefined();
+    expect(result.current.capture.active).toBe(false);
+    expect(result.current.capture.reference).toBeUndefined();
     expect(bridge.stopInterview).toHaveBeenCalledWith("session-1");
     expect(stream).toBeDefined();
     expect(contexts[0]?.close).toHaveBeenCalled();
@@ -324,18 +325,16 @@ describe("useInterviewMicrophone", () => {
           resolveStart = resolve;
         }),
     );
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
     // 面板在会话建立前卸载会走 stop：迟到返回的 sessionId 仍必须交回主进程，
     // 否则单活动采集会一直被占用，下一次开麦只会得到「已经启动」。
     let stopping: Promise<void> | undefined;
     await act(async () => {
-      stopping = result.current.stop();
+      stopping = result.current.capture.stop();
       await Promise.resolve();
     });
     await act(async () => {
@@ -362,12 +361,10 @@ describe("useInterviewMicrophone", () => {
       getTracks: () => [{ stop: trackStop, addEventListener: vi.fn() }],
       getAudioTracks: () => [{ stop: trackStop, addEventListener: vi.fn() }],
     } as unknown as MediaStream;
-    const { result, unmount } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result, unmount } = renderCapture(bridge);
 
     act(() => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
     // 面板收起时会先跑一次清理，但 getUserMedia 还没返回；流是之后才拿到的。
     // 这次清理结果不能被缓存成唯一一次收口，否则麦克风会在面板不可见时继续录音。
@@ -385,29 +382,25 @@ describe("useInterviewMicrophone", () => {
     const bridge = createBridge();
     const denied = Object.assign(new Error("denied"), { name: "NotAllowedError" });
     getUserMedia.mockRejectedValueOnce(denied);
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
 
-    await waitFor(() => expect(result.current.error).toContain("麦克风权限被拒绝"));
+    await waitFor(() => expect(result.current.capture.error).toContain("麦克风权限被拒绝"));
     expect(bridge.failInterviewCapture).toHaveBeenCalledWith("session-1");
     expect(bridge.markInterviewCaptureReady).not.toHaveBeenCalled();
   });
 
   it("refuses to start when the bridge has no voice methods", async () => {
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(undefined, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(undefined);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
 
-    expect(result.current.error).toBe("当前版本不支持语音输入");
+    expect(result.current.capture.error).toBe("当前版本不支持语音输入");
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 
@@ -418,19 +411,17 @@ describe("useInterviewMicrophone", () => {
         "Error invoking remote method 'answra:interview:start': Error: auth-required: 请先登录后再使用（设置 → 账户）",
       ),
     );
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
 
-    expect(result.current.error).toBe(AUTH_REQUIRED_NOTICE);
-    expect(result.current.error).not.toContain("Error invoking remote method");
-    expect(result.current.modelFailure).toBe(true);
-    expect(result.current.needsSignIn).toBe(true);
-    expect(result.current.needsModelSetup).toBe(false);
+    expect(result.current.capture.error).toBe(AUTH_REQUIRED_NOTICE);
+    expect(result.current.capture.error).not.toContain("Error invoking remote method");
+    expect(result.current.capture.modelFailure).toBe(true);
+    expect(result.current.capture.needsSignIn).toBe(true);
+    expect(result.current.capture.needsModelSetup).toBe(false);
   });
 
   it("turns a missing local endpoint into a model-setup prompt", async () => {
@@ -440,16 +431,14 @@ describe("useInterviewMicrophone", () => {
         `Error invoking remote method 'answra:interview:start': Error: ${MODEL_REQUIRED_NOTICE}`,
       ),
     );
-    const { result } = renderHook(() =>
-      useInterviewMicrophone(bridge, ActiveInterviewIntakeConversationId),
-    );
+    const { result } = renderCapture(bridge);
 
     await act(async () => {
-      result.current.toggle();
+      result.current.capture.toggle();
     });
 
-    expect(result.current.error).toBe(MODEL_REQUIRED_NOTICE);
-    expect(result.current.needsModelSetup).toBe(true);
-    expect(result.current.needsSignIn).toBe(false);
+    expect(result.current.capture.error).toBe(MODEL_REQUIRED_NOTICE);
+    expect(result.current.capture.needsModelSetup).toBe(true);
+    expect(result.current.capture.needsSignIn).toBe(false);
   });
 });

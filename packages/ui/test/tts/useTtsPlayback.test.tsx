@@ -62,10 +62,12 @@ function Harness({
   bridge,
   created,
   attachOutput,
+  scope,
 }: {
   bridge: DesktopBridge;
   created: FakeAudio[];
   attachOutput?: AttachPlaybackOutput;
+  scope?: string;
 }) {
   const tts = useTtsPlayback(
     bridge,
@@ -75,6 +77,7 @@ function Harness({
       return audio;
     },
     attachOutput,
+    scope,
   );
   return (
     <div>
@@ -184,6 +187,52 @@ describe("useTtsPlayback", () => {
     act(() => listeners.audio?.(frame()));
     act(() => listeners.stopped?.({ conversationId: "conversation-1" }));
     expect(detach).toHaveBeenCalledOnce();
+  });
+
+  it("ignores auto audio and stop signals from other conversations when scoped", () => {
+    const { bridge, listeners } = createBridge();
+    const created: FakeAudio[] = [];
+    render(<Harness bridge={bridge} created={created} scope="conversation-1" />);
+
+    act(() => listeners.audio?.(frame({ conversationId: "conversation-2" })));
+    expect(created).toHaveLength(0);
+
+    act(() => listeners.audio?.(frame({ conversationId: "conversation-1" })));
+    expect(created).toHaveLength(1);
+
+    // 别的会话停止不能打断本会话播放。
+    act(() => listeners.stopped?.({ conversationId: "conversation-2" }));
+    expect(created[0]?.pause).not.toHaveBeenCalled();
+
+    act(() => listeners.stopped?.({ conversationId: "conversation-1" }));
+    expect(created[0]?.pause).toHaveBeenCalledOnce();
+  });
+
+  it("still plays manual narration and honours global stops when scoped", () => {
+    const { bridge, listeners } = createBridge();
+    const created: FakeAudio[] = [];
+    render(<Harness bridge={bridge} created={created} scope="conversation-1" />);
+
+    act(() => listeners.audio?.(frame({ conversationId: null, source: "manual" })));
+    expect(created).toHaveLength(1);
+
+    act(() => listeners.stopped?.({ conversationId: null }));
+    expect(created[0]?.pause).toHaveBeenCalledOnce();
+  });
+
+  it("ignores failures reported for another conversation when scoped", () => {
+    const { bridge, listeners } = createBridge();
+    const created: FakeAudio[] = [];
+    render(<Harness bridge={bridge} created={created} scope="conversation-1" />);
+
+    act(() =>
+      listeners.failed?.({
+        messageId: "m1",
+        conversationId: "conversation-2",
+        failure: { code: "network", message: "无法连接语音合成服务。", retryable: true },
+      }),
+    );
+    expect(screen.getByTestId("failure")).toHaveTextContent("");
   });
 });
 

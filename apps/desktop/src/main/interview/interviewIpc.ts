@@ -1,9 +1,11 @@
 import {
   ActiveInterviewAssistConversationId,
   ActiveInterviewConversationId,
+  INTERVIEW_HANDOFF_MAX_CHARS,
   InterviewChannels,
   type InterviewInputSignal,
   type InterviewPcmFrame,
+  type InterviewStageRequest,
   isInterviewChatRole,
   isInterviewConversationId,
 } from "@answra/shared";
@@ -65,7 +67,10 @@ export function registerInterviewIpc(agent: AgentService) {
   ipcMain.handle(InterviewChannels.RehearsalBegin, async (event, payload: unknown) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
     const conversationId = readOptionalConversationId(payload) ?? ActiveInterviewConversationId;
-    return agent.beginInterviewRehearsal(conversationId);
+    const handoff = readOptionalHandoff(payload);
+    return handoff === undefined
+      ? agent.beginInterviewRehearsal(conversationId)
+      : agent.beginInterviewRehearsal(conversationId, handoff);
   });
 
   ipcMain.handle(InterviewChannels.AssistOpen, async (event, payload: unknown) => {
@@ -243,6 +248,10 @@ export function registerInterviewIpc(agent: AgentService) {
     async stopActive(): Promise<void> {
       await capture.stopActive();
     },
+    /** Agent 判定的阶段请求只转发给 renderer；renderer 走与按钮相同的显式开始路径。 */
+    requestStage(request: InterviewStageRequest): void {
+      getWindow()?.webContents.send(InterviewChannels.StageRequest, request);
+    },
     bindWindow(window: BrowserWindow): void {
       window.once("closed", () => {
         void capture.stopActive().catch((error: unknown) => {
@@ -286,6 +295,17 @@ function readOptionalConversationId(payload: unknown): string | undefined {
   if (conversationId === undefined) return undefined;
   if (!isInterviewConversationId(conversationId)) throw new Error("面试会话无效");
   return conversationId;
+}
+
+/** 交接说明只进入开场模型请求；空白视为没有交接，超长由宿主拒绝。 */
+function readOptionalHandoff(payload: unknown): string | undefined {
+  if (typeof payload !== "object" || payload === null) return undefined;
+  const handoff = (payload as { handoff?: unknown }).handoff;
+  if (handoff === undefined) return undefined;
+  if (typeof handoff !== "string" || handoff.length > INTERVIEW_HANDOFF_MAX_CHARS)
+    throw new Error("演练交接说明无效");
+  const trimmed = handoff.trim();
+  return trimmed ? trimmed : undefined;
 }
 
 function isSessionPayload(value: unknown): value is { sessionId: string } {

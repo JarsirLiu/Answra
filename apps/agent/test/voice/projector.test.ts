@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { speechAbort, speechClose, speechDelta, speechFinal } from "../../src/voice/projector";
+import {
+  SpeechProjector,
+  speechAbort,
+  speechClose,
+  speechDelta,
+  speechFinal,
+} from "../../src/voice/projector";
 
 describe("speechDelta", () => {
   it("keeps each text delta as a non-final intent with an explicit sequence", () => {
@@ -49,5 +55,45 @@ describe("speechClose", () => {
     expect(speechClose("conversation-1", "message-1", 6, "failed")).toEqual(
       speechAbort("conversation-1", "message-1", 6),
     );
+  });
+});
+
+describe("SpeechProjector abort", () => {
+  function createProjector() {
+    const intents: ReturnType<typeof speechFinal>[] = [];
+    const stops: string[] = [];
+    const projector = new SpeechProjector({
+      resolveSurface: () => "rehearsal",
+      noteBargeEpoch: () => 1,
+      emit: (intent) => intents.push(intent),
+      emitStop: (conversationId) => stops.push(conversationId),
+    });
+    return { projector, intents, stops };
+  }
+
+  it("stops the conversation even after the reply text was finalized", () => {
+    const { projector, intents, stops } = createProjector();
+    projector.open("conversation-1", "message-1");
+    projector.onAssistantReply("conversation-1", "message-1");
+
+    projector.abort("conversation-1");
+
+    // 文本已收口，投影里没有开放流；仍必须按会话停掉在合成或播放的音频。
+    expect(stops).toEqual(["conversation-1"]);
+    expect(intents.map((intent) => intent.aborted === true)).toEqual([false]);
+  });
+
+  it("mutes an open stream and stops the conversation when the user speaks", () => {
+    const { projector, intents, stops } = createProjector();
+    projector.open("conversation-1", "message-1");
+
+    projector.abort("conversation-1");
+
+    expect(stops).toEqual(["conversation-1"]);
+    expect(intents.at(-1)).toMatchObject({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      aborted: true,
+    });
   });
 });

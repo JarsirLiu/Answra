@@ -1,96 +1,117 @@
-# Note：悬浮条常驻语音监听指示与会话级语音宿主
+# Note：悬浮条中间语音活动指示与面板无关的语音宿主
 
 状态：提案
 
 ## 问题
 
-用户提出：悬浮条中间的波形按钮（`AudioLines`，产品定位是「功能条」入口）希望做成「正在监听」的动态形式，用来表明语音正在监听；并问打开设置等面板会不会关闭监听、能否合理做到。用户明确「架构有约束，就别强行做」，本轮先立 Note 评审范围，暂不改代码。
+面试语音曾经完全寄生在面试面板里：
 
-代码事实（调研结论）：
+- `useInterviewMicrophone` 与 `useTtsPlayback` 挂在 `InterviewTextChatPanel` 上。面板是条件渲染，关面板、切设置都会卸载它，采集、参考总线与朗读跟着消失。
+- 悬浮条中间的 `AudioLines`（`model.ts` 的 `avatar` action）只做一件事：`openPanel("interview")`。它不承载任何真实状态，所以既当不了监听指示，也撑不住「收起面板继续面试」。
 
-- 悬浮条波形按钮是 `packages/ui/src/model.ts:44-48` 的 `avatar` action，点击只 `openPanel("interview")`，不是麦克风开关；`FeatureActions.tsx:21-24` 的 `aria-pressed` / `is-active` 只给 chat 入口，波形按钮没有任何监听态接线。
-- 「正在监听」真相只存在于 `useInterviewMicrophone` 的局部 React state（`useInterviewMicrophone.ts:118-126` 的 `active`/`levels`）；`packages/shared/src/bridge.ts` 没有状态订阅通道，常驻的 bar 拿不到真实值。
-- 面试面板是条件渲染（`FloatingBarApp.tsx:361-367`）：切到设置（`:393`）或关闭面板会卸载 `InterviewFeaturePanel`，`useInterviewMicrophone` 卸载即 `stop()`（`useInterviewMicrophone.ts:514-520`），停麦且 active 消失。TTS 回声参考总线也由该 hook 的 `AudioContext` 提供（`InterviewTextChatPanel.tsx:84-89`）。
-- 因此单独给 bar 加动画会制造没有事实来源的假状态，且一旦打开设置立刻失真，违反「关闭面板必须真正停麦、UI 不能谎称仍在监听」的既有约束。
+用户的要求正好相反：中间那块本来就是语音会话的位置——有声音就波动、表示有正在活动的对话；面板可以关掉，语音不能停。
 
 ## 涉及范围
 
-- 代码/模块：
-  - `packages/ui/src/app/FloatingBarApp.tsx`（常驻根）与 `packages/ui/src/components/floating-bar/{FeatureActions.tsx,FloatingBar.css}`（波形按钮与动画）
-  - `packages/ui/src/model.ts`（`avatar` action 语义）
-  - `packages/ui/src/interview/voice/useInterviewMicrophone.ts`（采集与状态所有权）
-  - `packages/ui/src/tts/useTtsPlayback.ts` 与 `createReferenceOutput`（回声参考总线）
-  - `packages/shared/src/bridge.ts`（新增 voice 状态通道）
-  - `apps/agent/src/voice/`（状态唯一 writer）、`apps/agent/src/worker/protocol.ts`（voice 状态帧）
-  - `apps/desktop/src/main/agent/agentWorkerHost.ts`（帧投影到 renderer）
-- UI/进程/协议/持久化表面：renderer ↔ main ↔ worker 三端；无持久化变更。
-- 相关 Note：
-  - [第二阶段：常驻语音能力](2026-12-12-phase-b-resident-voice-companion.md)
-  - [可复用语音对话机制](2026-12-12-reusable-voice-conversation.md)
+- 新增 `packages/ui/src/voice/`：`contracts.ts`（`VoiceCapturePort`、`VoicePcmFrame`、`VoiceInputSignal`、`VoiceAudioCredit`）、`levels.ts`、`useVoiceCapture.ts`、`useVoiceConversation.ts`。
+- 新增 `packages/ui/src/interview/voice/interviewVoicePort.ts`、`useInterviewVoice.ts`；`useInterviewMicrophone.ts` 改为薄组合，intake 继续复用。
+- 新增 `packages/ui/src/app/useInterviewFeature.ts`；`FloatingBarApp`、`InterviewFeaturePanel`、`InterviewTextChatPanel` 改为消费同一份语音 handle。
+- 新增 `packages/ui/src/components/floating-bar/VoiceActivity.{tsx,css}`；`FloatingBar` 增加只替换中间段的 `featureContent`。
+- 收窄 `packages/ui/src/tts/useTtsPlayback.ts` 的依赖为 `TtsPlaybackSource`；`useInterviewTextChat.ts` 不再在卸载时停声。
+- 测试：新增 `test/interview/VoiceSurvivesPanel.test.tsx`；`RehearsalMicrophone.test.tsx`、`useInterviewMicrophone.test.tsx` 随接口调整。
+- 不涉及：`apps/agent`、`apps/desktop` 的线协议与 IPC；本轮不新增任何 agent 帧。
 
 ## 提案
 
-先解决事实来源与生命周期，再做动画；不允许先做动画后补状态。分三阶段，每阶段独立可验证：
+### 决策
 
-### 1. 语音状态上提为会话级事实（不做全局常驻）
+1. **语音宿主上提到窗口根**：`FloatingBarApp` 调用一次 `useInterviewFeature`，会话、子模式、采集与播放都活在这里；面板只是它的投影面。
+2. **反转「关面板即停麦」**：只有显式停止、切换面试子模式/会话、离开面试模式才结束语音会话。
+3. **中间段就是监听指示**：空闲时保持原入口按钮；监听中原位换成真实电平驱动的 `AudioLines` 波动，并常驻一个停止键；点波形仍然打开面试面板。
+4. **不改 bar 的波形视觉**：图标、尺寸、颜色、`IconButton` 原语都不动；监听时只对 `AudioLines` 既有柱形做整体 `scaleY`（0.6 → 1.0），保留图标原本的比例，不按 path 逐个加权。
+5. **面板内的东西一律不动**：48 格波形、麦克风按钮、header、清空/历史全部保留；面板供完整转写与操作，bar 供随时可见的活动指示。
+6. **不做**：第二个窗口、airi 式透明 inlay、点击穿透、全局键盘钩子、宠物窗口、唤醒词。
 
-- 在 `packages/shared/src/bridge.ts` 新增 voice 状态通道，携带 `sessionId`/`conversationId`、输入态 `idle | listening | settling | submitting`、输出态 `silent | generating | speaking`、`active` 与可选电平。
-- `apps/agent/src/voice/session.ts` 的 `VoiceSession` 是状态唯一 writer；worker `voice-*` 协议补状态帧（与既有 `voice-event` 同通道）；desktop worker host 投影到 renderer。
-- `useInterviewMicrophone` 退为薄封装，不再持有 active 真相；面板内底部波形改为订阅共享状态。
+### 状态所有权
 
-### 2. 麦克风与 TTS 参考总线移到常驻宿主
+- renderer 根 `useVoiceConversation` 是**采集/播放事实**的唯一来源：`active`、`starting`、`level`、`levels`、`reference`、`ttsFailure`。
+- agent `VoiceSession` 仍是**轮次/打断/回声门控**的唯一来源；不新增 agent → renderer 的状态帧，单窗口不需要跨进程回传。
+- bar 与面板读同一份 handle，不各自建 `AudioContext`、不各自订阅 TTS。
 
-- 把采集实例（MediaStream + AudioContext + reference bus）挂到 `FloatingBarApp` 根（主窗口常驻、永远挂载），面板只发命令与订阅状态。
-- TTS 的 `createReferenceOutput` 依赖麦克风 `AudioContext` 的参考总线；上提后必须保证 TTS 仍接到同一条参考总线，否则回声门控失效、外放自打断。
-- 会话结束或用户显式停止才停麦；切设置、关面板不再停麦（反转「麦克风由活动会话面板持有、关闭即停」的旧决策）。
-- 必须处理：面板不在时如何打断（bar 波形按钮点击或全局键盘），以及监听状态在哪里显示。
-- 权限申请仍在用户手势内；bar 只投影状态与发命令，不直接申请麦克风。
+### 结构
 
-### 3. bar 动态指示
+```text
+FloatingBarApp
+├─ useInterviewFeature
+│  ├─ useInterviewSessions          // 活动子模式 / 会话 ID / 历史分页
+│  └─ useInterviewVoice
+│     └─ useVoiceConversation
+│        ├─ useVoiceCapture ← VoiceCapturePort ← createInterviewVoicePort(DesktopBridge)
+│        └─ useTtsPlayback ← TtsPlaybackSource（同一 AudioContext 的参考总线）
+├─ FloatingBar featureContent=VoiceActivity   // 只替换中间段，工作区段保留
+└─ InterviewFeaturePanel → InterviewTextChatPanel(voice)
+```
 
-- 波形按钮保留「面试分身入口」语义，增加由共享状态驱动的监听动画（波形呼吸/脉冲），仅在真实 `active`/`listening` 时出现。
-- 遵守 UI 原语：不新增按钮原语、不改 `SurfaceButton`/`IconButton` 用法；既有 chat 入口的 `aria-pressed` 语义不动，监听态用独立的可访问标签表达，避免语义冲突。
-- 仍不做：宠物模式、唤醒词、闲置点击穿透；抓屏保护继续 `stealth-only`。
-- 语音仍按活动会话归属，不做跨会话常驻监听。
+### 关键实现点
+
+- `VoiceCapturePort`：`start` / `markReady` / `failCapture` / `stopSession` / `sendFrame` / `reportSignal` / `onCredit`。会话 ID 与角色在端口实现里静态绑定，采集宿主不感知领域。
+- **一次采集只归一个端口**：`useVoiceCapture` 在 `start` 时把当前端口写进 `CaptureRun`，帧、回声证据与收口都写回这一份；绑定在采集中途变化时，旧 run 不会串到新会话。`start` 直接使用本次渲染的端口，不保留可被其它提交改写的 ref。
+- `useInterviewMicrophone` 退化为「端口 + `useVoiceCapture`」的薄组合，制作分身的采集行为不变。
+- `useTtsPlayback` 的依赖从整个 `DesktopBridge` 收窄为 `TtsPlaybackSource`（三个订阅），语音宿主因此不需要桥对象。
+- **播放按会话收口**：`useTtsPlayback` 接受会话范围，只播放该会话的自动朗读，并忽略其它会话的停止与失败信号；手动朗读（`conversationId: null`）与全局停止不受限制。宿主常驻窗口根后，不会把别的会话的声音播出来。
+- **绑定变化即结束旧会话**：`useInterviewVoice` 比较上一次的 `{子模式, 会话 ID}`，变化时清掉上一段的合成失败提示，先停朗读再停采集；不把同一条 `MediaStream` 静默接到另一个会话。
+- **离开面试模式必须显式停**：`handleModeChange` 在 `nextMode !== "interview"` 时停止语音，避免「麦克风在录音，但中间段已经换成别的模式入口」。
+- **bar 停止链路**：`voice.stop()` → 本地 TTS 立即停 + 主进程 `stopTts` → `voice-stop`；agent 侧 `VoiceSession.stop` 会取消语音发起的当前回复，不依赖面板里的 chat hook，因此面板关着也能正确打断。
+- **面板卸载不再停声**：`useInterviewTextChat` 的卸载清理只作废本次 open，不再调 `onStopSpeech`；朗读由绑定生命周期收口。
+- `FloatingBar` 新增 `featureContent`，只替换中间「模式功能」段。原 `featureSlot` 会把功能段与工作区段一起接管，不能复用。
+- 电平仍是 worklet 每 100 ms 一帧（10 Hz），bar 用 `transition: transform 120ms linear` 平滑，不引入每帧 React 渲染。
+- `INTERVIEW_INPUT_LEVEL_WINDOW` / `_GAIN` 改为领域无关的 `VOICE_LEVEL_WINDOW` / `VOICE_LEVEL_GAIN`（`voice/levels.ts`），面板与 bar 共用 `toDisplayLevel`，只有一处增益规则。
+
+### 范围边界
+
+「关面板不停」只覆盖演练与辅助的语音会话。制作分身（intake）的麦克风仍随面板挂载：它的用途是整理资料，不是持续会话，面板收起即释放采集是正确的。
 
 ## 模块边界
 
-- 状态所有权：voice 输入/输出状态只由 agent `VoiceSession` 写入；renderer 不推演状态，只消费投影。
-- 媒体流所有权：MediaStream / AudioContext / reference bus 由常驻根持有，面板不持有；面板卸载不得停麦。
-- 协议：worker 以 `voice-*` 为正帧，`interview-*` 保留兼容别名；状态帧走同一通道，不新开第二套事件。
-- 平台边界：bar 只做 UI 投影与命令转发；麦克风权限、TTS 凭证、平台能力仍在既有 main/renderer 边界内，不下放到 bar 组件。
-
-## 需用户确认的决策（未定不写代码）
-
-1. 是否接受反转旧决策「关闭面板即停麦」，改为切设置/关面板仍持续监听（会话结束或显式停止才停）。
-2. 麦克风与 TTS 参考总线是否上提到 `FloatingBarApp` 常驻根；若不上提，bar 指示无法常驻，只能退回阶段 1。
-3. 面板不在时如何打断：bar 波形按钮点击、全局键盘，还是两者都要。
-4. bar 波形按钮保留「面试分身入口」语义并叠加监听动画，是否接受这种语义叠加；若不接受，需另设专用指示位。
+| 位置 | 职责 | 禁止 |
+| --- | --- | --- |
+| `packages/ui/src/voice/` | 领域无关采集（getUserMedia / AudioWorklet / 电平 / 参考总线 / credit 限流）与采播组合 | 不 import interview、不判断子模式、不决定打断 |
+| `packages/ui/src/interview/voice/` | 端口映射（`interviewVoicePort`）、绑定生命周期（`useInterviewVoice`）、intake 仍用的 `useInterviewMicrophone` | 不复制采集算法 |
+| `packages/ui/src/app/` | `useInterviewFeature` 根组合；bar 与面板都只做投影 | 不各自持有媒体或 TTS |
+| `apps/agent/src/voice/` | 轮次、打断、回声门控 | 不拥有 renderer 媒体流 |
 
 ## 曾考虑的替代方案
 
-- **只在 bar 加动态波形动画，不改状态来源**：舍弃。bar 拿不到真实监听状态，切面板就停麦，动画会变成假状态；与「UI 不能谎称仍在监听」及面板泄漏类 bug 复盘直接冲突。
-- **只上提状态、仍保持切面板即停麦**：作为阶段 1 保留，但单独不满足常驻诉求——切设置时指示会消失，不作为最终形态。
-- **让面试面板自己持有 bar 指示（bar 反向读面板 state）**：舍弃。面板条件渲染会被卸载，常驻 bar 反向依赖面板会造成生命周期倒置与状态竞态。
-- **新建全局 voice store 由 bar 直接驱动麦克风**：舍弃。会把媒体流所有权放进 UI 组件，重现面板卸载泄漏类 bug；共享 store 只放状态事实，不放媒体流。
-- **直接做宠物窗口常驻语音（第二阶段原提案）**：本轮暂缓。用户还没想好宠物形态；先把会话级常驻语音与 bar 指示做对，宠物未来复用同一状态通道。
+- **只给 bar 加动画、不改状态来源**：舍弃。状态在面板里，面板一关就取不到真实值，动画会撒谎。
+- **让面板常驻隐藏以保活 hook**：舍弃。把 UI 生命周期当状态容器，后台历史/会话副作用会一起常驻。
+- **agent 反向推送 voice 状态帧**：本轮舍弃。采集在 renderer，反推会多一次往返并让 UI 滞后；将来做第二个窗口再补 IPC。
+- **复用 `featureSlot` 承载语音段**：舍弃。它会连浏览器/设置/关闭一起替换掉。
+- **删掉面板底部 48 格波形**：用户明确否定。面板内 UI 这次一个像素都不动；bar 的活动指示与面板波形并存，各自服务「收起时的可见性」与「展开时的完整上下文」。
 
 ## 验收标准
 
 - 可观察结果：
-  - 在面试面板开麦后切到设置或关闭面板，Windows 麦克风指示仍亮；bar 波形按钮显示持续监听动态。
-  - 用户显式停止或会话结束，指示立即消失、麦克风资源释放。
-  - 朗读中插话仍 300–400ms 内停声、首 300ms 保留；切面板不影响回声门控。
-- 自动化验证：
-  - shared/renderer：voice 状态通道在会话级挂载/卸载时的转发与清理。
-  - UI：bar 指示只在真实 active 时出现；切面板不停麦、显式停止释放资源；面板与 bar 投影一致。
-  - agent/worker：voice 状态帧与既有 `voice-event` 的时序；面板卸载不触发 stop。
-- 实机验证：Windows 11 + 外放扬声器、不戴耳机，切设置/关面板后持续监听 10 分钟不自打断；显式停止后 Windows 麦克风指示熄灭。
+  - 开麦后收起面试面板或切到设置，bar 中间 `AudioLines` 仍按真实电平波动，Windows 麦克风指示仍亮。
+  - 用户说话时波动，静默时回到低基线；点停止后立即停麦、停朗读并取消当前回复，指示消失。
+  - 切换子模式/会话会结束旧语音，不出现跨会话串音；离开面试模式也会停麦。
+  - 空闲时中间段仍是「面试分身」入口，点击打开面板；面板内的波形与麦克风按钮保持原样。
+- 自动化：
+  - `test/interview/VoiceSurvivesPanel.test.tsx`：收起面板后仍监听且 bar 可见、worklet 真实电平驱动 `--voice-level`、停止键调用 `stopInterview`、切换子模式结束旧会话、离开面试模式结束会话。
+  - `useInterviewMicrophone.test.tsx` 走端口路径，锁定采集时序；`RehearsalMicrophone.test.tsx` 注入假 `voice` handle，锁定面板投影行为；`useTtsPlayback.test.tsx` 校验收窄后的订阅面与会话范围（别的会话的自动朗读、停止、失败都不能穿透）。
+- 实机（Windows 11 + 外放、不戴耳机）：关面板后持续监听 10 分钟不自打断；barge-in 300–400 ms 生效；首 300 ms 不丢；显式停止后系统麦克风指示熄灭。
 
 ## 风险
 
-- 反转「关闭面板即停麦」是用户行为变化，必须评审确认；本 Note 只是提案，评审通过前不改代码。
-- 麦克风与 TTS 参考总线上提是跨模块改动；参考总线一旦断开，回声门控失效并导致外放自打断，必须实机验证。
-- bar 波形按钮当前是导航入口，叠加监听态可能造成语义混淆；需要明确视觉与可访问性区分，避免用户误以为点它会停麦。
-- 常驻监听会增加云端 ASR 误唤醒费用；沿用本地 VAD + 按 utterance 开 ASR，不改成流式常传。
-- 若评审后认为常驻监听不值得，最小可交付是阶段 1（真实状态上提、仍切面板停麦），但那不满足「切设置仍监听」的产品诉求。
+- 反转「关面板即停麦」是行为变化，前提是 bar 指示始终可见；离开面试模式必须停麦（已接线），不允许出现「后台录音但没有任何投影」。
+- `useVoiceCapture` 的拆分是机械搬迁，仍要守住「不顺手改采集时序」；迁移锚点是既有 `useInterviewMicrophone` 用例。
+- 根宿主常驻会多一个全域 TTS 订阅；已按会话范围过滤，静默时不产出请求，也不会播别的会话。
+- bar 的 `scaleY` 不依赖具体 path：升级图标库只要仍是 `AudioLines` 即可，不再有 `nth-child` 权重需要复核。
+- 显示增益仍是 12；如果实机觉得 24px 图标上的起伏太弱，只调 `VoiceActivity.css` 的 `0.6 + 0.4 * var(--voice-level)`，采集数据不变。
+- `AudioContext` 上提后，TTS 与麦克风必须仍在同一时钟域，否则外放回声门控失效。
+
+## 验证
+
+- `pnpm --filter @answra/ui typecheck` 通过。
+- `pnpm --filter @answra/ui test`：86 个文件 / 565 个用例通过。
+- `pnpm architecture:check`、`pnpm tokens:check`、`pnpm roadmap:check` 通过。
+- 尚未完成：`pnpm dev` 实机验收（外放、不戴耳机）。

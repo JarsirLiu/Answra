@@ -6,8 +6,10 @@ import {
   type ModelSettings,
   type ModelSettingsView,
   type ModelSource,
+  normalizeChatProviderId,
   type ReasoningLevel,
   reasoningForProvider,
+  type SavedModelSummary,
 } from "@answra/shared";
 
 export interface ModelProviderFormState {
@@ -88,6 +90,21 @@ export function blankForm(): ModelProviderFormState {
     reasoning: "",
     apiKey: "",
   };
+}
+
+/**
+ * 在已保存摘要里找下拉框要切回的条目。
+ *
+ * 目录厂商按 providerId 匹配，端点以已保存配置为准（同一个 provider 既可能保存过
+ * 官方端点，也可能保存过代理；多条时取列表最靠前的一条）；`custom` 全目录只有一条、
+ * 共用一把 Key，因此也只按厂商匹配，选中后由端点输入框呈现目标端点。
+ */
+export function savedEntryFor(
+  saved: readonly SavedModelSummary[],
+  providerId: string,
+): SavedModelSummary | undefined {
+  const targetId = normalizeChatProviderId(providerId);
+  return saved.find((item) => item.providerId === targetId);
 }
 
 /** 表单 → 保存载荷；Key 留空时不带 `apiKey`，由主进程沿用该 provider 已保存的值。 */

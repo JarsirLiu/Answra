@@ -140,10 +140,16 @@ export function createConversationBridge(seed: readonly ConversationSnapshot[] =
           };
         },
       ),
-    getInterviewRehearsalSnapshot: vi.fn(async () => snapshotFor(ActiveInterviewConversationId)),
+    getInterviewRehearsalSnapshot: vi.fn(async (id?: string) =>
+      snapshotFor(id ?? ActiveInterviewConversationId),
+    ),
     // 打开只读取已有事实：新会话是空的，开场由 beginInterviewRehearsal 显式触发。
-    openInterviewRehearsal: vi.fn(async () => ({
-      snapshot: snapshotFor(ActiveInterviewConversationId),
+    openInterviewRehearsal: vi.fn(async (id?: string) => ({
+      snapshot: snapshotFor(id ?? ActiveInterviewConversationId),
+    })),
+    // 每次「开始面试演练」都会先建一条新会话；这里只落一个空快照。
+    newInterviewConversation: vi.fn(async (id: string) => ({
+      snapshot: saveSnapshot(emptySnapshot(id)),
     })),
     beginInterviewRehearsal: vi.fn(async (conversationId: string) => {
       const prior = snapshotFor(conversationId);

@@ -69,6 +69,7 @@ activateLocalModel(model, source, nextLocal): ClientModelConfig
 ### 桌面 IPC / UI
 
 - 桌面设置页只保留厂商表单与保存/清除；不展示已保存列表，也不显示保存状态文字。
+- 已保存配置的切回入口在「供应商」下拉：选中已保存厂商即按身份激活，模型 ID 与推理强度跟随该条目、Key 留空沿用；见 [桌面设置页从供应商下拉切回已保存配置](../../implemented/feature/2026-12-13-desktop-saved-provider-activation.md)。
 - 保存仍复用 `model:save`：提交当前表单的 `providerId` / `baseUrl` / `model`，不带 `apiKey`（Key 已在对应 account）。
 - 曾实现的「已保存」列表、`ModelSettingsView.saved` 与 `answra:model:activate-saved` 已于 2026-12-04 移除，原因见 [桌面模型设置移除已保存列表与状态文字](../../implemented/simplification/2026-12-04-remove-desktop-saved-model-list.md)。
 

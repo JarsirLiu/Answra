@@ -127,6 +127,10 @@ export class AgentService {
     return this.workerHost.onTtsSpeak(listener);
   }
 
+  onTtsStop(listener: (conversationId: string) => void): () => void {
+    return this.workerHost.onTtsStop(listener);
+  }
+
   onInterviewAudioCredit(
     listener: (credit: { sessionId: string; count: number }) => void,
   ): () => void {
@@ -238,12 +242,14 @@ export class AgentService {
   /** 用户显式「开始面试演练」：打开与开场分开，只有这条命令会主动开始演练。 */
   async beginInterviewRehearsal(
     conversationId = ActiveInterviewConversationId,
+    handoff?: string,
   ): Promise<InterviewChatOpenResult> {
     this.rememberInterviewRole(conversationId, "rehearsal");
     await this.start();
     await this.prepareInterviewContext();
     return (await this.workerHost.request("interview-rehearsal-begin", {
       conversationId,
+      ...(handoff === undefined ? {} : { handoff }),
     })) as InterviewChatOpenResult;
   }
 

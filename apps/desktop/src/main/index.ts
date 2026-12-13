@@ -177,6 +177,10 @@ const agentService = new AgentService({
 agentService.onTtsSpeak((intent) => {
   void ttsService.handleIntent(intent);
 });
+// 开口打断按会话停：文字已收口的回复也必须在合成/播放层停住。
+agentService.onTtsStop((conversationId) => {
+  ttsService.stop({ conversationId });
+});
 const remoteHostService = new DesktopRemoteHostService({
   configDir,
   apiBaseUrl: cloudEndpoints.apiBaseUrl,
@@ -263,8 +267,13 @@ if (!app.requestSingleInstanceLock()) {
       stopInterview = () => interview.stopActive();
       disposeInterview = () => interview.dispose();
       bindInterviewWindow = (window) => interview.bindWindow(window);
-      // 演练/辅助 Bot 提交交接后：停采集 → 交给资料整理者 → 清空演练阶段 → 推送。
+      // Agent 判定的阶段请求：资料整理说得清“直接开始演练”时，走 renderer 的显式开始路径。
       const unsubscribeStage = agentService.onInterviewStage((event) => {
+        if (event.stage === "rehearsal") {
+          interview.requestStage({ stage: "rehearsal", summary: event.summary });
+          return;
+        }
+        // 演练/辅助 Bot 提交交接后：停采集 → 交给资料整理者 → 清空演练阶段 → 推送。
         void (async () => {
           try {
             await interview.stopActive();

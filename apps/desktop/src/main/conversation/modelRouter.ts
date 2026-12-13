@@ -8,9 +8,15 @@ import {
   type ModelSettings,
   type ModelSettingsView,
   reasoningProviderOptions,
+  type SavedModelTarget,
   withChatProviderProfile,
 } from "@answra/shared";
-import { type StoredModelSettings, toView, validateModelSettings } from "./modelSettings";
+import {
+  type StoredModelSettings,
+  toView,
+  validateModelSettings,
+  validateSavedTarget,
+} from "./modelSettings";
 
 /**
  * 模型来源的唯一裁决点：显式二选一，不做优先级兜底。
@@ -36,6 +42,7 @@ export interface ModelSettingsStorePort {
   /** 读取共享配置的最新快照；每次调用都应读盘。 */
   snapshot(): Promise<StoredModelSettings>;
   save(settings: ModelSettings): Promise<void>;
+  activateSaved(target: SavedModelTarget): Promise<void>;
   clear(): Promise<void>;
   revealApiKey(): Promise<string | null>;
 }
@@ -77,6 +84,13 @@ export class ModelRouter {
       throw new Error("当前版本仅支持云端订阅");
     }
     await this.deps.store.save(settings);
+    return this.getView();
+  }
+
+  /** 切回已保存的厂商配置；目标不存在时由 store 抛出用户可见错误。 */
+  async activateSaved(input: unknown): Promise<ModelSettingsView> {
+    if (!this.deps.localAvailable) throw new Error("当前版本仅支持云端订阅");
+    await this.deps.store.activateSaved(validateSavedTarget(input));
     return this.getView();
   }
 

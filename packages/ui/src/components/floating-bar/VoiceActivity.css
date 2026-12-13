@@ -1,0 +1,28 @@
+/* ── 语音活动段：沿用 AudioLines 的既有柱形，只加真实电平动画 ───────────── */
+
+/* 运行时由 inline style 写入 0..1 的展示电平；先声明默认值，避免声明在未监听时失效。 */
+.voice-activity__meter {
+  --voice-level: 0;
+}
+
+/*
+ * 六根柱子按同一个比例纵向缩放，保留 lucide `audio-lines` 原有的比例与线宽：
+ * 不换图标、不改尺寸与颜色，也不依赖各 path 的编号与顺序。
+ * 只在监听态压缩到 0.6，随电平回到 1；静默时是一个更小的「正在听」形态，
+ * 说话时在同一轮廓内起伏，而不是把图标拆成另外一套形状。
+ */
+.voice-activity__meter.is-listening svg path {
+  transform: scaleY(calc(0.6 + 0.4 * var(--voice-level)));
+  transform-box: view-box;
+  transform-origin: center;
+  transition: transform 120ms linear;
+  vector-effect: non-scaling-stroke;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 减少动态偏好下不抖动：保持原图标大小，只靠停止键与可访问名表达监听态。 */
+  .voice-activity__meter.is-listening svg path {
+    transform: none;
+    transition: none;
+  }
+}

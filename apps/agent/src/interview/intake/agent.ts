@@ -16,9 +16,9 @@ export const INTERVIEW_INTAKE_AGENT_ID = agentId("interview.intake");
 export const createInterviewIntakeAgent = createInterviewAgent({
   id: INTERVIEW_INTAKE_AGENT_ID,
   identity: {
-    name: "面试资料整理者",
+    name: "面试分身",
     role: "intake",
-    responsibility: "读取简历和项目资料，通过对话补全候选人画像。",
+    responsibility: "通过对话了解候选人经历，把确认的事实整理成画像。",
     owns: ["interview-intake"],
   },
   systemPrompt: INTERVIEW_INTAKE_SYSTEM_PROMPT,

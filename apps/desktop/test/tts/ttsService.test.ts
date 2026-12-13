@@ -214,6 +214,93 @@ describe("TtsService", () => {
     expect(audio).toHaveLength(0);
   });
 
+  it("supersedes the previous reply so the latest one plays immediately", async () => {
+    const requested: string[] = [];
+    let releaseFirst: (() => void) | undefined;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { text?: string };
+        const text = body.text ?? "";
+        requested.push(text);
+        if (text === "上一条第一句。") await firstGate;
+        return new Response(
+          JSON.stringify({ data: { audio: "00ff" }, base_resp: { status_code: 0 } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+    const { service, audio, stopped } = createService();
+
+    await service.handleIntent({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      sequence: 0,
+      delta: "上一条第一句。上一条第二句。",
+      final: true,
+    });
+    await drain();
+    await service.handleIntent({
+      conversationId: "conversation-1",
+      messageId: "message-2",
+      sequence: 0,
+      delta: "新的回复。",
+      final: true,
+    });
+
+    // 新回复不等上一条合成完：立刻请求，并清掉上一条已排队的音频。
+    await vi.waitFor(() =>
+      expect(audio.filter((frame) => frame.messageId === "message-2")).toHaveLength(1),
+    );
+    expect(requested).toContain("新的回复。");
+    expect(audio.map((frame) => frame.messageId)).toEqual(["message-2"]);
+    expect(stopped).toEqual([{ conversationId: "conversation-1" }]);
+
+    // 上一条的合成随后返回，也不得再补进播放队列。
+    releaseFirst?.();
+    await drain();
+    expect(audio.map((frame) => frame.messageId)).toEqual(["message-2"]);
+  });
+
+  it("stops the current reply when the conversation is stopped", async () => {
+    const requested: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string | URL | Request, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { text?: string };
+        requested.push(body.text ?? "");
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("aborted", "AbortError")),
+            { once: true },
+          );
+        });
+      }),
+    );
+    const { service, audio, stopped } = createService();
+
+    await service.handleIntent({
+      conversationId: "conversation-1",
+      messageId: "message-1",
+      sequence: 0,
+      delta: "这一条会一直合成不完。",
+      final: true,
+    });
+    await drain();
+    expect(requested).toEqual(["这一条会一直合成不完。"]);
+
+    service.stop({ conversationId: "conversation-1" });
+    await drain();
+    await drain();
+
+    expect(audio).toHaveLength(0);
+    expect(stopped.at(-1)).toEqual({ conversationId: "conversation-1" });
+  });
+
   it("drops a queued intent when stop happens during the keychain read", async () => {
     const fetchMock = stubMinimaxAudio();
     let releaseKey: ((key: string) => void) | undefined;

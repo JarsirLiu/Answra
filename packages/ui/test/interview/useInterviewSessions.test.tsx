@@ -22,7 +22,12 @@ function summary(conversationId: string, title: string): ConversationSessionSumm
 
 function createPlatform(page?: ConversationSessionPage) {
   return {
-    newInterviewConversation: vi.fn(async () => ({ snapshot: { messages: [] } })),
+    newInterviewConversation: vi.fn(async (_conversationId: string) => ({
+      snapshot: { messages: [] },
+    })),
+    beginInterviewRehearsal: vi.fn(async (_conversationId: string) => ({
+      snapshot: { messages: [] },
+    })),
     clearInterviewConversation: vi.fn(async () => ({ messages: [] })),
     listInterviewSessions: vi.fn(async () => page ?? { items: [] }),
     deleteInterviewSession: vi.fn(async () => undefined),
@@ -56,6 +61,45 @@ describe("useInterviewSessions", () => {
     });
     expect(result.current.activeId("rehearsal")).toBe(rehearsalId);
     expect(result.current.activeId("assist")).not.toBe(ActiveInterviewConversationId);
+  });
+
+  it("creates a fresh empty conversation on entry without requesting the model", async () => {
+    const platform = createPlatform();
+    const { result } = renderSessions(platform);
+
+    let createdId = "";
+    await act(async () => {
+      createdId = await result.current.startNewRehearsal();
+    });
+
+    expect(createdId).toMatch(/^iv-rehearsal-/u);
+    expect(platform.newInterviewConversation).toHaveBeenCalledWith(createdId, "rehearsal");
+    expect(platform.beginInterviewRehearsal).not.toHaveBeenCalled();
+    expect(result.current.activeId("rehearsal")).toBe(createdId);
+
+    // 第二次进入必须换一条新会话，而不是复用上一场。
+    let secondId = "";
+    await act(async () => {
+      secondId = await result.current.startNewRehearsal();
+    });
+    expect(secondId).not.toBe(createdId);
+    expect(result.current.activeId("rehearsal")).toBe(secondId);
+  });
+
+  it("begins only the explicitly chosen conversation and forwards its handoff", async () => {
+    const platform = createPlatform();
+    const { result } = renderSessions(platform);
+    const conversationId = "iv-rehearsal-target";
+
+    await act(async () => {
+      await result.current.beginRehearsal(conversationId, "先聊协鑫的问数项目");
+    });
+
+    expect(platform.beginInterviewRehearsal).toHaveBeenCalledWith(
+      conversationId,
+      "先聊协鑫的问数项目",
+    );
+    expect(platform.newInterviewConversation).not.toHaveBeenCalled();
   });
 
   it("forwards clear with the explicit role and current conversation", async () => {

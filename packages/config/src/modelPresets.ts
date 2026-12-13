@@ -9,7 +9,9 @@ import {
   inferChatProviderId,
   type ModelSource,
   normalizeChatProviderId,
+  normalizeModelEndpoint,
   type ReasoningLevel,
+  type SavedModelSummary,
   type SavedModelTarget,
 } from "@answra/shared";
 import type { ClientModelConfig, LocalModelConfig } from "./contracts";
@@ -32,6 +34,20 @@ export function localModelIdentity(
 /** 推理强度的存储键：厂商 id + 模型 ID；同一厂商下不同模型各记一份。 */
 export function reasoningKey(providerId: string, model: string): string {
   return `${normalizeChatProviderId(providerId)}/${model.trim()}`;
+}
+
+/**
+ * 已保存条目的渲染摘要：身份规则与 Key 的 account 一致。
+ *
+ * 桌面与 CLI 都用这一份映射，避免一端把目录外端点显示成别的厂商，
+ * 切过去却读到 `custom` 的 Key。
+ */
+export function savedModelSummary(local: LocalModelConfig): SavedModelSummary {
+  return {
+    providerId: normalizeChatProviderId(local.providerId ?? inferChatProviderId(local.baseUrl)),
+    baseUrl: local.baseUrl,
+    model: local.chatModel,
+  };
 }
 
 /** 从模型条目推导存储键：显式 providerId 优先，否则按端点反查（与 Key 的判定一致）。 */
@@ -126,7 +142,7 @@ export function findSavedLocalModel(
   saved: readonly LocalModelConfig[],
   target: SavedModelTarget,
 ): LocalModelConfig | undefined {
-  const baseUrl = target.baseUrl.trim().replace(/\/+$/, "");
+  const baseUrl = normalizeModelEndpoint(target.baseUrl);
   const identity = localModelIdentity({
     providerId: normalizeChatProviderId(target.providerId),
     baseUrl,

@@ -1,5 +1,4 @@
 import type { InterviewOnboardingState } from "@answra/shared";
-import { ActiveInterviewConversationId } from "@answra/shared";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FloatingBarApp } from "../../src/app/FloatingBarApp";
@@ -216,12 +215,22 @@ describe("interview onboarding panel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "开始面试演练" }));
     await waitFor(() => expect(bridge.startInterviewRehearsal).toHaveBeenCalledOnce());
-    // 阶段切换后由 begin 显式开场；聊天面板要等开场会话就绪才挂载。
-    await waitFor(() =>
-      expect(bridge.beginInterviewRehearsal).toHaveBeenCalledWith(ActiveInterviewConversationId),
-    );
+    // 进入演练只建空会话，不请求模型。
+    await waitFor(() => expect(bridge.newInterviewConversation).toHaveBeenCalledOnce());
+    const rehearsalId = bridge.newInterviewConversation.mock.calls[0]?.[0];
+    expect(rehearsalId).toMatch(/^iv-rehearsal-/u);
     expect(await screen.findByRole("heading", { name: "面试演练" })).toBeInTheDocument();
-    expect(screen.getByText("我们先从自我介绍开始，请讲讲你最近负责的项目。")).toBeInTheDocument();
+    expect(bridge.beginInterviewRehearsal).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText("我们先从自我介绍开始，请讲讲你最近负责的项目。"),
+    ).not.toBeInTheDocument();
+
+    // 对话区的按钮才是用户确认开始的动作。
+    fireEvent.click(await screen.findByRole("button", { name: "开始面试演练" }));
+    await waitFor(() => expect(bridge.beginInterviewRehearsal).toHaveBeenCalledWith(rehearsalId));
+    expect(
+      await screen.findByText("我们先从自我介绍开始，请讲讲你最近负责的项目。"),
+    ).toBeInTheDocument();
   });
 
   it("shows a notice when the explicit rehearsal begin fails", async () => {
@@ -232,11 +241,14 @@ describe("interview onboarding panel", () => {
     render(<FloatingBarApp bridge={bridge} />);
     openInterview();
 
-    // 等资料会话打开完成，按钮才可用；点击后进入显式 begin。
+    // 从资料页进入演练：此时还不应触发开场，失败 mock 保持未调用。
     await waitFor(() => expect(screen.getByRole("button", { name: "开始面试演练" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "开始面试演练" }));
+    expect(await screen.findByRole("heading", { name: "面试演练" })).toBeInTheDocument();
+    expect(bridge.beginInterviewRehearsal).not.toHaveBeenCalled();
 
-    // 开场失败不回退阶段，但必须让用户看到原因。
+    // 对话区按钮才提交开场；失败不回退阶段，但必须让用户看到原因。
+    fireEvent.click(await screen.findByRole("button", { name: "开始面试演练" }));
     expect(await screen.findByText("开场失败")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "面试演练" })).toBeInTheDocument();
   });

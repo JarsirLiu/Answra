@@ -167,8 +167,9 @@ export type TtsSource = "auto" | "manual";
 /**
  * 一条消息的音频帧。
  *
- * 首版整段合成通常只有 `sequence: 0`；超长文本由编排层按句切分后产生多帧，
- * 播放端按 `messageId` 归组、按 `sequence` 排序。
+ * 首版整段合成通常只有 `sequence: 0`；超长文本由编排层按句切分后产生多帧。
+ * 同一条消息内播放端按 `sequence` 排序。跨消息不排队：新回复一开始朗读，
+ * 宿主就停掉同会话更早的回复，因此渲染层只需按到达顺序播放最新一条。
  */
 export interface TtsAudioFrame {
   readonly messageId: string;

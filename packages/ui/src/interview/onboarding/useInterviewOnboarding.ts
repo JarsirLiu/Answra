@@ -8,6 +8,8 @@ import type {
 import { useCallback, useEffect, useState } from "react";
 
 export interface InterviewOnboardingHandle {
+  /** 当前宿主是否提供面试引导能力；缺省时不读取、不写入。 */
+  supported: boolean;
   state: InterviewOnboardingState | undefined;
   loading: boolean;
   error: string | undefined;
@@ -155,6 +157,7 @@ export function useInterviewOnboarding(
   }, [platform]);
 
   return {
+    supported,
     state,
     loading,
     error,

@@ -33,6 +33,8 @@ import type { InterviewDomainEvent } from "./interview/contracts";
 import { createInterviewIntakeAgent, INTERVIEW_INTAKE_AGENT_ID } from "./interview/intake/agent";
 import { InterviewProfileReviewRequests } from "./interview/tools/profileReviewRequests";
 import { createInterviewProfileReviewTool } from "./interview/tools/profileReviewTool";
+import { InterviewRehearsalRequests } from "./interview/tools/rehearsalRequests";
+import { createInterviewRehearsalRequestTool } from "./interview/tools/rehearsalRequestTool";
 import { toInterviewWorkerEvent } from "./interview/workerProjection";
 import { createSessionDeletion, resolveWorkerSessionReleaser } from "./sessionDeletion";
 import type { SpeechActivityEvent, VoiceSurface, VoiceTarget } from "./voice/contracts";
@@ -189,6 +191,7 @@ export function startAgentHost({
   tools.register(createBrowserJsTool(browser.port));
   // 交接请求只在内存里过一手；工具提交，Turn 结束后宿主取走并切阶段。
   const profileReviewRequests = new InterviewProfileReviewRequests();
+  const rehearsalRequests = new InterviewRehearsalRequests();
   /**
    * 面试会话的显式归属：VAD/ASR 结算按它选 Application。
    * 新会话 ID 不携带领域语义，角色只能由命令登记，不能靠前缀猜；历史过滤不走这里，
@@ -196,6 +199,7 @@ export function startAgentHost({
    */
   const interviewRoles = new Map<string, InterviewChatRole | "intake">();
   tools.register(createInterviewProfileReviewTool(profileReviewRequests));
+  tools.register(createInterviewRehearsalRequestTool(rehearsalRequests));
   const conversationBots = createConversationBots({
     agentRuntime,
     store,
@@ -294,6 +298,15 @@ export function startAgentHost({
     sessionFrames,
     onSnapshot: async (snapshot) => emitConversationSnapshot(snapshot),
     onTurnCommitted: () => undefined,
+    // 资料整理是口语对话：正文增量由同一 SpeechProjector 朗读，收口也要走同一路径。
+    onAssistantReply: (conversationId, message) => {
+      speechProjector.onAssistantReply(conversationId, message.id);
+    },
+    onTurnFinished: (conversationId, outcome) => {
+      speechProjector.onTurnFinished(conversationId, outcome);
+      // 资料整理者可以在用户明确要求时把阶段交给演练官。
+      finishRehearsalRequest(conversationId, outcome);
+    },
     onError: (stage, error) => {
       console.warn("[interview-intake] failed", {
         stage,
@@ -367,6 +380,10 @@ export function startAgentHost({
     resolveSurface: voiceSurfaceFor,
     noteBargeEpoch: (conversationId) => voiceSession.noteBarge(conversationId),
     emit: emitTtsSpeak,
+    emitStop: (conversationId) => {
+      if (disposed) return;
+      transport.send({ version: 1, type: "tts-stop", conversationId });
+    },
   });
 
   function emitInterviewEvent(event: InterviewDomainEvent): void {
@@ -441,6 +458,26 @@ export function startAgentHost({
     });
   }
 
+  /**
+   * 资料整理者请求开始演练：同样等 Turn 正常收口才兑现。
+   * 会话创建、阶段写入与开场都由宿主/renderer 的显式开始路径完成，这里只发请求。
+   */
+  function finishRehearsalRequest(conversationId: string, outcome: TurnOutcome): void {
+    if (outcome !== "completed") {
+      rehearsalRequests.clear(conversationId);
+      return;
+    }
+    const request = rehearsalRequests.take(conversationId);
+    if (!request || disposed) return;
+    transport.send({
+      version: 1,
+      type: "interview-stage",
+      stage: "rehearsal",
+      conversationId,
+      summary: request.focus,
+    });
+  }
+
   function emitConversationSnapshot(snapshot: ConversationSnapshot): void {
     if (disposed) return;
     transport.send({ version: 1, type: "conversation-snapshot", snapshot });
@@ -464,6 +501,7 @@ export function startAgentHost({
             interviewRoles.delete(conversationId);
             speechProjector.clear(conversationId);
             profileReviewRequests.clear(conversationId);
+            rehearsalRequests.clear(conversationId);
           },
         });
 
@@ -670,6 +708,9 @@ export function startAgentHost({
       case "interview-rehearsal-begin":
         // 用户显式「开始面试演练」：只有这里和麦克风启动会触发演练开场。
         interviewRoles.set(command.conversationId, "rehearsal");
+        // 从资料整理交接过来的重点只进开场请求，不写 transcript。
+        if (command.handoff !== undefined)
+          interview.setHandoffTask(command.conversationId, command.handoff);
         return interview.beginSession(command.conversationId);
       case "interview-assist-open":
         interviewRoles.set(command.conversationId, "assist");

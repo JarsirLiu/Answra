@@ -57,7 +57,7 @@
 - `packages/shared`：只放朗读意图（文本增量）、provider 配置视图、策略枚举、音频帧 DTO 与频道常量；不放 wire 细节、不放音频字节处理、不放 Key。
 - `packages/tts`（新增）：放协议 adapter、切句与 Markdown 净化、合成策略（`whole-text` / `sentence-pipeline`）、注册表与错误归一；不依赖 Electron / Node 内置 / Agent / config / credentials，`fetch` 可注入；不读环境变量。
 - `apps/agent/src/interview`：只判断「仅演练、哪些正文可读」并发文本增量；不切句、不做合成、不持凭证。
-- `apps/desktop/src/main/tts`：持有设置与 keychain、把增量攒成流交给 speaker、IPC 与字节转发；不切句、不排序；**不走 `ModelRouter.resolve()`**（那条路是 chat/answer 的本地或云端令牌）；Key 不下发 renderer。
+- `apps/desktop/src/main/tts`：持有设置与 keychain、把增量攒成流交给 speaker、跨回复以最新一条抢占旧回复、IPC 与字节转发；不切句；**不走 `ModelRouter.resolve()`**（那条路是 chat/answer 的本地或云端令牌）；Key 不下发 renderer。
 - `packages/ui`：接 `onAloud` 回调与播放状态，负责实际播放与按 `messageId+sequence` 去重；不判断 provider、不判断策略、不解析文本语义、不持凭证。
 - `packages/config` / `packages/credentials`：`ClientConfig` 新增独立的 `tts` 段（不塞进 `model.local`，因为端点不同），只含单一 provider；策略由运行时按来源固定，不写盘，也不再有朗读总开关。Key 用独立的 `tts-api-key:<providerId>` account，与 `local-model-api-key` 隔离（`packages/credentials/src/index.ts:40-44` 已支持 `options.account` 覆盖，无需改该包）；不得承载云端登录令牌。BYO Key 不受 `local-model` 发布功能位限制，但是否在 full 包暴露 TTS 设置入口由发布清单决定。
 

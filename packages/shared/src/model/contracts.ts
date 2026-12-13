@@ -55,6 +55,8 @@ export interface ModelSettingsView {
   reasoning?: ReasoningLevel;
   /** 本地端点是否已配置可用。 */
   configured: boolean;
+  /** 其它已保存的配置（不含当前生效这份），供厂商下拉直接切回；缺省视为没有。 */
+  saved?: SavedModelSummary[];
 }
 
 /** 已保存配置的摘要：CLI 的模型切换列表使用，不含 Key。 */

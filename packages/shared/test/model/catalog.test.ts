@@ -6,6 +6,7 @@ import {
   findChatProviderPreset,
   inferChatProviderId,
   normalizeChatProviderId,
+  normalizeModelEndpoint,
 } from "../../src/model";
 
 describe("chat provider catalog", () => {
@@ -52,6 +53,13 @@ describe("chat provider catalog", () => {
     expect(normalizeChatProviderId(undefined)).toBe(CUSTOM_CHAT_PROVIDER_ID);
     expect(chatProviderAccountId("")).toBe(CUSTOM_CHAT_PROVIDER_ID);
     expect(chatProviderAccountId("minimax")).toBe("minimax");
+  });
+
+  it("normalizes endpoints to the identity form used by every model config", () => {
+    expect(normalizeModelEndpoint(" https://api.deepseek.com/v1/// ")).toBe(
+      "https://api.deepseek.com/v1",
+    );
+    expect(normalizeModelEndpoint("  ")).toBe("");
   });
 
   it("infers the catalog provider from an exact endpoint match only", () => {

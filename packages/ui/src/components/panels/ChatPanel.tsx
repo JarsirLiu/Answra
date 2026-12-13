@@ -50,6 +50,8 @@ interface ChatPanelProps {
   showComposer?: boolean;
   /** 隐藏输入框时占据同一位置的语音输入器（如演练的语音条）。 */
   voiceComposer?: ReactNode;
+  /** 空会话时在消息流中央渲染的占位动作；由调用方提供，面板不决定业务含义。 */
+  emptyState?: ReactNode;
   showAttachments?: boolean;
   headerAction?: ReactNode;
   onDraftChange: (value: string) => void;
@@ -125,6 +127,7 @@ export function ChatPanel({
   placeholder,
   showComposer = true,
   voiceComposer,
+  emptyState,
   showAttachments = true,
   headerAction,
   onDraftChange,
@@ -310,6 +313,7 @@ export function ChatPanel({
                 </article>
               );
             })}
+            {timeline.length === 0 ? emptyState : null}
             {contextCompaction && <ContextCompactionNotice status={contextCompaction} />}
             <ConnectionNotice state={connection} />
             {!connectionNotice && retry && <RetryNotice retry={retry} />}

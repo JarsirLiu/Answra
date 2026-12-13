@@ -94,6 +94,11 @@ export function chatProviderAccountId(providerId: string): string {
   return findChatProviderPreset(providerId) === undefined ? CUSTOM_CHAT_PROVIDER_ID : providerId;
 }
 
+/** 端点身份的统一形式：去空白与尾部斜杠；只做字符串归一，不校验 URL。 */
+export function normalizeModelEndpoint(baseUrl: string): string {
+  return baseUrl.trim().replace(/\/+$/, "");
+}
+
 /**
  * 按端点反查目录 id：只认精确匹配（忽略尾部斜杠），不做模糊猜测。
  *
@@ -102,10 +107,10 @@ export function chatProviderAccountId(providerId: string): string {
  * 目录外端点与空值一律落到 `custom`。
  */
 export function inferChatProviderId(baseUrl: string): string {
-  const normalized = baseUrl.trim().replace(/\/+$/, "");
+  const normalized = normalizeModelEndpoint(baseUrl);
   if (normalized === "") return CUSTOM_CHAT_PROVIDER_ID;
   const preset = CHAT_PROVIDER_CATALOG.find(
-    (item) => item.baseUrl.replace(/\/+$/, "") === normalized,
+    (item) => normalizeModelEndpoint(item.baseUrl) === normalized,
   );
   return preset?.id ?? CUSTOM_CHAT_PROVIDER_ID;
 }

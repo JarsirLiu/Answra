@@ -6,7 +6,7 @@
  * 自己的 Application 完成。
  */
 
-/** 会接入语音能力的产品表面；`intake` 只做资料整理，不常驻采集。 */
+/** 会接入语音能力的产品表面；`intake` 是口语对话，和演练一样会朗读回复。 */
 export type VoiceSurface = "rehearsal" | "assist" | "intake" | "conversation" | "meeting";
 
 /** 用户开口时取消当前回复的时机。 */
@@ -55,10 +55,10 @@ const POLICIES: Readonly<Record<VoiceSurface, VoicePolicy>> = {
   },
   intake: {
     autoReply: true,
-    bargeIn: "off",
-    cancelReply: false,
-    speakReplies: false,
-    echoGate: false,
+    bargeIn: "onset",
+    cancelReply: true,
+    speakReplies: true,
+    echoGate: true,
   },
   meeting: {
     autoReply: false,

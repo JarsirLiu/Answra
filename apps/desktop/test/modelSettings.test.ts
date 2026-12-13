@@ -554,6 +554,63 @@ describe("ModelSettingsStore", () => {
     ]);
   });
 
+  it("activates a saved provider by identity and keeps the others saved", async () => {
+    const paths = await createPaths();
+    await writeConfig(paths, {
+      version: 1,
+      model: {
+        source: "local",
+        local: {
+          providerId: "qwen",
+          baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          chatModel: "qwen-max",
+        },
+        saved: [
+          {
+            providerId: "deepseek",
+            baseUrl: "https://api.deepseek.com/v1",
+            chatModel: "deepseek-chat",
+            answerModel: "deepseek-vl",
+          },
+        ],
+      },
+    });
+    const credentials = createCredentials({ deepseek: "deepseek-key" });
+    const store = createStore(paths, credentials);
+    await store.init();
+
+    await store.activateSaved({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1/",
+    });
+
+    // 切回时端点、模型与答题模型都来自目标条目，不拿当前表单拼一份新的。
+    expect(await store.snapshot()).toMatchObject({
+      source: "local",
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      answerModel: "deepseek-vl",
+      saved: [
+        {
+          providerId: "qwen",
+          baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          model: "qwen-max",
+        },
+      ],
+    });
+    await expect(store.revealApiKey()).resolves.toBe("deepseek-key");
+  });
+
+  it("rejects activating a saved provider that is not on disk", async () => {
+    const paths = await createPaths();
+    const store = createStore(paths, createCredentials());
+
+    await expect(
+      store.activateSaved({ providerId: "deepseek", baseUrl: "https://api.deepseek.com/v1" }),
+    ).rejects.toThrow("未找到该模型配置");
+  });
+
   it("keeps tts, asr and answer when saving model settings", async () => {
     // 三个设置域共用一个 config.json：改模型不能抹掉语音与答题配置。
     const paths = await createPaths();

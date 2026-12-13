@@ -25,6 +25,12 @@ interface FloatingBarProps {
    * 只保留左侧模式选择。用于回复工作流等需要就地接管功能区的场景。
    */
   featureSlot?: ReactNode;
+  /**
+   * 只替换中间「模式功能」段的内容，工作区段保持不动。
+   * 用于语音活动这类「同一位置、同一入口，但会变成实时状态」的功能，
+   * 不能复用 `featureSlot`（它会把工作区段一起接管）。
+   */
+  featureContent?: ReactNode;
 }
 
 /**
@@ -45,6 +51,7 @@ export function FloatingBar({
   onClose,
   onOpenBrowser,
   featureSlot,
+  featureContent,
 }: FloatingBarProps) {
   const stackRef = useRef<HTMLDivElement>(null);
   const modeTriggerRef = useRef<HTMLButtonElement>(null);
@@ -76,7 +83,13 @@ export function FloatingBar({
         ) : (
           <>
             <div className="nav-segment feature-segment">
-              <FeatureActions actions={activeMode.actions} onAction={onModeAction} panel={panel} />
+              {featureContent ?? (
+                <FeatureActions
+                  actions={activeMode.actions}
+                  onAction={onModeAction}
+                  panel={panel}
+                />
+              )}
             </div>
             <span aria-hidden="true" className="segment-divider" />
             <div className="nav-segment utility-segment">

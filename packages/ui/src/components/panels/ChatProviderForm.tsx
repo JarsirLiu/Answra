@@ -13,10 +13,8 @@ import {
 } from "@answra/shared";
 import { Eye, EyeOff } from "lucide-react";
 import {
-  applyPreset,
   CUSTOM_PROVIDER_LABEL,
   type ModelProviderFormState,
-  selectCustom,
   withModelId,
 } from "../../model/providerDraft";
 import { ProviderVendorIcon } from "../../providerIcons";
@@ -34,6 +32,8 @@ interface ChatProviderFormProps {
   busy: boolean;
   revealed: boolean;
   onChange: (next: ModelProviderFormState) => void;
+  /** 供应商选择：已保存的直接切换，未保存的按新厂商清空。 */
+  onSelectVendor: (providerId: string) => void;
   onSave: () => void;
   onClear: () => void;
   onRevealKey: () => void;
@@ -47,6 +47,7 @@ export function ChatProviderForm({
   busy,
   revealed,
   onChange,
+  onSelectVendor,
   onSave,
   onClear,
   onRevealKey,
@@ -59,16 +60,6 @@ export function ChatProviderForm({
 
   function update(patch: Partial<ModelProviderFormState>): void {
     onChange({ ...form, ...patch });
-  }
-
-  function selectVendor(value: string): void {
-    if (value === CUSTOM_CHAT_PROVIDER_ID) {
-      onChange(selectCustom(form));
-      return;
-    }
-    const selected = findChatProviderPreset(value);
-    if (selected === undefined) return;
-    onChange(applyPreset(selected, form));
   }
 
   const vendorOptions: SelectOption<string>[] = [
@@ -95,7 +86,7 @@ export function ChatProviderForm({
         <Select
           ariaLabel="模型供应商"
           disabled={busy}
-          onChange={selectVendor}
+          onChange={onSelectVendor}
           options={vendorOptions}
           value={currentVendorId}
         />

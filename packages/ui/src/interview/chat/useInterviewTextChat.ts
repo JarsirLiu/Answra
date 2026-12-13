@@ -24,6 +24,8 @@ export interface InterviewTextChatHandle {
   draft: string;
   setDraft: (value: string) => void;
   send: () => Promise<void>;
+  /** 面板挂载后才显式 begin：把返回的快照折叠进视图，不依赖事件恰好在订阅后到达。 */
+  applyBegin: (snapshot: ConversationSnapshot) => Promise<void>;
   cancel: () => void;
   /** 清空当前会话消息；不删会话，不弹确认。 */
   clear: () => Promise<void>;
@@ -34,7 +36,7 @@ export function useInterviewTextChat(
   mode: InterviewTextChatMode,
   /** 由会话 owner 注入的活动会话 ID；制作分身不经过这里。 */
   conversationId: string,
-  /** 由持有播放器的面板注入：同步停本地播放，再通知主进程停合成。 */
+  /** 由窗口根的语音宿主注入：同步停本地播放，再通知主进程停合成。 */
   onStopSpeech: (conversationId: string) => void,
 ): InterviewTextChatHandle {
   const [initialSnapshot, setInitialSnapshot] = useState<ConversationSnapshot>();
@@ -100,10 +102,9 @@ export function useInterviewTextChat(
     void open();
     return () => {
       openGeneration.current += 1;
-      // 离开本模式（切换演练/辅助或关闭面板）必须立即停声，不能把上一模式的朗读留在后台。
-      onStopSpeech(conversationId);
+      // 面板只是投影面：卸载不再停声，语音会话由窗口根的绑定生命周期结束。
     };
-  }, [open, conversationId, onStopSpeech]);
+  }, [open]);
 
   const send = useCallback(async () => {
     const text = draft.trim();
@@ -134,6 +135,13 @@ export function useInterviewTextChat(
       setSendPending(false);
     }
   }, [conversationId, draft, getView, mode, platform, reconcileSnapshot, waitForOutcome]);
+
+  const applyBegin = useCallback(
+    async (snapshot: ConversationSnapshot) => {
+      await reconcileSnapshot(snapshot);
+    },
+    [reconcileSnapshot],
+  );
 
   const cancel = useCallback(() => {
     if (view.activeTurnId) platform?.cancelTurn?.(conversationId, view.activeTurnId, mode);
@@ -178,6 +186,7 @@ export function useInterviewTextChat(
     draft,
     setDraft,
     send,
+    applyBegin,
     cancel,
     clear,
   };

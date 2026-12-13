@@ -11,6 +11,7 @@ import { AGENT_SERVICE_UNAVAILABLE_NOTICE } from "../components/chat";
 import { TooltipProvider } from "../components/controls/Tooltip";
 import { FloatingBar } from "../components/floating-bar/FloatingBar";
 import { FloatingLayerHost } from "../components/floating-bar/FloatingLayerHost";
+import { VoiceActivity } from "../components/floating-bar/VoiceActivity";
 import { ReplyBar } from "../components/panels/ReplyBar";
 import { ReplyDetails } from "../components/panels/ReplyDetails";
 import { SettingsPanel } from "../components/panels/SettingsPanel";
@@ -25,6 +26,7 @@ import { InterviewFeaturePanel } from "./InterviewFeaturePanel";
 import { useAppearanceController } from "./useAppearanceController";
 import { useConnectionState } from "./useConnectionState";
 import { useScreenshotAnswer } from "./useConversationChat";
+import { useInterviewFeature } from "./useInterviewFeature";
 import { useReplyDetail } from "./useReplyDetail";
 import { useReplyWorkflow } from "./useReplyWorkflow";
 import { useSurfaceCoordinator } from "./useSurfaceCoordinator";
@@ -72,6 +74,15 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
       : [ANSWER_MODE];
   const answer = useScreenshotAnswer(platform, ActiveExamConversationId);
   const connection = useConnectionState(platform);
+  /**
+   * 面试语音宿主活在窗口根：面板关闭、切到设置都不能让它停止。
+   * 面板与悬浮条都只读这一份快照，不各自建 AudioContext 或订阅音频。
+   */
+  const interview = useInterviewFeature(
+    platform,
+    __ANSWRA_FEATURE_INTERVIEW__,
+    mode === "interview",
+  );
   const [replyFailure, setReplyFailure] = useState<SendFailure>();
   useEffect(() => {
     if (connection?.status !== "reconnecting" && connection?.status !== "unavailable") return;
@@ -283,6 +294,8 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
   function handleModeChange(nextMode: Mode) {
     // 回复工作流期间切换模式：先退出回复槽，避免功能槽与外壳 panel 状态打架。
     if (featureSlot.kind === "reply") closeReplyBar();
+    // 离开面试模式等于结束当前语音会话：麦克风不能跟着留在一个没有指示的模式里。
+    if (nextMode !== "interview") void interview.voice.stop();
     setMode(nextMode);
     if (nextMode === "conversation") surfaces.openPanel("chat");
     else if (nextMode === "interview") surfaces.openPanel("interview");
@@ -303,6 +316,21 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
       throw error;
     }
   }
+
+  /**
+   * 语音活动与空闲入口共用中间段：只有真的在采集/启动时才替换成实时状态。
+   * 面板关掉后这里仍然可见、仍然随真实电平波动——它就是监听事实的投影。
+   */
+  const voiceContent =
+    mode === "interview" && (interview.voice.active || interview.voice.starting) ? (
+      <VoiceActivity
+        listening={interview.voice.active}
+        starting={interview.voice.starting}
+        level={interview.voice.level}
+        onOpen={() => surfaces.openPanel("interview")}
+        onStop={() => void interview.voice.stop()}
+      />
+    ) : undefined;
 
   return (
     <TooltipProvider stealth={stealthSetting.enabled}>
@@ -326,6 +354,7 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
           onTogglePanel={surfaces.togglePanel}
           panel={panel}
           featureSlot={replyFeatureSlot}
+          featureContent={voiceContent}
         />
 
         <FloatingLayerHost layers={floatingLayers} onDismiss={surfaces.dismissFloatingLayer} />
@@ -361,6 +390,7 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
         {__ANSWRA_FEATURE_INTERVIEW__ && panel === "interview" && (
           <InterviewFeaturePanel
             platform={platform}
+            feature={interview}
             onClose={() => surfaces.openPanel("closed")}
             onConfigureModel={localModelAvailable ? openModelSettings : undefined}
           />

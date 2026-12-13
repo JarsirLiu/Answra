@@ -1128,6 +1128,12 @@ describe("agent worker host", () => {
           frame.type === "tts-speak" && frame.aborted === true,
       );
     await vi.waitFor(() => expect(abortedFrames()).toHaveLength(1));
+    // 开口打断必须同时发会话级停止：文字已收口的回复不会再有开放流，但仍可能有音频在合成或播放。
+    expect(
+      harness.frames.filter(
+        (frame) => frame.type === "tts-stop" && frame.conversationId === conversationId,
+      ),
+    ).toHaveLength(1);
     // 打断只关流：不带文本尾巴，且指向被打断的那条消息。
     const [aborted] = abortedFrames();
     expect(aborted).toMatchObject({

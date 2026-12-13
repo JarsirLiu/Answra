@@ -1,16 +1,21 @@
-/** 制作分身对话页：普通消息流与输入框，资料足够时由用户点击进入演练。 */
+/** 制作面试分身：口语对话为主、键盘输入随时可切，资料足够时由用户点击进入演练。 */
 
 import type { DesktopBridge } from "@answra/shared";
-import { ActiveInterviewIntakeConversationId } from "@answra/shared";
+import { Keyboard, Mic } from "lucide-react";
 import { useRef, useState } from "react";
+import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { ChatPanel } from "../../components/panels/ChatPanel";
-import { MicrophoneButton } from "../voice/MicrophoneButton";
-import { useInterviewMicrophone } from "../voice/useInterviewMicrophone";
+import type { InterviewVoiceHandle } from "../voice/useInterviewVoice";
+import { VoiceComposer } from "../voice/VoiceComposer";
 import { useInterviewIntake } from "./useInterviewIntake";
 
 interface InterviewIntakePanelProps {
   platform: DesktopBridge | undefined;
+  /** 窗口根持有的语音宿主：面板只读快照，关面板也不会停。 */
+  voice: InterviewVoiceHandle;
+  /** 正在切到演练：按钮禁用，页面保持资料态直到 begin 完成。 */
+  starting: boolean;
   onClose: () => void;
   /** 用户显式进入演练；切换不由模型解析自然语言决定。 */
   onStartRehearsal: () => Promise<void>;
@@ -23,6 +28,8 @@ interface InterviewIntakePanelProps {
 
 export function InterviewIntakePanel({
   platform,
+  voice,
+  starting,
   onClose,
   onStartRehearsal,
   onReopenOnboarding,
@@ -30,38 +37,34 @@ export function InterviewIntakePanel({
   error,
 }: InterviewIntakePanelProps) {
   const intake = useInterviewIntake(platform);
-  const microphone = useInterviewMicrophone(platform, ActiveInterviewIntakeConversationId);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [starting, setStarting] = useState(false);
-  // 语音启动的门禁失败优先于会话里残留的错误，两者都走同一条「文案 + 动作」呈现。
-  const visibleError = microphone.error ?? intake.error ?? error;
-  const needsSignIn = microphone.modelFailure ? microphone.needsSignIn : intake.needsSignIn;
-  const needsModelSetup = microphone.modelFailure
-    ? microphone.needsModelSetup
-    : intake.needsModelSetup;
+  /** 默认语音对话；需要打字时切键盘，切走语音态会先停采集。 */
+  const [composer, setComposer] = useState<"voice" | "text">("voice");
 
-  async function startRehearsal(): Promise<void> {
-    if (starting) return;
-    setStarting(true);
-    try {
-      // 切阶段前先停采集，避免残留帧继续落进 intake 会话。
-      await microphone.stop();
-      await onStartRehearsal();
-    } catch {
-      // 错误由引导状态入口写入，面板只负责按钮可用性。
-    } finally {
-      setStarting(false);
-    }
+  function toggleComposer(): void {
+    if (composer === "voice" && voice.active) void voice.stop();
+    setComposer(composer === "voice" ? "text" : "voice");
   }
+
+  function toggleVoice(): void {
+    // 开麦前先收掉当前朗读；停麦时也同步收掉，避免朗读和采集同时占着。
+    voice.stopSpeech();
+    voice.toggle();
+  }
+
+  // 语音启动的门禁失败优先于会话里残留的错误，两者都走同一条「文案 + 动作」呈现。
+  const visibleError = voice.error ?? intake.error ?? error;
+  const needsSignIn = voice.modelFailure ? voice.needsSignIn : intake.needsSignIn;
+  const needsModelSetup = voice.modelFailure ? voice.needsModelSetup : intake.needsModelSetup;
 
   const headerAction = (
     <>
-      <MicrophoneButton
-        active={microphone.active}
-        disabled={microphone.starting || starting}
-        offLabel="开始语音输入"
-        onLabel="停止语音输入"
-        onClick={microphone.toggle}
+      <IconButton
+        icon={composer === "voice" ? Keyboard : Mic}
+        label={composer === "voice" ? "用键盘输入" : "用语音输入"}
+        onClick={toggleComposer}
+        size="sm"
+        variant="quiet"
       />
       {intake.error && intake.messages.length === 0 && !needsSignIn && !needsModelSetup ? (
         <SurfaceButton onClick={intake.retryOpen} variant="quiet">
@@ -78,13 +81,40 @@ export function InterviewIntakePanel({
       </SurfaceButton>
       <SurfaceButton
         disabled={intake.opening || starting}
-        onClick={() => void startRehearsal()}
+        onClick={() => void onStartRehearsal()}
         variant="primary"
       >
         开始面试演练
       </SurfaceButton>
     </>
   );
+
+  const voiceComposer =
+    composer === "voice" ? (
+      <VoiceComposer
+        active={voice.active}
+        hint={
+          intake.messages.length === 0 && !intake.opening && !voice.active
+            ? "点击麦克风，直接聊聊你的经历"
+            : undefined
+        }
+        levels={voice.levels}
+        offLabel="开始语音对话"
+        onLabel="停止语音对话"
+        onToggle={toggleVoice}
+        starting={voice.starting}
+      />
+    ) : undefined;
+
+  const notice =
+    voice.ttsFailure === undefined ? undefined : (
+      <div className="interview-tts-notice" role="status">
+        <span>{voice.ttsFailure}</span>
+        <SurfaceButton onClick={voice.dismissTtsFailure} size="sm" variant="quiet">
+          知道了
+        </SurfaceButton>
+      </div>
+    );
 
   return (
     <ChatPanel
@@ -96,6 +126,7 @@ export function InterviewIntakePanel({
       headerAction={headerAction}
       inputLabel="输入消息"
       messages={intake.messages}
+      notice={notice}
       onAttachmentChange={(file) => {
         if (file) intake.addAttachment(file);
       }}
@@ -108,12 +139,14 @@ export function InterviewIntakePanel({
       onSend={() => {
         void intake.send().catch(() => undefined);
       }}
-      placeholder="回答 AI 的问题，或补充简历、项目信息…"
+      placeholder="说点什么，或输入你的经历…"
       sending={intake.opening || (intake.sendPending && !intake.activeMessageId)}
+      showComposer={composer === "text"}
       stealth={false}
       streaming={Boolean(intake.activeMessageId)}
       title="制作面试分身"
       variant="interview"
+      voiceComposer={voiceComposer}
     />
   );
 }

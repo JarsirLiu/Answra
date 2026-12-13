@@ -279,7 +279,7 @@ describe("floating bar settings", () => {
 
     // 选中目录厂商后端点由目录锁定，只有「自定义」才给端点输入框。
     expect(screen.queryByPlaceholderText("http://127.0.0.1:1234/v1")).not.toBeInTheDocument();
-    // 模型名属于具体厂商，换厂商后要重新填；旧 Key 也不能沿用。
+    // 未保存过的厂商没有条目可切回：模型名要重新填，也不能沿用上一家的 Key。
     expect(screen.getByPlaceholderText("必填")).toHaveValue("");
     expect(screen.getByLabelText("API Key")).toHaveValue("");
     expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "粘贴 API Key");
@@ -299,6 +299,95 @@ describe("floating bar settings", () => {
         }),
       ),
     );
+  });
+
+  it("switches back to a saved provider without retyping the model or key", async () => {
+    const currentView = {
+      source: "local" as const,
+      localAvailable: true,
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-max",
+      answerModel: "",
+      configured: true,
+      saved: [
+        { providerId: "deepseek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
+      ],
+    };
+    const activatedView = {
+      ...currentView,
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      saved: [
+        {
+          providerId: "qwen",
+          baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+          model: "qwen-max",
+        },
+      ],
+    };
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue(currentView),
+      activateModelSaved: vi.fn().mockResolvedValue(activatedView),
+      saveModelSettings: vi.fn(),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+
+    fireEvent.click(screen.getByRole("button", { name: "模型供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "DeepSeek" }));
+
+    // 已保存的厂商直接切换：模型 ID 由配置带回，Key 留空沿用，不需要保存按钮。
+    await waitFor(() =>
+      expect(bridge.activateModelSaved).toHaveBeenCalledWith({
+        providerId: "deepseek",
+        baseUrl: "https://api.deepseek.com/v1",
+      }),
+    );
+    expect(screen.getByPlaceholderText("必填")).toHaveValue("deepseek-chat");
+    expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "留空沿用已保存的 Key");
+    expect(bridge.saveModelSettings).not.toHaveBeenCalled();
+  });
+
+  it("restores the active provider when the vendor dropdown returns to it", async () => {
+    const currentView = {
+      source: "local" as const,
+      localAvailable: true,
+      providerId: "qwen",
+      baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      model: "qwen-max",
+      answerModel: "",
+      configured: true,
+      saved: [],
+    };
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue(currentView),
+      activateModelSaved: vi.fn(),
+      saveModelSettings: vi.fn(),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+    expect(screen.getByPlaceholderText("必填")).toHaveValue("qwen-max");
+
+    // 切到未保存的厂商先清空：用户要配置的是新厂商。
+    fireEvent.click(screen.getByRole("button", { name: "模型供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "DeepSeek" }));
+    expect(screen.getByPlaceholderText("必填")).toHaveValue("");
+
+    // 切回当前厂商不能留下空表单，否则保存会覆盖掉磁盘上的配置。
+    fireEvent.click(screen.getByRole("button", { name: "模型供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "通义千问" }));
+    expect(screen.getByPlaceholderText("必填")).toHaveValue("qwen-max");
+    expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "留空沿用已保存的 Key");
+    expect(bridge.activateModelSaved).not.toHaveBeenCalled();
+    expect(bridge.saveModelSettings).not.toHaveBeenCalled();
   });
 
   it("hides local model configuration in packaged builds", async () => {

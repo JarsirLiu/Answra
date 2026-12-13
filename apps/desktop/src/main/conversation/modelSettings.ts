@@ -6,11 +6,13 @@ import {
   type ClientAnswerConfig,
   type ClientConfig,
   defaultClientConfig,
+  findSavedLocalModel,
   localModelReasoningKey,
   mergeLocalModel,
   modelReasoning,
   parseClientConfig,
   readClientConfig,
+  savedModelSummary,
   updateClientConfig,
   withModelReasoning,
   writeClientConfig,
@@ -31,6 +33,8 @@ import {
   normalizeReasoningLevel,
   type ReasoningLevel,
   reasoningForProvider,
+  type SavedModelSummary,
+  type SavedModelTarget,
 } from "@answra/shared";
 import { decryptLegacyApiKey, ModelSecretStore } from "./modelSecret";
 
@@ -55,6 +59,8 @@ export interface StoredModelSettings {
   reasoning?: ReasoningLevel;
   /** 截图答题的厂商扩展参数；只从共享配置读取，不经渲染层提交。 */
   answerProviderOptions?: Readonly<Record<string, unknown>>;
+  /** 其它已保存的配置；不含当前生效这份，空列表时省略。 */
+  saved?: readonly SavedModelSummary[];
 }
 
 interface LegacyStoredModelSettings extends StoredModelSettings {
@@ -78,6 +84,21 @@ export interface ModelSettingsStoreOptions {
 
 export function defaultModelSettings(): StoredModelSettings {
   return { source: "cloud", baseUrl: "", model: "" };
+}
+
+/**
+ * 校验切换目标：只接受厂商 id 与端点，Key 由 account 决定，不从渲染层提交。
+ *
+ * 端点只去空白；尾部斜杠等身份归一由 `findSavedLocalModel` 统一处理。
+ */
+export function validateSavedTarget(input: unknown): SavedModelTarget {
+  if (typeof input !== "object" || input === null) throw new Error("模型配置无效");
+  const record = input as Record<string, unknown>;
+  const providerId = typeof record.providerId === "string" ? record.providerId.trim() : "";
+  if (!providerId) throw new Error("模型配置缺少厂商");
+  const baseUrl = typeof record.baseUrl === "string" ? record.baseUrl.trim() : "";
+  if (!baseUrl) throw new Error("模型配置缺少端点");
+  return { providerId: normalizeChatProviderId(providerId), baseUrl };
 }
 
 /** 校验并归一化渲染层提交的设置；不合法直接抛错，由 IPC 层转成用户可见文案。 */
@@ -126,6 +147,7 @@ export function toView(settings: StoredModelSettings, localAvailable: boolean): 
     answerModel: settings.answerModel ?? "",
     ...(settings.reasoning === undefined ? {} : { reasoning: settings.reasoning }),
     configured: Boolean(settings.baseUrl && settings.model),
+    saved: [...(settings.saved ?? [])],
   };
 }
 
@@ -207,6 +229,25 @@ export class ModelSettingsStore {
         ...(nextAnswer === undefined ? {} : { answer: nextAnswer }),
       };
     });
+  }
+
+  /**
+   * 切换回已保存的厂商配置：按身份从磁盘上的 `saved` 查找并激活。
+   *
+   * 不走 `save`：切换要保留目标条目自己的 `answerModel` 与端点，不能拿表单里的
+   * 当前值拼一份新配置，否则「切回 DeepSeek」会把别家的答题模型带过去。
+   */
+  async activateSaved(target: SavedModelTarget): Promise<void> {
+    await this.init();
+    let activated = false;
+    await updateClientConfig(this.paths.configPath, (current) => {
+      if (current === null) return null;
+      const entry = findSavedLocalModel(current.model.saved ?? [], target);
+      if (entry === undefined) return current;
+      activated = true;
+      return { ...current, model: activateLocalModel(current.model, "local", entry) };
+    });
+    if (!activated) throw new Error("未找到该模型配置，请重新填写并保存");
   }
 
   async clear(): Promise<void> {
@@ -375,6 +416,7 @@ function storedSettings(config: ClientConfig): StoredModelSettings {
     config.model.local,
     config.model.local.chatModel,
   );
+  const saved = (config.model.saved ?? []).map(savedModelSummary);
   return {
     source: config.model.source,
     ...(config.model.local.providerId === undefined
@@ -384,6 +426,7 @@ function storedSettings(config: ClientConfig): StoredModelSettings {
     model: config.model.local.chatModel,
     ...(config.model.local.answerModel ? { answerModel: config.model.local.answerModel } : {}),
     ...(reasoning === undefined ? {} : { reasoning }),
+    ...(saved.length === 0 ? {} : { saved }),
     ...(config.answer?.providerOptions === undefined
       ? {}
       : { answerProviderOptions: config.answer.providerOptions }),

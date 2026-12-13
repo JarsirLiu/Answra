@@ -98,6 +98,15 @@
   white-space: nowrap;
 }
 
+/* 演练空会话的中间态：用户先确认，再开麦并提交模型开场；不是模型在等用户。 */
+.interview-start-rehearsal {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
 /* 语音合成失败：不阻塞文字回复，只给一条可关闭的窄提示。 */
 .interview-tts-notice {
   display: flex;

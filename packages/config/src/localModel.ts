@@ -3,6 +3,7 @@ import {
   CUSTOM_CHAT_PROVIDER_ID,
   inferChatProviderId,
   normalizeChatProviderId,
+  normalizeModelEndpoint,
 } from "@answra/shared";
 import type { LocalModelConfig } from "./contracts";
 
@@ -32,7 +33,7 @@ function inferredProviderId(baseUrl: string): string | undefined {
 
 /** 去空白与尾部斜杠；空 answerModel 视为未设置。 */
 export function normalizeLocalModel(local: LocalModelConfig): LocalModelConfig {
-  const baseUrl = local.baseUrl.trim().replace(/\/+$/, "");
+  const baseUrl = normalizeModelEndpoint(local.baseUrl);
   const chatModel = local.chatModel.trim();
   const answerModel = local.answerModel?.trim() ?? "";
   return {
@@ -54,7 +55,7 @@ export function mergeLocalModel(
   current: LocalModelConfig,
   patch: LocalModelPatch,
 ): LocalModelConfig {
-  const baseUrl = patch.baseUrl.trim().replace(/\/+$/, "");
+  const baseUrl = normalizeModelEndpoint(patch.baseUrl);
   const chatModel = patch.chatModel.trim();
   const answerModel = patch.answerModel?.trim() ?? current.answerModel;
   const next =

@@ -7,6 +7,7 @@ import {
   localModelReasoningKey,
   modelReasoning,
   reasoningKey,
+  savedModelSummary,
   withModelReasoning,
 } from "../src/modelPresets";
 import { parseClientConfig } from "../src/store";
@@ -126,6 +127,23 @@ describe("activateLocalModel", () => {
     });
     expect(next.local.chatModel).toBe("llama3:70b");
     expect(next.saved).toBeUndefined();
+  });
+});
+
+describe("savedModelSummary", () => {
+  it("uses the same provider identity as the key account", () => {
+    expect(savedModelSummary(deepseek)).toEqual({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+    });
+    // 缺 providerId 时按端点反查，目录外端点收敛到 custom。
+    expect(
+      savedModelSummary({ baseUrl: "https://api.moonshot.cn/v1", chatModel: "kimi-k2" }).providerId,
+    ).toBe("moonshot");
+    expect(
+      savedModelSummary({ baseUrl: "http://127.0.0.1:1234/v1", chatModel: "m" }).providerId,
+    ).toBe("custom");
   });
 });
 

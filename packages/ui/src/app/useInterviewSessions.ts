@@ -3,6 +3,7 @@ import {
   ActiveInterviewConversationId,
   type ConversationSessionSummary,
   type DesktopBridge,
+  type InterviewChatOpenResult,
   type InterviewChatRole,
 } from "@answra/shared";
 import { useCallback, useState } from "react";
@@ -11,33 +12,49 @@ const REHEARSAL_STORAGE_KEY = "answra.interview.rehearsalConversationId";
 const ASSIST_STORAGE_KEY = "answra.interview.assistConversationId";
 const HISTORY_PAGE_SIZE = 20;
 
-interface InterviewHistoryState {
+export interface InterviewHistoryPage {
   sessions: readonly ConversationSessionSummary[];
   nextCursor?: string;
   loadingMore: boolean;
   error?: string;
 }
 
-const EMPTY_HISTORY: InterviewHistoryState = { sessions: [], loadingMore: false };
+const EMPTY_HISTORY: InterviewHistoryPage = { sessions: [], loadingMore: false };
+
+/** 活动会话 ID、角色分页与显式开始演练；消息与 seq 仍由 Agent 拥有。 */
+export interface InterviewSessionsHandle {
+  activeId: (role: InterviewChatRole) => string;
+  /** 进入演练时新建空会话：只确定身份，不让上一场的上下文混进新面试，也不请求模型。 */
+  startNewRehearsal: () => Promise<string>;
+  /** 用户确认开始后才提交开场 Turn；快照交回面板折叠，不靠事件订阅碰运气。 */
+  beginRehearsal: (conversationId: string, handoff?: string) => Promise<InterviewChatOpenResult>;
+  clearConversation: (role: InterviewChatRole, conversationId: string) => Promise<void>;
+  deleteConversation: (role: InterviewChatRole, conversationId: string) => Promise<void>;
+  history: (role: InterviewChatRole) => InterviewHistoryPage;
+  loadMoreHistory: (role: InterviewChatRole) => Promise<void>;
+  newConversation: (role: InterviewChatRole) => Promise<string>;
+  refreshHistory: (role: InterviewChatRole) => Promise<void>;
+  resumeConversation: (role: InterviewChatRole, conversationId: string) => void;
+}
 
 /**
  * 面试演练/辅助的「当前会话」与历史列表唯一 owner：只持有活动 ID 和角色分页。
  * 消息、seq 与恢复仍由 Agent 的 store/session 拥有；制作分身保持固定会话，不在此列。
  */
-export function useInterviewSessions(platform: DesktopBridge | undefined) {
+export function useInterviewSessions(platform: DesktopBridge | undefined): InterviewSessionsHandle {
   const [rehearsalId, setRehearsalId] = useState(() =>
     readStoredId(REHEARSAL_STORAGE_KEY, ActiveInterviewConversationId),
   );
   const [assistId, setAssistId] = useState(() =>
     readStoredId(ASSIST_STORAGE_KEY, ActiveInterviewAssistConversationId),
   );
-  const [histories, setHistories] = useState<Record<InterviewChatRole, InterviewHistoryState>>({
+  const [histories, setHistories] = useState<Record<InterviewChatRole, InterviewHistoryPage>>({
     rehearsal: EMPTY_HISTORY,
     assist: EMPTY_HISTORY,
   });
 
   const patchHistory = useCallback(
-    (role: InterviewChatRole, patch: Partial<InterviewHistoryState>) => {
+    (role: InterviewChatRole, patch: Partial<InterviewHistoryPage>) => {
       setHistories((previous) => ({ ...previous, [role]: { ...previous[role], ...patch } }));
     },
     [],
@@ -124,13 +141,26 @@ export function useInterviewSessions(platform: DesktopBridge | undefined) {
   );
 
   /**
-   * 显式开始演练：只由「开始面试演练」调用；进入面板或新建会话都不触发模型。
-   * 已有历史时只确保会话存在，空会话才由 Agent 决定是否开场。
+   * 进入演练时只建空会话并选中；模型开场推迟到用户点「开始面试演练」。
+   * 每次进入都换一条新会话，历史里的旧演练仍可显式恢复。
    */
-  const beginRehearsal = useCallback(async (): Promise<void> => {
-    if (!platform?.beginInterviewRehearsal) throw new Error("当前宿主不支持开始面试演练");
-    await platform.beginInterviewRehearsal(rehearsalId);
-  }, [platform, rehearsalId]);
+  const startNewRehearsal = useCallback(async (): Promise<string> => {
+    if (!platform?.newInterviewConversation) throw new Error("当前宿主不支持新建面试会话");
+    const conversationId = createInterviewConversationId("rehearsal");
+    await platform.newInterviewConversation(conversationId, "rehearsal");
+    select("rehearsal", conversationId);
+    return conversationId;
+  }, [platform, select]);
+
+  /** 提交一次显式开场；关闭阶段不调用它，避免进门就烧一次模型请求。 */
+  const beginRehearsal = useCallback(
+    async (conversationId: string, handoff?: string): Promise<InterviewChatOpenResult> => {
+      if (!platform?.beginInterviewRehearsal) throw new Error("当前宿主不支持开始面试演练");
+      if (handoff === undefined) return platform.beginInterviewRehearsal(conversationId);
+      return platform.beginInterviewRehearsal(conversationId, handoff);
+    },
+    [platform],
+  );
 
   const clearConversation = useCallback(
     async (role: InterviewChatRole, conversationId: string): Promise<void> => {
@@ -166,6 +196,7 @@ export function useInterviewSessions(platform: DesktopBridge | undefined) {
 
   return {
     activeId: (role: InterviewChatRole) => (role === "rehearsal" ? rehearsalId : assistId),
+    startNewRehearsal,
     beginRehearsal,
     clearConversation,
     deleteConversation,

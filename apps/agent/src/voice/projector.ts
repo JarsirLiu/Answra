@@ -59,6 +59,8 @@ export interface SpeechProjectorOptions {
   /** 打断代际来源：VoiceSession 在每次打断后递增。 */
   noteBargeEpoch: (conversationId: string) => number;
   emit: (intent: TtsSpeakIntent) => void;
+  /** 开口打断时按会话停掉朗读；文字已收口的回复没有开放流，但仍可能在合成或播放。 */
+  emitStop: (conversationId: string) => void;
 }
 
 interface OpenStream {
@@ -75,12 +77,14 @@ export class SpeechProjector {
   private readonly resolveSurface: SpeechProjectorOptions["resolveSurface"];
   private readonly noteBargeEpoch: SpeechProjectorOptions["noteBargeEpoch"];
   private readonly emit: SpeechProjectorOptions["emit"];
+  private readonly emitStop: SpeechProjectorOptions["emitStop"];
   private readonly streams = new Map<string, Map<string, OpenStream>>();
 
   constructor(options: SpeechProjectorOptions) {
     this.resolveSurface = options.resolveSurface;
     this.noteBargeEpoch = options.noteBargeEpoch;
     this.emit = options.emit;
+    this.emitStop = options.emitStop;
   }
 
   onLiveFrame(frame: LiveFrame): void {
@@ -132,8 +136,10 @@ export class SpeechProjector {
     this.streams.delete(conversationId);
   }
 
-  /** 开口打断：先记代际、停所有未关闭朗读，再让领域取消回复。 */
+  /** 开口打断：先按会话停朗读，再记代际、停所有未关闭朗读，最后让领域取消回复。 */
   abort(conversationId: string): void {
+    // 回复文字已收口时投影里没有开放流，但合成或播放可能还在继续；必须按会话停。
+    this.emitStop(conversationId);
     const epoch = this.noteBargeEpoch(conversationId);
     const byMessage = this.streams.get(conversationId);
     if (byMessage === undefined) return;

@@ -36,6 +36,7 @@
   - [面试会话按模式独立存储与历史列表](../../implemented/feature/2026-11-29-interview-session-mode-storage-and-history.md)
   - [面试演练只在引导完成后自动开场](../../implemented/bug-fix/2026-11-29-interview-opening-gated-by-onboarding.md)
   - [桌面本地 Agent worker 崩溃循环与 idle 状态控件连带禁用](./2026-12-04-desktop-agent-worker-crash-and-idle-controls.md)
+   - [演练进入改为显式开始按钮](../feature/2026-12-13-interview-rehearsal-explicit-start-button.md)：本 Note 里「点麦克风开始」已被按钮取代，以新 Note 为准。
 
 ## 根因
 
@@ -69,8 +70,8 @@
 
 1. **打开是只读恢复，开场是显式命令**：`open()` 对演练/辅助只创建并恢复会话，永远不发起模型请求；资料整理保留引导开场，交接任务仍可触发一次开场。新增 `beginSession()` 作为唯一显式开场入口；麦克风启动与「开始面试演练」都走它。
 2. **新增显式 worker 命令**：`interview-rehearsal-begin` 由桌面 `beginInterviewRehearsal` 转发；不把「开始」伪装成 open，也不让 renderer 用 open 的副作用表达意图。
-3. **两个模式的新会话都是空的**：删除 `assistantBlankSessions`；演练不再因 `open` 自动开场，辅助也不再需要白名单。用户点击麦克风或「开始面试演练」才产生第一条 assistant 消息。
-4. **进入不自动开麦**：删除 `autoStart` 参数与 effect；演练空会话显示「点击麦克风开始演练」，麦克风是唯一开始动作。
+3. **两个模式的新会话都是空的**：删除 `assistantBlankSessions`；演练不再因 `open` 自动开场，辅助也不再需要白名单。演练由对话区「开始面试演练」按钮在用户确认后产生第一条 assistant 消息。
+4. **进入不自动开麦**：删除 `autoStart` 参数与 effect；演练空会话显示「开始面试演练」按钮，确认后由同一手势开麦并提交开场（见 2026-12-13 Note）。
 5. **清空保留会话身份**：`clear` 保留 `sessions` 行的 `conversation_id` / `scope` / `mode` / `workspace_root` / `created_at`，只清 `session_items`、inbox、游标与计数；列表仍按 `message_count > 0` 过滤，所以清空后从历史消失但可直接续写。删除仍是物理删除。
 6. **清空先收口再清数据**：`clearConversation` 顺序为取消活动 Turn → 等待 Scheduler 收口 → 清除交接/恢复标记 → `store.clear` → `sessionRuntime.clear`。
 7. **角色不可变**：`rememberInterviewRole` 对同一会话 ID 的冲突角色直接抛错，阻止演练/辅助共用同一会话。
@@ -86,7 +87,7 @@
 | `core/transcript/store.ts` + 两个实现 | 新增 `exists()`；SQLite `clear` 保留 `sessions` 行并重置条目状态；删除 `create()` 补行补丁 |
 | `desktop/main/agent/agentService.ts` | 新增 `beginInterviewRehearsal`；删除 `assistantBlankSessions` 与自动刷新快照；角色冲突直接抛错 |
 | `interviewIpc.ts` / `channels/interview.ts` / `bridge.ts` / `preload` | 新增 `RehearsalBegin` 频道、handler、bridge 与 dispose |
-| `ui/useInterviewSessions.ts` / `InterviewFeaturePanel.tsx` | `beginRehearsal`；「开始面试演练」先写阶段再 begin，期间不挂载聊天面板 |
+| `ui/useInterviewSessions.ts` / `InterviewFeaturePanel.tsx` | 进入只写阶段并建空会话；begin 移到对话区按钮，面板等空会话建好再挂载 |
 | `ui/useInterviewMicrophone.ts` | 删除 `autoStart` 与自动开麦 effect |
 | `ui/InterviewTextChatPanel.tsx` / `chat.css` | 空会话提示；TTS 失败提示换行与按钮不压缩 |
 | `interview/coach/*` | 删除辅助的 `openingPrompt` 与 `INTERVIEW_COACH_OPENING_PROMPT` |
@@ -108,7 +109,7 @@
 - 清空后不得再需要 `create()` 补行：`conversationStoreContract.test.ts` 断言 memory/sqlite 清空后 `exists === true` 且可直接续写；任何把 clear 改回物理删除的改动都会失败。
 - `clear` 必须保留 `mode` 与 `created_at`，否则历史分区和排序会漂移；SQLite 测试直接查行验证。
 - 角色登记不可变：同一个 ID 先登记 rehearsal 再登记 assist 必须抛错，防止两个 Application 写同一条 transcript。
-- 麦克风不自动启动：`useInterviewMicrophone` 不再接收 `autoStart`，空会话提示只在没有消息、没有开场、没有监听时出现。
+- 麦克风不自动启动：`useInterviewMicrophone` 不再接收 `autoStart`；演练空会话由「开始面试演练」按钮在点击手势内开麦，提示只在没有消息、没有开场、没有监听时出现。
 - 清空的错误文案不再可能出现「无法读写收件箱」；恢复入口只允许在会话行存在时运行。
 
 ## 验证
@@ -121,6 +122,6 @@
 - `packages/ui/test/interview/useInterviewMicrophone.test.tsx`：即使传演练角色也不会自动开麦。
 - `packages/ui/test/interview/RehearsalMicrophone.test.tsx`：空会话显示提示、不请求模型；已开始会话才有朗读菜单；辅助无朗读。
 - `packages/ui/test/InterviewDualMode.test.tsx`：进入演练不调用 begin；两个角色 transcript 隔离。
-- `packages/ui/test/InterviewOnboardingPanel.test.tsx`：点「开始面试演练」后调用 begin 并显示开场。
+- `packages/ui/test/interview/InterviewOnboardingPanel.test.tsx`：从资料页进入演练不调用 begin，点对话区按钮才调用 begin 并显示开场。
 - `pnpm verify` 全量通过（lint / typecheck / db:check / vitest / profiles / architecture / tokens / notes）。
 - 真实 Windows 11 交互（进入演练不思考/不监听、开始演练开场、清空不再报错、辅助空白、提示不竖排）仍需用户实机验收。

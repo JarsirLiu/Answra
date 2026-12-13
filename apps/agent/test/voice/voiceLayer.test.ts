@@ -26,19 +26,20 @@ function projectorFor(surface: VoiceSurface | undefined) {
         ...(intent.aborted === true ? { aborted: true } : {}),
       });
     },
+    emitStop: () => undefined,
   });
   return { projector, intents };
 }
 
 describe("SpeechProjector", () => {
   it("speaks only surfaces whose policy enables replies", () => {
-    for (const surface of ["rehearsal", "conversation"] as const) {
+    for (const surface of ["rehearsal", "conversation", "intake"] as const) {
       const { projector, intents } = projectorFor(surface);
       projector.onLiveFrame(liveDelta("c", "m", "你好"));
       expect(intents).toHaveLength(1);
       expect(intents[0]).toMatchObject({ messageId: "m", delta: "你好", final: false });
     }
-    for (const surface of ["assist", "intake", "meeting"] as const) {
+    for (const surface of ["assist", "meeting"] as const) {
       const { projector, intents } = projectorFor(surface);
       projector.onLiveFrame(liveDelta("c", "m", "你好"));
       expect(intents).toHaveLength(0);

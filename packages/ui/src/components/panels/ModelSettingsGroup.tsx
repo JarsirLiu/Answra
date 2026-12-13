@@ -3,13 +3,23 @@
  *
  * 读取、保存与已存 Key 回填都走 DesktopBridge；本组件只做视图状态。
  */
-import type { DesktopBridge, ModelSettingsView, ModelSource } from "@answra/shared";
+import {
+  CUSTOM_CHAT_PROVIDER_ID,
+  type DesktopBridge,
+  findChatProviderPreset,
+  type ModelSettingsView,
+  type ModelSource,
+  type SavedModelSummary,
+} from "@answra/shared";
 import { useEffect, useState } from "react";
 import {
+  applyPreset,
   blankForm,
   draftOfForm,
   formOfView,
   type ModelProviderFormState,
+  savedEntryFor,
+  selectCustom,
 } from "../../model/providerDraft";
 import { SurfaceButton } from "../controls/SurfaceButton";
 import { ChatProviderForm } from "./ChatProviderForm";
@@ -105,6 +115,56 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
     void apply(next, form);
   }
 
+  /**
+   * 切回已保存的厂商：直接激活磁盘上的配置，模型 ID 与 Key 都不用重填。
+   *
+   * 只提交身份，不提交表单里的端点或模型，避免目标条目的答题模型被覆盖。
+   */
+  async function activateSaved(
+    target: SavedModelSummary,
+    activate: NonNullable<DesktopBridge["activateModelSaved"]>,
+  ): Promise<void> {
+    setBusy(true);
+    setError("");
+    try {
+      const next = await activate({ providerId: target.providerId, baseUrl: target.baseUrl });
+      setView(next);
+      setSource(next.source);
+      setForm({ ...formOfView(next), apiKey: "" });
+      setRevealed(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "切换模型配置失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /**
+   * 供应商下拉的选择入口：已保存的直接切换，当前项回到持久化配置，其余按新厂商清空。
+   *
+   * 不把上一家的表单值当成新厂商的配置：那会在保存时覆盖另一条已保存条目。
+   */
+  function selectVendor(providerId: string): void {
+    if (providerId === form.providerId) return;
+    if (providerId === current.providerId && current.configured) {
+      setForm({ ...formOfView(current), apiKey: "" });
+      setRevealed(false);
+      return;
+    }
+    // 已保存列表只由支持激活的宿主返回；旧宿主没有列表时按未保存厂商处理。
+    const activate = bridge?.activateModelSaved;
+    if (activate !== undefined) {
+      const saved = savedEntryFor(current.saved ?? [], providerId);
+      if (saved !== undefined) {
+        void activateSaved(saved, activate);
+        return;
+      }
+    }
+    const preset =
+      providerId === CUSTOM_CHAT_PROVIDER_ID ? undefined : findChatProviderPreset(providerId);
+    setForm(preset === undefined ? selectCustom(form) : applyPreset(preset, form));
+  }
+
   async function save(): Promise<void> {
     if (!(await apply(source, form))) return;
     setRevealed(false);
@@ -187,6 +247,7 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
           hasSavedKey={savedProviderMatches}
           onChange={setForm}
           onClear={() => void clear()}
+          onSelectVendor={selectVendor}
           onOpenApiKey={
             bridge?.openExternal === undefined
               ? undefined

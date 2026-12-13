@@ -6,6 +6,7 @@ import {
   INTERVIEW_REHEARSAL_OPENING_PROMPT,
   INTERVIEW_REHEARSAL_SYSTEM_PROMPT,
   INTERVIEW_REHEARSAL_TOOLS,
+  interviewRehearsalHandoffPrompt,
 } from "./rehearsal/profile";
 
 export type InterviewRehearsalInput = InterviewAgentInput;
@@ -23,4 +24,5 @@ export const createInterviewRehearsalAgent = createInterviewAgent({
   systemPrompt: INTERVIEW_REHEARSAL_SYSTEM_PROMPT,
   tools: INTERVIEW_REHEARSAL_TOOLS,
   openingPrompt: INTERVIEW_REHEARSAL_OPENING_PROMPT,
+  handoffPrompt: interviewRehearsalHandoffPrompt,
 });

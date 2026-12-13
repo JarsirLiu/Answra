@@ -2,10 +2,21 @@
  * TTS 播放：订阅 main 推送的音频帧，按到达顺序串行播放，按 `messageId + sequence` 去重。
  *
  * 不判断 provider、不解析文本、不持凭证；停止信号一到立即清空队列并释放 Blob URL。
- * `manual` 帧不参与去重：用户点「朗读」就是要重播。
+ * `manual` 帧不参与去重：用户点「朗读」就是要重播。给定会话范围时只认该会话的
+ * 自动朗读与停止信号，避免常驻宿主把别的会话播出来。
  */
-import type { DesktopBridge, TtsAudioFrame, TtsFailureEvent, TtsStopPayload } from "@answra/shared";
+import type { TtsAudioFrame, TtsFailureEvent, TtsStopPayload } from "@answra/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+
+/**
+ * 播放器只需要的订阅面：主进程推送的音频帧、停止信号与合成失败。
+ * `DesktopBridge` 结构上满足它；语音宿主只注入这三项，不依赖整个平台桥。
+ */
+export interface TtsPlaybackSource {
+  onTtsAudio?: (listener: (frame: TtsAudioFrame) => void) => () => void;
+  onTtsStopped?: (listener: (payload: TtsStopPayload) => void) => () => void;
+  onTtsFailed?: (listener: (event: TtsFailureEvent) => void) => () => void;
+}
 
 /** 可播放音频的最小端口；测试注入假实现，生产用 `HTMLAudioElement`。 */
 export interface PlayableAudio {
@@ -59,9 +70,15 @@ function createAudioElement(url: string): PlayableAudio {
 }
 
 export function useTtsPlayback(
-  platform: DesktopBridge | undefined,
+  source: TtsPlaybackSource | undefined,
   createAudio: CreatePlayableAudio = createAudioElement,
   attachOutput?: AttachPlaybackOutput,
+  /**
+   * 会话范围：给定时只播放该会话的自动朗读，并忽略其它会话的停止/失败信号。
+   * 手动朗读（`conversationId: null`）与全局停止不受范围限制。
+   * 缺省表示不筛选：测试与单会话宿主保持原有行为。
+   */
+  scope?: string,
 ): TtsPlayback {
   const [failure, setFailure] = useState<string>();
   const queue = useRef<TtsAudioFrame[]>([]);
@@ -131,7 +148,11 @@ export function useTtsPlayback(
 
   useEffect(() => {
     disposed.current = false;
-    const unsubscribeAudio = platform?.onTtsAudio?.((frame) => {
+    // 会话范围只在打开会话内生效：手动朗读与全局停止始终放行。
+    const inScope = (conversationId: string | null): boolean =>
+      scope === undefined || conversationId === null || conversationId === scope;
+    const unsubscribeAudio = source?.onTtsAudio?.((frame) => {
+      if (!inScope(frame.conversationId)) return;
       if (frame.source === "auto") {
         const key = `${frame.messageId}:${frame.sequence}`;
         if (played.current.has(key)) return;
@@ -140,10 +161,12 @@ export function useTtsPlayback(
       queue.current.push(frame);
       playNext();
     });
-    const unsubscribeStopped = platform?.onTtsStopped?.((_payload: TtsStopPayload) => {
+    const unsubscribeStopped = source?.onTtsStopped?.((payload: TtsStopPayload) => {
+      if (!inScope(payload.conversationId)) return;
       stop();
     });
-    const unsubscribeFailed = platform?.onTtsFailed?.((event: TtsFailureEvent) => {
+    const unsubscribeFailed = source?.onTtsFailed?.((event: TtsFailureEvent) => {
+      if (!inScope(event.conversationId)) return;
       // 取消是正常路径：main 已经推 Stop，不能再弹一条失败。
       if (event.failure.code === "aborted") return;
       setFailure(event.failure.message);
@@ -155,7 +178,7 @@ export function useTtsPlayback(
       unsubscribeFailed?.();
       stop();
     };
-  }, [platform, playNext, stop]);
+  }, [source, playNext, scope, stop]);
 
   const dismissFailure = useCallback(() => setFailure(undefined), []);
 

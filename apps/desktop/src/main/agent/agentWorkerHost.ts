@@ -41,13 +41,15 @@ export interface AgentWorkerProcessOptions {
   log?: (message: string, error?: unknown) => void;
 }
 
-/** 演练/辅助 Bot 提交交接后由 agent 发出的阶段事件；desktop 据此切回资料整理。 */
-export interface InterviewStageEvent {
-  stage: "profile-review";
-  conversationId: string;
-  reason: "interview-ended" | "user-requested" | "blocked-by-gap";
-  summary: string;
-}
+/** Bot 提交交接后由 agent 发出的阶段事件；desktop 据此切换面试阶段。 */
+export type InterviewStageEvent =
+  | {
+      stage: "profile-review";
+      conversationId: string;
+      reason: "interview-ended" | "user-requested" | "blocked-by-gap";
+      summary: string;
+    }
+  | { stage: "rehearsal"; conversationId: string; summary: string };
 
 /**
  * Electron utility process 的 worker host 适配：唯一负责创建/停止进程、
@@ -62,6 +64,7 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
   private readonly interviewListeners = new Set<(event: InterviewWorkerEvent) => void>();
   private readonly interviewStageListeners = new Set<(event: InterviewStageEvent) => void>();
   private readonly ttsSpeakListeners = new Set<(intent: TtsSpeakIntent) => void>();
+  private readonly ttsStopListeners = new Set<(conversationId: string) => void>();
   private readonly interviewAudioCreditListeners = new Set<
     (credit: { sessionId: string; count: number }) => void
   >();
@@ -159,6 +162,12 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
     return () => this.ttsSpeakListeners.delete(listener);
   }
 
+  /** 开口打断：按会话停掉合成与播放，不依赖该回复是否还有开放的文本流。 */
+  onTtsStop(listener: (conversationId: string) => void): () => void {
+    this.ttsStopListeners.add(listener);
+    return () => this.ttsStopListeners.delete(listener);
+  }
+
   onInterviewAudioCredit(
     listener: (credit: { sessionId: string; count: number }) => void,
   ): () => void {
@@ -242,9 +251,7 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
       return;
     }
     if (frame.type === "interview-stage") {
-      const { stage, conversationId, reason, summary } = frame;
-      for (const listener of this.interviewStageListeners)
-        listener({ stage, conversationId, reason, summary });
+      for (const listener of this.interviewStageListeners) listener(frame);
       return;
     }
     if (frame.type === "tts-speak") {
@@ -259,6 +266,10 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
           ...(frame.aborted === true ? { aborted: true } : {}),
         });
       }
+      return;
+    }
+    if (frame.type === "tts-stop") {
+      for (const listener of this.ttsStopListeners) listener(frame.conversationId);
       return;
     }
     if (frame.type === "interview-audio-credit" || frame.type === "voice-audio-credit") {

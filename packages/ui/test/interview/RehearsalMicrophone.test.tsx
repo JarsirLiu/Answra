@@ -8,26 +8,14 @@ import {
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InterviewTextChatPanel } from "../../src/interview/chat/InterviewTextChatPanel";
-import {
-  INTERVIEW_INPUT_LEVEL_GAIN,
-  INTERVIEW_INPUT_LEVEL_WINDOW,
-} from "../../src/interview/voice/useInterviewMicrophone";
+import { toDisplayLevel, VOICE_LEVEL_WINDOW } from "../../src/voice/levels";
 import { createConversationBridge, resetFloatingBarTestState } from "../support/floatingBarHarness";
 
-const tts = vi.hoisted(() => ({
-  stop: vi.fn(),
-  failure: undefined as string | undefined,
-  dismissFailure: vi.fn(),
-}));
-
-vi.mock("../../src/tts/useTtsPlayback", () => ({
-  createReferenceOutput: () => undefined,
-  useTtsPlayback: () => tts,
-}));
-
-const mic = vi.hoisted(() => ({
-  toggle: vi.fn(),
-  stop: vi.fn(async () => undefined),
+/**
+ * 面板只投影窗口根的语音宿主；这里用可变的假 handle 驱动状态，
+ * 断言的是「面板对宿主做了什么」，不再关心采集实现。
+ */
+const voice = vi.hoisted(() => ({
   active: false,
   starting: false,
   error: undefined as string | undefined,
@@ -36,25 +24,32 @@ const mic = vi.hoisted(() => ({
   needsModelSetup: false,
   level: 0,
   levels: [] as number[],
+  ttsFailure: undefined as string | undefined,
+  toggle: vi.fn(),
+  start: vi.fn(async () => undefined),
+  stopSpeech: vi.fn(),
+  stop: vi.fn(async () => undefined),
+  dismissTtsFailure: vi.fn(),
 }));
 
-vi.mock("../../src/interview/voice/useInterviewMicrophone", () => ({
-  INTERVIEW_INPUT_LEVEL_WINDOW: 48,
-  INTERVIEW_INPUT_LEVEL_GAIN: 12,
-  useInterviewMicrophone: () => ({
-    active: mic.active,
-    starting: mic.starting,
-    error: mic.error,
-    modelFailure: mic.modelFailure,
-    needsSignIn: mic.needsSignIn,
-    needsModelSetup: mic.needsModelSetup,
-    reference: undefined,
-    level: mic.level,
-    levels: mic.levels,
-    toggle: mic.toggle,
-    stop: mic.stop,
-  }),
-}));
+function voiceHandle() {
+  return {
+    active: voice.active,
+    starting: voice.starting,
+    error: voice.error,
+    modelFailure: voice.modelFailure,
+    needsSignIn: voice.needsSignIn,
+    needsModelSetup: voice.needsModelSetup,
+    level: voice.level,
+    levels: voice.levels,
+    ttsFailure: voice.ttsFailure,
+    toggle: voice.toggle,
+    start: voice.start,
+    stopSpeech: voice.stopSpeech,
+    stop: voice.stop,
+    dismissTtsFailure: voice.dismissTtsFailure,
+  };
+}
 
 function renderPanel(
   mode: "rehearsal" | "assist" = "rehearsal",
@@ -96,6 +91,7 @@ function renderPanel(
       onModeChange={() => undefined}
       onNewConversation={onNewConversation}
       platform={bridge}
+      voice={voiceHandle()}
     />,
   );
   return { bridge, history, onConfigureModel, onNewConversation };
@@ -116,19 +112,20 @@ function historyProps() {
 describe("rehearsal microphone", () => {
   beforeEach(() => {
     resetFloatingBarTestState();
-    tts.stop.mockReset();
-    tts.failure = undefined;
-    tts.dismissFailure.mockReset();
-    mic.active = false;
-    mic.starting = false;
-    mic.error = undefined;
-    mic.modelFailure = false;
-    mic.needsSignIn = false;
-    mic.needsModelSetup = false;
-    mic.level = 0;
-    mic.levels = [];
-    mic.toggle.mockReset();
-    mic.stop.mockReset().mockResolvedValue(undefined);
+    voice.toggle.mockReset();
+    voice.start.mockReset().mockResolvedValue(undefined);
+    voice.stopSpeech.mockReset();
+    voice.stop.mockReset().mockResolvedValue(undefined);
+    voice.dismissTtsFailure.mockReset();
+    voice.active = false;
+    voice.starting = false;
+    voice.error = undefined;
+    voice.modelFailure = false;
+    voice.needsSignIn = false;
+    voice.needsModelSetup = false;
+    voice.level = 0;
+    voice.levels = [];
+    voice.ttsFailure = undefined;
   });
 
   it("shows the empty-session hint without starting the model on open", async () => {
@@ -139,7 +136,7 @@ describe("rehearsal microphone", () => {
     expect(screen.queryByText(/正在聆听/u)).not.toBeInTheDocument();
     expect(screen.queryByText(/语音输入未启动/u)).not.toBeInTheDocument();
     const wave = screen.getByRole("img", { name: "麦克风实时音量" });
-    expect(wave.children).toHaveLength(INTERVIEW_INPUT_LEVEL_WINDOW);
+    expect(wave.children).toHaveLength(VOICE_LEVEL_WINDOW);
     const startButton = screen.getByRole("button", { name: "开始监听" });
     expect(startButton).toBeInTheDocument();
     // 未监听时必须显式显示关闭态，不能让普通 Mic 图标看着像已经开着。
@@ -152,14 +149,13 @@ describe("rehearsal microphone", () => {
   });
 
   it("amplifies raw RMS so the wave visibly moves while listening", async () => {
-    mic.active = true;
-    mic.levels = [0.02, 0.08];
+    voice.active = true;
+    voice.levels = [0.02, 0.08];
     renderPanel();
 
     const wave = await screen.findByRole("img", { name: "麦克风实时音量" });
     const bars = [...wave.children] as HTMLElement[];
-    const height = (level: number) =>
-      `${Math.round(Math.min(1, level * INTERVIEW_INPUT_LEVEL_GAIN) * 100)}%`;
+    const height = (level: number) => `${Math.round(toDisplayLevel(level) * 100)}%`;
     expect(bars.at(0)?.style.height).toBe("0%");
     expect(bars.at(-2)?.style.height).toBe(height(0.02));
     expect(bars.at(-1)?.style.height).toBe(height(0.08));
@@ -167,7 +163,7 @@ describe("rehearsal microphone", () => {
   });
 
   it("puts the interrupt mic to the right of the wave, not in the header", async () => {
-    mic.active = true;
+    voice.active = true;
     renderPanel();
 
     const composer = document.querySelector(".interview-voice-composer");
@@ -187,11 +183,11 @@ describe("rehearsal microphone", () => {
   });
 
   it("stops listening and cancels the current reply when the interrupt mic is clicked", async () => {
-    mic.active = true;
+    voice.active = true;
     renderPanel();
 
     screen.getByRole("button", { name: "停止监听（中断对话）" }).click();
-    expect(mic.toggle).toHaveBeenCalledOnce();
+    expect(voice.toggle).toHaveBeenCalledOnce();
   });
 
   it("offers new conversation and clear in the interview header", async () => {
@@ -248,10 +244,9 @@ describe("rehearsal microphone", () => {
     const button = await screen.findByRole("button", { name: "开始语音输入" });
     expect(button.querySelector("svg")).toHaveClass("lucide-mic-off");
     button.click();
-    expect(bridge.stopTts).toHaveBeenCalledWith({
-      conversationId: ActiveInterviewAssistConversationId,
-    });
-    expect(mic.toggle).toHaveBeenCalledOnce();
+    // 开麦前先打断朗读：面板只通知宿主，播放器与主进程合成都由宿主一侧收口。
+    expect(voice.stopSpeech).toHaveBeenCalledOnce();
+    expect(voice.toggle).toHaveBeenCalledOnce();
     expect(bridge.speakTts).not.toHaveBeenCalled();
   });
 
@@ -284,7 +279,7 @@ describe("rehearsal microphone", () => {
   });
 
   it("surfaces microphone errors alongside chat errors", async () => {
-    mic.error = "未找到麦克风设备";
+    voice.error = "未找到麦克风设备";
     renderPanel();
 
     expect(await screen.findByText("未找到麦克风设备")).toBeInTheDocument();
@@ -292,9 +287,9 @@ describe("rehearsal microphone", () => {
   });
 
   it("offers sign-in and model setup instead of an IPC error when not logged in", async () => {
-    mic.error = AUTH_REQUIRED_NOTICE;
-    mic.modelFailure = true;
-    mic.needsSignIn = true;
+    voice.error = AUTH_REQUIRED_NOTICE;
+    voice.modelFailure = true;
+    voice.needsSignIn = true;
     const { bridge, onConfigureModel } = renderPanel();
 
     expect(await screen.findByText(AUTH_REQUIRED_NOTICE)).toBeInTheDocument();
@@ -307,9 +302,9 @@ describe("rehearsal microphone", () => {
   });
 
   it("offers only model setup when a local endpoint is missing", async () => {
-    mic.error = MODEL_REQUIRED_NOTICE;
-    mic.modelFailure = true;
-    mic.needsModelSetup = true;
+    voice.error = MODEL_REQUIRED_NOTICE;
+    voice.modelFailure = true;
+    voice.needsModelSetup = true;
     renderPanel();
 
     expect(await screen.findByText(MODEL_REQUIRED_NOTICE)).toBeInTheDocument();

@@ -42,6 +42,8 @@ export const InterviewChannels = {
   DeleteSession: "answra:interview:delete-session",
   /** 主进程改写阶段后推送的最新引导状态；renderer 只订阅，不自行推演。 */
   OnboardingChanged: "answra:interview:onboarding-changed",
+  /** Agent 判断用户要直接开始演练后，主进程推给 renderer 的阶段请求。 */
+  StageRequest: "answra:interview:stage-request",
 } as const;
 
 /** Bounds audio frames in flight while the Agent processes them in batches. */
@@ -59,6 +61,15 @@ export type InterviewChatRole = "rehearsal" | "assist";
  * 持久化层存字符串，新增模式不需要迁移；这里只收口当前已知取值。
  */
 export type InterviewSessionMode = InterviewChatRole | "intake";
+
+/** Bot 提交阶段交接说明的上限；工具、IPC 与 agent 线协议共用同一约束。 */
+export const INTERVIEW_HANDOFF_MAX_CHARS = 2_000;
+
+/**
+ * 主进程推给 renderer 的阶段请求。renderer 只负责执行「开始演练」这一显式动作，
+ * 不解析模型输出，也不自行推演阶段。
+ */
+export type InterviewStageRequest = { stage: "rehearsal"; summary: string };
 
 export type InterviewChange =
   | { sessionId: string; type: "state"; state: InterviewState; message?: string }

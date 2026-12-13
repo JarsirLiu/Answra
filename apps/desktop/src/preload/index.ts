@@ -30,6 +30,7 @@ import {
   type InterviewPcmFrame,
   type InterviewProjectAddRequest,
   type InterviewResumeImportRequest,
+  type InterviewStageRequest,
   isInterviewAvailable,
   type LiveFrame,
   ModelChannels,
@@ -41,6 +42,7 @@ import {
   type ReplyBarAction,
   type ReplyBarPlacement,
   type ReplyBarState,
+  type SavedModelTarget,
   type SessionFrame,
   type SurfaceActionEvent,
   SurfaceChannels,
@@ -261,6 +263,8 @@ const bridge: DesktopBridge = {
   getModelSettings: () => ipcRenderer.invoke(ModelChannels.GetConfig),
   saveModelSettings: (settings: ModelSettings) =>
     ipcRenderer.invoke(ModelChannels.Configure, settings),
+  activateModelSaved: (target: SavedModelTarget) =>
+    ipcRenderer.invoke(ModelChannels.ActivateSaved, target),
   revealModelApiKey: () => ipcRenderer.invoke(ModelChannels.GetApiKey),
   clearModelSettings: () => ipcRenderer.invoke(ModelChannels.ClearConfig),
   startInterview: (conversationId: string, role?: InterviewChatRole) =>
@@ -277,8 +281,11 @@ const bridge: DesktopBridge = {
       InterviewChannels.RehearsalOpen,
       conversationId === undefined ? undefined : { conversationId },
     ),
-  beginInterviewRehearsal: (conversationId: string) =>
-    ipcRenderer.invoke(InterviewChannels.RehearsalBegin, { conversationId }),
+  beginInterviewRehearsal: (conversationId: string, handoff?: string) =>
+    ipcRenderer.invoke(InterviewChannels.RehearsalBegin, {
+      conversationId,
+      ...(handoff === undefined ? {} : { handoff }),
+    }),
   openInterviewAssist: (conversationId?: string) =>
     ipcRenderer.invoke(
       InterviewChannels.AssistOpen,
@@ -375,6 +382,12 @@ const bridge: DesktopBridge = {
       listener(state);
     ipcRenderer.on(InterviewChannels.OnboardingChanged, wrapped);
     return () => ipcRenderer.removeListener(InterviewChannels.OnboardingChanged, wrapped);
+  },
+  onInterviewStageRequest: (listener: (request: InterviewStageRequest) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, request: InterviewStageRequest) =>
+      listener(request);
+    ipcRenderer.on(InterviewChannels.StageRequest, wrapped);
+    return () => ipcRenderer.removeListener(InterviewChannels.StageRequest, wrapped);
   },
   getWorkspaceRoot: () => ipcRenderer.invoke(WorkspaceChannels.GetRoot),
   pickWorkspaceRoot: () => ipcRenderer.invoke(WorkspaceChannels.PickRoot),

@@ -195,7 +195,7 @@ export type AgentCommand =
   | { id: string; type: "interview-message"; conversationId: string; text: string }
   | { id: string; type: "interview-snapshot"; conversationId: string }
   | { id: string; type: "interview-rehearsal-open"; conversationId: string }
-  | { id: string; type: "interview-rehearsal-begin"; conversationId: string }
+  | { id: string; type: "interview-rehearsal-begin"; conversationId: string; handoff?: string }
   | { id: string; type: "interview-assist-open"; conversationId: string }
   | { id: string; type: "interview-assist-message"; conversationId: string; text: string }
   | { id: string; type: "interview-assist-snapshot"; conversationId: string }
@@ -290,10 +290,15 @@ export type AgentFrame =
   | { version: 1; type: "voice-audio-credit"; sessionId: string; count: number }
   /** 演练回复的可朗读文本增量；切句与合成归桌面宿主，agent 不持凭证。 */
   | ({ version: 1; type: "tts-speak" } & TtsSpeakIntent)
+  /**
+   * 开口打断：按会话停掉合成与播放。
+   * 即使上一条回复的文字已经收口，也可能仍有音频在合成或排队，单靠 message 级 abort 停不住。
+   */
+  | { version: 1; type: "tts-stop"; conversationId: string }
   /** A batch acknowledgment releases a bounded number of renderer audio frames. */
   | { version: 1; type: "interview-audio-credit"; sessionId: string; count: number }
   /**
-   * 演练/辅助 Bot 提交交接请求后的阶段事件；desktop 据此结束演练并切回资料整理。
+   * Bot 提交阶段交接请求后的阶段事件；desktop 据此切换阶段。
    * reason 用字面量而不是复用领域类型：这是跨进程线协议，不暴露领域实现。
    */
   | {
@@ -302,6 +307,14 @@ export type AgentFrame =
       stage: "profile-review";
       conversationId: string;
       reason: "interview-ended" | "user-requested" | "blocked-by-gap";
+      summary: string;
+    }
+  /** 资料整理者请求直接开始演练；renderer 收到后走与按钮相同的显式开始路径。 */
+  | {
+      version: 1;
+      type: "interview-stage";
+      stage: "rehearsal";
+      conversationId: string;
       summary: string;
     }
   /** 反向请求：云端调用收到 401 时，请宿主换一次新的访问令牌。 */

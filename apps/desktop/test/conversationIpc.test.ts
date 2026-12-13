@@ -92,6 +92,17 @@ const modelSettings = {
     model: "local-model",
     answerModel: "",
     configured: true,
+    saved: [],
+  }),
+  activateSaved: vi.fn().mockResolvedValue({
+    source: "local" as const,
+    localAvailable: true,
+    providerId: "custom",
+    baseUrl: "http://127.0.0.1:1234/v1",
+    model: "local-model",
+    answerModel: "",
+    configured: true,
+    saved: [],
   }),
   clear: vi.fn().mockResolvedValue({
     source: "cloud" as const,
@@ -141,6 +152,7 @@ describe("conversation IPC read access for reply renderer", () => {
     service.compactConversation.mockClear();
     modelSettings.getView.mockClear();
     modelSettings.save.mockClear();
+    modelSettings.activateSaved.mockClear();
     modelSettings.clear.mockClear();
     modelSettings.revealApiKey.mockClear();
     register();
@@ -379,6 +391,7 @@ describe("model IPC settings", () => {
     service.compactConversation.mockClear();
     modelSettings.getView.mockClear();
     modelSettings.save.mockClear();
+    modelSettings.activateSaved.mockClear();
     modelSettings.clear.mockClear();
     modelSettings.revealApiKey.mockClear();
     register();
@@ -410,6 +423,18 @@ describe("model IPC settings", () => {
       getHandler(ModelChannels.Configure)({ sender: { id: "main" } }, settings),
     ).resolves.toMatchObject({ source: "local", configured: true });
     expect(modelSettings.save).toHaveBeenCalledWith(settings);
+  });
+
+  it("activates a saved provider through the port and rejects the reply renderer", async () => {
+    const target = { providerId: "deepseek", baseUrl: "https://api.deepseek.com/v1" };
+    await expect(
+      getHandler(ModelChannels.ActivateSaved)({ sender: { id: "main" } }, target),
+    ).resolves.toMatchObject({ source: "local", configured: true });
+    expect(modelSettings.activateSaved).toHaveBeenCalledWith(target);
+    await expect(() =>
+      getHandler(ModelChannels.ActivateSaved)({ sender: { id: "reply" } }, target),
+    ).toThrow("非法调用方");
+    expect(modelSettings.activateSaved).toHaveBeenCalledTimes(1);
   });
 
   it("rejects model settings writes from the reply renderer", async () => {

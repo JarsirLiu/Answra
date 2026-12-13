@@ -1,11 +1,29 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InterviewIntakePanel } from "../../src/interview/intake/InterviewIntakePanel";
+import type { InterviewVoiceHandle } from "../../src/interview/voice/useInterviewVoice";
 import { createConversationBridge, resetFloatingBarTestState } from "../support/floatingBarHarness";
 
 const IMAGE_DATA_URL = "data:image/png;base64,QUJD";
 
-function renderIntake(): ReturnType<typeof createConversationBridge> {
+function createVoice(): InterviewVoiceHandle {
+  return {
+    active: false,
+    starting: false,
+    level: 0,
+    levels: [],
+    modelFailure: false,
+    needsSignIn: false,
+    needsModelSetup: false,
+    toggle: vi.fn(),
+    start: vi.fn(async () => undefined),
+    stopSpeech: vi.fn(),
+    stop: vi.fn(async () => undefined),
+    dismissTtsFailure: vi.fn(),
+  };
+}
+
+function renderIntake(voice = createVoice()): ReturnType<typeof createConversationBridge> {
   const bridge = createConversationBridge();
   render(
     <InterviewIntakePanel
@@ -13,6 +31,8 @@ function renderIntake(): ReturnType<typeof createConversationBridge> {
       onReopenOnboarding={vi.fn(async () => undefined)}
       onStartRehearsal={vi.fn(async () => undefined)}
       platform={bridge}
+      starting={false}
+      voice={voice}
     />,
   );
   return bridge;
@@ -20,6 +40,12 @@ function renderIntake(): ReturnType<typeof createConversationBridge> {
 
 function pasteImage(input: HTMLElement, file: File): void {
   fireEvent.paste(input, { clipboardData: { files: [file] } });
+}
+
+/** 图片附件在键盘输入态才可见；先切到键盘，再粘贴。 */
+async function openTextComposer(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name: "用键盘输入" }));
+  return await screen.findByLabelText("输入消息");
 }
 
 describe("interview intake image input", () => {
@@ -31,7 +57,7 @@ describe("interview intake image input", () => {
     vi.mocked(URL.createObjectURL).mockReturnValue(IMAGE_DATA_URL);
     const bridge = renderIntake();
 
-    const input = await screen.findByLabelText("输入消息");
+    const input = await openTextComposer();
     pasteImage(input, new File(["png"], "简历截图.png", { type: "image/png" }));
 
     expect(await screen.findByAltText("待发送截图预览")).toHaveAttribute("src", IMAGE_DATA_URL);
@@ -51,7 +77,7 @@ describe("interview intake image input", () => {
     vi.mocked(URL.createObjectURL).mockReturnValue(IMAGE_DATA_URL);
     const bridge = renderIntake();
 
-    const input = await screen.findByLabelText("输入消息");
+    const input = await openTextComposer();
     pasteImage(input, new File(["png"], "截图.png", { type: "image/png" }));
     expect(await screen.findByAltText("待发送截图预览")).toBeInTheDocument();
 
@@ -67,7 +93,7 @@ describe("interview intake image input", () => {
   it("ignores pasted files that are not images", async () => {
     renderIntake();
 
-    const input = await screen.findByLabelText("输入消息");
+    const input = await openTextComposer();
     pasteImage(input, new File(["text"], "notes.txt", { type: "text/plain" }));
 
     expect(screen.queryByAltText("待发送截图预览")).not.toBeInTheDocument();

@@ -24,6 +24,7 @@ import {
   type ReplyBarAction,
   type ReplyBarPlacement,
   type ReplyBarState,
+  type SavedModelTarget,
   type SessionFrame,
   UpdateChannels,
   type UpdateStatus,
@@ -170,6 +171,8 @@ const bridge: DesktopBridge = {
   getModelSettings: () => ipcRenderer.invoke(ModelChannels.GetConfig),
   saveModelSettings: (settings: ModelSettings) =>
     ipcRenderer.invoke(ModelChannels.Configure, settings),
+  activateModelSaved: (target: SavedModelTarget) =>
+    ipcRenderer.invoke(ModelChannels.ActivateSaved, target),
   revealModelApiKey: () => ipcRenderer.invoke(ModelChannels.GetApiKey),
   clearModelSettings: () => ipcRenderer.invoke(ModelChannels.ClearConfig),
   getWorkspaceRoot: () => ipcRenderer.invoke(WorkspaceChannels.GetRoot),

@@ -24,7 +24,7 @@ describe("voice policy", () => {
     });
   });
 
-  it("keeps meeting and intake from interrupting replies", () => {
+  it("keeps meeting from interrupting replies and lets intake speak like rehearsal", () => {
     expect(voicePolicyFor("meeting")).toMatchObject({
       autoReply: false,
       bargeIn: "off",
@@ -34,10 +34,10 @@ describe("voice policy", () => {
     });
     expect(voicePolicyFor("intake")).toMatchObject({
       autoReply: true,
-      bargeIn: "off",
-      cancelReply: false,
-      speakReplies: false,
-      echoGate: false,
+      bargeIn: "onset",
+      cancelReply: true,
+      speakReplies: true,
+      echoGate: true,
     });
   });
 

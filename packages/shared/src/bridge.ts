@@ -28,6 +28,7 @@ import type {
   InterviewProjectAddRequest,
   InterviewResumeImportRequest,
   InterviewResumePickResult,
+  InterviewStageRequest,
   RegionCaptureOptions,
   RemoteHostConnectResult,
   RemoteHostStatus,
@@ -44,7 +45,7 @@ import type {
   WorkspaceFileContent,
   WorkspaceNode,
 } from "./channels";
-import type { ModelSettings, ModelSettingsView } from "./model/contracts";
+import type { ModelSettings, ModelSettingsView, SavedModelTarget } from "./model/contracts";
 import type {
   BotSummary,
   BrowserTabId,
@@ -235,6 +236,8 @@ export interface DesktopBridge {
   getModelSettings?: () => Promise<ModelSettingsView>;
   /** 切换模型来源并保存本地端点；`apiKey` 留空表示沿用已保存的值。 */
   saveModelSettings?: (settings: ModelSettings) => Promise<ModelSettingsView>;
+  /** 切换到已保存的厂商配置；只按身份激活，不提交端点或 Key。 */
+  activateModelSaved?: (target: SavedModelTarget) => Promise<ModelSettingsView>;
   /** 仅在渲染层需要明文时读取本机保存的 API Key。 */
   revealModelApiKey?: () => Promise<{ apiKey: string | null }>;
   /** 清除本地端点与 Key，恢复云端订阅。 */
@@ -252,7 +255,11 @@ export interface DesktopBridge {
   /** 打开演练会话；空会话由面试官 Bot 先问一个问题。 */
   openInterviewRehearsal?: (conversationId?: string) => Promise<InterviewChatOpenResult>;
   /** 显式开始演练：建立/恢复会话，并由面试官发起开场；进入面板本身不会调用。 */
-  beginInterviewRehearsal?: (conversationId: string) => Promise<InterviewChatOpenResult>;
+  beginInterviewRehearsal?: (
+    conversationId: string,
+    /** 由资料整理交接过来的重点；只进入开场模型请求，不写 transcript。 */
+    handoff?: string,
+  ) => Promise<InterviewChatOpenResult>;
   /** 打开辅助会话；空会话由教练 Bot 先给出使用说明。 */
   openInterviewAssist?: (conversationId?: string) => Promise<InterviewChatOpenResult>;
   /** 发送辅助模式的面试官问题，由教练 Bot 给出回答建议。 */
@@ -333,6 +340,11 @@ export interface DesktopBridge {
   onInterviewOnboardingChanged?: (
     listener: (state: InterviewOnboardingState) => void,
   ) => () => void;
+  /**
+   * 订阅 Agent 判定的阶段请求：用户明确要求直接开始演练时，renderer 走与按钮
+   * 相同的显式开始路径（停采集 → 写阶段 → 新建会话 → 开场）。
+   */
+  onInterviewStageRequest?: (listener: (request: InterviewStageRequest) => void) => () => void;
   // ---- 语音识别（BYO Key；浏览器预览/测试环境可未实现，调用方需判空） ----
   /** 读取 ASR 设置摘要；真 Key 只以 `hasApiKey` 表示。 */
   getAsrSettings?: () => Promise<AsrSettingsView>;

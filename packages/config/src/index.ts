@@ -24,6 +24,7 @@ export {
   localModelReasoningKey,
   modelReasoning,
   reasoningKey,
+  savedModelSummary,
   withModelReasoning,
 } from "./modelPresets";
 export {

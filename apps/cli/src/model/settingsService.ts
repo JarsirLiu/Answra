@@ -10,16 +10,14 @@ import {
   localModelReasoningKey,
   modelReasoning,
   normalizeLocalModel,
+  savedModelSummary,
   withModelReasoning,
 } from "@answra/config";
 import {
   type ConversationModelConfig,
-  inferChatProviderId,
-  normalizeChatProviderId,
   type ReasoningLevel,
   reasoningForProvider,
   reasoningOptions,
-  type SavedModelSummary,
   type SavedModelTarget,
 } from "@answra/shared";
 import type {
@@ -162,17 +160,9 @@ function isConfigured(config: ClientConfig): boolean {
 }
 
 function toSavedModelList(model: ClientModelConfig): SavedModelList {
-  const current = isEmptyLocalModel(model.local) ? undefined : toSavedModelSummary(model.local);
+  const current = isEmptyLocalModel(model.local) ? undefined : savedModelSummary(model.local);
   return {
     ...(current === undefined ? {} : { current }),
-    saved: (model.saved ?? []).map(toSavedModelSummary),
-  };
-}
-
-function toSavedModelSummary(local: LocalModelConfig): SavedModelSummary {
-  return {
-    providerId: normalizeChatProviderId(local.providerId ?? inferChatProviderId(local.baseUrl)),
-    baseUrl: local.baseUrl,
-    model: local.chatModel,
+    saved: (model.saved ?? []).map(savedModelSummary),
   };
 }

@@ -32,6 +32,7 @@ import {
   defaultModelSettings,
   toView,
   validateModelSettings,
+  validateSavedTarget,
 } from "../src/main/conversation/modelSettings";
 
 function createFakeStore(
@@ -54,6 +55,7 @@ function createFakeStore(
         ...(settings.reasoning === undefined ? {} : { reasoning: settings.reasoning }),
       };
     }),
+    activateSaved: vi.fn(async () => undefined),
     clear: vi.fn(async () => {
       current = defaultModelSettings();
     }),
@@ -340,6 +342,28 @@ describe("model router source selection", () => {
     await expect(router.clear()).resolves.toMatchObject({ source: "cloud", configured: false });
   });
 
+  it("activates a saved target by identity and returns the latest view", async () => {
+    const store = createFakeStore();
+    const router = createRouter(store);
+
+    await expect(
+      router.activateSaved({ providerId: "deepseek", baseUrl: " https://api.deepseek.com/v1/ " }),
+    ).resolves.toMatchObject({ source: "cloud" });
+    // 端点归一由 findSavedLocalModel 负责；路由只去空白后原样提交身份。
+    expect(store.activateSaved).toHaveBeenCalledWith({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1/",
+    });
+  });
+
+  it("rejects activating a saved target when local is unavailable", async () => {
+    const router = createRouter(createFakeStore(), false);
+
+    await expect(
+      router.activateSaved({ providerId: "deepseek", baseUrl: "https://api.deepseek.com/v1" }),
+    ).rejects.toThrow("当前版本仅支持云端订阅");
+  });
+
   it("re-reads the shared config for every view and model resolution", async () => {
     const settings = {
       source: "local" as const,
@@ -417,6 +441,27 @@ describe("model settings validation", () => {
 
   it("defaults an unknown source to cloud", () => {
     expect(validateModelSettings({ source: "other", baseUrl: "", model: "" }).source).toBe("cloud");
+  });
+
+  it("normalizes a saved target and requires the provider and endpoint", () => {
+    expect(
+      validateSavedTarget({
+        providerId: " deepseek ",
+        baseUrl: " https://api.deepseek.com/v1/ ",
+      }),
+    ).toEqual({
+      providerId: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1/",
+    });
+    // 目录外 id 与 Key 的 account 规则一致，收敛到 custom。
+    expect(
+      validateSavedTarget({ providerId: "unknown", baseUrl: "http://127.0.0.1:1234/v1" })
+        .providerId,
+    ).toBe("custom");
+    expect(() => validateSavedTarget({ baseUrl: "https://api.deepseek.com/v1" })).toThrow(
+      "缺少厂商",
+    );
+    expect(() => validateSavedTarget({ providerId: "deepseek", baseUrl: " " })).toThrow("缺少端点");
   });
 
   it("normalizes the unified reasoning level", () => {

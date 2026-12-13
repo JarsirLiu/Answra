@@ -1,7 +1,8 @@
 /**
  * 桌面 TTS 合成服务：把 agent 文本增量与手动朗读交给 `@answra/tts`，音频帧直接推给渲染层。
  *
- * 不决定「该不该读」（agent 只对演练正文发意图）、不切句、不排序、不写 transcript；
+ * 不决定「该不该读」（agent 只对演练正文发意图）、不切句、不写 transcript；
+ * 同一会话只保留最新的回复：新回复出现即停掉上一条，绝不排队等待。
  * Key 只在 main 内解密后交给合成库，永不进入渲染层。
  */
 import type { ClientTtsConfig, ClientTtsProviderConfig } from "@answra/config";
@@ -182,6 +183,8 @@ export class TtsService {
         }
         return;
       }
+      // 用户已经问了新问题：上一条回复立刻闭嘴，新回复立刻播，不排在它后面。
+      this.preempt(intent.conversationId);
       utterance = this.startAuto(intent, target);
     }
     utterance.channel.push(intent.delta);
@@ -198,6 +201,24 @@ export class TtsService {
     }
     // 渲染层队列里可能还有这条回复已合成的音频；按会话广播停止，让下一条回复从安静开始。
     this.options.emit.stopped({ conversationId: intent.conversationId });
+  }
+
+  /**
+   * 停掉同会话里更早的自动朗读，让新回复立即开播。
+   *
+   * 不升代际：旧消息的文本已经收口，排队中的意图属于仍在流式到达的新消息，不能被误丢。
+   */
+  private preempt(conversationId: string): void {
+    let superseded = false;
+    for (const [messageId, utterance] of this.auto) {
+      if (utterance.conversationId !== conversationId) continue;
+      utterance.controller.abort();
+      utterance.channel.finish();
+      this.auto.delete(messageId);
+      superseded = true;
+    }
+    // 渲染层队列里还有上一条已合成的音频，先清掉，新回复才能从安静处开始。
+    if (superseded) this.options.emit.stopped({ conversationId });
   }
 
   private startAuto(intent: TtsSpeakIntent, target: ResolvedTarget): AutoUtterance {
@@ -232,6 +253,7 @@ export class TtsService {
     signal: AbortSignal;
     target: ResolvedTarget;
   }): Promise<void> {
+    if (options.signal.aborted) return;
     try {
       const speaker = createTtsSpeaker(
         options.target.provider.protocol,

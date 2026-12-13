@@ -6,7 +6,7 @@ parent: null
 depends: []
 milestone: M2
 ref: docs/notes/proposed/feature/2026-10-12-live-interview-assistant.md
-updated: 2026-12-12
+updated: 2026-12-13
 shipped: []
 external: null
 ---
@@ -21,6 +21,9 @@ external: null
 - [x] 面试演练的文本与语音闭环
 - [x] 演练/辅助双模式
 - [x] 长语音转录收口（空转录、强切尾块、云端分段上限）
+- [x] 语音宿主上提：收起面板后继续监听，悬浮条中间段即真实活动指示
+- [x] 演练开始改为对话区显式按钮：确认后同时开麦与提交开场
+- [x] 跨回复朗读：最新回复抢占，开口即停
 - [ ] 会议场景的实时建议
 - [ ] 更低延迟与更自然的打断
 
