@@ -13,14 +13,14 @@ type LoadState =
   | { readonly kind: "error"; readonly message: string };
 
 interface EffortRow {
-  /** `undefined` 表示「默认（厂商决定）」这一行。 */
+  /** `undefined` 表示「默认」这一行。 */
   readonly level?: ReasoningLevel;
   readonly label: string;
 }
 
 function rowsOf(data: EffortPickerData): readonly EffortRow[] {
   return [
-    { label: "默认（厂商决定，不发送参数）" },
+    { label: "默认（不发送参数）" },
     ...data.options.map((option) => ({
       level: option.level,
       label: `${option.label}（${option.level}）`,

@@ -114,6 +114,26 @@ describe("TtsSettingsGroup", () => {
     await screen.findByLabelText("供应商");
     expect(bridge.revealTtsApiKey).not.toHaveBeenCalled();
     expect(screen.getByLabelText(/API Key/)).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "显示密钥" })).toBeNull();
+  });
+
+  it("refills the saved key when switching back to the configured provider", async () => {
+    const { bridge } = createBridge(settingsView());
+    render(<TtsSettingsGroup bridge={bridge} />);
+
+    const input = (await screen.findByLabelText(/API Key/)) as HTMLInputElement;
+    await waitFor(() => expect(input).toHaveValue("sk-test"));
+
+    fireEvent.click(screen.getByRole("button", { name: "供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "MiMo" }));
+    expect(input).toHaveValue("");
+
+    fireEvent.click(screen.getByRole("button", { name: "供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "MiniMax" }));
+
+    await waitFor(() => expect(input).toHaveValue("sk-test"));
+    expect(input).toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "显示密钥" })).toBeInTheDocument();
   });
 
   it("keeps the protocol presets reachable from the custom vendor entry", async () => {

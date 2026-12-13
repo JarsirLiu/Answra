@@ -5,12 +5,14 @@ import {
   CUSTOM_CHAT_PROVIDER_ID,
   type FeatureId,
   MODEL_REQUIRED_NOTICE,
+  type ModelCatalogView,
   type ModelSettings,
   type ModelSettingsView,
   reasoningProviderOptions,
   type SavedModelTarget,
   withChatProviderProfile,
 } from "@answra/shared";
+import { listEndpointModels, validateModelCatalogRequest } from "../model/modelCatalog";
 import {
   type StoredModelSettings,
   toView,
@@ -101,6 +103,11 @@ export class ModelRouter {
 
   async revealApiKey(): Promise<string | null> {
     return this.deps.store.revealApiKey();
+  }
+
+  /** 读取端点模型列表：只读候选，不改配置；Key 由本次请求携带、不落盘。 */
+  async listModels(input: unknown): Promise<ModelCatalogView> {
+    return { models: await listEndpointModels(validateModelCatalogRequest(input)) };
   }
 
   /** 发送门禁：本地来源直接放行（未配置时由 resolve 给出配置提示），云端仍需登录。 */

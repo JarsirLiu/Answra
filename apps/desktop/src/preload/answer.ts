@@ -16,6 +16,7 @@ import {
   type ConversationSnapshot,
   type DesktopBridge,
   type LiveFrame,
+  type ModelCatalogRequest,
   ModelChannels,
   type ModelSettings,
   type RegionCaptureOptions,
@@ -174,6 +175,8 @@ const bridge: DesktopBridge = {
   activateModelSaved: (target: SavedModelTarget) =>
     ipcRenderer.invoke(ModelChannels.ActivateSaved, target),
   revealModelApiKey: () => ipcRenderer.invoke(ModelChannels.GetApiKey),
+  listModelIds: (request: ModelCatalogRequest) =>
+    ipcRenderer.invoke(ModelChannels.ListModels, request),
   clearModelSettings: () => ipcRenderer.invoke(ModelChannels.ClearConfig),
   getWorkspaceRoot: () => ipcRenderer.invoke(WorkspaceChannels.GetRoot),
   pickWorkspaceRoot: () => ipcRenderer.invoke(WorkspaceChannels.PickRoot),

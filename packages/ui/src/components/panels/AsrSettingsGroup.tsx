@@ -111,7 +111,7 @@ export function AsrSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
       setRevealed(false);
       return;
     }
-    // 打开设置时已回填；只有回填失败或切换厂商导致空值才重新读 keychain。
+    // 打开设置与切换厂商时已回填；只有回填失败或 Key 被清空才重新读 keychain。
     if (form.apiKey !== "" || savedProvider === null || !revealApiKey) {
       setRevealed(true);
       return;
@@ -131,6 +131,34 @@ export function AsrSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
     }
   }
 
+  /**
+   * 回填当前选中厂商已保存的 Key：切换后输入框不再是空的，眼睛点开就能看。
+   *
+   * 只对「当前保存的 provider」读 keychain（keychain 也只保留这一家的 Key），
+   * 且只在输入框仍为空时写入，避免覆盖用户手填的新 Key。
+   */
+  async function fillSavedKey(providerId: string): Promise<void> {
+    if (!revealApiKey || current.provider?.id !== providerId) return;
+    try {
+      const key = (await revealApiKey(providerId)).apiKey;
+      if (key === null) return;
+      setForm((value) =>
+        value.id === providerId && value.apiKey === "" ? { ...value, apiKey: key } : value,
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法读取已保存的 API Key");
+    }
+  }
+
+  /** 表单变更入口：换厂商时清掉旧 Key 并回填新厂商已保存的 Key。 */
+  function changeForm(next: AsrProviderFormState): void {
+    const providerChanged = next.id !== form.id;
+    setForm(next);
+    if (!providerChanged) return;
+    setRevealed(false);
+    void fillSavedKey(next.id);
+  }
+
   return (
     <section className="settings-group">
       <h2>语音识别</h2>
@@ -139,7 +167,7 @@ export function AsrSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
         busy={busy}
         form={form}
         notice={notice}
-        onChange={setForm}
+        onChange={changeForm}
         onClear={() => void clearProvider()}
         onOpenApiKey={
           bridge?.openExternal === undefined ? undefined : (url) => void bridge.openExternal?.(url)

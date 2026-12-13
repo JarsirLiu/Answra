@@ -129,7 +129,7 @@ describe("floating bar settings", () => {
     await screen.findByRole("heading", { name: "模型" });
 
     const reasoning = screen.getByRole("button", { name: "推理强度" });
-    expect(reasoning).toHaveTextContent("默认（厂商决定）");
+    expect(reasoning).toHaveTextContent("默认");
 
     fireEvent.click(reasoning);
     // DeepSeek 文档只有三档强度，不展示「中」。
@@ -186,7 +186,7 @@ describe("floating bar settings", () => {
     fireEvent.click(screen.getByRole("option", { name: "智谱 GLM" }));
 
     // 换厂商就是换存储键：旧档位不能带给目标模型。
-    expect(screen.getByRole("button", { name: "推理强度" })).toHaveTextContent("默认（厂商决定）");
+    expect(screen.getByRole("button", { name: "推理强度" })).toHaveTextContent("默认");
 
     fireEvent.change(screen.getByPlaceholderText("必填"), { target: { value: "glm-5" } });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
@@ -235,7 +235,7 @@ describe("floating bar settings", () => {
       target: { value: "deepseek-reasoner" },
     });
 
-    expect(screen.getByRole("button", { name: "推理强度" })).toHaveTextContent("默认（厂商决定）");
+    expect(screen.getByRole("button", { name: "推理强度" })).toHaveTextContent("默认");
 
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
     await waitFor(() =>
@@ -332,7 +332,10 @@ describe("floating bar settings", () => {
       getModelSettings: vi.fn().mockResolvedValue(currentView),
       activateModelSaved: vi.fn().mockResolvedValue(activatedView),
       saveModelSettings: vi.fn(),
-      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+      revealModelApiKey: vi
+        .fn()
+        .mockResolvedValueOnce({ apiKey: null })
+        .mockResolvedValue({ apiKey: "deepseek-key" }),
     };
     render(<FloatingBarApp bridge={bridge} />);
     fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
@@ -341,7 +344,7 @@ describe("floating bar settings", () => {
     fireEvent.click(screen.getByRole("button", { name: "模型供应商" }));
     fireEvent.click(screen.getByRole("option", { name: "DeepSeek" }));
 
-    // 已保存的厂商直接切换：模型 ID 由配置带回，Key 留空沿用，不需要保存按钮。
+    // 已保存的厂商直接切换：模型 ID 与 Key 都由配置带回，不需要保存按钮。
     await waitFor(() =>
       expect(bridge.activateModelSaved).toHaveBeenCalledWith({
         providerId: "deepseek",
@@ -349,7 +352,8 @@ describe("floating bar settings", () => {
       }),
     );
     expect(screen.getByPlaceholderText("必填")).toHaveValue("deepseek-chat");
-    expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "留空沿用已保存的 Key");
+    await waitFor(() => expect(screen.getByLabelText("API Key")).toHaveValue("deepseek-key"));
+    expect(screen.getByLabelText("API Key")).toHaveAttribute("type", "password");
     expect(bridge.saveModelSettings).not.toHaveBeenCalled();
   });
 
@@ -388,6 +392,43 @@ describe("floating bar settings", () => {
     expect(screen.getByLabelText("API Key")).toHaveAttribute("placeholder", "留空沿用已保存的 Key");
     expect(bridge.activateModelSaved).not.toHaveBeenCalled();
     expect(bridge.saveModelSettings).not.toHaveBeenCalled();
+  });
+
+  it("lists endpoint models for the model id field and still accepts a hand-written id", async () => {
+    const bridge = {
+      ...createConversationBridge(),
+      getModelSettings: vi.fn().mockResolvedValue({
+        source: "local",
+        localAvailable: true,
+        providerId: "custom",
+        baseUrl: "http://127.0.0.1:1234/v1",
+        model: "local-model",
+        answerModel: "",
+        configured: true,
+      }),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: "secret-key" }),
+      listModelIds: vi.fn().mockResolvedValue({ models: ["qwen2.5-7b", "llama-3.2-3b"] }),
+      saveModelSettings: vi.fn(),
+    };
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    await screen.findByRole("heading", { name: "模型" });
+
+    fireEvent.click(screen.getByRole("button", { name: "选择模型 ID" }));
+    await screen.findByRole("option", { name: "qwen2.5-7b" });
+    // 候选从当前端点读取，带上输入框里的 Key；只读列表，不写配置。
+    expect(bridge.listModelIds).toHaveBeenCalledWith({
+      baseUrl: "http://127.0.0.1:1234/v1",
+      apiKey: "secret-key",
+    });
+
+    fireEvent.click(screen.getByRole("option", { name: "qwen2.5-7b" }));
+    expect(screen.getByPlaceholderText("必填")).toHaveValue("qwen2.5-7b");
+    expect(bridge.saveModelSettings).not.toHaveBeenCalled();
+
+    // 手写模型 ID 仍然可用，不被候选列表锁死。
+    fireEvent.change(screen.getByPlaceholderText("必填"), { target: { value: "my-local-model" } });
+    expect(screen.getByPlaceholderText("必填")).toHaveValue("my-local-model");
   });
 
   it("switches to cloud without persisting another vendor's draft", async () => {
@@ -444,7 +485,7 @@ describe("floating bar settings", () => {
     const bridge = {
       ...createConversationBridge(),
       getModelSettings: vi.fn().mockResolvedValue(currentView),
-      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: null }),
+      revealModelApiKey: vi.fn().mockResolvedValue({ apiKey: "qwen-key" }),
       saveModelSettings: vi
         .fn()
         .mockImplementation(async (settings) => ({ ...currentView, source: settings.source })),
@@ -465,9 +506,10 @@ describe("floating bar settings", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "本地模型" }));
 
-    // 回到当前厂商后模型恢复为 qwen，DeepSeek 的 Key 不能留在输入框里。
+    // 回到当前厂商后模型恢复为 qwen：DeepSeek 手填的 Key 不能留下，回填 qwen 自己的已存 Key。
     await waitFor(() => expect(screen.getByPlaceholderText("必填")).toHaveValue("qwen-max"));
-    expect(screen.getByLabelText("API Key")).toHaveValue("");
+    await waitFor(() => expect(screen.getByLabelText("API Key")).toHaveValue("qwen-key"));
+    expect(screen.getByLabelText("API Key")).not.toHaveValue("deepseek-key");
   });
 
   it("hides local model configuration in packaged builds", async () => {

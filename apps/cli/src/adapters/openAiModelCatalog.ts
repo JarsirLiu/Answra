@@ -1,4 +1,5 @@
 /** OpenAI 兼容 `/models` 适配器：只做 HTTP、超时、响应校验与去重排序。 */
+import { parseModelIds } from "@answra/shared";
 import { type ModelCatalog, ModelCatalogError, type ModelCatalogInput } from "../model/catalog";
 
 const DEFAULT_TIMEOUT_MS = 5_000;
@@ -62,22 +63,11 @@ async function listModels(
 }
 
 function parseModels(payload: unknown): readonly string[] {
-  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+  const ids = parseModelIds(payload);
+  if (ids === undefined) {
     throw new ModelCatalogError("invalid-response", "读取模型列表失败：响应格式不正确。");
   }
-  const ids = new Set<string>();
-  for (const entry of payload.data) {
-    if (!isRecord(entry) || typeof entry.id !== "string") {
-      throw new ModelCatalogError("invalid-response", "读取模型列表失败：模型项缺少 id。");
-    }
-    const id = entry.id.trim();
-    if (id !== "") ids.add(id);
-  }
-  return [...ids].sort((left, right) => left.localeCompare(right));
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return ids;
 }
 
 function messageOf(error: unknown): string {

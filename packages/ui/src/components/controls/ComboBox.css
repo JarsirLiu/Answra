@@ -1,0 +1,22 @@
+/* 自由输入 + 候选下拉：输入框沿用表单尺寸，箭头是嵌在框内的幽灵图标钮。 */
+.combo {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.combo-input {
+  width: 100%;
+  min-width: 0;
+}
+/* 两个类名提高权重：面板的 `.setting-field input` 会把内边距写回默认值。 */
+.combo > .combo-input {
+  padding-right: 30px; /* space-exempt: geometry */
+}
+/* 与 API Key 小眼睛同一套定位：同高对齐、无边框、hover 才浮现淡底。 */
+.combo-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  translate: 0 -50%;
+  border-radius: 5px;
+}

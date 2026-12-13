@@ -1,0 +1,49 @@
+/* 下拉候选表面：Select 与 ComboBox 共用。留在控件内部以继承表单字号/字体。 */
+.listbox-menu {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + var(--space-1));
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: var(--space-0-5);
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--glass-line);
+  border-radius: calc(var(--ctl-radius) + var(--space-1) / 2);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+}
+/* 下方空间不够时从触发器上沿向上展开，避免被面板底部裁掉。 */
+.listbox-menu.is-up {
+  top: auto;
+  bottom: calc(100% + var(--space-1));
+}
+.listbox-option {
+  height: var(--menu-item-h);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--ctl-pad-x);
+  border: 0;
+  border-radius: var(--ctl-radius);
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.listbox-option:hover,
+.listbox-option.is-active {
+  background: var(--hover);
+}
+.listbox-option[aria-selected="true"] {
+  background: var(--field-strong);
+}
+/* 没有候选时的说明行：与选项同高，避免菜单塌成一条细线。 */
+.listbox-empty {
+  padding: var(--space-1-5) var(--ctl-pad-x);
+  color: var(--muted);
+  font-size: var(--font-xs);
+}

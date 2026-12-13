@@ -33,6 +33,7 @@ import {
   type InterviewStageRequest,
   isInterviewAvailable,
   type LiveFrame,
+  type ModelCatalogRequest,
   ModelChannels,
   type ModelSettings,
   type RegionCaptureOptions,
@@ -266,6 +267,8 @@ const bridge: DesktopBridge = {
   activateModelSaved: (target: SavedModelTarget) =>
     ipcRenderer.invoke(ModelChannels.ActivateSaved, target),
   revealModelApiKey: () => ipcRenderer.invoke(ModelChannels.GetApiKey),
+  listModelIds: (request: ModelCatalogRequest) =>
+    ipcRenderer.invoke(ModelChannels.ListModels, request),
   clearModelSettings: () => ipcRenderer.invoke(ModelChannels.ClearConfig),
   startInterview: (conversationId: string, role?: InterviewChatRole) =>
     ipcRenderer.invoke(InterviewChannels.Start, { conversationId, role }),

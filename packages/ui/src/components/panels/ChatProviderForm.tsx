@@ -9,15 +9,18 @@ import {
   type ChatProviderPreset,
   CUSTOM_CHAT_PROVIDER_ID,
   findChatProviderPreset,
+  type ModelCatalogRequest,
   reasoningOptions,
 } from "@answra/shared";
 import { Eye, EyeOff } from "lucide-react";
+import { useRef, useState } from "react";
 import {
   CUSTOM_PROVIDER_LABEL,
   type ModelProviderFormState,
   withModelId,
 } from "../../model/providerDraft";
 import { ProviderVendorIcon } from "../../providerIcons";
+import { ComboBox, type ComboBoxOptionsState } from "../controls/ComboBox";
 import { IconButton } from "../controls/IconButton";
 import { Select, type SelectOption } from "../controls/Select";
 import { SurfaceButton } from "../controls/SurfaceButton";
@@ -38,6 +41,8 @@ interface ChatProviderFormProps {
   onClear: () => void;
   onRevealKey: () => void;
   onOpenApiKey?: (url: string) => void;
+  /** 读取端点 `/models` 作为模型 ID 候选；未提供时只保留手写输入框。 */
+  onListModels?: (request: ModelCatalogRequest) => Promise<readonly string[]>;
 }
 
 export function ChatProviderForm({
@@ -52,11 +57,51 @@ export function ChatProviderForm({
   onClear,
   onRevealKey,
   onOpenApiKey,
+  onListModels,
 }: ChatProviderFormProps) {
   const preset: ChatProviderPreset | undefined =
     form.providerId === CUSTOM_CHAT_PROVIDER_ID
       ? undefined
       : findChatProviderPreset(form.providerId);
+  // 有已保存的 Key 或用户刚输入了 Key 才给「显示」入口：空框上的眼睛点开也没有内容。
+  const canRevealKey = hasSavedKey || form.apiKey !== "";
+
+  const [modelIds, setModelIds] = useState<readonly string[]>([]);
+  const [modelListState, setModelListState] = useState<ComboBoxOptionsState>("idle");
+  const [modelListNotice, setModelListNotice] = useState("");
+  // 端点身份：换了厂商或端点，旧端点的候选与错误都不能留到新端点。
+  const endpointKey = `${form.providerId}\u0000${form.baseUrl}`;
+  const endpointKeyRef = useRef(endpointKey);
+  endpointKeyRef.current = endpointKey;
+  // 用「上一次的端点」重置派生状态：effect 里只清状态会被当成多余依赖。
+  const [listedEndpoint, setListedEndpoint] = useState(endpointKey);
+  if (listedEndpoint !== endpointKey) {
+    setListedEndpoint(endpointKey);
+    setModelIds([]);
+    setModelListState("idle");
+    setModelListNotice("");
+  }
+
+  /** 展开候选时才请求 `/models`：手写模型 ID 不会触发网络请求。 */
+  function requestModels(): void {
+    if (onListModels === undefined || modelListState === "loading") return;
+    const baseUrl = form.baseUrl.trim();
+    const requested = endpointKey;
+    setModelListState("loading");
+    setModelListNotice("");
+    void onListModels({ baseUrl, apiKey: form.apiKey })
+      .then((models) => {
+        if (endpointKeyRef.current !== requested) return;
+        setModelIds(models);
+        setModelListState("ready");
+      })
+      .catch((reason: unknown) => {
+        if (endpointKeyRef.current !== requested) return;
+        setModelIds([]);
+        setModelListState("ready");
+        setModelListNotice(reason instanceof Error ? reason.message : "读取模型列表失败。");
+      });
+  }
 
   function update(patch: Partial<ModelProviderFormState>): void {
     onChange({ ...form, ...patch });
@@ -103,23 +148,38 @@ export function ChatProviderForm({
           />
         </label>
       )}
-      <label className="setting-field">
-        <span>模型 ID</span>
-        <input
-          autoComplete="off"
-          onChange={(event) => onChange(withModelId(form, event.target.value))}
-          placeholder="必填"
-          spellCheck={false}
-          value={form.model}
-        />
-      </label>
+      <div className="setting-field">
+        <label htmlFor="model-id-field">模型 ID</label>
+        {onListModels === undefined ? (
+          <input
+            autoComplete="off"
+            id="model-id-field"
+            onChange={(event) => onChange(withModelId(form, event.target.value))}
+            placeholder="必填"
+            spellCheck={false}
+            value={form.model}
+          />
+        ) : (
+          <ComboBox
+            ariaLabel="模型 ID"
+            inputId="model-id-field"
+            onChange={(value) => onChange(withModelId(form, value))}
+            onRequestOptions={requestModels}
+            options={modelIds}
+            optionsNotice={modelListNotice}
+            optionsState={modelListState}
+            placeholder="必填"
+            value={form.model}
+          />
+        )}
+      </div>
       <div className="setting-field">
         <span>推理强度</span>
         <Select
           ariaLabel="推理强度"
           onChange={(value) => update({ reasoning: value })}
           options={[
-            { value: "", label: "默认（厂商决定）" },
+            { value: "", label: "默认" },
             ...reasoningOptions(form.providerId).map((option) => ({
               value: option.level,
               label: option.label,
@@ -151,16 +211,18 @@ export function ChatProviderForm({
             type={revealed ? "text" : "password"}
             value={form.apiKey}
           />
-          <Tooltip label={revealed ? "隐藏" : "显示"}>
-            <IconButton
-              aria-pressed={revealed}
-              className="setting-secret-toggle"
-              icon={revealed ? EyeOff : Eye}
-              label={revealed ? "隐藏密钥" : "显示密钥"}
-              onClick={onRevealKey}
-              variant="quiet"
-            />
-          </Tooltip>
+          {canRevealKey && (
+            <Tooltip label={revealed ? "隐藏" : "显示"}>
+              <IconButton
+                aria-pressed={revealed}
+                className="setting-secret-toggle"
+                icon={revealed ? EyeOff : Eye}
+                label={revealed ? "隐藏密钥" : "显示密钥"}
+                onClick={onRevealKey}
+                variant="quiet"
+              />
+            </Tooltip>
+          )}
         </span>
       </div>
       <div className="setting-model-footer">

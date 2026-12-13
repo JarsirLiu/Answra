@@ -70,8 +70,21 @@ export interface SavedModelSummary {
   model: string;
 }
 
-/** 切换已保存配置的目标；身份由厂商与端点确定，不提交 Key。 */
+/** 替换已保存配置的目标；身份由厂商与端点确定，不提交 Key。 */
 export interface SavedModelTarget {
   providerId: string;
   baseUrl: string;
+}
+
+/** 读取端点模型列表的入参：Key 只用于本次请求，不落盘、不进日志。 */
+export interface ModelCatalogRequest {
+  /** 完整端点地址，与模型设置里的 `baseUrl` 同形。 */
+  baseUrl: string;
+  /** 表单里当前可用的 Key；空串表示不带鉴权头。 */
+  apiKey: string;
+}
+
+/** 端点返回的模型 ID 列表：已去空、去重并按字典序排序。 */
+export interface ModelCatalogView {
+  readonly models: readonly string[];
 }

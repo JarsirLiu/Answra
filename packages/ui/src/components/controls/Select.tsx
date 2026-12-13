@@ -9,39 +9,14 @@
  * portal 到 body 会丢掉这层继承，控件文字会突然变大一圈。
  */
 import { ChevronDown } from "lucide-react";
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { useDismissableOpen } from "../../hooks/useDismissableOpen";
+import { Listbox, type ListboxOption } from "./Listbox";
+import { MENU_MAX_HEIGHT, type MenuBox, menuBoxFor, scrollOptionIntoView } from "./menuPlacement";
 import "./Select.css";
 
-/** 菜单与触发器之间的间距，与 --space-1 同档。 */
-const MENU_GAP = 4;
-/** 浮层离视口边缘的最小留白，避免贴边被裁。 */
-const MENU_EDGE = 8;
-/** 菜单最高 5 行：超出在列表内部滚动，不再把面板撑长，也不占掉半屏。 */
-const MENU_MAX_HEIGHT = 160;
-/** 下方不够 4 行时优先向上展开，避免只露出两三个选项。 */
-const MENU_MIN_OPEN_HEIGHT = 120;
-
-/** 菜单的展开方向与高度上限，由触发器当前位置推导。 */
-interface MenuBox {
-  readonly openUp: boolean;
-  readonly maxHeight: number;
-}
-
-export interface SelectOption<T extends string> {
-  readonly value: T;
-  readonly label: string;
-  readonly icon?: ReactNode;
-}
+export type SelectOption<T extends string> = ListboxOption<T>;
 
 export interface SelectProps<T extends string> {
   /** 触发器和 listbox 共用的无障碍名称。 */
@@ -89,14 +64,7 @@ export function Select<T extends string>({
    * 避免列表顶到面板底部被裁掉。
    */
   function measureMenu(): MenuBox | null {
-    const trigger = triggerRef.current;
-    if (trigger === null) return null;
-    const rect = trigger.getBoundingClientRect();
-    const below = window.innerHeight - rect.bottom - MENU_GAP - MENU_EDGE;
-    const above = rect.top - MENU_GAP - MENU_EDGE;
-    const openUp = below < MENU_MIN_OPEN_HEIGHT && above > below;
-    const space = openUp ? above : below;
-    return { openUp, maxHeight: Math.max(0, Math.min(MENU_MAX_HEIGHT, space)) };
+    return menuBoxFor(triggerRef.current);
   }
 
   useEffect(() => {
@@ -106,14 +74,7 @@ export function Select<T extends string>({
     const option = optionRefs.current[activeIndex];
     if (option === undefined || option === null) return;
     option.focus({ preventScroll: true });
-    const menu = menuRef.current;
-    if (menu === null) return;
-    const top = option.offsetTop;
-    const bottom = top + option.offsetHeight;
-    if (top < menu.scrollTop) menu.scrollTop = top;
-    else if (bottom > menu.scrollTop + menu.clientHeight) {
-      menu.scrollTop = bottom - menu.clientHeight;
-    }
+    scrollOptionIntoView(menuRef.current, option);
   }, [activeIndex, open]);
 
   function openMenu(): void {
@@ -187,34 +148,19 @@ export function Select<T extends string>({
         <ChevronDown aria-hidden="true" className="select-chevron" size={14} />
       </button>
       {open && (
-        <div
-          aria-label={ariaLabel}
-          className={`select-menu${menuBox?.openUp === true ? " is-up" : ""}`}
+        <Listbox
+          activeIndex={activeIndex}
+          ariaLabel={ariaLabel}
           id={listboxId}
-          ref={menuRef}
-          role="listbox"
-          style={{ maxHeight: menuBox?.maxHeight ?? MENU_MAX_HEIGHT }}
-        >
-          {options.map((option, index) => (
-            <button
-              aria-selected={option.value === value}
-              className={`select-option${index === activeIndex ? " is-active" : ""}`}
-              id={`${listboxId}-option-${index}`}
-              key={option.value}
-              onClick={() => choose(index)}
-              onKeyDown={handleKeyDown}
-              ref={(node) => {
-                optionRefs.current[index] = node;
-              }}
-              role="option"
-              tabIndex={-1}
-              type="button"
-            >
-              {option.icon}
-              <span>{option.label}</span>
-            </button>
-          ))}
-        </div>
+          maxHeight={menuBox?.maxHeight ?? MENU_MAX_HEIGHT}
+          menuRef={menuRef}
+          onChoose={choose}
+          onKeyDown={handleKeyDown}
+          openUp={menuBox?.openUp === true}
+          optionRefs={optionRefs}
+          options={options}
+          selectedValue={value}
+        />
       )}
     </div>
   );

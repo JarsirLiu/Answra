@@ -54,6 +54,8 @@ export function TtsProviderForm({
   onOpenApiKey,
 }: TtsProviderFormProps) {
   const preset = form.presetId === null ? undefined : findTtsProviderPreset(form.presetId);
+  // 有已保存的 Key 或用户刚输入了 Key 才给「显示」入口：空框上的眼睛点开也没有内容。
+  const canRevealKey = provider?.hasApiKey === true || form.apiKey !== "";
 
   function update(patch: Partial<TtsProviderFormState>): void {
     onChange({ ...form, ...patch });
@@ -176,16 +178,18 @@ export function TtsProviderForm({
             type={revealed ? "text" : "password"}
             value={form.apiKey}
           />
-          <Tooltip label={revealed ? "隐藏" : "显示"}>
-            <IconButton
-              aria-pressed={revealed}
-              className="setting-secret-toggle"
-              icon={revealed ? EyeOff : Eye}
-              label={revealed ? "隐藏密钥" : "显示密钥"}
-              onClick={onRevealKey}
-              variant="quiet"
-            />
-          </Tooltip>
+          {canRevealKey && (
+            <Tooltip label={revealed ? "隐藏" : "显示"}>
+              <IconButton
+                aria-pressed={revealed}
+                className="setting-secret-toggle"
+                icon={revealed ? EyeOff : Eye}
+                label={revealed ? "隐藏密钥" : "显示密钥"}
+                onClick={onRevealKey}
+                variant="quiet"
+              />
+            </Tooltip>
+          )}
         </span>
       </div>
       <div className="setting-model-footer">

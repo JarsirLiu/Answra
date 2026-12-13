@@ -48,8 +48,8 @@ describe("UI primitive usage", () => {
     expect(owners(/<select\b/)).toEqual([]);
   });
 
-  it("renders listboxes only through controls/Select", () => {
-    expect(owners(/role="listbox"/)).toEqual(["components/controls/Select.tsx"]);
+  it("renders listboxes only through controls/Listbox", () => {
+    expect(owners(/role="listbox"/)).toEqual(["components/controls/Listbox.tsx"]);
   });
 
   it("renders menus and menu items only through controls/Menu", () => {

@@ -51,6 +51,7 @@ describe("AsrSettingsGroup", () => {
     expect(screen.queryByText("使用内置本地模型，音频不离开本机。")).toBeNull();
     expect(screen.getByLabelText("ASR 供应商")).toBeInTheDocument();
     expect(screen.getByLabelText("模型 ID")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "显示密钥" })).toBeNull();
     expect(saveAsrSettings).not.toHaveBeenCalled();
   });
 
@@ -92,6 +93,27 @@ describe("AsrSettingsGroup", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "获取 API Key" }));
     expect(openExternal).toHaveBeenCalledWith("https://platform.xiaomimimo.com/#/console/api-keys");
+  });
+
+  it("refills the saved key when switching back to the configured provider", async () => {
+    const { bridge } = createBridge(settingsView());
+    render(<AsrSettingsGroup bridge={bridge} />);
+
+    const input = (await screen.findByLabelText(/API Key/)) as HTMLInputElement;
+    await waitFor(() => expect(input).toHaveValue("sk-test"));
+
+    fireEvent.click(screen.getByRole("button", { name: "ASR 供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "OpenAI" }));
+    expect(input).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "显示密钥" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "ASR 供应商" }));
+    fireEvent.click(screen.getByRole("option", { name: "MiMo ASR" }));
+
+    // 切回已保存的厂商：Key 直接回填（掩码），眼睛可以点开。
+    await waitFor(() => expect(input).toHaveValue("sk-test"));
+    expect(input).toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "显示密钥" })).toBeInTheDocument();
   });
 
   it("reveals a saved key only on explicit action", async () => {

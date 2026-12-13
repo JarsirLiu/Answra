@@ -45,7 +45,13 @@ import type {
   WorkspaceFileContent,
   WorkspaceNode,
 } from "./channels";
-import type { ModelSettings, ModelSettingsView, SavedModelTarget } from "./model/contracts";
+import type {
+  ModelCatalogRequest,
+  ModelCatalogView,
+  ModelSettings,
+  ModelSettingsView,
+  SavedModelTarget,
+} from "./model/contracts";
 import type {
   BotSummary,
   BrowserTabId,
@@ -240,6 +246,8 @@ export interface DesktopBridge {
   activateModelSaved?: (target: SavedModelTarget) => Promise<ModelSettingsView>;
   /** 仅在渲染层需要明文时读取本机保存的 API Key。 */
   revealModelApiKey?: () => Promise<{ apiKey: string | null }>;
+  /** 从当前端点读取 `/models`；只读候选，不保存任何字段。 */
+  listModelIds?: (request: ModelCatalogRequest) => Promise<ModelCatalogView>;
   /** 清除本地端点与 Key，恢复云端订阅。 */
   clearModelSettings?: () => Promise<ModelSettingsView>;
   startInterview?: (

@@ -81,6 +81,7 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
   if (!view.localAvailable) return null;
 
   const saveSettings = bridge?.saveModelSettings;
+  const listModelIds = bridge?.listModelIds;
   const current = view;
   const savedProviderMatches = current.providerId === form.providerId;
 
@@ -111,6 +112,30 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
   }
 
   /**
+   * 回填当前选中厂商已保存的 Key：切换后输入框不再是空的，眼睛点开就能看。
+   *
+   * 只在输入框仍为空时写入：用户刚手填的新 Key 不能被异步回来的旧值覆盖；
+   * 也不在厂商已经切走时写入，避免把 A 家的 Key 落到 B 家的表单里。
+   */
+  async function fillSavedKey(expected: { providerId: string; baseUrl: string }): Promise<void> {
+    const reveal = revealModelApiKey;
+    if (!reveal) return;
+    try {
+      const key = (await reveal()).apiKey;
+      if (key === null) return;
+      setForm((value) =>
+        value.providerId === expected.providerId &&
+        value.baseUrl === expected.baseUrl &&
+        value.apiKey === ""
+          ? { ...value, apiKey: key }
+          : value,
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "无法读取系统中的 API Key");
+    }
+  }
+
+  /**
    * 切来源即生效；本地端点/模型为空时只展开表单，等用户填完再保存。
    *
    * 切到云端提交磁盘上的当前配置，不提交表单草稿：此时表单可能是一个刚选中、
@@ -122,7 +147,12 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
       setSource("local");
       return;
     }
-    void apply(next, next === "cloud" ? formOfView(current) : form);
+    void apply(next, next === "cloud" ? formOfView(current) : form).then((ok) => {
+      // 回到本地来源等于回到磁盘上的当前厂商：Key 一并回填，保持与厂商下拉一致。
+      if (ok && next === "local") {
+        void fillSavedKey({ providerId: current.providerId, baseUrl: current.baseUrl });
+      }
+    });
   }
 
   /**
@@ -142,6 +172,7 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
       setSource(next.source);
       setForm({ ...formOfView(next), apiKey: "" });
       setRevealed(false);
+      await fillSavedKey({ providerId: next.providerId, baseUrl: next.baseUrl });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "切换模型配置失败");
     } finally {
@@ -156,9 +187,10 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
    */
   function selectVendor(providerId: string): void {
     if (providerId === form.providerId) return;
+    setRevealed(false);
     if (providerId === current.providerId && current.configured) {
       setForm({ ...formOfView(current), apiKey: "" });
-      setRevealed(false);
+      void fillSavedKey({ providerId: current.providerId, baseUrl: current.baseUrl });
       return;
     }
     // 已保存列表只由支持激活的宿主返回；旧宿主没有列表时按未保存厂商处理。
@@ -257,6 +289,11 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
           hasSavedKey={savedProviderMatches}
           onChange={setForm}
           onClear={() => void clear()}
+          onListModels={
+            listModelIds === undefined
+              ? undefined
+              : async (request) => (await listModelIds(request)).models
+          }
           onSelectVendor={selectVendor}
           onOpenApiKey={
             bridge?.openExternal === undefined

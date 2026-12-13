@@ -3,7 +3,13 @@
  *
  * 模型设置不再挂在对话域下：频道使用 `answra:model:*`，与语音等域平级。
  */
-import type { ModelSettings, ModelSettingsView, SavedModelTarget } from "../model/contracts";
+import type {
+  ModelCatalogRequest,
+  ModelCatalogView,
+  ModelSettings,
+  ModelSettingsView,
+  SavedModelTarget,
+} from "../model/contracts";
 
 export const ModelChannels = {
   /** 读取模型来源与端点摘要（不含 API Key）。 */
@@ -16,6 +22,8 @@ export const ModelChannels = {
   GetApiKey: "answra:model:get-api-key",
   /** 清除本地端点与 Key，恢复云端订阅。 */
   ClearConfig: "answra:model:clear-config",
+  /** 从当前端点读取 `/models`，供模型 ID 下拉候选。 */
+  ListModels: "answra:model:list-models",
 } as const;
 
 export interface ModelChannelMap {
@@ -35,5 +43,9 @@ export interface ModelChannelMap {
   [ModelChannels.ClearConfig]: {
     request: undefined;
     response: ModelSettingsView;
+  };
+  [ModelChannels.ListModels]: {
+    request: ModelCatalogRequest;
+    response: ModelCatalogView;
   };
 }

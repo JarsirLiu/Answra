@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { ComboBox, type ComboBoxOptionsState } from "../src/components/controls/ComboBox";
 import { IconButton } from "../src/components/controls/IconButton";
 import { Menu, MenuItem, MenuRule } from "../src/components/controls/Menu";
 import { Select, type SelectOption } from "../src/components/controls/Select";
@@ -18,6 +19,28 @@ function SelectHarness() {
         { value: "medium", label: "中" },
         { value: "high", label: "高" },
       ]}
+      value={value}
+    />
+  );
+}
+
+function ComboBoxHarness({
+  options,
+  optionsState = "ready",
+  onRequestOptions,
+}: {
+  options: readonly string[];
+  optionsState?: ComboBoxOptionsState;
+  onRequestOptions?: () => void;
+}) {
+  const [value, setValue] = useState("");
+  return (
+    <ComboBox
+      ariaLabel="模型 ID"
+      onChange={setValue}
+      onRequestOptions={onRequestOptions}
+      options={options}
+      optionsState={optionsState}
       value={value}
     />
   );
@@ -183,6 +206,45 @@ describe("control primitives", () => {
     const listbox = screen.getByRole("listbox", { name: "档位" });
     expect(listbox).toHaveClass("is-up");
     expect(listbox).toHaveStyle({ maxHeight: "160px" });
+  });
+
+  it("keeps a free-typed value and commits a pick from the candidate list", () => {
+    const onRequestOptions = vi.fn();
+    render(
+      <ComboBoxHarness onRequestOptions={onRequestOptions} options={["gpt-4o", "gpt-4o-mini"]} />,
+    );
+
+    const input = screen.getByRole("combobox", { name: "模型 ID" });
+    fireEvent.change(input, { target: { value: "hand-written" } });
+    expect(input).toHaveValue("hand-written");
+
+    fireEvent.click(screen.getByRole("button", { name: "选择模型 ID" }));
+    // 展开才读取候选：手写不会触发网络请求。
+    expect(onRequestOptions).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("option", { name: "gpt-4o-mini" }));
+
+    expect(input).toHaveValue("gpt-4o-mini");
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("explains an empty candidate list instead of opening a blank popup", () => {
+    render(<ComboBoxHarness options={[]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "选择模型 ID" }));
+    expect(screen.getByRole("status")).toHaveTextContent("端点没有返回模型。");
+  });
+
+  it("moves the active candidate with arrow keys without leaving the input", () => {
+    render(<ComboBoxHarness options={["a-model", "b-model"]} />);
+    const input = screen.getByRole("combobox", { name: "模型 ID" });
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getByRole("listbox", { name: "模型 ID" })).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(input).toHaveValue("b-model");
+    expect(input).toHaveFocus();
   });
 
   it("opens a menu on the selected item and wraps with arrow keys", () => {

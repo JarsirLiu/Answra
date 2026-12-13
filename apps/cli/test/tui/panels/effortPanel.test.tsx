@@ -41,7 +41,7 @@ describe("EffortPicker", () => {
     const frame = instance.lastFrame() ?? "";
     expect(frame).toContain("Select reasoning effort");
     expect(frame).toContain("当前模型：deepseek-chat");
-    expect(frame).toContain("默认（厂商决定，不发送参数）");
+    expect(frame).toContain("默认（不发送参数）");
     expect(frame).toContain("低（low）");
     expect(frame).toContain("高（high）");
     expect(frame).toContain("最高（max）");
@@ -79,7 +79,7 @@ describe("EffortPicker", () => {
       options: DATA.options,
     });
 
-    expect(instance.lastFrame()).toContain("✓ 默认（厂商决定，不发送参数）");
+    expect(instance.lastFrame()).toContain("✓ 默认（不发送参数）");
     instance.stdin.write("\r");
 
     await vi.waitFor(() => expect(select).toHaveBeenCalledWith(undefined));
