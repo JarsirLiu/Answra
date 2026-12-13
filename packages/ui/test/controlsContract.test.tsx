@@ -1,10 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { X } from "lucide-react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { IconButton } from "../src/components/controls/IconButton";
 import { Menu, MenuItem, MenuRule } from "../src/components/controls/Menu";
-import { Select } from "../src/components/controls/Select";
+import { Select, type SelectOption } from "../src/components/controls/Select";
 import { SurfaceButton } from "../src/components/controls/SurfaceButton";
 
 function SelectHarness() {
@@ -144,6 +144,45 @@ describe("control primitives", () => {
 
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(trigger).toHaveTextContent("低");
+  });
+
+  it("caps a long listbox and scrolls it inside the control", () => {
+    const options: SelectOption<string>[] = Array.from({ length: 20 }, (_, index) => ({
+      value: `option-${index}`,
+      label: `选项 ${index}`,
+    }));
+    render(<Select ariaLabel="长列表" onChange={() => {}} options={options} value="option-0" />);
+
+    const trigger = screen.getByRole("button", { name: "长列表" });
+    fireEvent.click(trigger);
+
+    const listbox = screen.getByRole("listbox", { name: "长列表" });
+    // 菜单留在控件内部：选项沿用表单字号，不因为脱离 DOM 上下文而变大。
+    expect(trigger.closest(".select")?.contains(listbox)).toBe(true);
+    expect(listbox).toHaveStyle({ maxHeight: "160px" });
+    expect(screen.getAllByRole("option")).toHaveLength(20);
+  });
+
+  it("opens upward when there is not enough room below the trigger", () => {
+    render(<SelectHarness />);
+    const trigger = screen.getByRole("button", { name: "档位" });
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+      bottom: 730,
+      height: 30,
+      left: 10,
+      right: 210,
+      top: 700,
+      width: 200,
+      x: 10,
+      y: 700,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    fireEvent.click(trigger);
+
+    const listbox = screen.getByRole("listbox", { name: "档位" });
+    expect(listbox).toHaveClass("is-up");
+    expect(listbox).toHaveStyle({ maxHeight: "160px" });
   });
 
   it("opens a menu on the selected item and wraps with arrow keys", () => {
