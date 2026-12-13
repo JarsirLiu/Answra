@@ -512,7 +512,7 @@ describe("floating bar settings", () => {
     expect(screen.getByLabelText("API Key")).not.toHaveValue("deepseek-key");
   });
 
-  it("hides local model configuration in packaged builds", async () => {
+  it("shows cloud subscription without local model configuration in packaged builds", async () => {
     const bridge = {
       ...createConversationBridge(),
       getModelSettings: vi.fn().mockResolvedValue({
@@ -528,10 +528,12 @@ describe("floating bar settings", () => {
     render(<FloatingBarApp bridge={bridge} />);
     fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
 
-    // 打包版整块「模型」分组不渲染，不留空壳标题
-    await screen.findByRole("heading", { name: "常规" });
-    expect(screen.queryByRole("heading", { name: "模型" })).not.toBeInTheDocument();
+    // 禁用本地来源时必须保留「模型」分组，让用户看到当前来源是云端订阅。
+    await screen.findByRole("heading", { name: "模型" });
+    expect(screen.getByText("云端订阅")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "本地模型" })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText("http://127.0.0.1:1234/v1")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("必填")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "保存" })).not.toBeInTheDocument();
   });
 

@@ -37,6 +37,8 @@ export const FEATURES = {
     gate: "define",
     forbiddenModules: [
       "packages/ui/src/components/panels/InterviewCapturePanel",
+      "packages/ui/src/components/panels/AsrSettingsGroup",
+      "packages/ui/src/components/panels/TtsSettingsGroup",
       "src/main/interview/",
       "src/main/conversation/worker.ts",
       "src/main/conversation/workerTransport.ts",

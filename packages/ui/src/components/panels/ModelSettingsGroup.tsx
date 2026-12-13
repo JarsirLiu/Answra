@@ -78,7 +78,19 @@ export function ModelSettingsGroup({ bridge }: { bridge?: DesktopBridge }) {
       </section>
     );
   }
-  if (!view.localAvailable) return null;
+  if (!view.localAvailable) {
+    return (
+      <section className="settings-group">
+        <h2>模型</h2>
+        <div className="setting-row">
+          <span>
+            <strong>模型来源</strong>
+          </span>
+          <span className="setting-value">云端订阅</span>
+        </div>
+      </section>
+    );
+  }
 
   const saveSettings = bridge?.saveModelSettings;
   const listModelIds = bridge?.listModelIds;

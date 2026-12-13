@@ -217,8 +217,12 @@ export function SettingsPanel({
 
           <RemoteHostSettings bridge={bridge} signedIn={signedIn} />
 
-          <AsrSettingsGroup bridge={bridge} />
-          <TtsSettingsGroup bridge={bridge} />
+          {__ANSWRA_FEATURE_INTERVIEW__ && (
+            <>
+              <AsrSettingsGroup bridge={bridge} />
+              <TtsSettingsGroup bridge={bridge} />
+            </>
+          )}
 
           <UpdateSettingsGroup bridge={bridge} />
         </div>
