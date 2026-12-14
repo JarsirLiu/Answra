@@ -24,19 +24,23 @@ jobs:
           - platform: windows
             os: windows-latest
             profile: answer
-            script: dist:win
+            build: build:answer
+            package: package:win:answer
           - platform: macos
             os: macos-15
             profile: answer
-            script: dist:mac
+            build: build:answer
+            package: package:mac:answer
           - platform: windows
             os: windows-latest
             profile: full
-            script: dist:win:full
+            build: build
+            package: package:win:full
           - platform: macos
             os: macos-15
             profile: full
-            script: dist:mac:full
+            build: build
+            package: package:mac:full
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     # 内部 full 构建失败不应挡住 answer 的自动发布；失败仍保留在对应 job 日志里。
@@ -67,8 +71,44 @@ jobs:
           done
           exit 1
 
-      - name: Build installer
-        run: pnpm ${{ matrix.script }}
+      # 打包链拆成具名步骤：失败时从步骤名就能定位是 CLI、媒体资源、
+      # 应用构建还是 electron-builder 出的问题，不必翻完整日志。
+      - name: Build CLI bundle
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm --filter @answra/desktop build:cli 2>&1 | tee -a ci-build.log
+
+      - name: Prepare media resources
+        if: matrix.profile == 'full'
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm --filter @answra/desktop prepare:media 2>&1 | tee -a ci-build.log
+
+      - name: Build application
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm --filter @answra/desktop ${{ matrix.build }} 2>&1 | tee -a ci-build.log
+
+      - name: Package installer
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm --filter @answra/desktop ${{ matrix.package }} 2>&1 | tee -a ci-build.log
+
+      # 失败原因直接转成注解（checks 页面可见、API 也能读到），
+      # 不必依赖 Actions 日志权限。
+      - name: Surface build failure
+        if: failure()
+        shell: bash
+        run: |
+          [ -f ci-build.log ] || exit 0
+          tail -n 10 ci-build.log | tr -d '\r' | while IFS= read -r line; do
+            echo "::error::${line//%/%25}"
+          done
+          exit 0
 
       - name: Validate Windows installer
         if: matrix.platform == 'windows'
@@ -169,12 +209,27 @@ jobs:
           test "${#arm[@]}" -gt 0
           test "${#intel[@]}" -gt 0
 
-          # 完整版安装包与 answer 同名不同目录，可以挂到同一个 Release；
-          # 但 full 的 latest*.yml 与 answer 同名，绝不一起上传，否则自动更新清单会互相覆盖。
-          full_exe=(release-assets/full/Answra-Internal-Setup-*-x64.exe)
-          full_arm=(release-assets/full/Answra-Internal-*-arm64.dmg)
-          full_intel=(release-assets/full/Answra-Internal-*-x64.dmg)
-          full_assets=("${full_exe[@]}" "${full_arm[@]}" "${full_intel[@]}")
+          # answer 的安装包、更新清单与 blockmap 直接上传；full 的 latest*.yml 与
+          # answer 同名，绝不一起上传，否则自动更新清单会互相覆盖。
+          answer_assets=(
+            release-assets/*.exe release-assets/*.dmg release-assets/*.zip
+            release-assets/*.blockmap release-assets/latest*.yml
+          )
+
+          # upload-artifact 以 apps/desktop/release 为工件根目录，full 的产物在工件里
+          # 多一层 full/，下载后不一定正好落在 release-assets/full 根上，按文件名找。
+          full_installers=()
+          if [ -d release-assets/full ]; then
+            mapfile -t full_installers < <(
+              find release-assets/full -type f \
+                \( -name 'Answra-Internal-Setup-*-x64.exe' \
+                   -o -name 'Answra-Internal-*-arm64.dmg' \
+                   -o -name 'Answra-Internal-*-x64.dmg' \) | sort
+            )
+          fi
+          if [ "${#full_installers[@]}" -eq 0 ]; then
+            echo "::warning::没有找到完整版安装包，本次 Release 只包含 answer"
+          fi
 
           release_tag="v${version}"
           base="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${release_tag}"
@@ -184,22 +239,20 @@ jobs:
             echo "- [Windows x64 安装包（.exe）](${base}/Answra-Setup-${version}-x64.exe)"
             echo "- [macOS Apple Silicon 安装包（arm64 .dmg）](${base}/Answra-${version}-arm64.dmg)"
             echo "- [macOS Intel 安装包（x64 .dmg）](${base}/Answra-${version}-x64.dmg)"
-            if [ "${#full_assets[@]}" -gt 0 ]; then
+            if [ "${#full_installers[@]}" -gt 0 ]; then
               echo ""
               echo "## 完整版安装包（内部使用）"
               echo ""
-              for asset in "${full_assets[@]}"; do
+              for asset in "${full_installers[@]}"; do
                 echo "- [$(basename "$asset")](${base}/$(basename "$asset"))"
               done
             fi
           } > release-notes.md
 
           if gh release view "$release_tag" >/dev/null 2>&1; then
-            gh release upload "$release_tag" \
-              release-assets/*.exe release-assets/*.dmg release-assets/*.zip \
-              release-assets/*.blockmap release-assets/latest*.yml --clobber
-            if [ "${#full_assets[@]}" -gt 0 ]; then
-              gh release upload "$release_tag" "${full_assets[@]}" --clobber
+            gh release upload "$release_tag" "${answer_assets[@]}" --clobber
+            if [ "${#full_installers[@]}" -gt 0 ]; then
+              gh release upload "$release_tag" "${full_installers[@]}" --clobber
             fi
             gh release edit "$release_tag" \
               --title "Answra ${version}" \
@@ -207,8 +260,7 @@ jobs:
             release_id="$(gh release view "$release_tag" --json databaseId --jq .databaseId)"
           else
             gh release create "$release_tag" \
-              release-assets/*.exe release-assets/*.dmg release-assets/*.zip \
-              release-assets/*.blockmap release-assets/latest*.yml "${full_assets[@]}" \
+              "${answer_assets[@]}" "${full_installers[@]}" \
               --title "Answra ${version}" \
               --notes-file release-notes.md \
               --target "$GITHUB_SHA" \

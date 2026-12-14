@@ -15,7 +15,7 @@
   - `apps/desktop/release-profiles.json`：`full` 的 `nsisArtifactName` 带 `${version}`，新增 `macArtifactName`。
   - `apps/desktop/scripts/release-profile.mjs`、`electron-builder-config.mjs`：Profile `builder` 允许 `macArtifactName` 覆盖 `build.mac.artifactName`。
   - `.github/workflows/release.yml`：矩阵从「平台」扩展为「平台 × Profile」；`prepare` 输出每个组合的构建脚本与产物校验模式。
-  - `.github/workflows/answer-macos.yml`：安装包校验与 Release 下载链接跟随带版本号的文件名。
+  - `.github/workflows/answer-macos.yml`：安装包校验与 Release 下载链接跟随带版本号的文件名；打包链拆成「CLI / 媒体资源 / 应用构建 / 安装器」四个具名步骤。
   - 根 `package.json`：补 `dist:win:full`、`dist:mac:full` 转发。
 - UI/进程/协议/持久化表面：无运行时行为变化，只影响构建产物命名与分发流程。
 - 相关 Note：[GitHub Actions 双平台发布流水线](2026-11-01-github-release-pipeline.md)、[安装包功能裁切与发布 Profile](../architecture/2026-11-01-answer-only-release-profile.md)。
@@ -37,9 +37,15 @@
 
 **`Build installers` 也把 full 安装包挂到同一个 Release。** 之前该流水线只发布 answer，full 只在 Actions 工件里，非仓库成员无法下载。现在 publish 作业额外下载 `answra-full-*` 工件，存在就一并上传到 `v<version>` Release 并写进下载链接；full 构建失败时跳过这两步，不影响 answer。
 
+**打包链拆成 `build:cli` / `prepare:media` / `build*` / `package:<平台>:<Profile>` 四段。** 第一次 CI 实跑时 full 的 macOS job 在 24 秒内失败，单一步骤 `Build installer` 只给出一行 `exit code 1`，无法判断卡在下载、构建还是 electron-builder。现在 `dist:*` 仍是完整串（本地照旧），但 CI 逐段执行并在每段后用 `tail -n 10` 把失败行转成 `::error::` 注解：既能在步骤名上定位阶段，也能在 checks 注解里看到原因。
+
+**工件根目录不是下载目录的根。** `upload-artifact` 以所有 path 的公共前缀 `apps/desktop/release` 为工件根，full 的产物在工件里带一层 `full/`。下载进 `release-assets/full/` 后实际路径是 `release-assets/full/full/...`，按固定层数的 glob 匹配不到，导致 full 安装包没进 Release。两处上传改用 `find` 按文件名收集，不再假设层数。
+
+**同一个 `v<version>` Release 只更新附件，不会产生新的发布时间。** 只要 `apps/desktop/package.json` 的 version 不变，`Build installers` 每次都是对既有 `v0.1.1` Release 执行 `gh release upload --clobber`；`published_at` 保持首次发布时间，Release 列表看起来仍是旧日期，但附件的 `updated_at` 是本次构建。要让 Releases 列表出现新条目，必须提升 version 并让流水线创建新的 `v<version>`。
+
 ## 流程变化
 
-- 本地打包：`pnpm dist:win` / `pnpm dist:mac` 产出 answer 包；`pnpm dist:win:full` / `pnpm dist:mac:full` 产出 full 包（Windows 落在 `release/full/`）。
+- 本地打包：`pnpm dist:win` / `pnpm dist:mac` 产出 answer 包；`pnpm dist:win:full` / `pnpm dist:mac:full` 产出 full 包（Windows 落在 `release/full/`）。两者内部按 `build:cli` → `prepare:media`（仅 full）→ `build*` → `package:<平台>:<Profile>` 顺序组合，CI 用同一组分段脚本。
 - GitHub：
   - `Build installers`（每日 `main` 推送与手动触发）构建 `windows/macOS × answer/full`；两种安装包都挂到 `v<version>` Release 供直接下载，full 构建失败不会挡住 answer 的发布。
   - `Release`（tag 或手动触发）同样按「平台 × Profile」构建；tag 推送时两种安装包都附加到该 tag 的 Release，COS 只接收 answer。
@@ -65,6 +71,7 @@
 
 - `pnpm --filter @answra/desktop dist:win` 产出 `Answra-Setup-<version>-x64.exe`。
 - `pnpm --filter @answra/desktop dist:win:full` 产出 `release/full/Answra-Internal-Setup-<version>-x64.exe`，且 `afterPack` 审计通过。
+- `pnpm --filter @answra/desktop package:win:full` 在已构建产物上单独可跑通，证明分段脚本与整串等价。
 - `apps/desktop/test/releaseProfile.test.ts`：两个 Profile 的 NSIS / macOS 产物名都包含 `${version}` 且互不相同。
 - `node apps/desktop/scripts/upload-to-cos.mjs --dry-run` 只列出带版本的 answer 安装包、blockmap 与 `latest.yml`。
 - `pnpm --filter @answra/desktop profiles:check`、`pnpm notes:check`、`pnpm roadmap:check` 通过。

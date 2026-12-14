@@ -265,13 +265,23 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+          shopt -s nullglob
+          answer_assets=(
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/latest*.yml
+          )
+          # upload-artifact 以 apps/desktop/release 为工件根目录，full 的产物在工件里
+          # 多一层 full/，下载后不一定正好落在 release/full 根上，按文件名找。
+          full_assets=()
+          if [ -d apps/desktop/release/full ]; then
+            mapfile -t full_assets < <(
+              find apps/desktop/release/full -type f \
+                \( -name '*.exe' -o -name '*.dmg' -o -name '*.zip' \) | sort
+            )
+          fi
           gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag 2>/dev/null || true
           gh release upload "$GITHUB_REF_NAME" \
-            apps/desktop/release/*.exe \
-            apps/desktop/release/*.dmg \
-            apps/desktop/release/*.zip \
-            apps/desktop/release/latest*.yml \
-            apps/desktop/release/full/*.exe \
-            apps/desktop/release/full/*.dmg \
-            apps/desktop/release/full/*.zip \
-            --clobber
+            "${answer_assets[@]}" "${full_assets[@]}" --clobber
