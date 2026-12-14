@@ -136,8 +136,9 @@ export class ConversationApplication {
       resolveHandoff: binding.resolveHandoff,
       authorizeHandoff: async (sessionId, handoff) => {
         const snapshot = await this.loadRecoverySnapshot(sessionId);
+        // fail-closed：旧会话缺参与者名单时传空数组，交接一律拒绝，不再退化成全目录放行。
         assertCanHandoff({
-          participants: snapshot.participantAgentIds ?? this.catalog.ids(),
+          participants: snapshot.participantAgentIds ?? [],
           from: agentId(handoff.fromAgentId),
           to: agentId(handoff.toAgentId),
           catalog: this.catalog,

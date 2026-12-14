@@ -329,6 +329,8 @@ describe("SessionRuntime", () => {
       TEST_TURN_ID,
       TEST_TURN_ID_2,
     ]);
+    // 交接后 owner 已切到 intake：排队消息必须由当前 owner 接待。
+    expect(runner.calls.at(-1)).toMatchObject({ turnId: TEST_TURN_ID_2, agentId: "intake" });
 
     const written = await items.readItems(TEST_SESSION_ID);
     const handoff = written.find((item) => item.audienceAgentId === "intake");
@@ -388,7 +390,7 @@ describe("SessionRuntime", () => {
     expect(runner.calls.map((step) => [step.turnId, step.agentId])).toEqual([
       [TEST_TURN_ID, "general"],
       [TEST_TURN_ID, "intake"],
-      [TEST_TURN_ID_2, "general"],
+      [TEST_TURN_ID_2, "intake"],
     ]);
   });
 

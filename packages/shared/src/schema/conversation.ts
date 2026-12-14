@@ -49,6 +49,18 @@ export const conversationMessagePartSchema = z.discriminatedUnion("kind", [
 /** 单次交接任务正文上限；存储边界、策略层与 UI 共用同一数值。 */
 export const MAX_HANDOFF_TASK_CHARS = 32_000;
 
+/**
+ * 交接失败原因。判定层（策略与 ACL）只产出码，用户文案由边界层映射，
+ * 调用方按码分支，不匹配字符串。
+ */
+export type HandoffErrorCode =
+  | "handoff-target-invalid"
+  | "handoff-self"
+  | "handoff-target-invisible"
+  | "handoff-target-not-participant"
+  | "handoff-task-invalid"
+  | "handoff-source-not-active";
+
 /** Who a message is addressed to; user-visible messages omit the bot audience. */
 export const messageAudienceSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("user") }),

@@ -1,16 +1,20 @@
 /** 交接任务的纯策略：归一化、校验与稳定错误码；不持有目录、store 或模型。 */
-import { MAX_HANDOFF_TASK_CHARS } from "@answra/shared";
+import { type HandoffErrorCode, MAX_HANDOFF_TASK_CHARS } from "@answra/shared";
 
+export type { HandoffErrorCode };
 export { MAX_HANDOFF_TASK_CHARS };
 
-/** 交接失败原因；边界层再映射用户文案，调用方按码判定，不靠字符串匹配。 */
-export type HandoffErrorCode = "handoff-target-invalid" | "handoff-self" | "handoff-task-invalid";
+/** 策略层能判定的失败原因；ACL 与存储边界另有自己的码。 */
+export type HandoffDecisionCode = Extract<
+  HandoffErrorCode,
+  "handoff-target-invalid" | "handoff-self" | "handoff-task-invalid"
+>;
 
 export type HandoffDecision =
   | { ok: true; toAgentId: string; task: string }
-  | { ok: false; code: HandoffErrorCode };
+  | { ok: false; code: HandoffDecisionCode };
 
-const HANDOFF_ERROR_TEXT: Record<HandoffErrorCode, string> = {
+const HANDOFF_ERROR_TEXT: Record<HandoffDecisionCode, string> = {
   "handoff-target-invalid": "交接目标不能为空",
   "handoff-self": "交接目标不能是当前 Bot",
   "handoff-task-invalid": "交接内容无效或过长",
@@ -42,6 +46,6 @@ export function decideHandoff(
   return { ok: true, ...normalized };
 }
 
-export function handoffErrorText(code: HandoffErrorCode): string {
+export function handoffErrorText(code: HandoffDecisionCode): string {
   return HANDOFF_ERROR_TEXT[code];
 }

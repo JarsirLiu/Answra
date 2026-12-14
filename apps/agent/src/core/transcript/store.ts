@@ -35,11 +35,14 @@ export type ConversationStoreMutation =
   | { kind: "stream-checkpoint"; messageId: string }
   | { kind: "cleared" };
 
-export interface HandoffMessageInput {
+/** 一次同 Turn 交接的完整写入：收口源、写交接事实、开目标占位、切换 owner。 */
+export interface SessionHandoffInput {
   id: string;
   fromAgentId: string;
   toAgentId: string;
   task: string;
+  sourceMessageId: string;
+  nextMessageId: string;
 }
 
 /** 新 Session 运行时在 turn 开始时安装 transcript 消息所需的最小事实。 */
@@ -98,12 +101,6 @@ export interface ConversationStore {
   load(conversationId: string): Promise<ConversationSnapshot>;
   /** 新 Session 运行时：在 turn 开始时安装 user 消息与首条 assistant 占位。 */
   beginSessionTurn(conversationId: string, input: SessionTurnStartInput): Promise<void>;
-  /** 新 Session 运行时：为交接目标 Bot 追加 assistant 占位。 */
-  beginSessionAssistant(
-    conversationId: string,
-    messageId: string,
-    authorAgentId: string,
-  ): Promise<void>;
   /**
    * 同 Turn 内 steer 之后为后续 step 追加 assistant 占位。
    * 调用方必须先收口旧消息并写入 steer 用户消息，保证顺序是「旧回复 → 用户插入 → 新回复」。
@@ -133,13 +130,11 @@ export interface ConversationStore {
   ): Promise<void>;
   /** 新 Session 运行时：Turn 结束时清空活动 Turn 与活动消息；不属于该 Turn 时 no-op。 */
   finishSessionTurn(conversationId: string, turnId: string): Promise<void>;
-  /** 写入一条已完成的 Bot→Bot 交接记录。 */
-  appendHandoffMessage(
-    conversationId: string,
-    handoff: HandoffMessageInput,
-  ): Promise<ConversationSnapshot>;
-  /** 交接写入后的会话归属转移。 */
-  setActiveAgent(conversationId: string, agentId: string): Promise<void>;
+  /**
+   * 同 Turn 交接的唯一原子写入口：收口源 assistant、写交接消息、开目标占位、
+   * 切换 `activeAgentId` 在一次 mutation 内完成；失败时不留半写状态。
+   */
+  recordHandoff(conversationId: string, handoff: SessionHandoffInput): Promise<void>;
   appendUserMessage(
     conversationId: string,
     userMessage: ConversationMessage,

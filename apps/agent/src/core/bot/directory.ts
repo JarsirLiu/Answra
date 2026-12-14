@@ -1,7 +1,19 @@
 /** 会话参与者 + Bot 发现 ACL 的可见目录；纯函数，不持有 store 或 run。 */
+import type { HandoffErrorCode } from "@answra/shared";
 import type { AgentId } from "../agent/definition";
 import type { BotCatalog } from "./catalog";
 import type { BotDescriptor, BotTeamLookup } from "./contracts";
+
+/** 交接被 ACL 拒绝；`code` 供调用方分支，`message` 是可直接展示的中文原因。 */
+export class HandoffDeniedError extends Error {
+  readonly code: HandoffErrorCode;
+
+  constructor(code: HandoffErrorCode, message: string) {
+    super(message);
+    this.name = "HandoffDeniedError";
+    this.code = code;
+  }
+}
 
 export function visibleBots<Input, Policy>({
   participants,
@@ -62,10 +74,22 @@ export function assertCanHandoff<Input, Policy>({
   catalog: BotCatalog<Input, Policy>;
   teams: BotTeamLookup;
 }): void {
+  // fail-closed：缺参与者名单时这里收到空数组，交接直接拒绝，不再退化成全目录放行。
+  if (!participants.includes(to)) {
+    throw new HandoffDeniedError(
+      "handoff-target-not-participant",
+      `交接目标不在会话参与者内：${to}`,
+    );
+  }
   const visible = visibleBots({ participants, viewer: from, catalog, teams }).some(
     (bot) => bot.id === to,
   );
-  if (!visible) throw new Error(`Bot 无法发现交接目标：${from} -> ${to}`);
+  if (!visible) {
+    throw new HandoffDeniedError(
+      "handoff-target-invisible",
+      `Bot 无法发现交接目标：${from} -> ${to}`,
+    );
+  }
 }
 
 function canDiscover<Input, Policy>(

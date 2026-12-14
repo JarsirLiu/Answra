@@ -216,6 +216,7 @@ export {
   type AgentConnectionReason,
   type AgentConnectionState,
   agentServiceDisconnectedError,
+  type HandoffErrorCode,
   isAgentServiceDisconnectedError,
   isHandoffItem,
   isHandoffMessage,

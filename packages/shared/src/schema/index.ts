@@ -21,6 +21,7 @@ export {
   conversationMessagePartSchema,
   conversationMessageSchema,
   conversationSnapshotSchema,
+  type HandoffErrorCode,
   isHandoffMessage,
   MAX_HANDOFF_TASK_CHARS,
   type MessageAudience,

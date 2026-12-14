@@ -198,7 +198,7 @@ describe("ConversationApplication team handoff", () => {
     });
   });
 
-  it("rejects an invisible handoff target without writing a handoff record", async () => {
+  it("rejects a handoff target outside the participant roster without writing a record", async () => {
     const harness = createHarness({
       candidateHandoff: { toAgentId: agentId("outsider"), task: "越权接管" },
     });
@@ -210,7 +210,7 @@ describe("ConversationApplication team handoff", () => {
         { text: "帮我准备面试", images: [] },
         "token",
       ),
-    ).rejects.toThrow("Bot 无法发现交接目标：candidate -> outsider");
+    ).rejects.toThrow("交接目标不在会话参与者内：outsider");
 
     const snapshot = await harness.app.getSnapshot(harness.conversationId);
     expect(snapshot.messages.map((message) => message.audience?.kind)).toEqual(["user", "user"]);
@@ -218,7 +218,7 @@ describe("ConversationApplication team handoff", () => {
     expect(snapshot.activeMessageId).toBeUndefined();
   });
 
-  it("finishes the handoff chain before starting a queued user turn", async () => {
+  it("hands a queued user turn to the owner after the handoff", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -252,12 +252,8 @@ describe("ConversationApplication team handoff", () => {
     await harness.app.waitForQueue(harness.conversationId, accepted.queueId);
     await harness.app.waitForQueue(harness.conversationId, second.queueId);
 
-    expect(harness.inputs.map((recorded) => recorded.agentId)).toEqual([
-      candidate,
-      intake,
-      candidate,
-      intake,
-    ]);
+    // 交接后 owner 已是 intake：排队消息不再回到提交时的 candidate。
+    expect(harness.inputs.map((recorded) => recorded.agentId)).toEqual([candidate, intake, intake]);
     const snapshot = await harness.app.getSnapshot(harness.conversationId);
     expect(snapshot.messages.map((message) => message.text)).toEqual([
       "first",
@@ -265,8 +261,6 @@ describe("ConversationApplication team handoff", () => {
       "handoff after first",
       "我来接管。",
       "second",
-      "我先整理一下。",
-      "handoff after first",
       "我来接管。",
     ]);
     expect(snapshot.activeAgentId).toBe(intake);

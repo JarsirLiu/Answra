@@ -5,6 +5,7 @@ import type { BotDescriptor } from "../../../src/core/bot/contracts";
 import {
   assertBotDiscoveryReferences,
   assertCanHandoff,
+  HandoffDeniedError,
   visibleBots,
 } from "../../../src/core/bot/directory";
 import { assertTeamPreset, createTeamPresetCatalog } from "../../../src/core/team/preset";
@@ -97,7 +98,52 @@ describe("core bot directory", () => {
         catalog: directory,
         teams: presets.teams(),
       }),
-    ).toThrow("Bot 无法发现交接目标：a -> outsider");
+    ).toThrow("交接目标不在会话参与者内：outsider");
+  });
+
+  it("fails closed when the session has no participant roster", () => {
+    const directory = catalog([
+      bot("a", { visibleTo: { kind: "team", teamId: "interview" } }),
+      bot("b", { visibleTo: { kind: "team", teamId: "interview" } }),
+    ]);
+    const presets = teams(["a", "b"]);
+
+    try {
+      assertCanHandoff({
+        participants: [],
+        from: agentId("a"),
+        to: agentId("b"),
+        catalog: directory,
+        teams: presets.teams(),
+      });
+      throw new Error("应当拒绝交接");
+    } catch (error) {
+      expect(error).toBeInstanceOf(HandoffDeniedError);
+      expect((error as HandoffDeniedError).code).toBe("handoff-target-not-participant");
+      expect((error as Error).message).toBe("交接目标不在会话参与者内：b");
+    }
+  });
+
+  it("distinguishes a participant the viewer cannot discover", () => {
+    const directory = catalog([
+      bot("a", { visibleTo: { kind: "team", teamId: "interview" } }),
+      bot("b", { visibleTo: { kind: "bots", agentIds: [agentId("outsider")] } }),
+    ]);
+    const presets = teams(["a", "b"]);
+
+    try {
+      assertCanHandoff({
+        participants: ["a", "b"],
+        from: agentId("a"),
+        to: agentId("b"),
+        catalog: directory,
+        teams: presets.teams(),
+      });
+      throw new Error("应当拒绝交接");
+    } catch (error) {
+      expect((error as HandoffDeniedError).code).toBe("handoff-target-invisible");
+      expect((error as Error).message).toBe("Bot 无法发现交接目标：a -> b");
+    }
   });
 
   it("fails closed when a session participant is missing from the catalog", () => {
@@ -137,7 +183,7 @@ describe("core bot directory", () => {
         catalog: directory,
         teams: presets.teams(),
       }),
-    ).toThrow("Bot 无法发现交接目标：a -> b");
+    ).toThrow("交接目标不在会话参与者内：b");
   });
 
   it("validates every catalog Bot's discovery reference at startup", () => {

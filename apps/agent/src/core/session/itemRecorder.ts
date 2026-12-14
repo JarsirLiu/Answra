@@ -219,26 +219,20 @@ export class SessionItemRecorder implements StepEventRecorder, TurnRecorder {
 
   async recordHandoff(sessionId: SessionId, handoff: StoredHandoff): Promise<void> {
     await this.authorizeHandoff?.(sessionId, handoff);
-    const recordId = randomUUID();
-    await this.store.finishSessionAssistant(sessionId, handoff.sourceMessageId, "completed");
-    await this.store.appendHandoffMessage(sessionId, {
-      id: recordId,
+    const record = {
+      id: randomUUID(),
       fromAgentId: handoff.fromAgentId,
       toAgentId: handoff.toAgentId,
       task: handoff.task,
+    };
+    // 授权通过后才写：store 一次完成收口源、交接事实、目标占位与 owner 切换。
+    await this.store.recordHandoff(sessionId, {
+      ...record,
+      sourceMessageId: handoff.sourceMessageId,
+      nextMessageId: handoff.nextMessageId,
     });
-    await this.store.beginSessionAssistant(sessionId, handoff.nextMessageId, handoff.toAgentId);
     await this.appendDrafts(sessionId, [
-      handoffItemDraft(
-        {
-          id: recordId,
-          fromAgentId: handoff.fromAgentId,
-          toAgentId: handoff.toAgentId,
-          task: handoff.task,
-        },
-        handoff.turnId,
-        this.timestamp(),
-      ),
+      handoffItemDraft(record, handoff.turnId, this.timestamp()),
     ]);
     await this.publishSnapshot(sessionId);
   }

@@ -39,6 +39,11 @@ export interface TurnSchedulerOptions {
   compactor?: SessionCompactor;
   /** 条目里没有 Bot 身份与 Turn 来源；恢复 queued Turn 时由此补齐。 */
   defaults: SessionTurnDefaults;
+  /**
+   * 用户 Turn 真正启动时的接待 Bot；缺省沿用提交时的 agentId。
+   * 排队期间发生交接时，由当前 owner 接待，而不是提交时的旧 Bot。
+   */
+  resolveAgentId?: (sessionId: SessionId) => Promise<string | undefined>;
   createTurnId?: () => TurnId;
   createOperationId?: () => string;
   /** assistant 消息 id 由 transcript 宿主提供；Scheduler 只负责分配首条。 */
@@ -87,6 +92,7 @@ export class TurnScheduler {
   private readonly inbox: TurnInbox;
   private readonly compactor?: SessionCompactor;
   private readonly defaults: SessionTurnDefaults;
+  private readonly resolveAgentId?: TurnSchedulerOptions["resolveAgentId"];
   private readonly createTurnId: () => TurnId;
   private readonly createOperationId: () => string;
   private readonly createMessageId: () => string;
@@ -124,6 +130,7 @@ export class TurnScheduler {
     this.executor = options.executor;
     this.compactor = options.compactor;
     this.defaults = options.defaults;
+    this.resolveAgentId = options.resolveAgentId;
     this.createTurnId = options.createTurnId ?? (() => turnId(randomUUID()));
     this.createOperationId = options.createOperationId ?? randomUUID;
     this.createMessageId = options.createMessageId ?? randomUUID;
@@ -489,22 +496,38 @@ export class TurnScheduler {
   }
 
   private async startTurn(start: TurnStart, runtime: TurnRunContext): Promise<void> {
-    await this.recorder.beginTurn(this.sessionId, start);
-    this.removeFromQueue(start.turnId);
-    this.queued.delete(start.turnId);
+    const effective = await this.resolveStartAgent(start);
+    await this.recorder.beginTurn(this.sessionId, effective);
+    this.removeFromQueue(effective.turnId);
+    this.queued.delete(effective.turnId);
     const controller = new AbortController();
-    this.active = { start, runtime, controller, cancelRequested: false, sealed: false };
-    this.activeTurnId = start.turnId;
-    this.updateTurn(start.turnId, {
+    this.active = {
+      start: effective,
+      runtime,
+      controller,
+      cancelRequested: false,
+      sealed: false,
+    };
+    this.activeTurnId = effective.turnId;
+    this.updateTurn(effective.turnId, {
       status: "running",
+      agentId: effective.agentId,
       startedAt: this.now().toISOString(),
     });
     this.sequence = await this.recorder.lastSeq(this.sessionId);
-    for (const waiter of this.turnStartWaiters.get(start.turnId) ?? []) {
-      waiter.resolve(start.messageId);
+    for (const waiter of this.turnStartWaiters.get(effective.turnId) ?? []) {
+      waiter.resolve(effective.messageId);
     }
-    this.turnStartWaiters.delete(start.turnId);
+    this.turnStartWaiters.delete(effective.turnId);
     void this.executeTurn(this.active);
+  }
+
+  /** 用户 Turn 以启动时的 owner 为准；其余来源保持提交时的 Bot。 */
+  private async resolveStartAgent(start: TurnStart): Promise<TurnStart> {
+    if (start.source !== "user" || this.resolveAgentId === undefined) return start;
+    const resolved = await this.resolveAgentId(this.sessionId);
+    if (resolved === undefined || resolved === start.agentId) return start;
+    return { ...start, agentId: resolved };
   }
 
   private async executeTurn(active: ActiveTurn): Promise<void> {

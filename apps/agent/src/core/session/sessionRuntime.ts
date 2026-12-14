@@ -307,6 +307,8 @@ export class SessionRuntime {
         inbox: this.inbox,
         ...(this.compactor === undefined ? {} : { compactor: this.compactor }),
         defaults: this.defaults,
+        // 排队 Turn 启动时以 store 的当前 owner 接待；交接后不再由提交时的旧 Bot 接单。
+        resolveAgentId: async (id) => (await this.store.load(id)).activeAgentId,
         createTurnId: this.createTurnId,
         createOperationId: this.createOperationId,
         ...(this.createMessageId === undefined ? {} : { createMessageId: this.createMessageId }),

@@ -703,10 +703,6 @@ describe("ephemeral conversation runtime", () => {
         await tick();
         await inner.beginSessionTurn(conversationId, input);
       },
-      beginSessionAssistant: async (conversationId, messageId, authorAgentId) => {
-        await tick();
-        await inner.beginSessionAssistant(conversationId, messageId, authorAgentId);
-      },
       beginSteeredAssistant: async (conversationId, messageId, authorAgentId) => {
         await tick();
         await inner.beginSteeredAssistant(conversationId, messageId, authorAgentId);
@@ -727,13 +723,9 @@ describe("ephemeral conversation runtime", () => {
         await tick();
         await inner.finishSessionTurn(conversationId, turnId);
       },
-      appendHandoffMessage: async (conversationId, handoff) => {
+      recordHandoff: async (conversationId, handoff) => {
         await tick();
-        return inner.appendHandoffMessage(conversationId, handoff);
-      },
-      setActiveAgent: async (conversationId, agentId) => {
-        await tick();
-        await inner.setActiveAgent(conversationId, agentId);
+        await inner.recordHandoff(conversationId, handoff);
       },
       appendUserMessage: async (conversationId, userMessage) => {
         await tick();

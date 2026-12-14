@@ -100,9 +100,10 @@ core/*  ─╳→  conversation / interview   （core 永不向上 import 领域
 
 ### 3. 授权层：一次判定，fail-closed（`core/bot`）
 
-- 把 `authorizeHandoff` 与 store 的参与者校验合并为 `assertHandoffAllowed({ participants, from, to, catalog, teams })`，同一次调用同时校验「目标在会话参与者内」和「来源能发现目标」。
-- **删除 fail-open**：`application.ts` 现在的 `snapshot.participantAgentIds ?? this.catalog.ids()` 在旧会话缺参与者时会退化成全目录放行。改为缺 `participantAgentIds` 直接拒绝，并返回稳定错误码 `handoff-target-not-participant`。
-- `authorizeHandoff` 不再由 `application` 临时拼装：`assertHandoffAllowed` 属于 `core/bot`，`application` 只把它注入 `assembleSession`，不内联 ACL 规则。
+- `assertCanHandoff` 先校验目标在会话参与者内（失败 `handoff-target-not-participant`），再校验 `discovery.visibleTo`（失败 `handoff-target-invisible`）；拒绝以 `HandoffDeniedError` 携带稳定 `code` 与中文文案。
+- **删除 fail-open**：`application.ts` 不再用 `snapshot.participantAgentIds ?? this.catalog.ids()` 兜底；缺名单传空数组，交接直接拒绝。
+- store 的参与者校验同样 fail-closed：会话没有参与者名单时，`recordHandoff` 拒绝写入，作为最后防线。
+- `authorizeHandoff` 仍由 `application` 注入，但规则只在 `core/bot`：`application` 不内联 ACL 判断。
 
 ### 4. 策略层：纯函数 + 稳定错误码（`core/team`）
 
@@ -135,13 +136,13 @@ core/*  ─╳→  conversation / interview   （core 永不向上 import 领域
 
 ### 6. 写入层：原子交接（`core/transcript`）
 
-`itemRecorder.recordHandoff()` 现在连续调用 `finishSessionAssistant` → `appendHandoffMessage` → `beginSessionAssistant` → `appendDrafts`，产生多次持久化与多次 snapshot，崩溃窗口会出现半写状态。加固为：
+`itemRecorder.recordHandoff()` 原先连续调用 `finishSessionAssistant` → `appendHandoffMessage` → `beginSessionAssistant` → `appendDrafts`，产生多次持久化与多次 snapshot，崩溃窗口会出现半写状态。加固为：
 
 - `ConversationStore` 增加原子 `recordHandoff({ sourceMessageId, nextMessageId, id, fromAgentId, toAgentId, task })`：
-  - 校验源消息确实是当前活动消息，否则 `handoff-source-not-active`；
+  - 校验源消息确实是当前活动消息，否则抛出「交接源不是当前活动消息」；
   - 收口源 assistant、写入交接消息、开目标占位、切换 `activeAgentId` 在同一 mutation / 同一 SQLite 事务内完成；
   - 只推一次 snapshot。
-- `beginSessionAssistant` 的硬不变量保留并前移到原子方法内：最后一条必须是「完成、发给目标」的交接。
+- `beginSessionAssistant` 的交接前置不变量不再需要：生产路径只有一个 `recordHandoff` 入口，旧方法已删除，避免第二条写交接的绕行路径。
 - `itemRecorder.recordHandoff` 退化为「授权一次 + 调原子 store + 写 `handoffItemDraft`」，不再自己拆三次 store 调用。
 - 不新增表、不新增第二份 transcript；`payload.kind` 仍为 `text`，靠 `isHandoffItem` 识别。
 
@@ -156,8 +157,8 @@ core/*  ─╳→  conversation / interview   （core 永不向上 import 领域
 
 ### 8. 领域编排与模型路径（`conversation`）
 
-- `submitTurn` 目前把 `agentId` 冻结为提交时的 `activeAgentId`（`application.ts:347`），排队期间发生交接会由旧 Bot 接待。建议统一为：**Turn 启动时从 `store.activeAgentId` 解析接待 Bot**，提交时只校验「请求的 Bot 是否当前 owner」。这需要一个窄端口，由 `application` 注入 `SessionRuntime`，不在 scheduler 里读 store。
-- `visibleBots` 目前只用于 ACL，从不进 prompt；`result()` 在生产也无实现。加固顺序：先把可见目录放入 `ConversationAgentInput`，由 Bot profile 渲染；再只对 `visibleBots.length > 0` 声明 `result`；最终用一次 `generateObject` 产出 `{ handoff: { to, task } | null }`，`to` 用可见 Bot ID 的 `z.enum`，运行时再过一次 `assertHandoffAllowed`。推理失败按普通回复，模型给出非法目标则按 `handoff-failed` 失败，不静默吞掉。
+- `submitTurn` 仍以提交时的 owner 通过校验，但排队 Turn 真正启动时由 `TurnScheduler.resolveAgentId` 读取 `store.activeAgentId` 解析接待 Bot（`SessionRuntime` 注入）；提交后发生交接，排队消息归新 owner。`scheduler` 不直接读 store，只保留窄回调。
+- `visibleBots` 目前只用于 ACL，从不进 prompt；`result()` 在生产也无实现。加固顺序：先把可见目录放入 `ConversationAgentInput`，由 Bot profile 渲染；再只对 `visibleBots.length > 0` 声明 `result`；最终用一次 `generateObject` 产出 `{ handoff: { to, task } | null }`，`to` 用可见 Bot ID 的 `z.enum`，运行时再过一次 `assertCanHandoff`。推理失败按普通回复，模型给出非法目标则按 `handoff-failed` 失败，不静默吞掉。
 
 ### 9. 面试边界（`interview`）
 
@@ -181,6 +182,17 @@ core/*  ─╳→  conversation / interview   （core 永不向上 import 领域
 
 **P3（面试边界）**
 - 删除或修正面试的假可见性；决定是否让面试文本进入 team loop。
+
+## P1 落地记录（2026-12-14）
+
+| 项 | 位置 | 行为 |
+| --- | --- | --- |
+| 原子交接 | `core/transcript/store.ts`、`memoryStore.ts`、`core/session/itemRecorder.ts` | `recordHandoff` 一次 mutation 完成收口源、写交接、开目标占位、切 owner；任何校验失败都不改快照 |
+| ACL fail-closed | `core/bot/directory.ts`、`conversation/application.ts` | 目标必须在参与者名单内；缺名单传空数组直接拒绝；`HandoffDeniedError.code` 区分 not-participant / invisible |
+| 排队 Turn 接待 Bot | `core/session/scheduler.ts`、`sessionRuntime.ts` | 用户 Turn 启动时读 `store.activeAgentId`；Turn 投影同步更新 `agentId` |
+| 取消 / 崩溃不变量 | `test/core/session/sessionRuntime.test.ts`、`test/core/transcript/sqliteConversationStore.test.ts` | 交接链取消后排队消息由新 owner 接待；SQLite 重开后 owner 与参与者名单保持 |
+
+错误码词汇统一在 `packages/shared/src/schema/conversation.ts` 的 `HandoffErrorCode`。策略层只产出 3 个 decision code；ACL 与存储边界各自抛出可直接展示的中文原因，`turn-end.errorText` 不出现裸码。
 
 ## 模块边界
 

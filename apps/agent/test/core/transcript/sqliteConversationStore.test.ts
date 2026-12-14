@@ -87,6 +87,34 @@ describe("SQLite conversation store", () => {
     expect((await reloaded.list({ scope: "coding" })).items).toEqual([]);
   });
 
+  it("keeps the handoff owner and roster across a restart", async () => {
+    const root = await createRoot();
+    const store = storeFor(root);
+    const seed = { activeAgentId: "candidate", participantAgentIds: ["candidate", "intake"] };
+    await store.create("team-1", seed, { scope: "conversation" });
+    await store.beginSessionTurn("team-1", {
+      turnId: "turn-1",
+      messageId: "assistant-1",
+      authorAgentId: "candidate",
+      userMessage: { id: "user-1", role: "user", text: "开始", images: [], status: "complete" },
+    });
+    await store.recordHandoff("team-1", {
+      id: "handoff-1",
+      fromAgentId: "candidate",
+      toAgentId: "intake",
+      task: "整理资料",
+      sourceMessageId: "assistant-1",
+      nextMessageId: "assistant-2",
+    });
+
+    // 模拟进程重启：owner 必须随会话行恢复，否则排队 Turn 会由旧 Bot 接待。
+    const reloaded = storeFor(root);
+    await reloaded.create("team-1", undefined, { scope: "conversation" });
+    const snapshot = await reloaded.load("team-1");
+    expect(snapshot.activeAgentId).toBe("intake");
+    expect(snapshot.participantAgentIds).toEqual(["candidate", "intake"]);
+  });
+
   it("filters interview sessions by their persisted mode", async () => {
     const root = await createRoot();
     const store = storeFor(root);

@@ -187,7 +187,7 @@ describe("ConversationApplication Bot selection", () => {
         { text: "开始", images: [] },
         "token",
       ),
-    ).rejects.toThrow("Bot 无法发现交接目标：first -> second");
+    ).rejects.toThrow("交接目标不在会话参与者内：second");
 
     const snapshot = await harness.app.getSnapshot(harness.conversationId);
     expect(snapshot.messages.map((message) => message.audience?.kind)).toEqual(["user", "user"]);

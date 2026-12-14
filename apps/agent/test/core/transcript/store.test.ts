@@ -155,7 +155,7 @@ describe("memory conversation transcript store", () => {
     await expect(store.advanceLastSeq("cursor", -1)).rejects.toThrow("非负整数");
   });
 
-  it("clears only when idle and preserves the seeded Bot roster", async () => {
+  it("clears only when idle and preserves the seeded Bot roster and owner", async () => {
     const store = new MemoryConversationStore();
     const seed = {
       activeAgentId: "candidate",
@@ -176,7 +176,15 @@ describe("memory conversation transcript store", () => {
     expect((await store.load("team")).activeMessageId).toBe("assistant-1");
     await store.finishSessionAssistant("team", "assistant-1", "completed");
     await store.finishSessionTurn("team", "turn-1");
-    await store.setActiveAgent("team", "intake");
+    // owner 变化必须来自真实 Turn：intake 接待一轮后，clear 仍要回到 seed 的 owner。
+    await store.beginSessionTurn("team", {
+      turnId: "turn-2",
+      messageId: "assistant-2",
+      authorAgentId: "intake",
+      userMessage: userMessage("user-2"),
+    });
+    await store.finishSessionAssistant("team", "assistant-2", "completed");
+    await store.finishSessionTurn("team", "turn-2");
     await store.clear("team");
     await expect(store.load("team")).resolves.toMatchObject({
       messages: [],
@@ -186,32 +194,104 @@ describe("memory conversation transcript store", () => {
     });
   });
 
-  it("writes a handoff message and opens the target assistant message", async () => {
+  it("records a handoff atomically and switches the owner to the target", async () => {
     const store = new MemoryConversationStore();
     await store.create("team", {
       activeAgentId: "candidate",
       participantAgentIds: ["candidate", "intake"],
     });
-    const handoff = await store.appendHandoffMessage("team", {
+    await store.beginSessionTurn("team", {
+      turnId: "turn-1",
+      messageId: "assistant-1",
+      authorAgentId: "candidate",
+      userMessage: userMessage("user-1"),
+    });
+
+    await store.recordHandoff("team", {
       id: "handoff-1",
       fromAgentId: "candidate",
       toAgentId: "intake",
       task: "整理资料",
+      sourceMessageId: "assistant-1",
+      nextMessageId: "assistant-2",
     });
-    expect(handoff.messages.at(-1)).toMatchObject({
-      id: "handoff-1",
-      audience: { kind: "bot", agentId: "intake" },
-      status: "complete",
-    });
-    await store.beginSessionAssistant("team", "assistant-2", "intake");
+
     await expect(store.load("team")).resolves.toMatchObject({
       activeAgentId: "intake",
       activeMessageId: "assistant-2",
       messages: [
-        expect.objectContaining({ id: "handoff-1" }),
-        { id: "assistant-2", authorAgentId: "intake" },
+        { id: "user-1", role: "user" },
+        { id: "assistant-1", authorAgentId: "candidate", status: "complete" },
+        {
+          id: "handoff-1",
+          role: "assistant",
+          authorAgentId: "candidate",
+          audience: { kind: "bot", agentId: "intake" },
+          text: "整理资料",
+          status: "complete",
+        },
+        { id: "assistant-2", role: "assistant", authorAgentId: "intake", status: "streaming" },
       ],
     });
+  });
+
+  it("rejects an invalid handoff without mutating the transcript", async () => {
+    const store = new MemoryConversationStore();
+    await store.create("team", {
+      activeAgentId: "candidate",
+      participantAgentIds: ["candidate", "intake"],
+    });
+    await store.beginSessionTurn("team", {
+      turnId: "turn-1",
+      messageId: "assistant-1",
+      authorAgentId: "candidate",
+      userMessage: userMessage("user-1"),
+    });
+    const before = await store.load("team");
+    const input = {
+      id: "handoff-1",
+      fromAgentId: "candidate",
+      toAgentId: "intake",
+      task: "整理资料",
+      sourceMessageId: "assistant-1",
+      nextMessageId: "assistant-2",
+    };
+
+    await expect(store.recordHandoff("team", { ...input, toAgentId: "candidate" })).rejects.toThrow(
+      "交接目标不能是当前 Bot",
+    );
+    await expect(store.recordHandoff("team", { ...input, task: "   " })).rejects.toThrow(
+      "交接内容无效或过长",
+    );
+    await expect(
+      store.recordHandoff("team", { ...input, sourceMessageId: "missing" }),
+    ).rejects.toThrow("交接源不是当前活动消息");
+    await expect(store.recordHandoff("team", { ...input, toAgentId: "outsider" })).rejects.toThrow(
+      "Bot 不在当前会话参与者中：outsider",
+    );
+    await expect(store.load("team")).resolves.toEqual(before);
+  });
+
+  it("fails closed when the session has no participant roster", async () => {
+    const store = new MemoryConversationStore();
+    await store.create("legacy");
+    await store.beginSessionTurn("legacy", {
+      turnId: "turn-1",
+      messageId: "assistant-1",
+      authorAgentId: "general",
+      userMessage: userMessage("user-1"),
+    });
+
+    await expect(
+      store.recordHandoff("legacy", {
+        id: "handoff-1",
+        fromAgentId: "general",
+        toAgentId: "intake",
+        task: "整理资料",
+        sourceMessageId: "assistant-1",
+        nextMessageId: "assistant-2",
+      }),
+    ).rejects.toThrow("会话缺少参与者名单，不能执行交接");
   });
 
   it("discards an empty streaming assistant but keeps a message with content", async () => {
@@ -220,26 +300,37 @@ describe("memory conversation transcript store", () => {
       activeAgentId: "candidate",
       participantAgentIds: ["candidate", "intake"],
     });
-    await store.appendHandoffMessage("team", {
+    await store.beginSessionTurn("team", {
+      turnId: "turn-1",
+      messageId: "assistant-1",
+      authorAgentId: "candidate",
+      userMessage: userMessage("user-1"),
+    });
+    await store.recordHandoff("team", {
       id: "handoff-1",
       fromAgentId: "candidate",
       toAgentId: "intake",
       task: "整理资料",
+      sourceMessageId: "assistant-1",
+      nextMessageId: "assistant-2",
     });
-    await store.beginSessionAssistant("team", "assistant-2", "intake");
 
     await expect(store.discardEmptyAssistant("team", "assistant-2")).resolves.toBe(true);
     await expect(store.load("team")).resolves.toMatchObject({
       activeAgentId: "intake",
       activeMessageId: undefined,
-      messages: [expect.objectContaining({ id: "handoff-1" })],
+      messages: [
+        { id: "user-1" },
+        { id: "assistant-1", status: "complete" },
+        expect.objectContaining({ id: "handoff-1" }),
+      ],
     });
 
     await store.beginSessionTurn("team", {
-      turnId: "turn-1",
+      turnId: "turn-2",
       messageId: "assistant-3",
       authorAgentId: "intake",
-      userMessage: userMessage("user-1"),
+      userMessage: userMessage("user-2"),
     });
     await store.applySessionStreamEvent("team", "assistant-3", {
       type: "text-delta",

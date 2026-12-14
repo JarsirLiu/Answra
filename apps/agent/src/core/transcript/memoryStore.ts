@@ -4,7 +4,6 @@ import {
   type ConversationMessagePart,
   type ConversationSessionScope,
   type ConversationSnapshot,
-  isHandoffMessage,
   MAX_HANDOFF_TASK_CHARS,
 } from "@answra/shared";
 import type { AgentStreamEvent, TurnOutcome } from "@answra/shared/schema";
@@ -14,7 +13,7 @@ import type {
   ConversationSessionSeed,
   ConversationStore,
   ConversationStoreMutation,
-  HandoffMessageInput,
+  SessionHandoffInput,
   SessionTurnStartInput,
 } from "./store";
 
@@ -133,33 +132,6 @@ export class MemoryConversationStore implements ConversationStore {
   /** 内存实现自己就是事实来源，没有需要重建的消息视图。 */
   async refresh(_conversationId: string): Promise<void> {}
 
-  async beginSessionAssistant(
-    conversationId: string,
-    messageId: string,
-    authorAgentId: string,
-  ): Promise<void> {
-    const session = this.requireSession(conversationId);
-    if (session.snapshot.activeMessageId) throw new Error("当前回复尚未完成");
-    const last = session.snapshot.messages.at(-1);
-    const isTargetHandoff =
-      last !== undefined &&
-      isHandoffMessage(last) &&
-      last.status === "complete" &&
-      last.audience.agentId === authorAgentId;
-    if (!isTargetHandoff) throw new Error("没有可接管给当前 Bot 的交接消息");
-    const previous = cloneRecord(session);
-    session.snapshot = {
-      ...session.snapshot,
-      messages: [...session.snapshot.messages, createAssistantMessage(messageId, authorAgentId)],
-      activeMessageId: messageId,
-      activeAgentId: authorAgentId,
-    };
-    await this.commitMutation(conversationId, previous, {
-      kind: "run-started",
-      dirtyMessageIds: [messageId],
-    });
-  }
-
   async beginSteeredAssistant(
     conversationId: string,
     messageId: string,
@@ -251,46 +223,47 @@ export class MemoryConversationStore implements ConversationStore {
     });
   }
 
-  async appendHandoffMessage(
-    conversationId: string,
-    handoff: HandoffMessageInput,
-  ): Promise<ConversationSnapshot> {
+  /**
+   * 同 Turn 交接的唯一原子写入口：一次快照 mutation 完成收口源、写交接、开目标占位与换 owner。
+   * 任何校验失败都发生在写入前，调用方看到的是「要么全有、要么全无」。
+   */
+  async recordHandoff(conversationId: string, handoff: SessionHandoffInput): Promise<void> {
     const session = this.requireSession(conversationId);
-    if (session.snapshot.activeMessageId) throw new Error("当前回复尚未完成");
     if (handoff.fromAgentId === handoff.toAgentId) throw new Error("交接目标不能是当前 Bot");
     if (!handoff.task.trim() || handoff.task.length > MAX_HANDOFF_TASK_CHARS)
       throw new Error("交接内容无效或过长");
     if (session.snapshot.activeAgentId !== handoff.fromAgentId)
       throw new Error("交接来源必须是当前 Bot");
+    if (session.snapshot.activeMessageId !== handoff.sourceMessageId)
+      throw new Error("交接源不是当前活动消息");
+    const source = session.snapshot.messages.find(
+      (message) => message.id === handoff.sourceMessageId,
+    );
+    if (source?.role !== "assistant" || source.authorAgentId !== handoff.fromAgentId)
+      throw new Error("交接源消息不属于当前 Bot");
+    if (source.status !== "streaming") throw new Error("交接源已经开始收口");
     assertParticipant(session, handoff.fromAgentId);
     assertParticipant(session, handoff.toAgentId);
-    const message: ConversationMessage = {
-      id: handoff.id,
-      role: "assistant",
-      authorAgentId: handoff.fromAgentId,
-      audience: { kind: "bot", agentId: handoff.toAgentId },
-      text: handoff.task,
-      images: [],
-      status: "complete",
-      parts: [],
-    };
+
+    const previous = cloneRecord(session);
     session.snapshot = {
       ...session.snapshot,
-      messages: [...session.snapshot.messages, message],
       activeAgentId: handoff.toAgentId,
+      activeMessageId: handoff.nextMessageId,
+      messages: [
+        ...session.snapshot.messages.map((message) =>
+          message.id === handoff.sourceMessageId
+            ? finishMessage(message, "completed", undefined)
+            : message,
+        ),
+        createHandoffMessage(handoff),
+        createAssistantMessage(handoff.nextMessageId, handoff.toAgentId),
+      ],
     };
-    await this.afterMutation(conversationId, {
-      kind: "changed",
-      dirtyMessageIds: [handoff.id],
+    await this.commitMutation(conversationId, previous, {
+      kind: "run-started",
+      dirtyMessageIds: [handoff.sourceMessageId, handoff.id, handoff.nextMessageId],
     });
-    return snapshotOf(session);
-  }
-
-  async setActiveAgent(conversationId: string, agentId: string): Promise<void> {
-    const session = this.requireSession(conversationId);
-    assertParticipant(session, agentId);
-    session.snapshot = { ...session.snapshot, activeAgentId: agentId };
-    await this.afterMutation(conversationId, { kind: "changed" });
   }
 
   async appendUserMessage(
@@ -471,6 +444,20 @@ function createAssistantMessage(runId: string, authorAgentId?: string): Conversa
   };
 }
 
+/** 交接事实的唯一形状：来源 Bot 写给目标 Bot、写入即 complete、正文就是任务。 */
+function createHandoffMessage(handoff: SessionHandoffInput): ConversationMessage {
+  return {
+    id: handoff.id,
+    role: "assistant",
+    authorAgentId: handoff.fromAgentId,
+    audience: { kind: "bot", agentId: handoff.toAgentId },
+    text: handoff.task,
+    images: [],
+    status: "complete",
+    parts: [],
+  };
+}
+
 function normalizeUserMessage(message: ConversationMessage): ConversationMessage {
   return { ...cloneMessage(message), audience: { kind: "user" } };
 }
@@ -499,8 +486,9 @@ function cloneSeed(seed: ConversationSessionSeed): ConversationSessionSeed {
 
 function assertParticipant(session: Session, agentId: string): void {
   const participants = session.snapshot.participantAgentIds;
-  if (participants && !participants.includes(agentId))
-    throw new Error(`Bot 不在当前会话参与者中：${agentId}`);
+  // fail-closed：没有参与者名单就无法证明归属，交接直接拒绝。
+  if (participants === undefined) throw new Error("会话缺少参与者名单，不能执行交接");
+  if (!participants.includes(agentId)) throw new Error(`Bot 不在当前会话参与者中：${agentId}`);
 }
 
 function snapshotOf(session: Session): ConversationSnapshot {
