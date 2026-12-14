@@ -8,11 +8,14 @@ class MockWindow {
   destroyed = false;
   visible = false;
   focusable = false;
+  alwaysOnTop = true;
   parent: MockWindow | null = null;
   hide = vi.fn(() => {
     this.visible = false;
   });
-  setAlwaysOnTop = vi.fn();
+  setAlwaysOnTop = vi.fn((top: boolean) => {
+    this.alwaysOnTop = top;
+  });
   setFocusable = vi.fn((focusable: boolean) => {
     this.focusable = focusable;
   });
@@ -21,9 +24,11 @@ class MockWindow {
   });
   getMediaSourceId = vi.fn(() => `window:${this.id}`);
   moveAbove = vi.fn();
+  moveTop = vi.fn();
   isDestroyed = () => this.destroyed;
   isVisible = () => this.visible;
   isFocusable = () => this.focusable;
+  isAlwaysOnTop = () => this.alwaysOnTop;
 
   on(event: string, listener: (...args: unknown[]) => void) {
     const listeners = this.listeners.get(event) ?? new Set();
@@ -62,7 +67,8 @@ describe("window surface registry", () => {
     const focusEvents: unknown[] = [];
     registry.register(main as never, { role: "main", captureProtection: "stealth-only" });
 
-    expect(main.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating");
+    // Windows 用 screen-saver 档：floating 会被 Electron 移到任务栏之下，全屏应用可盖住它。
+    expect(main.setAlwaysOnTop).toHaveBeenCalledWith(true, "screen-saver");
     // Normal mode keeps the main surface focusable for text entry.
     expect(main.setFocusable).toHaveBeenLastCalledWith(true);
 
@@ -269,6 +275,86 @@ describe("window surface registry", () => {
     expect(applyCaptureProtection).not.toHaveBeenCalled();
     expect(registry.prepareCaptureProtection(window as never)).toBe(true);
     expect(applyCaptureProtection).toHaveBeenCalledWith(window, true);
+  });
+
+  it("keeps the macOS floating level so panels stay below the menu bar", () => {
+    const registry = createWindowSurfaceRegistry({
+      applyCaptureProtection: () => true,
+      platform: "darwin",
+    });
+    const main = new MockWindow();
+    registry.register(main as never, { role: "main", captureProtection: "stealth-only" });
+
+    expect(main.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating");
+  });
+
+  it("re-raises a visible Windows surface when another always-on-top window climbs above it", () => {
+    vi.useFakeTimers();
+    try {
+      const registry = createWindowSurfaceRegistry({
+        applyCaptureProtection: () => true,
+        platform: "win32",
+      });
+      const main = new MockWindow();
+      registry.register(main as never, { role: "main", captureProtection: "none" });
+      main.visible = true;
+      main.emit("show");
+      main.moveTop.mockClear();
+      main.setAlwaysOnTop.mockClear();
+
+      vi.advanceTimersByTime(1_000);
+      expect(main.moveTop).toHaveBeenCalledOnce();
+      expect(main.setAlwaysOnTop).not.toHaveBeenCalled();
+
+      main.alwaysOnTop = false;
+      vi.advanceTimersByTime(1_000);
+      expect(main.setAlwaysOnTop).toHaveBeenCalledWith(true, "screen-saver");
+
+      main.visible = false;
+      main.emit("hide");
+      main.moveTop.mockClear();
+      vi.advanceTimersByTime(1_000);
+      expect(main.moveTop).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves the selection overlay out of the topmost keeper", () => {
+    vi.useFakeTimers();
+    try {
+      const registry = createWindowSurfaceRegistry({
+        applyCaptureProtection: () => true,
+        platform: "win32",
+      });
+      const overlay = new MockWindow();
+      registry.register(overlay as never, {
+        role: "selection-overlay",
+        captureProtection: "stealth-only",
+        failClosed: true,
+      });
+      overlay.visible = true;
+      overlay.moveTop.mockClear();
+
+      vi.advanceTimersByTime(1_000);
+      expect(overlay.moveTop).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-raises the surface immediately after a content resize", () => {
+    const registry = createWindowSurfaceRegistry({
+      applyCaptureProtection: () => true,
+      platform: "win32",
+    });
+    const main = new MockWindow();
+    registry.register(main as never, { role: "main", captureProtection: "none" });
+    main.visible = true;
+    main.moveTop.mockClear();
+
+    main.emit("resize");
+    expect(main.moveTop).toHaveBeenCalledOnce();
   });
 
   it("rejects duplicate registration for the same native window", () => {

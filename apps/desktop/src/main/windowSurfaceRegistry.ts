@@ -2,7 +2,7 @@ import type { BrowserWindow } from "electron";
 import { setWindowCaptureProtection } from "./windowCaptureProtection";
 import { isNonActivatingPlatform } from "./windowInteractionPolicy";
 
-export type WindowRole = "main" | "reply-bar" | "surface" | "selection-overlay" | "browser";
+export type WindowRole = "main" | "reply-bar" | "surface" | "pet" | "selection-overlay" | "browser";
 export type CaptureProtectionPolicy = "stealth-only" | "always" | "never";
 export type WindowFocusEvent = {
   window: BrowserWindow;
@@ -26,6 +26,11 @@ interface SurfacePolicy {
   alwaysOnTopLevel: "floating" | "pop-up-menu" | "screen-saver";
   /** 普通浏览器窗口需要参与正常的 z-order；缺省沿用浮层的 topmost 行为。 */
   alwaysOnTop?: boolean;
+  /**
+   * 可见期间参与置顶守护（Windows）。选择浮层自己安排 z-order，
+   * 运行时的重新抬高会打断它的 show/moveTop 序列。
+   */
+  topmostKeeper?: boolean;
   /** `stealth` surfaces are non-activating while stealth is on, or unknown at startup. */
   nonActivating: "always" | "stealth" | "never";
 }
@@ -42,12 +47,20 @@ interface ManagedWindow {
 }
 
 const SURFACE_POLICIES: Record<WindowRole, SurfacePolicy> = {
-  main: { alwaysOnTopLevel: "floating", nonActivating: "stealth" },
-  "reply-bar": { alwaysOnTopLevel: "floating", nonActivating: "stealth" },
-  surface: { alwaysOnTopLevel: "floating", nonActivating: "stealth" },
+  main: { alwaysOnTopLevel: "floating", topmostKeeper: true, nonActivating: "stealth" },
+  "reply-bar": { alwaysOnTopLevel: "floating", topmostKeeper: true, nonActivating: "stealth" },
+  surface: { alwaysOnTopLevel: "floating", topmostKeeper: true, nonActivating: "stealth" },
+  pet: { alwaysOnTopLevel: "floating", topmostKeeper: true, nonActivating: "always" },
   "selection-overlay": { alwaysOnTopLevel: "screen-saver", nonActivating: "always" },
   browser: { alwaysOnTopLevel: "floating", alwaysOnTop: false, nonActivating: "never" },
 };
+
+/**
+ * 置顶是持续约束，不是一次性动作：Windows 没有“永久置顶”标志，最大化/全屏应用
+ * （如安防监控客户端）会把自己抬到最前并盖住悬浮条。可见期间按这个间隔重新抬高，
+ * 让用户在别的应用里工作时悬浮条仍然可点。
+ */
+const TOPMOST_KEEPER_INTERVAL_MS = 1_000;
 
 const DEFAULT_OPTIONS: WindowSurfaceRegistryOptions = {
   applyCaptureProtection: setWindowCaptureProtection,
@@ -57,6 +70,7 @@ const DEFAULT_OPTIONS: WindowSurfaceRegistryOptions = {
 export function createWindowSurfaceRegistry(
   options: WindowSurfaceRegistryOptions = DEFAULT_OPTIONS,
 ) {
+  const platform = options.platform ?? process.platform;
   const managed = new Map<BrowserWindow, ManagedWindow>();
   const ownerByChild = new Map<BrowserWindow, BrowserWindow>();
   const childByOwner = new Map<BrowserWindow, BrowserWindow>();
@@ -67,6 +81,7 @@ export function createWindowSurfaceRegistry(
   // fail-closed behavior) instead of briefly becoming focusable during startup.
   let stealthConfigured = false;
   let focusedWindow: BrowserWindow | undefined;
+  let topmostKeeperTimer: ReturnType<typeof setInterval> | undefined;
 
   function register(window: BrowserWindow, descriptor: WindowSurfaceDescriptor): () => void {
     if (window.isDestroyed()) throw new Error("Cannot register a destroyed BrowserWindow");
@@ -79,9 +94,15 @@ export function createWindowSurfaceRegistry(
       // synchronous show event would insert another native window operation
       // between those steps.
       onShow: () => {
-        if (descriptor.role !== "selection-overlay") apply(window, "show", true);
+        if (descriptor.role !== "selection-overlay") {
+          apply(window, "show", true);
+          nudgeTopmost(window, descriptor.role);
+        }
       },
-      onResize: () => apply(window, "resize"),
+      onResize: () => {
+        apply(window, "resize");
+        nudgeTopmost(window, descriptor.role);
+      },
       onRestore: () => apply(window, "restore", true),
       onFocus: () => {
         focusedWindow = window;
@@ -107,6 +128,7 @@ export function createWindowSurfaceRegistry(
     window.on("hide", entry.onHide);
     window.once("closed", entry.onClosed);
     apply(window, "register", true);
+    startTopmostKeeper();
 
     return () => unregister(window);
   }
@@ -170,6 +192,7 @@ export function createWindowSurfaceRegistry(
     const child = childByOwner.get(window);
     if (child) detachOwner(child);
     managed.delete(window);
+    if (managed.size === 0) stopTopmostKeeper();
     window.removeListener("show", entry.onShow);
     window.removeListener("resize", entry.onResize);
     window.removeListener("restore", entry.onRestore);
@@ -205,8 +228,8 @@ export function createWindowSurfaceRegistry(
   function applySurfacePolicy(window: BrowserWindow, role: WindowRole): void {
     if (window.isDestroyed()) return;
     const policy = SURFACE_POLICIES[role];
-    if (policy.alwaysOnTop !== false) window.setAlwaysOnTop(true, policy.alwaysOnTopLevel);
-    if (!isNonActivatingPlatform(options.platform ?? process.platform)) return;
+    if (policy.alwaysOnTop !== false) window.setAlwaysOnTop(true, topmostLevel(policy));
+    if (!isNonActivatingPlatform(platform)) return;
     const nonActivating = isNonActivatingPolicy(policy);
     // Main, reply, and declarative surfaces are unfocusable for the entire
     // stealth lifetime; this is the native backstop for the renderer guard.
@@ -217,11 +240,54 @@ export function createWindowSurfaceRegistry(
     }
   }
 
+  /**
+   * Windows 上 Electron 在每次激活后会把 `floating` 层级移到任务栏之下
+   * （`native_window_views.cc` 的 `MoveBehindTaskBarIfNeeded`）；最大化/全屏应用
+   * 可能处在这条线之上，把悬浮条盖住。`screen-saver` 是唯一会留在任务栏之上的档位，
+   * 截图选区浮层也已使用同一档位。macOS 保持 `floating`：panel 已能跨 Space 与
+   * 原生全屏，抬到 screen-saver 会连菜单栏一起盖住。
+   */
+  function topmostLevel(policy: SurfacePolicy): "floating" | "pop-up-menu" | "screen-saver" {
+    return platform === "win32" && policy.alwaysOnTopLevel === "floating"
+      ? "screen-saver"
+      : policy.alwaysOnTopLevel;
+  }
+
+  /**
+   * 把可见的置顶窗口重新抬回最前。Windows 没有“永久置顶”标志，另一个
+   * always-on-top 窗口被激活后就会排在前面，所以这是一条持续约束：
+   * 保留 topmost 样式（丢失时补回），并按秒级重新抬 z-order。
+   * `moveTop` 不激活窗口，不抢用户正在输入的焦点。
+   */
+  function nudgeTopmost(window: BrowserWindow, role: WindowRole): void {
+    const policy = SURFACE_POLICIES[role];
+    if (policy.topmostKeeper !== true || policy.alwaysOnTop === false) return;
+    if (window.isDestroyed() || !window.isVisible()) return;
+    if (!window.isAlwaysOnTop()) window.setAlwaysOnTop(true, topmostLevel(policy));
+    window.moveTop();
+  }
+
+  /** 只在 Windows 上按秒抬高；macOS 的 panel 层级已在系统侧生效，不需要轮询。 */
+  function startTopmostKeeper(): void {
+    if (topmostKeeperTimer || platform !== "win32") return;
+    topmostKeeperTimer = setInterval(() => {
+      for (const [window, entry] of managed) nudgeTopmost(window, entry.descriptor.role);
+    }, TOPMOST_KEEPER_INTERVAL_MS);
+    // 不因一个维护性定时器拖住进程退出。
+    topmostKeeperTimer.unref?.();
+  }
+
+  function stopTopmostKeeper(): void {
+    if (!topmostKeeperTimer) return;
+    clearInterval(topmostKeeperTimer);
+    topmostKeeperTimer = undefined;
+  }
+
   function reassertNonActivating(window: BrowserWindow, role: WindowRole): void {
     const policy = SURFACE_POLICIES[role];
     if (
       isNonActivatingPolicy(policy) &&
-      isNonActivatingPlatform(options.platform ?? process.platform) &&
+      isNonActivatingPlatform(platform) &&
       window.isFocusable()
     ) {
       window.setFocusable(false);
