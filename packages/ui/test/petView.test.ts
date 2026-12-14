@@ -1,14 +1,15 @@
-import type { AgentConnectionState, ConversationMessagePart } from "@answra/shared";
+import type { AgentConnectionState, ConversationMessagePart, PetActorReport } from "@answra/shared";
 import { describe, expect, it } from "vitest";
 import { activityFromConversation } from "../src/app/chatActivity";
 import type { ConversationViewMessage } from "../src/components/chat/conversationMessage";
-import { aggregateActivity, derivePetState } from "../src/pet/petView";
+import { selectPrimaryActor } from "../src/pet/actorState";
+import { derivePetState } from "../src/pet/petView";
 import {
   PET_DONE_HOLD_MS,
   PET_MIN_DWELL_MS,
   planPetTransition,
 } from "../src/pet/usePetPresentation";
-import { ACTIVITY_ACTORS, type ConversationActivity } from "../src/session/activityFacts";
+import type { ConversationActivity } from "../src/session/activityFacts";
 
 function message(overrides: Partial<ConversationViewMessage>): ConversationViewMessage {
   return {
@@ -87,6 +88,14 @@ function source(overrides: {
   };
 }
 
+function report(
+  actorId: string,
+  mode: PetActorReport["mode"],
+  state: PetActorReport["state"],
+): PetActorReport {
+  return { actorId, mode, label: actorId, state };
+}
+
 describe("activityFromConversation", () => {
   it("treats an accepted turn without stream parts as thinking", () => {
     expect(activityFromConversation(source({ activeTurnId: "turn-1" }))).toMatchObject({
@@ -145,40 +154,43 @@ describe("activityFromConversation", () => {
   });
 });
 
-describe("aggregateActivity", () => {
-  it("prefers a pending screenshot answer over idle chat", () => {
-    const chat = idleActivity();
-    const answer = { ...chat, pending: true, thinking: true };
-    expect(
-      aggregateActivity({ [ACTIVITY_ACTORS.chat]: chat, [ACTIVITY_ACTORS.answer]: answer }),
-    ).toBe(answer);
-  });
+describe("selectPrimaryActor", () => {
+  const chat = report("conversation.general", "conversation", "idle");
+  const answerWorking = report("answer.screenshot", "exam", "working");
+  const interviewIdle = report("interview.rehearsal", "interview", "idle");
 
-  it("keeps a chat error when the screenshot answer is idle", () => {
-    const chat = { ...idleActivity(), error: "发送失败" };
+  it("prefers an active actor in the current mode", () => {
     expect(
-      aggregateActivity({ [ACTIVITY_ACTORS.chat]: chat, [ACTIVITY_ACTORS.answer]: idleActivity() }),
-    ).toBe(chat);
-  });
-
-  it("lets live interview listening outrank a working chat turn", () => {
-    const chat = { ...idleActivity(), pending: true, working: true };
-    const interview = { ...idleActivity(), listening: true };
-    expect(
-      aggregateActivity({
-        [ACTIVITY_ACTORS.chat]: chat,
-        [ACTIVITY_ACTORS.interview]: interview,
+      selectPrimaryActor([chat, answerWorking], {
+        mode: "exam",
+        defaultActorId: "answer.screenshot",
       }),
-    ).toBe(interview);
+    ).toBe("answer.screenshot");
   });
 
-  it("returns undefined when every actor is idle", () => {
+  it("keeps the last active actor across a mode switch", () => {
     expect(
-      aggregateActivity({
-        [ACTIVITY_ACTORS.chat]: idleActivity(),
-        [ACTIVITY_ACTORS.interview]: idleActivity(),
+      selectPrimaryActor([chat, answerWorking], {
+        mode: "interview",
+        defaultActorId: interviewIdle.actorId,
+        lastActiveActorId: answerWorking.actorId,
       }),
-    ).toBeUndefined();
+    ).toBe("answer.screenshot");
+  });
+
+  it("falls back to the mode default and then to any actor", () => {
+    expect(
+      selectPrimaryActor([chat, interviewIdle], {
+        mode: "exam",
+        defaultActorId: "answer.screenshot",
+      }),
+    ).toBe("conversation.general");
+    expect(
+      selectPrimaryActor([chat], { mode: "interview", defaultActorId: "interview.rehearsal" }),
+    ).toBe("conversation.general");
+    expect(
+      selectPrimaryActor([], { mode: "conversation", defaultActorId: "conversation.general" }),
+    ).toBe("");
   });
 });
 

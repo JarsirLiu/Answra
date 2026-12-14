@@ -1,11 +1,12 @@
 /**
  * 桌面形象（桌宠）的 IPC 契约。
  *
- * 状态只从拥有投影的主窗口流向 pet 窗口；动作只从 pet 窗口回到主窗口。
- * `PetView` 是 UI 投影，不属于 `schema/` 的 Agent 事实目录。
+ * 状态从主窗口 renderer 流向 main，再由 main 盖章后流向 pet 窗口；动作只从 pet
+ * 窗口回到主窗口。`PetActorView` / `PetScene` 是 UI 投影，不属于 `schema/` 的
+ * Agent 事实目录。
  */
 
-/** 状态词汇顺序即文档顺序；派生优先级在 renderer 的 `derivePetState` 中定义。 */
+/** 状态词汇顺序即文档顺序；派生与聚合优先级在 `@answra/shared/pet` 定义。 */
 export const PET_STATES = [
   "offline",
   "idle",
@@ -25,53 +26,168 @@ export function isPetState(value: unknown): value is PetState {
   return typeof value === "string" && (PET_STATES as readonly string[]).includes(value);
 }
 
+/** 办公区分组键；复用 UI `Mode` 词汇，不在 shared 另造 chat/answer。 */
+export const PET_MODES = ["conversation", "exam", "interview"] as const;
+
+export type PetMode = (typeof PET_MODES)[number];
+
+export function isPetMode(value: unknown): value is PetMode {
+  return typeof value === "string" && (PET_MODES as readonly string[]).includes(value);
+}
+
+export const PET_LAYOUTS = ["single", "office"] as const;
+
+export type PetLayout = (typeof PET_LAYOUTS)[number];
+
+export function isPetLayout(value: unknown): value is PetLayout {
+  return typeof value === "string" && (PET_LAYOUTS as readonly string[]).includes(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+/**
+ * renderer → main：一个工位的占用与状态。
+ *
+ * `conversationId` 缺省表示工位存在但当前没有会话；工位存在性由 report 本身表达，
+ * 不靠状态回落猜测。
+ */
+export interface PetActorReport {
+  actorId: string;
+  mode: PetMode;
+  label: string;
+  conversationId?: string;
+  state: PetState;
+  summary?: string;
+}
+
+export function isPetActorReport(value: unknown): value is PetActorReport {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.actorId) &&
+    isPetMode(value.mode) &&
+    typeof value.label === "string" &&
+    (value.conversationId === undefined || isNonEmptyString(value.conversationId)) &&
+    isPetState(value.state) &&
+    (value.summary === undefined || typeof value.summary === "string")
+  );
+}
+
+/** main 盖好 revision 后保存的工位视图。 */
+export interface PetActorView {
+  actorId: string;
+  mode: PetMode;
+  label: string;
+  state: PetState;
+  summary?: string;
+  conversationCount: number;
+  revision: number;
+}
+
+/** main → pet 窗口的完整场景快照。 */
+export interface PetScene {
+  layout: PetLayout;
+  primaryActorId: string;
+  actors: readonly PetActorView[];
+}
+
+/** main → pet 窗口的单工位增量；`view: null` 表示该工位已下线。 */
+export interface PetActorDelta {
+  actorId: string;
+  view: PetActorView | null;
+}
+
+/** renderer → main：解除占用；不带 conversationId 表示整个工位下线。 */
+export interface PetReleaseRequest {
+  actorId: string;
+  conversationId?: string;
+}
+
+export function isPetReleaseRequest(value: unknown): value is PetReleaseRequest {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.actorId) &&
+    (value.conversationId === undefined || isNonEmptyString(value.conversationId))
+  );
+}
+
+/** renderer → main：谁是主 actor。选择规则是产品判断，只在 renderer 侧实现。 */
+export interface PetSceneIntent {
+  primaryActorId: string;
+}
+
+export function isPetSceneIntent(value: unknown): value is PetSceneIntent {
+  return isRecord(value) && isNonEmptyString(value.primaryActorId);
+}
+
 /**
  * 桌宠动作白名单：只表达用户意图，不携带任意命令或内容。
  * `menu` 由主进程直接展开原生菜单，不转发给渲染器。
  */
-export const PET_ACTIONS = ["open", "capture", "settings", "menu"] as const;
+export const PET_ACTIONS = ["focus", "menu", "capture", "settings", "layout"] as const;
 
 export type PetActionType = (typeof PET_ACTIONS)[number];
 
-export interface PetAction {
-  type: PetActionType;
-}
+export type PetAction =
+  | { type: "focus"; actorId?: string; conversationId?: string }
+  | { type: "menu"; actorId?: string }
+  | { type: "capture" }
+  | { type: "settings" }
+  | { type: "layout"; layout: PetLayout };
 
 export function isPetAction(value: unknown): value is PetAction {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "type" in value &&
-    typeof value.type === "string" &&
-    (PET_ACTIONS as readonly string[]).includes(value.type)
-  );
+  if (!isRecord(value) || typeof value.type !== "string") return false;
+  switch (value.type) {
+    case "focus":
+      return (
+        (value.actorId === undefined || isNonEmptyString(value.actorId)) &&
+        (value.conversationId === undefined || isNonEmptyString(value.conversationId))
+      );
+    case "menu":
+      return value.actorId === undefined || isNonEmptyString(value.actorId);
+    case "layout":
+      return isPetLayout(value.layout);
+    case "capture":
+    case "settings":
+      return true;
+    default:
+      return false;
+  }
 }
 
-/** 主窗口 renderer 上报的状态；revision 由主进程盖章，渲染器不参与排序。 */
-export interface PetView {
-  state: PetState;
-  revision: number;
-}
-
-/** 桌宠开关；位置属于窗口状态，不进入这里。 */
+/** 桌宠开关；位置与布局属于窗口状态，不进入这里。 */
 export interface PetSettings {
   enabled: boolean;
 }
 
-/** 主进程推给 pet 窗口的完整展示状态。 */
-export interface PetWindowState {
-  view: PetView;
-}
-
-/** 与 CSS 舞台保持一致的固定窗口尺寸（CSS 像素）。 */
+/** `single` 布局的固定窗口尺寸（CSS 像素）。 */
 export const PET_WINDOW_SIZE = { width: 128, height: 156 } as const;
 
+/** `office` 布局的初始窗口尺寸；工位坐标由布局资产决定。 */
+export const PET_OFFICE_SIZE = { width: 520, height: 360 } as const;
+
+/** 尺寸只由布局派生，controller 与渲染器都不写死宽高。 */
+export function petWindowSize(layout: PetLayout): { width: number; height: number } {
+  return layout === "office" ? PET_OFFICE_SIZE : PET_WINDOW_SIZE;
+}
+
 export const PetChannels = {
-  /** 主窗口 renderer 上报派生后的状态。 */
-  Publish: "answra:pet:publish",
-  /** 主进程把带 revision 的状态推给 pet 窗口。 */
-  State: "answra:pet:state",
-  /** pet 窗口就绪后请求当前状态。 */
+  /** 主窗口 renderer 上报一个工位的占用与状态。 */
+  Report: "answra:pet:report",
+  /** 主窗口 renderer 解除占用或下线工位。 */
+  Release: "answra:pet:release",
+  /** 主窗口 renderer 声明主 actor。 */
+  SceneIntent: "answra:pet:scene-intent",
+  /** 主进程把完整场景快照推给 pet 窗口。 */
+  Scene: "answra:pet:scene",
+  /** 主进程把单个工位增量推给 pet 窗口。 */
+  Actor: "answra:pet:actor",
+  /** pet 窗口就绪后请求当前场景。 */
   Ready: "answra:pet:ready",
   /** pet 窗口发起白名单动作。 */
   Action: "answra:pet:action",
@@ -88,8 +204,11 @@ export const PetChannels = {
 } as const;
 
 export interface PetChannelMap {
-  [PetChannels.Publish]: { request: PetState; response: undefined };
-  [PetChannels.State]: { request: undefined; response: undefined };
+  [PetChannels.Report]: { request: PetActorReport; response: undefined };
+  [PetChannels.Release]: { request: PetReleaseRequest; response: undefined };
+  [PetChannels.SceneIntent]: { request: PetSceneIntent; response: undefined };
+  [PetChannels.Scene]: { request: undefined; response: undefined };
+  [PetChannels.Actor]: { request: undefined; response: undefined };
   [PetChannels.Ready]: { request: undefined; response: undefined };
   [PetChannels.Action]: { request: PetAction; response: undefined };
   [PetChannels.ActionForwarded]: { request: PetAction; response: undefined };

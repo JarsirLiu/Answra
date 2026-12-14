@@ -37,10 +37,13 @@ import {
   ModelChannels,
   type ModelSettings,
   type PetAction,
+  type PetActorDelta,
+  type PetActorReport,
   PetChannels,
+  type PetReleaseRequest,
+  type PetScene,
+  type PetSceneIntent,
   type PetSettings,
-  type PetState,
-  type PetWindowState,
   type RegionCaptureOptions,
   type ReleaseManifest,
   RemoteHostChannels,
@@ -191,8 +194,14 @@ const bridge: DesktopBridge = {
     ipcRenderer.on(SurfaceChannels.ActionForwarded, wrapped);
     return () => ipcRenderer.removeListener(SurfaceChannels.ActionForwarded, wrapped);
   },
-  publishPetState: (state: PetState) => {
-    ipcRenderer.send(PetChannels.Publish, state);
+  reportPetActor: (report: PetActorReport) => {
+    ipcRenderer.send(PetChannels.Report, report);
+  },
+  releasePetActor: (request: PetReleaseRequest) => {
+    ipcRenderer.send(PetChannels.Release, request);
+  },
+  setPetSceneIntent: (intent: PetSceneIntent) => {
+    ipcRenderer.send(PetChannels.SceneIntent, intent);
   },
   getPetSettings: () => ipcRenderer.invoke(PetChannels.GetSettings),
   setPetEnabled: (enabled: boolean) => ipcRenderer.invoke(PetChannels.SetEnabled, { enabled }),
@@ -202,10 +211,15 @@ const bridge: DesktopBridge = {
     ipcRenderer.on(PetChannels.SettingsChanged, wrapped);
     return () => ipcRenderer.removeListener(PetChannels.SettingsChanged, wrapped);
   },
-  onPetState: (listener: (state: PetWindowState) => void) => {
-    const wrapped = (_event: Electron.IpcRendererEvent, state: PetWindowState) => listener(state);
-    ipcRenderer.on(PetChannels.State, wrapped);
-    return () => ipcRenderer.removeListener(PetChannels.State, wrapped);
+  onPetScene: (listener: (scene: PetScene) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, scene: PetScene) => listener(scene);
+    ipcRenderer.on(PetChannels.Scene, wrapped);
+    return () => ipcRenderer.removeListener(PetChannels.Scene, wrapped);
+  },
+  onPetActor: (listener: (delta: PetActorDelta) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, delta: PetActorDelta) => listener(delta);
+    ipcRenderer.on(PetChannels.Actor, wrapped);
+    return () => ipcRenderer.removeListener(PetChannels.Actor, wrapped);
   },
   requestPetState: () => {
     ipcRenderer.send(PetChannels.Ready);

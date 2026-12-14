@@ -1,6 +1,17 @@
-import type { PetAction, PetSettings, PetState, PetView } from "@answra/shared";
-import type { MenuItemConstructorOptions } from "electron";
-import { app, Menu } from "electron";
+import type {
+  PetAction,
+  PetActorReport,
+  PetLayout,
+  PetReleaseRequest,
+  PetScene,
+  PetSceneIntent,
+  PetSettings,
+} from "@answra/shared";
+import { applyPetActorDelta, buildPetScene } from "@answra/shared";
+import { app } from "electron";
+import { createActorRegistry } from "./actorRegistry";
+import { resolvePetAction } from "./petActionRouter";
+import { showPetMenu } from "./petMenu";
 import { createPetStateStore, type PetPosition } from "./petStateStore";
 import { createPetWindowController, type PetWindowControllerHost } from "./petWindowController";
 
@@ -12,13 +23,19 @@ export interface PetServiceHost
   log?: (message: string, details?: unknown) => void;
 }
 
-/** 桌宠状态的唯一主进程入口：窗口、开关、动作与菜单；不 fold transcript。 */
+/**
+ * 桌宠的主进程组合根：只接注册表、窗口、设置与场景，不持有 actor 数据结构，
+ * 也不实现场景规则（分别在 `actorRegistry` 与 `petScene`）。
+ */
 export function createPetService(host: PetServiceHost) {
   const store = createPetStateStore(host.statePath);
+  const registry = createActorRegistry();
   const log = host.log ?? ((message, details) => console.warn(message, details));
   const settingsListeners = new Set<(settings: PetSettings) => void>();
   let settings = store.read();
-  let revision = 0;
+  let layout: PetLayout = "single";
+  let primaryActorId = "";
+  let scene: PetScene = buildPetScene([], { layout, primaryActorId });
 
   const controller = createPetWindowController({
     registerWindowSurface: host.registerWindowSurface,
@@ -27,6 +44,7 @@ export function createPetService(host: PetServiceHost) {
     readPosition: () => store.read().position,
     writePosition: (position: PetPosition) => store.writePosition(position),
   });
+  controller.setScene(scene);
 
   function getSettings(): PetSettings {
     return { enabled: settings.enabled };
@@ -49,35 +67,70 @@ export function createPetService(host: PetServiceHost) {
     return getSettings();
   }
 
-  function publish(state: PetState): void {
-    const view: PetView = { state, revision: ++revision };
-    controller.setView(view);
+  function refreshScene(): void {
+    scene = buildPetScene(registry.snapshot(), { layout, primaryActorId });
+    controller.setScene(scene);
   }
 
-  function showMenu(): void {
+  function report(actor: PetActorReport): void {
+    const view = registry.report(actor);
+    scene = applyPetActorDelta(scene, { actorId: view.actorId, view });
+    controller.setActor({ actorId: view.actorId, view });
+  }
+
+  function release(request: PetReleaseRequest): void {
+    const delta = registry.release(request);
+    if (delta === undefined) return;
+    scene = applyPetActorDelta(scene, delta);
+    controller.setActor(delta);
+  }
+
+  function setSceneIntent(intent: PetSceneIntent): void {
+    primaryActorId = intent.primaryActorId;
+    refreshScene();
+  }
+
+  function setLayout(next: PetLayout): void {
+    if (layout === next) return;
+    layout = next;
+    controller.setLayout(next);
+    refreshScene();
+  }
+
+  function showMenu(actorId?: string): void {
     const window = controller.getWindow();
     if (!window || window.isDestroyed()) return;
-    const template: MenuItemConstructorOptions[] = [
-      { label: "打开对话", click: () => host.forwardAction({ type: "open" }) },
-      { label: "截图提问", click: () => host.forwardAction({ type: "capture" }) },
-      { label: "设置", click: () => host.forwardAction({ type: "settings" }) },
-      { type: "separator" },
-      { label: "隐藏桌宠", click: () => setEnabled(false) },
-      { label: "退出 Answra", click: () => app.quit() },
-    ];
-    Menu.buildFromTemplate(template).popup({ window });
+    const target = actorId ?? primaryActorId;
+    showPetMenu(window, {
+      hasTarget: target.length > 0,
+      onFocus: () => host.forwardAction({ type: "focus", actorId: target }),
+      onCapture: () => host.forwardAction({ type: "capture" }),
+      onSettings: () => host.forwardAction({ type: "settings" }),
+      onDisable: () => setEnabled(false),
+      onQuit: () => app.quit(),
+    });
   }
 
   function handleAction(action: PetAction): void {
-    if (action.type === "menu") {
-      showMenu();
-      return;
+    const resolution = resolvePetAction(action, (actorId) => registry.has(actorId));
+    switch (resolution.kind) {
+      case "forward":
+        host.forwardAction(resolution.action);
+        return;
+      case "menu":
+        showMenu(resolution.actorId);
+        return;
+      case "layout":
+        setLayout(resolution.layout);
+        return;
+      case "ignore":
+        return;
     }
-    host.forwardAction(action);
   }
 
   function init(): void {
     controller.setEnabled(settings.enabled);
+    refreshScene();
   }
 
   return {
@@ -85,8 +138,11 @@ export function createPetService(host: PetServiceHost) {
     getSettings,
     handleAction,
     init,
-    publish,
+    release,
+    report,
     setEnabled,
+    setLayout,
+    setSceneIntent,
     subscribeSettings(listener: (settings: PetSettings) => void): () => void {
       settingsListeners.add(listener);
       return () => settingsListeners.delete(listener);

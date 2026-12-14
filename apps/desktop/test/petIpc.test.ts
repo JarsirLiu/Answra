@@ -4,7 +4,9 @@ const shared = vi.hoisted(() => ({
   handlers: {} as Record<string, (...args: unknown[]) => unknown>,
   getPetSettings: vi.fn(() => ({ enabled: true })),
   setPetEnabled: vi.fn((enabled: boolean) => ({ enabled })),
-  publishPetState: vi.fn(),
+  reportPetActor: vi.fn(),
+  releasePetActor: vi.fn(),
+  setPetSceneIntent: vi.fn(),
   handlePetReady: vi.fn(),
   handlePetAction: vi.fn(),
   setPetPassthrough: vi.fn(),
@@ -27,7 +29,9 @@ vi.mock("../src/main/window", () => ({
   isPetWindowFromSender: (event: { sender: string }) => event.sender === "pet",
   getPetSettings: shared.getPetSettings,
   setPetEnabled: shared.setPetEnabled,
-  publishPetState: shared.publishPetState,
+  reportPetActor: shared.reportPetActor,
+  releasePetActor: shared.releasePetActor,
+  setPetSceneIntent: shared.setPetSceneIntent,
   handlePetReady: shared.handlePetReady,
   handlePetAction: shared.handlePetAction,
   setPetPassthrough: shared.setPetPassthrough,
@@ -36,23 +40,62 @@ vi.mock("../src/main/window", () => ({
 import { PetChannels } from "@answra/shared";
 import { registerPetIpc } from "../src/main/pet/petIpc";
 
+const report = {
+  actorId: "conversation.general",
+  mode: "conversation" as const,
+  label: "对话",
+  conversationId: "active-chat-conversation",
+  state: "working" as const,
+};
+
 describe("pet IPC", () => {
   beforeEach(() => {
     shared.handlers = {};
-    shared.publishPetState.mockClear();
+    shared.reportPetActor.mockClear();
+    shared.releasePetActor.mockClear();
+    shared.setPetSceneIntent.mockClear();
     shared.handlePetReady.mockClear();
     shared.handlePetAction.mockClear();
     shared.setPetPassthrough.mockClear();
     registerPetIpc();
   });
 
-  it("accepts state reports only from the main renderer and only for known states", () => {
-    shared.handlers[PetChannels.Publish]({ sender: "main" }, "working");
-    expect(shared.publishPetState).toHaveBeenCalledWith("working");
+  it("accepts actor reports only from the main renderer and only with a valid shape", () => {
+    shared.handlers[PetChannels.Report]({ sender: "main" }, report);
+    expect(shared.reportPetActor).toHaveBeenCalledWith(report);
 
-    shared.handlers[PetChannels.Publish]({ sender: "pet" }, "idle");
-    shared.handlers[PetChannels.Publish]({ sender: "main" }, "busy");
-    expect(shared.publishPetState).toHaveBeenCalledTimes(1);
+    shared.handlers[PetChannels.Report]({ sender: "pet" }, report);
+    shared.handlers[PetChannels.Report]({ sender: "main" }, { ...report, state: "busy" });
+    shared.handlers[PetChannels.Report]({ sender: "main" }, "idle");
+    expect(shared.reportPetActor).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts releases and scene intents only from the main renderer", () => {
+    shared.handlers[PetChannels.Release](
+      { sender: "main" },
+      {
+        actorId: "conversation.general",
+      },
+    );
+    shared.handlers[PetChannels.Release](
+      { sender: "pet" },
+      {
+        actorId: "conversation.general",
+      },
+    );
+    expect(shared.releasePetActor).toHaveBeenCalledTimes(1);
+
+    shared.handlers[PetChannels.SceneIntent](
+      { sender: "main" },
+      {
+        primaryActorId: "conversation.general",
+      },
+    );
+    shared.handlers[PetChannels.SceneIntent]({ sender: "main" }, { primaryActorId: "" });
+    expect(shared.setPetSceneIntent).toHaveBeenCalledTimes(1);
+    expect(shared.setPetSceneIntent).toHaveBeenCalledWith({
+      primaryActorId: "conversation.general",
+    });
   });
 
   it("answers readiness and actions only from the pet renderer", () => {
@@ -60,9 +103,10 @@ describe("pet IPC", () => {
     shared.handlers[PetChannels.Ready]({ sender: "pet" });
     expect(shared.handlePetReady).toHaveBeenCalledOnce();
 
-    shared.handlers[PetChannels.Action]({ sender: "main" }, { type: "open" });
+    shared.handlers[PetChannels.Action]({ sender: "main" }, { type: "focus" });
     shared.handlers[PetChannels.Action]({ sender: "pet" }, { type: "quit" });
     shared.handlers[PetChannels.Action]({ sender: "pet" }, { type: "capture" });
+    shared.handlers[PetChannels.Action]({ sender: "pet" }, { type: "focus", actorId: "" });
     expect(shared.handlePetAction).toHaveBeenCalledOnce();
     expect(shared.handlePetAction).toHaveBeenCalledWith({ type: "capture" });
   });

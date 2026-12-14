@@ -20,16 +20,6 @@ export interface ConversationActivity {
   error?: string | undefined;
 }
 
-/**
- * 今天的 actor 键等于 botId。办公室阶段由 bot 目录注入，不在 UI 里枚举完整产品名录；
- * 这里的三个键只服务「单桌宠时谁在主位」的既有行为。
- */
-export const ACTIVITY_ACTORS = {
-  chat: "conversation.general",
-  answer: "answer.screenshot",
-  interview: "interview.rehearsal",
-} as const;
-
 export type ActivitySnapshot = Readonly<Record<string, ConversationActivity>>;
 
 const EMPTY: ActivitySnapshot = Object.freeze({});

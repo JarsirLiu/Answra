@@ -379,7 +379,7 @@ function ensurePetTray(): void {
     isEnabled: () => getPetSettings().enabled,
     setEnabled: (enabled) => setPetEnabled(enabled),
     subscribe: (listener) => onPetSettingsChanged(() => listener()),
-    openConversation: () => openFromTray({ type: "open" }),
+    openConversation: () => openFromTray({ type: "focus" }),
     openSettings: () => openFromTray({ type: "settings" }),
     openMainWindow: () => activateOrCreateMainWindow(),
     quit: () => app.quit(),

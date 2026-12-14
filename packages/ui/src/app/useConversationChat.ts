@@ -2,7 +2,8 @@ import type { DesktopBridge, ReplyBarActivity } from "@answra/shared";
 import { isAgentServiceDisconnectedError } from "@answra/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatAttachment } from "../components/panels/ChatPanel";
-import { ACTIVITY_ACTORS, publishActivity } from "../session/activityFacts";
+import { publishActivity } from "../session/activityFacts";
+import { ACTOR_IDS, declareActor, withdrawActor } from "../session/actorCatalog";
 import { attachmentToImage } from "./attachments";
 import { activityFromConversation } from "./chatActivity";
 import { useConversationView } from "./useConversationView";
@@ -38,7 +39,8 @@ function useAiConversation(
   const thinkingSetRef = useRef(true);
 
   // 活动事实由拥有它的 hook 自己发布：面板不再逐层往上传，桌宠只订阅。
-  const actorId = operation === "answer.send" ? ACTIVITY_ACTORS.answer : ACTIVITY_ACTORS.chat;
+  const actorId = operation === "answer.send" ? ACTOR_IDS.answer : ACTOR_IDS.chat;
+  const actorMode = operation === "answer.send" ? "exam" : "conversation";
   const replyError = sendError ?? (hasMessageError(view) ? undefined : view.error);
   const activity = useMemo(
     () =>
@@ -56,6 +58,11 @@ function useAiConversation(
     publishActivity(actorId, activity);
   }, [actorId, activity]);
   useEffect(() => () => publishActivity(actorId, undefined), [actorId]);
+  // 占用声明与活动事实分开：会话切换只改这里，不重发动态状态。
+  useEffect(() => {
+    declareActor({ actorId, mode: actorMode, conversationId });
+    return () => withdrawActor(actorId);
+  }, [actorId, actorMode, conversationId]);
 
   useEffect(() => {
     if (!hideActivities) return;

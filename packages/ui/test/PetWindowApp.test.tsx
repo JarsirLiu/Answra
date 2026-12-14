@@ -1,17 +1,41 @@
-import type { DesktopBridge, PetState, PetWindowState } from "@answra/shared";
+import type { DesktopBridge, PetActorDelta, PetActorView, PetScene } from "@answra/shared";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PetWindowApp } from "../src/pet/PetWindowApp";
 
+function actor(state: PetActorView["state"], revision: number): PetActorView {
+  return {
+    actorId: "conversation.general",
+    mode: "conversation",
+    label: "通用助手",
+    state,
+    conversationCount: 1,
+    revision,
+  };
+}
+
+function scene(state: PetActorView["state"], revision: number): PetScene {
+  return {
+    layout: "single",
+    primaryActorId: "conversation.general",
+    actors: [actor(state, revision)],
+  };
+}
+
 function createBridge() {
-  let listener: ((state: PetWindowState) => void) | undefined;
+  let sceneListener: ((scene: PetScene) => void) | undefined;
+  let actorListener: ((delta: PetActorDelta) => void) | undefined;
   const bridge = {
-    fitContent: vi.fn(),
-    close: vi.fn(),
-    onPetState: vi.fn((next: (state: PetWindowState) => void) => {
-      listener = next;
+    onPetScene: vi.fn((next: (scene: PetScene) => void) => {
+      sceneListener = next;
       return () => {
-        listener = undefined;
+        sceneListener = undefined;
+      };
+    }),
+    onPetActor: vi.fn((next: (delta: PetActorDelta) => void) => {
+      actorListener = next;
+      return () => {
+        actorListener = undefined;
       };
     }),
     requestPetState: vi.fn(),
@@ -21,8 +45,11 @@ function createBridge() {
 
   return {
     bridge,
-    push(state: PetState, revision: number) {
-      act(() => listener?.({ view: { state, revision } }));
+    pushScene(state: PetActorView["state"], revision: number) {
+      act(() => sceneListener?.(scene(state, revision)));
+    },
+    pushActor(state: PetActorView["state"], revision: number) {
+      act(() => actorListener?.({ actorId: "conversation.general", view: actor(state, revision) }));
     },
   };
 }
@@ -30,7 +57,7 @@ function createBridge() {
 describe("PetWindowApp", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("requests the current state and starts in passthrough mode", () => {
+  it("requests the current scene and starts in passthrough mode", () => {
     const { bridge } = createBridge();
     render(<PetWindowApp bridge={bridge} />);
 
@@ -38,43 +65,50 @@ describe("PetWindowApp", () => {
     expect(bridge.setPetPassthrough).toHaveBeenCalledWith(true);
   });
 
-  it("renders the pushed state label and ignores stale revisions", () => {
+  it("renders the pushed state label and ignores stale per-actor revisions", () => {
     const harness = createBridge();
     render(<PetWindowApp bridge={harness.bridge} />);
 
-    harness.push("thinking", 2);
+    harness.pushScene("thinking", 2);
     expect(screen.getByRole("button", { name: /思考中/ })).toBeInTheDocument();
 
-    harness.push("working", 1);
+    harness.pushActor("working", 1);
     expect(screen.getByRole("button", { name: /思考中/ })).toBeInTheDocument();
 
-    harness.push("working", 3);
+    harness.pushActor("working", 3);
     expect(screen.getByRole("button", { name: /处理中/ })).toBeInTheDocument();
   });
 
-  it("forwards whitelist actions from the badge and the state chip", () => {
+  it("forwards focus, capture and menu actions with the primary actor", () => {
     vi.useFakeTimers();
     const harness = createBridge();
     render(<PetWindowApp bridge={harness.bridge} />);
-    harness.push("replying", 1);
+    harness.pushScene("replying", 1);
 
     fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
     expect(harness.bridge.sendPetAction).not.toHaveBeenCalled();
     act(() => vi.advanceTimersByTime(250));
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({ type: "open" });
+    expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({
+      type: "focus",
+      actorId: "conversation.general",
+    });
 
     fireEvent.doubleClick(screen.getByRole("button", { name: /回复中/ }));
     expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({ type: "capture" });
 
     fireEvent.contextMenu(screen.getByRole("button", { name: /回复中/ }));
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({ type: "menu" });
+    expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({
+      type: "menu",
+      actorId: "conversation.general",
+    });
     expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(3);
   });
 
-  it("cancels the delayed open when a double click turns into capture", () => {
+  it("cancels the delayed focus when a double click turns into capture", () => {
     vi.useFakeTimers();
     const harness = createBridge();
     render(<PetWindowApp bridge={harness.bridge} />);
+    harness.pushScene("idle", 1);
     const chip = screen.getByRole("button", { name: /待机/ });
 
     fireEvent.click(chip);

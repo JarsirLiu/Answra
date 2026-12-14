@@ -16,15 +16,21 @@ P0 的桌宠只回答“助手在做什么”，状态派生却依赖一条自�
 
 - 代码/模块：
   - `packages/shared/src/channels/pet.ts`、`channels.ts`、`bridge.ts`
+  - 新增 `packages/shared/src/pet/statePriority.ts`（状态优先级唯一实现，经 `@answra/shared/pet` 导出）
   - `packages/ui/src/pet/`：`petView`、`usePetPublisher`、`usePetPresentation`、`PetWindowApp`、`PetStage`、`PetWindow.css`
-  - 新增 `packages/ui/src/session/activityFacts.ts`（中立事实层）
-  - `packages/ui/src/app/`：`FloatingBarApp.tsx`、`ChatFeaturePanel.tsx`、`useConversationChat.ts`
+  - 新增 `packages/ui/src/session/activityFacts.ts`（活动事实层）、`packages/ui/src/session/actorCatalog.ts`（占用声明层）
+  - 新增 `packages/ui/src/pet/actorState.ts`、`actorReports.ts`、`sceneReducer.ts`、`usePetScene.ts`
+  - `packages/ui/src/app/`：`FloatingBarApp.tsx`、`ChatFeaturePanel.tsx`、`useConversationChat.ts`、`useInterviewFeature.ts`
+  - 新增 `packages/ui/src/app/useActorReports.ts`、`useBotDirectory.ts`、`usePetFocus.ts`
   - `apps/desktop/src/main/pet/`：`petService`、`petWindowController`、`petStateStore`、`petIpc`
+  - 新增 `apps/desktop/src/main/pet/actorRegistry.ts`、`petActionRouter.ts`
+  - 新增 `packages/shared/src/pet/scene.ts`（场景装配与增量应用的纯函数，main 与 pet 渲染器共用）
+  - `apps/desktop/src/main/window.ts`（facade 转发）、`apps/desktop/src/preload/index.ts`
   - `apps/desktop/src/main/windowSurfaceRegistry.ts`（`topmostKeeper` 参与策略）
   - `apps/desktop/src/main/capture/captureIpc.ts`（office 布局下的隐藏/恢复）
   - `scripts/pet-assets/`（工位布局与办公室背景资产）
 - UI/进程/协议/持久化表面：
-  - `answra:pet:*` 契约由单 actor 改为 actor 集合：新增 `Release`、`Scene`、`Actor`、`Speech`、`Focus`，`Action` 白名单改成带 `actorId` 的意图
+  - `answra:pet:*` 契约由单 actor 改为 actor 集合：`State` 换成 `Scene` + `Actor`，`Publish` 换成 `Report`，新增 `Release`、`SceneIntent`；`Speech` 属阶段③；`focus` 作为 `Action` 的一个 type，**不再单开 `Focus` 频道**（理由见第 4 节）
   - `pet/state.json` 增加 `layout` 与 `anchor`（窗口定位从“窗口左上角”改为“角色锚点”）
   - `role: "pet"` 窗口由固定 `128 × 156` 增加 `office` 布局尺寸
 - 相关 Note：
@@ -60,7 +66,7 @@ export function subscribeActivity(listener: () => void): () => void;
 - `useConversationChat` 在自己的 effect 里发布——它本来就持有 `activeTurnId` / `sendPending` / `queued` / `replyError`，事实不再出门。
 - `activityFromConversation` 从 `pet/petView.ts` 搬到聊天域：它认识 `ConversationViewMessage`，只有聊天域该认识。
 - `derivePetState` 收敛成 `(connection, activity) => PetState`；`listening` / `speaking` 变成 `ConversationActivity` 的字段，每个 actor 只有一种事实形状。
-- `pickConversationActivity` 被 `aggregateActorState(reports)` 取代：同一 bot 多个会话时按 `derivePetState` 的同一优先级取最高，并返回参与聚合的数量用于角标。
+- `pickConversationActivity` 的“从多个活动里挑一个”不再留在 renderer：同一 bot 多个会话的聚合发生在主进程 `actorRegistry`，用 shared 的 `dominantPetState` 按同一优先级取最高，`conversationCount` 由注册表的 `Set<conversationId>` 直接给出；renderer 只负责把每个会话报上去。
 - 删除 `ChatFeaturePanel` 的 `onActivity` prop 与 `FloatingBarApp` 的 `chatActivity` state。
 
 `waiting` 只认 `queued === true`，不由 `sendPending` 推导；这条已在 P0 缺陷修复中确立，本提案把它连同 `queued` 一起收进 `ConversationActivity`，避免再次跨层转发。
@@ -71,22 +77,30 @@ export function subscribeActivity(listener: () => void): () => void;
 
 | 层 | 取值 | 数量 | 作用 |
 |---|---|---|---|
-| `mode` | `chat` / `answer` / `interview` | 2~3，编译期确定 | 办公区 |
+| `mode` | `conversation` / `exam` / `interview` | 2~3，编译期由 profile 决定 | 办公区 |
 | `actorId` | 等于 `botId`（如 `conversation.general`） | 有限，来自启动期不可变的 bot 目录 | 工位 |
 | `conversationId` | `active-chat-conversation`、`iv-rehearsal-*` | 无界 | 占用者 |
+
+`mode` 直接复用 `packages/ui/src/model.ts` 的 `Mode` 词汇，不在 shared 里另造 `chat` / `answer`。理由：办公区分组键必须和面板、`MODES` 文案是同一套词；再造一套，renderer 里就要多一张 `PetMode → Mode → SurfacePanel` 的映射表，这张表迟早会和 `MODES` 漂移。`SurfacePanel`（`chat` / `interview` / `notes` / `settings`）里没有 “exam”，说明**面板词表本来就不适合当分组键**，主进程更不该认识它。
 
 契约（`packages/shared/src/channels/pet.ts`）：
 
 ```ts
+export const PET_MODES = ["conversation", "exam", "interview"] as const;
+export type PetMode = (typeof PET_MODES)[number];
+
+/** renderer → main：一个工位的占用与状态，每个存在的 actor 一条。 */
 export interface PetActorReport {
   actorId: string;
   mode: PetMode;
   label: string;
-  conversationId: string;
+  /** 只有存在活动会话时才有；缺省表示工位空闲但存在。 */
+  conversationId?: string;
   state: PetState;
   summary?: string;
 }
 
+/** main 盖好 revision 后保存的工位视图。 */
 export interface PetActorView {
   actorId: string;
   mode: PetMode;
@@ -97,18 +111,110 @@ export interface PetActorView {
   revision: number;
 }
 
+export type PetLayout = "single" | "office";
+
+/** main → pet 窗口的完整场景快照。 */
 export interface PetScene {
-  layout: "single" | "office";
+  layout: PetLayout;
   primaryActorId: string;
   actors: readonly PetActorView[];
 }
+
+/** main → pet 窗口的单工位增量；`view: null` 表示该工位已移除。 */
+export interface PetActorDelta {
+  actorId: string;
+  view: PetActorView | null;
+}
+
+/** renderer → main：解除占用；不带 conversationId 表示整个工位下线。 */
+export interface PetReleaseRequest {
+  actorId: string;
+  conversationId?: string;
+}
+
+/** renderer → main：谁是主 actor。选择规则是产品判断，只在 renderer 侧实现。 */
+export interface PetSceneIntent {
+  primaryActorId: string;
+}
 ```
 
-- 主窗口 renderer 只上报 `PetActorReport`，main 维护 `actorId → { view, conversations: Set<conversationId> }`，按 actor 盖 `revision`、算 `conversationCount`，再推 `Actor` 增量。
-- `PET_WINDOW_SIZE` 之外新增 `PET_OFFICE_SIZE`；尺寸由 `layout` 派生，不写死在组件里。
-- 只有运行中的会话进入 `conversations`；会话结束由 `PetChannels.Release` 显式移除，不靠状态回落猜测。
-- `summary` 由拥有事实的领域自己产生（聊天域认识 tool part，面试域认识 stage）。桌宠不解析工具输出，与 TUI 的 `transcript/tool` 同一原则。
-- `primaryActorId` 在 renderer 侧选定：当前模式的活动 actor → 最近活跃 actor → 稳定默认工位。任何情况下都必须有一个主 actor，否则桌宠会在没有会话时整只消失。
+频道与方向（`PetChannelMap` 同一笔改完）：
+
+| 频道 | 方向 | 载荷 |
+|---|---|---|
+| `Report` | 主 renderer → main | `PetActorReport` |
+| `Release` | 主 renderer → main | `PetReleaseRequest` |
+| `SceneIntent` | 主 renderer → main | `PetSceneIntent` |
+| `Scene` | main → pet | `PetScene`（全量，就绪/布局切换时） |
+| `Actor` | main → pet | `PetActorDelta`（增量） |
+| `Ready` / `Action` / `ActionForwarded` / 设置四件套 / `SetPassthrough` | 不变 | 见 P0 契约 |
+| `Speech` | main → pet | 阶段③，不在此列 |
+
+四条所有权规则，写进实现与评审：
+
+1. **状态增量由 main 盖章。** renderer 只发 `PetActorReport`（不带 revision）；`actorRegistry` 按 `actorId` 自增 revision、按 `Set<conversationId>` 算 `conversationCount`、用 `dominantPetState` 聚合同一工位的多个会话。renderer 不参与排序。
+2. **`layout` 归 main，`primaryActorId` 归 renderer。** 布局是窗口事实（托盘/设置/持久化），只能有一个写者；主 actor 是产品判断（当前模式优先），main 不知道当前模式。两者在 main 的 `buildPetScene` 合流，`SceneIntent` 只传一个字段。
+3. **`label` 来自 bot 目录，不在桌宠域抄一份。** 主 renderer 通过已有的 `listBots()` 端口缓存 `botId → name`（`useBotDirectory`）；接口不可用或该 actor 不在目录里时回落到 `mode` 文案。`activityFacts` 与 `pet/**` 都不再持有 bot 名录。
+4. **工位存在与占用是两件事。** `conversationId` 缺省表示“工位在、但没开会话”（`conversationCount = 0`，点击走“0 个会话”分支）；`Release` 带 `conversationId` 只解除占用，不带才下线工位。会话结束不会让工位消失，桌宠也不会因为关面板而整只消失。
+5. **桌宠永远有一个主 actor。** renderer 在没有任何活动会话时，仍为当前模式的默认 actor 发一条 `idle`（连接断开则为 `offline`）report；`actorCatalog` 持有 `mode → 默认 actorId`，这是覆盖“关掉面板后桌宠还在”的唯一来源，主进程不再补默认值。
+
+阶段②的注册表支持 `1 actor : N conversations`，但今天事实层每个 actor 仍只有一个活动会话（聊天单活动会话、面试演练/资料整理是两个 actor）。`Set` 与角标计数是为阶段⑥预留，不提前实现并行聊天。
+
+#### 2.1 模块拆分：按职责分层，不按进程平铺
+
+提案的“触及：shared + main + ui”只是影响面，不是文件组织。若照着字面把注册表、revision、场景拼装、动作白名单、菜单、持久化全写进 `petService.ts`，它会在一个阶段内变成新的上帝对象；若把 `actorId → mode → label` 写进 `FloatingBarApp`，组合根就会硬编码产品名录。因此阶段②按下面四层落文件：
+
+| 层 | 文件 | 只做 | 明确不做 |
+|---|---|---|---|
+| 契约 | `shared/src/channels/pet.ts` | 类型、类型守卫、频道映射、尺寸常量 | 不 import React/Electron；不放优先级函数 |
+| 纯规则 | `shared/src/pet/statePriority.ts`（新，`@answra/shared/pet` 导出） | `PET_STATE_PRIORITY` + `dominantPetState(states)` | 不认识 activity、transcript、actor |
+| 纯规则 | `ui/src/pet/actorState.ts`（新） | `selectPrimaryActor`、`sortActors` | 不 import app/components/session 存储 |
+| 纯规则 | `ui/src/pet/actorReports.ts`（新） | 活动事实 + 占用声明 + 目录 + 连接 + 当前模式 → `PetActorReport[]`（含默认工位兜底） | 不发布、不订阅 |
+| 纯规则 | `ui/src/pet/sceneReducer.ts`（新） | 场景/增量应用 + `(actorId, revision)` 单调过滤 | 不订阅 IPC、不渲染 |
+| 事实 | `ui/src/session/activityFacts.ts` | “这个 actor 正在做什么” | 不持有 bot 名、mode、会话 id |
+| 事实 | `ui/src/session/actorCatalog.ts`（新） | “这个 actor 开着哪个会话”（`{ mode, conversationId }`） | 不 import `pet/**`、`app/**`；不推导状态 |
+| 组合 | `ui/src/app/useActorReports.ts`（新） | 订阅两套事实 + 调纯函数 join、选主 actor | 不写 UI、不发 IPC |
+| 组合 | `ui/src/app/useBotDirectory.ts`（新） | `listBots()` 缓存成 `botId → name` | 不写死 bot 名录 |
+| 组合 | `ui/src/app/usePetFocus.ts`（新） | 收 `focus` → `actorId → mode → panel` → `openPanel` + 选会话 | 不复制连接/会话状态 |
+| 副作用 | `ui/src/pet/usePetPublisher.ts` | report 差分 → `Report` / `Release` | 不聚合、不选主 |
+| 副作用 | `ui/src/pet/usePetScene.ts`（新） | 桥订阅 → `sceneReducer` | 不渲染 |
+| 视图 | `ui/src/pet/PetWindowApp.tsx` | 组装、布局、命中、动作 | 不解析规则、不拼状态 |
+| 视图 | `ui/src/pet/PetStage.tsx` | 单角色帧播放 | 不认识 actor/场景 |
+| 纯规则 | `shared/src/pet/scene.ts`（新，`@answra/shared/pet` 导出） | `buildPetScene` / `applyPetActorDelta`（排序、主 actor 回落、增量应用） | 不 import Electron/React；不推导 state |
+| 注册表 | `main/pet/actorRegistry.ts`（新） | `Map<actorId, { view, conversations }>`、per-actor revision、`report`/`release`/`snapshot`/`has` | 不 import Electron/窗口/文件；不拼 scene |
+| 纯规则 | `main/pet/petActionRouter.ts`（新） | 白名单 + `actorId` 必须命中注册表 → `forward`/`menu`/`layout`/`ignore` | 不弹菜单、不碰窗口 |
+| 编排 | `main/pet/petService.ts` | registry + controller + 设置 + scene intent 接线 | 不存 actor 数据结构、不写场景规则 |
+| 窗口 | `main/pet/petWindowController.ts` | 生命周期、尺寸、位置、发 `Scene`/`Actor` | 不认识 actor 语义、不算 revision |
+| 菜单 | `main/pet/petMenu.ts`（新） | 右键菜单模板与弹出 | 不读注册表、不读会话标题 |
+| 传输 | `main/pet/petIpc.ts` | sender 校验 + 调 shared 守卫 | 不含业务判断 |
+| 持久化 | `main/pet/petStateStore.ts` | 开关/layout/anchor + 纯迁移函数 | 不读运行时状态 |
+
+约束：
+
+- 每个新文件只导出一个概念，目标 ≤150 行；`petService` 增行数的唯一理由是接线。超过就说明职责没拆干净。
+- `actorRegistry`、`petScene`、`petActionRouter` 及 shared/ui 的纯规则文件**不得 import `electron`**，由 `apps/desktop/test/petLayering.test.ts` 扫 import 强制；这样它们能像 `petView.test.ts` 一样脱离 Electron 单测。
+- `session/activityFacts.ts` 不再导出 `ACTIVITY_ACTORS`：bot id 是领域身份，迁到 `session/actorCatalog.ts` 的 `ACTOR_IDS`，避免事实层反向持有产品名录。
+- `petService` 今天已有的 `revision` 变量删除；revision 只存在于注册表内，窗口控制器只透传。
+
+#### 2.2 一次上报的写入路径
+
+```text
+领域 hook（chat / answer / interview）
+  publishActivity(actorId, activity)        // 动态：正在做什么
+  declareActor({ actorId, mode, conversationId })  // 占用：开着哪个会话
+        ↓
+app/useActorReports（唯一 join + selectPrimaryActor）
+        ↓
+pet/usePetPublisher（差分）
+  Report / Release / SceneIntent            // 跨进程
+        ↓
+main/actorRegistry（revision / count / dominantPetState）
+  → buildPetScene → Scene（全量）/ Actor（增量）
+        ↓
+pet/sceneReducer（per-actor revision 丢弃）→ PetWindowApp 渲染
+```
+
+任何一步都不反向读下一层：领域不知道桌宠，桌宠不知道领域，main 不知道产品模式。
 
 ### 3. single 与 office 是同一窗口的两种布局，互斥不并存
 
@@ -118,6 +224,7 @@ export interface PetScene {
 | `office` | 由布局表派生（初始 `520 × 360`） | 全部办公区与工位 | 托盘/设置/动作展开，失焦或空闲自动收起 |
 
 - 两者是同一个 `pet` 窗口的 `layout` 切换，不是两个窗口；切换时 `setBounds` 一次。
+- `PET_WINDOW_SIZE` 保留，新增 `PET_OFFICE_SIZE`；尺寸只由 `layout` 派生，controller 与 `PetWindowApp` 都不写死宽高。阶段②只定义 `PetLayout` 与常量、布局恒为 `single`；真正的切换、`setBounds`、锚点迁移与办公室资产在阶段⑤。
 - 办公室里的“自己”就是 `single` 形态那只，不引入第二套形象。
 - 空闲工位不是空的：跑 `idle` 帧打盹，亮灯的工位跑 `working` / `error`。这是办公室观感的来源，不需要新增状态。
 - 工位布局来自资产（`scripts/pet-assets/office.json`：背景图 + 工位槽位），不在组件里写死坐标。
@@ -127,12 +234,13 @@ export interface PetScene {
 
 ```
 pet renderer  → { type: "focus", actorId, conversationId? }
-main          → 注册表解析 actorId → { mode, conversationId }
-              → 主 renderer { type: "open-panel", panel: mode, conversationId }
-主 renderer   → surfaces.openPanel(mode) + sessions.select(conversationId)
+main          → 白名单 + actorId 必须命中注册表 → 原样转发主 renderer
+主 renderer   → actorId → mode → panel；surfaces.openPanel(panel) + sessions.select(conversationId)
 ```
 
-- `PetAction` 白名单：`focus` / `menu` / `capture` / `settings` / `layout`。所有带 actor 的动作必须同时校验 `actorId` 是注册表里的键。
+- `focus` 只是 `PetAction` 的一个 type，不单开 `Focus` 频道：它和 `menu` / `capture` / `settings` / `layout` 走同一条 sender 校验与 `ActionForwarded` 转发，多一条频道只会多一套白名单。
+- **main 不做 `mode → panel` 映射。** `SurfacePanel` 是 `chat` / `interview` / `notes` / `settings`，没有 “exam”；把映射写进 main 等于让主进程认识产品词表，而且和 renderer 的 `MODES` 成了两份。main 只校验 `actorId` 是否在注册表里，然后原样转发；映射落在 `app/usePetFocus.ts` 一处。
+- `PetAction` 白名单：`focus` / `menu` / `capture` / `settings` / `layout`。所有带 actor 的动作必须同时校验 `actorId` 是注册表里的键；`layout` 带 `PetLayout`，由 main 写窗口状态。
 - 点击分支：1 个会话直接进详情；≥2 个弹原生菜单列会话（标题 + 相对时间）；0 个打开该 bot 最近一个会话或忽略。
 - 详情永远在面板里。`pet` 窗口 `focusable: false` + `nonActivating: "always"` 的保护链不能破，所以办公室只能点、不能输入。
 
@@ -186,7 +294,7 @@ main          → 注册表解析 actorId → { mode, conversationId }
 | 阶段 | 内容 | 触及 |
 |---|---|---|
 | ① | 活动事实收敛：`session/activityFacts.ts`、各领域自己发布、删两层 prop 转发、`activityFromConversation` 迁到聊天域 | 纯 renderer，用户不可见 |
-| ② | 契约与注册表：`PetActorReport` / `PetActorView` / `PetScene`、`Release` / `Scene` / `Actor` / `Focus`、per-actor revision、`aggregateActorState` | shared + main + ui |
+| ② | 契约与注册表：`PetActorReport` / `PetActorView` / `PetScene` / `PetSceneIntent`、`Report` / `Release` / `Scene` / `Actor`、per-actor revision、shared 的 `dominantPetState`、`actorRegistry` / `petScene` / `petActionRouter`、renderer 的 `actorCatalog` / `actorReports` / `sceneReducer` / `selectPrimaryActor` | shared + main + ui |
 | ③ | 气泡：`Speech` 通道、`toBubbleText`、节流、锚点与按需 resize | ui + main |
 | ④ | 入口：单击开模式菜单、点击工位 `focus`、多会话原生菜单 | ui + main |
 | ⑤ | 办公室：布局资产、工位渲染、`layout` 切换、性能采样器与降级 | 资产 + ui + main |
@@ -194,40 +302,65 @@ main          → 注册表解析 actorId → { mode, conversationId }
 
 ① 必须先做，因为 ② 的注册表就是 ① 那张 Map 的扩展。③ ④ 可并行。⑤ 依赖 ②③④。⑥ 不阻塞任何一步，也不在本提案范围内。
 
+② 内部按提交切成三步改，但三步落地为**同一个提交**：
+
+- **②a 契约与 shared 规则**：`channels/pet.ts` 换载荷、`bridge.ts`/preload 改方法、`shared/pet/statePriority.ts`；`derivePetState` 与 `activityRank` 改为使用同一张优先级表。
+- **②b 主进程注册表**：`actorRegistry` / `petActionRouter` + `petService` 接线 + `petIpc`；`layout` 恒为 `single`，行为与 P0 一致，只换内部模型。
+- **②c renderer 消费**：`actorCatalog` / `actorReports` / `sceneReducer` / `usePetScene` / `PetWindowApp` / `useActorReports` / `useBotDirectory` / `usePetFocus`；删除 `aggregateActivity` 与单值 `publishPetState`。
+
+拆成三个独立提交会产生“契约已换、生产者或消费者还是旧载荷”的中间态，旧 `petIpc` 校验器会把新载荷静默丢掉，正是风险一节描述的故障；因此按 a → b → c 的顺序改完，再用一个提交落地，保证每个提交都能运行。
+
 阶段①已于 2026-12-14 落地：新增 `packages/ui/src/session/activityFacts.ts`（按 actor 键发布/订阅、快照引用稳定），聊天与答题共用 `packages/ui/src/app/chatActivity.ts` 的投影并在 `useConversationChat` 内发布，面试在 `useInterviewFeature` 内发布语音事实；`derivePetState` 收敛成 `(connection, activity)`，`aggregateActivity` 取代面板回调链，`ChatFeaturePanel.onActivity` 与 `FloatingBarApp.chatActivity` 已删除；`packages/ui/test/petBoundaries.test.ts` 强制 `pet/**` 不得反向依赖 `app/**`、`components/**`。其余阶段仍为提案。
+
+阶段②已于 2026-12-14 落地：`PetActorReport` / `PetActorView` / `PetScene` / `PetActorDelta` / `PetSceneIntent` / `PetReleaseRequest` 替换单 actor 契约（`Report` / `Release` / `SceneIntent` / `Scene` / `Actor`），`shared/pet/statePriority.ts` 与 `shared/pet/scene.ts` 成为 main 与 renderer 共用的唯一规则；主进程新增 `actorRegistry`（`Set<conversationId>` + per-actor revision）、`petActionRouter`、`petMenu`，`petService` 退回接线；renderer 新增 `actorCatalog`（占用）与 `actorReports` / `actorState` / `sceneReducer` / `usePetScene`，信息流变为 `report 进、scene 出`。`derivePetState` 与 `activityFromConversation` 保持阶段①形状；`label` 只来自 `listBots()`。阶段③（`Speech` 气泡）为下一步。
 
 ## 模块边界
 
 依赖方向固定为：
 
 ```
+packages/shared/src/pet/statePriority.ts       状态优先级唯一实现（纯函数）
 packages/shared/src/channels/pet.ts            契约（无 UI、无 React）
         ↑
-packages/ui/src/session/activityFacts.ts       中立事实层（不 import pet、不 import 面板）
+packages/ui/src/session/activityFacts.ts       活动事实（不 import pet / 面板）
+packages/ui/src/session/actorCatalog.ts        占用声明（不 import pet / 面板）
         ↑                       ↑
-聊天 / 答题 / 面试领域（只发布）    packages/ui/src/pet（只订阅 + 纯派生 + 播放）
+聊天 / 答题 / 面试领域（只声明+发布）   packages/ui/src/pet（纯规则 + 订阅 + 播放）
         \                      /
-         packages/ui/src/app  唯一组合根：选主 actor、拼 connection、传给 publisher
+         packages/ui/src/app  唯一组合根：join、选主、拼 reports
 ```
 
 | 从 → 到 | 允许 | 说明 |
 |---|---|---|
-| `pet/*` → `session/activityFacts`、`@answra/shared` | ✅ | 只读事实与纯派生 |
-| `pet/*` → `app/*`、`components/*` | ❌ | 今天 `petView.ts` 导入 `conversationMessage` 就是违规项，本次必须清掉 |
-| chat / interview 面板 → `session/activityFacts` | ✅ | 只发布自己的事实，不认识桌宠 |
-| chat / interview 面板 → `pet/*` | ❌ | 包括类型导入 |
+| `pet/*` → `@answra/shared`、`shared/pet` | ✅ | 契约与状态优先级 |
+| `pet/*` → `session/activityFacts` | ⚠️ 仅 `ConversationActivity` 类型 | `derivePetState` 的入参形状；不读快照存储 |
+| `pet/*` → `session/actorCatalog` | ❌ | 桌宠只吃 `PetActorReport`，不读占用声明 |
+| `pet/*` → `app/*`、`components/*` | ❌ | `petView.ts` 曾导入 `conversationMessage` 的违规项已清掉，不得回流 |
+| chat / answer / interview → `session/activityFacts`、`session/actorCatalog` | ✅ | 只发布自己的事实与占用，不认识桌宠 |
+| chat / answer / interview → `pet/*` | ❌ | 包括类型导入 |
+| `session/activityFacts` / `session/actorCatalog` → `pet/*` | ❌ | 事实层不得反向依赖消费方 |
 | `app/*` → 上述全部 | ✅ | 唯一组合根 |
+| main `actorRegistry` / `petScene` / `petActionRouter` → `electron` | ❌ | 纯逻辑，必须能脱离 Electron 单测 |
 | main `pet/*` → `capture/*`、`window.ts` | 仅经现有 facade | 不复制隐藏/恢复与置顶策略 |
 
-强制手段：`packages/ui/src/pet/**` 加 biome `overrides` + `noRestrictedImports` 禁止 `../app/*` 与 `../components/*`；若当前 biome 版本不支持按路径覆盖，则加一条扫 import 的 vitest。规则不落成检查就等于没有。
+强制手段：
 
-桌面 main 侧的边界沿用 P0：`petService` 是主进程唯一入口，`petWindowController` 只持有窗口生命周期，`petIpc` 只做 sender 与载荷校验；main 不推导状态，pet 窗口不订阅 transcript、不发 Agent 命令。
+- `packages/ui/test/petBoundaries.test.ts` 扩成三条：`pet/**` 不得导入 `app/**`/`components/**`/`session/actorCatalog`；`activityFacts` 与 `actorCatalog` 不得导入 `pet/**`；`session/*` 不得导入 `apps/` 或 Electron。
+- 新增 `apps/desktop/test/petLayering.test.ts`：扫 import，断言 `actorRegistry.ts`、`petActionRouter.ts` 不出现 `electron` 与 `@answra/ui`。
+- 若 biome 版本支持按路径覆盖，再补 `noRestrictedImports` 作为编辑器内即时反馈；扫描测试是底线，规则不落成检查就等于没有。
+
+桌面 main 侧的边界沿用 P0 并加一条：`petService` 是主进程唯一入口，但它只做接线——注册表在 `actorRegistry`，场景规则在 `petScene`，动作白名单在 `petActionRouter`，窗口在 `petWindowController`，传输在 `petIpc`。`petService` 里再次出现 `Map`、revision 自增或 `mode` 判断，即视为拆分失败。
 
 ## 曾考虑的替代方案
 
 - **保留面板回调链，只在 `FloatingBarApp` 里多接几个源：** 改动最小，但事实仍由子组件向上 `setState`，每加一个入口就多一层转发；`queued` 已经证明这条路会漏。舍弃。
 - **让 pet 窗口直接订阅 `SessionFrame` 自己折叠：** 会引入第二套 transcript 折叠与恢复语义，且 pet 不知道当前模式与活动会话。舍弃，办公室只吃 `ActorSnapshot`。
 - **工位绑定会话，而不是 bot：** 每个会话一只桌宠，位置稳定性和空间记忆都保不住，同一个 bot 的两个会话长得一模一样、无法区分；会话数无界还会让办公室持续变长。改为工位绑定 bot，会话聚合成角标 + 菜单。
+- **把注册表、revision、场景拼装、动作白名单全写进 `petService.ts`：** 阶段②的东西加起来够写 400 行，一个文件同时知道 actor、窗口、菜单和持久化，等于把 P0 的回调链换成一个上帝对象。改为按“注册表 / 场景 / 动作路由 / 窗口 / 传输”拆文件，`petService` 只接线。
+- **在 `FloatingBarApp` 或 `petView` 里写 `actorId → mode → label` 表：** 组合根会变成产品名录的第二份副本，新增 bot 必须改桌宠代码；bot 名已经在 `BotSummary` 里，应由 `useBotDirectory` 查表。`pet` 域只认 report 的 `label` 字段。
+- **让 main 解析 `mode → SurfacePanel`：** `SurfacePanel` 没有 “exam”，映射一旦进 main，主进程就要认识产品词表，并与 renderer 的 `MODES` 分叉。改为 main 只校验 `actorId` 并转发，映射留在 `app/usePetFocus`。
+- **renderer 与 main 各写一套状态优先级：** `derivePetState` 的 if 顺序与主进程聚合用的 rank 一旦分开维护，新增状态必定只改一处。改为 shared 的 `PET_STATE_PRIORITY` + `dominantPetState`，两边都调它。
+- **让 pet 窗口直接读 `actorCatalog` 自己拼场景：** pet 会重新认识“当前模式/会话占用”，等于把组合根搬进消费端；主 actor 规则也会和 renderer 分叉。改为 report 进、scene 出。
 - **办公室常驻大窗：** 省掉展开/收起逻辑，但常驻一块 `520 × 360` 的透明置顶窗会持续参与合成与 z-order 维护，隐私面也变大。改为 `single` / `office` 互斥切换。
 - **给气泡再开一个 `pet-bubble` 窗口：** 能避免场景窗口 resize，但多一整套窗口生命周期、位置跟随与截图隐藏逻辑，收益只在文本很长时出现。改为场景窗口内预留区域 + 出现/消失时一次 resize。
 - **气泡逐 token 流式推送：** 观感最好，但 60 fps 级别的 IPC + 文本重排，且气泡本来就是预览。改为 200ms 节流 + `final` 收口。
@@ -245,15 +378,22 @@ packages/ui/src/session/activityFacts.ts       中立事实层（不 import pet�
   - 回复时主 actor 上方出现文本气泡，超长截断，代码块被折叠成文字。
   - 展开办公室后 `single` 形态的桌宠不重复出现。
 - 自动化验证：
+  - `packages/shared/test/petStatePriority.test.ts`：优先级表覆盖全部 `PetState`，`dominantPetState` 在并列/空集合下的确定性。
   - `packages/ui/test/activityFacts.test.ts`：按 actor 发布/取消、快照不可变、订阅通知。
-  - `packages/ui/test/petView.test.ts`：`derivePetState(connection, activity)` 优先级、`aggregateActorState` 多会话聚合与计数。
+  - `packages/ui/test/actorCatalog.test.ts`：占用声明的 upsert/移除、同一 actor 换会话、`ACTOR_IDS` 与 `activityFacts` 的键一致。
+  - `packages/ui/test/petView.test.ts`：`derivePetState(connection, activity)` 优先级与 shared 表一致；`selectPrimaryActor` 的“当前模式 → 最近活跃 → 稳定默认”三分支。
+  - `packages/ui/test/petActorReports.test.ts`：facts + catalog + 连接 join 成 report；无占用不产 report；`label` 在目录缺失时回落 `mode` 文案。
+  - `packages/ui/test/petSceneReducer.test.ts`：per-actor revision 丢弃、增量先于全量、`view: null` 移除、重复 actor 幂等。
   - `packages/ui/test/petSpeech.test.ts`：`toBubbleText` 的代码块/链接/超长/空白处理。
   - `packages/ui/test/PetWindowApp.test.tsx`：per-actor revision 丢弃、布局切换、多点命中、`focus` 动作只带 `actorId`。
   - `packages/ui/test/FloatingBarApp.pet.test.tsx`：不再经 `onActivity` 回调仍能发布；主 actor 选择规则。
-  - `apps/desktop/test/petIpc.test.ts`：新增频道的 sender 校验、`actorId` 白名单、`Release` 幂等。
+  - `apps/desktop/test/actorRegistry.test.ts`：1 actor : N conversations 聚合、`conversationCount`、per-actor revision 单调、`release` 带/不带 `conversationId` 的两级移除与幂等、空集合不删除工位。
+  - `packages/shared/test/petScene.test.ts`：`PetSceneIntent` 失效时的确定性回落、增量应用的排序与移除。
+  - `apps/desktop/test/petActionRouter.test.ts`：未知 `actorId` 被忽略、`focus` 必须命中注册表、`layout` 只接受 `PetLayout`。
+  - `apps/desktop/test/petIpc.test.ts`：新增频道的 sender 校验、`Release` 幂等。
   - `apps/desktop/test/petStateStore.test.ts`：`anchorVersion` 迁移与 `layout` 持久化。
   - `apps/desktop/test/petWindowController.test.ts`：布局切换 `setBounds`、office 态不参与秒级 nudge。
-  - 边界检查：`pet/**` 不得导入 `app/**` 与 `components/**`。
+  - 边界检查：`pet/**` 不得导入 `app/**`、`components/**`、`session/actorCatalog`；事实层不得导入 `pet/**`；main 纯规则文件不得导入 `electron`。
   - 门禁：`pnpm verify`、`pnpm notes:check`、`pnpm roadmap:check`。
 - 需要的实机验证（Windows 11）：
   - 办公室展开 60s，`requestAnimationFrame` 丢帧率 < 1%，主进程 CPU < 3%。
@@ -264,10 +404,12 @@ packages/ui/src/session/activityFacts.ts       中立事实层（不 import pet�
 
 ## 风险
 
-- **契约是破坏性变更。** `PetView` / `PetChannels.State` / `PET_ACTIONS` 会被替换，desktop 与 ui 必须同一次提交改完；仓库内没有外部消费者，但正在跑的开发脚本可能读旧频道。
+- **契约是破坏性变更。** `PetView` / `PetWindowState` / `PetChannels.State` / `PetChannels.Publish` / `PET_ACTIONS` 会被替换或改名，desktop 与 ui 必须同一次提交改完。最危险的不是编译失败，而是 `petIpc` 的“不合法就 return”：旧校验器会把新载荷静默丢掉，表现为桌宠不动、控制台无错误。验证时必须覆盖“新旧载荷混用被拒绝且不静默”的用例，并在开发态提示需要重启 Electron（热重载会残留旧 preload）。
 - **`anchor` 迁移可能让老用户桌宠跳位。** 旧文件存的是窗口左上角，换算成角色锚点只能近似；迁移失败必须回落到默认位，不能抛错导致开关读不出来。
+- **`primaryActorId` 有两处决策。** 产品规则只在 `ui/pet/actorState.ts`；main 的 `buildPetScene` 只做“intent 缺失或 actor 已释放时确定性回落到第一个 actor”的机械兜底。若 main 开始判断“当前模式”，这条边界就破了，必须当作评审阻断项。
+- **两套事实层可能不同步。** `activityFacts`（正在做什么）与 `actorCatalog`（开着哪个会话）由同一个领域 hook 分两个 effect 发布，可能出现“有活动无占用”或反之。`actorReports` 以 actorId 合并：活动覆盖默认工位，占用缺省时仍产出一条 `idle` report；`actorCatalog.test.ts` 固定键一致性。
 - **answer profile 没有聊天域。** 办公区集合必须由可用 feature 派生（`__ANSWRA_FEATURE_*`），不能写死三个区，否则独占安装包会渲染空区。
 - **办公室资产成本。** 背景图 + 每 bot 3 套帧仍随 bot 数增长；`office.json` 与出图脚本要能只重出变化的部分。
 - **透明大窗在部分显卡驱动上的合成开销未知。** 只能在实机测；降级链是兜底，不是替代测量。
 - **多并行聊天会话不在本提案内。** 办公室初期最多 3 个工位（聊天 / 答题 / 面试各一）；“同时看 N 条并行聊天”需要会话注册表，必须单独评估。
-- **`primaryActorId` 规则是产品判断。** 当前模式优先可能让用户觉得“我明明想看面试，桌宠却在聊天”，需要实机观察后再调，先把规则写成纯函数便于替换。
+- **`primaryActorId` 规则是产品判断。** 当前模式优先可能让用户觉得“我明明想看面试，桌宠却在聊天”，需要实机观察后再调，先把规则写成纯函数便于替换；建议加一个 `ANSWRA_PET_*` 开发开关切换策略做对比。

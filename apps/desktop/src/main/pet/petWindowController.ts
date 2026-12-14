@@ -1,5 +1,12 @@
 import path from "node:path";
-import { PET_WINDOW_SIZE, PetChannels, type PetView, type PetWindowState } from "@answra/shared";
+import {
+  applyPetActorDelta,
+  type PetActorDelta,
+  PetChannels,
+  type PetLayout,
+  type PetScene,
+  petWindowSize,
+} from "@answra/shared";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { app, BrowserWindow, screen } from "electron";
 import { clampWindowBoundsToWorkArea } from "../windowLayout";
@@ -17,14 +24,18 @@ export interface PetWindowControllerHost {
   log?: (message: string, details?: unknown) => void;
 }
 
-/** Owns the transparent, non-activating pet window and its native position lifecycle. */
+/**
+ * 只持有 pet 窗口的生命周期、尺寸、位置与发送：不认识 actor 语义，也不算 revision。
+ * 场景与增量的内容由 `petService` 提供。
+ */
 export function createPetWindowController(host: PetWindowControllerHost) {
   let windowRef: BrowserWindow | undefined;
   let enabled = false;
   let rendererReady = false;
   let readyToShow = false;
+  let layout: PetLayout = "single";
   let position: PetPosition | undefined;
-  let lastView: PetView | undefined;
+  let lastScene: PetScene | undefined;
   let positionPersistTimer: ReturnType<typeof setTimeout> | undefined;
 
   function isFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
@@ -46,32 +57,42 @@ export function createPetWindowController(host: PetWindowControllerHost) {
       createWindow();
       return;
     }
-    if (rendererReady) sendState();
+    if (rendererReady) sendScene();
     showWhenReady();
   }
 
-  function setView(view: PetView): void {
-    lastView = view;
+  function setScene(scene: PetScene): void {
+    lastScene = scene;
     if (!windowRef || windowRef.isDestroyed()) return;
-    if (rendererReady) sendState();
+    if (rendererReady) sendScene();
     showWhenReady();
   }
 
-  function sendState(): void {
-    if (!lastView || !windowRef || windowRef.isDestroyed()) return;
-    const state: PetWindowState = { view: lastView };
-    windowRef.webContents.send(PetChannels.State, state);
+  function setActor(delta: PetActorDelta): void {
+    if (lastScene !== undefined) lastScene = applyPetActorDelta(lastScene, delta);
+    if (!windowRef || windowRef.isDestroyed() || !rendererReady) return;
+    windowRef.webContents.send(PetChannels.Actor, delta);
+  }
+
+  function setLayout(next: PetLayout): void {
+    layout = next;
+    applyLayoutBounds();
+  }
+
+  function sendScene(): void {
+    if (!lastScene || !windowRef || windowRef.isDestroyed()) return;
+    windowRef.webContents.send(PetChannels.Scene, lastScene);
   }
 
   function handleReady(): void {
     rendererReady = true;
-    sendState();
+    sendScene();
     showWhenReady();
   }
 
   function showWhenReady(): void {
     if (!enabled || !windowRef || windowRef.isDestroyed()) return;
-    if (!rendererReady || !readyToShow || !lastView) return;
+    if (!rendererReady || !readyToShow || !lastScene) return;
     if (windowRef.isVisible()) return;
     if (host.prepareWindowToShow(windowRef)) windowRef.showInactive();
   }
@@ -101,12 +122,22 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     if (target && !target.isDestroyed()) target.close();
   }
 
+  function applyLayoutBounds(): void {
+    if (!windowRef || windowRef.isDestroyed()) return;
+    const bounds = windowRef.getBounds();
+    const size = petWindowSize(layout);
+    if (bounds.width === size.width && bounds.height === size.height) return;
+    windowRef.setBounds({ x: bounds.x, y: bounds.y, ...size });
+    position = { x: bounds.x, y: bounds.y };
+    schedulePositionPersist();
+  }
+
   function createWindow(): void {
     const initial = resolveInitialPosition();
     position = initial;
     const created = new BrowserWindow({
       ...initial,
-      ...PET_WINDOW_SIZE,
+      ...petWindowSize(layout),
       frame: false,
       transparent: true,
       backgroundColor: "#00000000",
@@ -175,12 +206,13 @@ export function createPetWindowController(host: PetWindowControllerHost) {
 
   function resolveInitialPosition(): PetPosition {
     const area = screen.getPrimaryDisplay().workArea;
+    const size = petWindowSize(layout);
     const saved = host.readPosition();
     const base = saved ?? {
-      x: area.x + area.width - PET_WINDOW_SIZE.width - WORK_AREA_MARGIN,
-      y: area.y + area.height - PET_WINDOW_SIZE.height - WORK_AREA_MARGIN,
+      x: area.x + area.width - size.width - WORK_AREA_MARGIN,
+      y: area.y + area.height - size.height - WORK_AREA_MARGIN,
     };
-    const clamped = clampWindowBoundsToWorkArea({ x: base.x, y: base.y, ...PET_WINDOW_SIZE }, area);
+    const clamped = clampWindowBoundsToWorkArea({ x: base.x, y: base.y, ...size }, area);
     return { x: clamped.x, y: clamped.y };
   }
 
@@ -207,10 +239,12 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     hideForCapture,
     isFromSender,
     restoreAfterCapture,
-    sendState,
+    sendScene,
+    setActor,
     setEnabled,
     setIgnoreMouseEvents,
-    setView,
+    setLayout,
+    setScene,
     show,
   };
 }

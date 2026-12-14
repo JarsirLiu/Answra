@@ -17,7 +17,9 @@ function createPetBridge() {
         settingsListener = undefined;
       };
     }),
-    publishPetState: vi.fn(),
+    reportPetActor: vi.fn(),
+    releasePetActor: vi.fn(),
+    setPetSceneIntent: vi.fn(),
     onPetAction: vi.fn((listener: (action: PetAction) => void) => {
       actionListener = listener;
       return () => {
@@ -41,11 +43,22 @@ function createPetBridge() {
 describe("floating bar pet integration", () => {
   beforeEach(resetFloatingBarTestState);
 
-  it("publishes the derived state once the pet is enabled", async () => {
+  it("publishes a default idle workstation once the pet is enabled", async () => {
     const harness = createPetBridge();
     render(<FloatingBarApp bridge={harness.bridge} />);
 
-    await waitFor(() => expect(harness.bridge.publishPetState).toHaveBeenCalledWith("idle"));
+    await waitFor(() =>
+      expect(harness.bridge.reportPetActor).toHaveBeenCalledWith({
+        actorId: "conversation.general",
+        mode: "conversation",
+        label: "对话",
+        conversationId: "active-chat-conversation",
+        state: "idle",
+      }),
+    );
+    expect(harness.bridge.setPetSceneIntent).toHaveBeenCalledWith({
+      primaryActorId: "conversation.general",
+    });
   });
 
   it("routes pet actions to the existing panels and capture entry", async () => {
@@ -56,7 +69,7 @@ describe("floating bar pet integration", () => {
     harness.pushAction({ type: "capture" });
     expect(harness.bridge.startRegionCapture).toHaveBeenCalled();
 
-    harness.pushAction({ type: "open" });
+    harness.pushAction({ type: "focus" });
     expect(await screen.findByRole("heading", { name: "AI 对话" })).toBeInTheDocument();
 
     harness.pushAction({ type: "settings" });

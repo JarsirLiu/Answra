@@ -17,7 +17,8 @@ import {
   useInterviewOnboarding,
 } from "../interview/onboarding/useInterviewOnboarding";
 import { type InterviewVoiceHandle, useInterviewVoice } from "../interview/voice/useInterviewVoice";
-import { ACTIVITY_ACTORS, publishActivity } from "../session/activityFacts";
+import { publishActivity } from "../session/activityFacts";
+import { ACTOR_IDS, declareActor, withdrawActor } from "../session/actorCatalog";
 import { type InterviewSessionsHandle, useInterviewSessions } from "./useInterviewSessions";
 
 /** 面试入口当前落在哪个阶段；引导未完成时不展示会话面板。 */
@@ -87,8 +88,12 @@ export function useInterviewFeature(
   );
   // 面试域发布自己的语音事实：麦克风只在面试模式里代表「在听」，其他模式不冒领。
   const listening = active && (voice.active || voice.starting);
+  // 演练与资料整理是两个工位：阶段切换时下线旧工位、上线新工位。
+  const actorId = stage === "rehearsal" ? ACTOR_IDS.interview : ACTOR_IDS.intake;
+  const actorConversationId =
+    stage === "rehearsal" ? conversationId : ActiveInterviewIntakeConversationId;
   useEffect(() => {
-    publishActivity(ACTIVITY_ACTORS.interview, {
+    publishActivity(actorId, {
       pending: false,
       thinking: false,
       working: false,
@@ -96,8 +101,13 @@ export function useInterviewFeature(
       waiting: false,
       listening,
     });
-  }, [listening]);
-  useEffect(() => () => publishActivity(ACTIVITY_ACTORS.interview, undefined), []);
+  }, [actorId, listening]);
+  useEffect(() => () => publishActivity(actorId, undefined), [actorId]);
+  useEffect(() => {
+    if (!active) return;
+    declareActor({ actorId, mode: "interview", conversationId: actorConversationId });
+    return () => withdrawActor(actorId);
+  }, [active, actorId, actorConversationId]);
 
   const stopVoice = voice.stop;
   const startOnboardingRehearsal = onboarding.startRehearsal;

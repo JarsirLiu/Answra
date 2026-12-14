@@ -1,9 +1,10 @@
-import type { DesktopBridge, PetActionType, PetState } from "@answra/shared";
+import type { DesktopBridge, PetAction, PetActorView } from "@answra/shared";
 import { MessagesSquare } from "lucide-react";
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef } from "react";
 import { ICON_SM } from "../tokens";
 import { PetStage } from "./PetStage";
 import { PET_STATE_LABELS } from "./petView";
+import { usePetScene } from "./usePetScene";
 
 /** 单击与双击的区分窗口，需小于系统双击间隔（约 500ms）。 */
 const PET_CLICK_DELAY_MS = 240;
@@ -13,23 +14,24 @@ interface PetWindowAppProps {
   bridge?: DesktopBridge;
 }
 
-/** 独立桌宠渲染器：只消费主进程盖过 revision 的状态，不订阅 transcript。 */
+function primaryActorOf(scene: {
+  primaryActorId: string;
+  actors: readonly PetActorView[];
+}): PetActorView | undefined {
+  return scene.actors.find((actor) => actor.actorId === scene.primaryActorId) ?? scene.actors[0];
+}
+
+/** 独立桌宠渲染器：只消费 main 推来的场景，不订阅 transcript。 */
 export function PetWindowApp({ bridge }: PetWindowAppProps) {
   const platform = bridge ?? (globalThis as { answra?: DesktopBridge }).answra;
-  const [state, setState] = useState<PetState>("idle");
-  const revisionRef = useRef(-1);
+  const scene = usePetScene(platform);
+  const primary = primaryActorOf(scene);
+  const state = primary?.state ?? "idle";
   const ignoreRef = useRef(true);
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    const unsubscribe = platform?.onPetState?.((next) => {
-      if (next.view.revision <= revisionRef.current) return;
-      revisionRef.current = next.view.revision;
-      setState(next.view.state);
-    });
-    platform?.requestPetState?.();
     platform?.setPetPassthrough?.(true);
-    return unsubscribe;
   }, [platform]);
 
   // 透明窗口默认放行鼠标；指针进入角色/气泡区域时才收回穿透。
@@ -55,8 +57,8 @@ export function PetWindowApp({ bridge }: PetWindowAppProps) {
     [],
   );
 
-  function send(type: PetActionType) {
-    platform?.sendPetAction?.({ type });
+  function send(action: PetAction) {
+    platform?.sendPetAction?.(action);
   }
 
   function cancelPendingOpen(): void {
@@ -67,22 +69,22 @@ export function PetWindowApp({ bridge }: PetWindowAppProps) {
 
   // 双击会先派发两次 click；延后单击，双击时取消，避免「打开面板 + 截图」同时发生。
   function onClick(): void {
-    if (clickTimerRef.current !== undefined) return;
+    if (clickTimerRef.current !== undefined || primary === undefined) return;
     clickTimerRef.current = setTimeout(() => {
       clickTimerRef.current = undefined;
-      send("open");
+      send({ type: "focus", actorId: primary.actorId });
     }, PET_CLICK_DELAY_MS);
   }
 
   function onDoubleClick(): void {
     cancelPendingOpen();
-    send("capture");
+    send({ type: "capture" });
   }
 
   function onContextMenu(event: MouseEvent) {
     event.preventDefault();
     cancelPendingOpen();
-    send("menu");
+    send(primary === undefined ? { type: "menu" } : { type: "menu", actorId: primary.actorId });
   }
 
   return (

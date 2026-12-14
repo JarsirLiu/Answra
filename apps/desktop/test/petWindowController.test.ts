@@ -1,4 +1,4 @@
-import { PetChannels } from "@answra/shared";
+import { type PetActorView, PetChannels, type PetScene } from "@answra/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type FakeWindow = ReturnType<typeof createWindow>;
@@ -29,7 +29,7 @@ import {
 } from "../src/main/pet/petWindowController";
 
 function createWindow() {
-  let bounds = { x: 100, y: 100, width: 160, height: 190 };
+  let bounds = { x: 100, y: 100, width: 128, height: 156 };
   let visible = false;
   return {
     id: 1,
@@ -48,6 +48,9 @@ function createWindow() {
     }),
     once: vi.fn((event: string, listener: () => void) => {
       if (event === "ready-to-show") mocks.readyListener = listener;
+    }),
+    setBounds: vi.fn((next: typeof bounds) => {
+      bounds = next;
     }),
     setIgnoreMouseEvents: vi.fn(),
     setPosition: vi.fn((x: number, y: number) => {
@@ -75,6 +78,25 @@ function createHost(): PetWindowControllerHost {
   };
 }
 
+function actor(state: PetActorView["state"], revision: number): PetActorView {
+  return {
+    actorId: "conversation.general",
+    mode: "conversation",
+    label: "对话",
+    state,
+    conversationCount: 1,
+    revision,
+  };
+}
+
+function scene(state: PetActorView["state"] = "idle"): PetScene {
+  return {
+    layout: "single",
+    primaryActorId: "conversation.general",
+    actors: [actor(state, 1)],
+  };
+}
+
 describe("pet window lifecycle", () => {
   beforeEach(() => {
     mocks.created = createWindow();
@@ -99,11 +121,9 @@ describe("pet window lifecycle", () => {
     // 渲染器先就开始，不能提前露出白窗。
     expect(mocks.created?.showInactive).not.toHaveBeenCalled();
 
-    controller.setView({ state: "idle", revision: 1 });
+    controller.setScene(scene("idle"));
     controller.handleReady();
-    expect(mocks.created?.webContents.send).toHaveBeenCalledWith(PetChannels.State, {
-      view: { state: "idle", revision: 1 },
-    });
+    expect(mocks.created?.webContents.send).toHaveBeenCalledWith(PetChannels.Scene, scene("idle"));
     expect(mocks.created?.showInactive).not.toHaveBeenCalled();
 
     mocks.readyListener?.();
@@ -113,7 +133,7 @@ describe("pet window lifecycle", () => {
     expect(mocks.created?.showInactive).toHaveBeenCalledOnce();
   });
 
-  it("stays hidden until the first state arrives", () => {
+  it("stays hidden until the first scene arrives", () => {
     const controller = createPetWindowController(createHost());
 
     controller.setEnabled(true);
@@ -122,14 +142,40 @@ describe("pet window lifecycle", () => {
 
     expect(mocks.created?.showInactive).not.toHaveBeenCalled();
 
-    controller.setView({ state: "working", revision: 1 });
+    controller.setScene(scene("working"));
     expect(mocks.created?.showInactive).toHaveBeenCalledOnce();
+  });
+
+  it("sends actor deltas and resizes when the layout changes", () => {
+    const controller = createPetWindowController(createHost());
+    controller.setEnabled(true);
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+    mocks.created?.webContents.send.mockClear();
+
+    controller.setActor({
+      actorId: "conversation.general",
+      view: actor("working", 2),
+    });
+    expect(mocks.created?.webContents.send).toHaveBeenCalledWith(PetChannels.Actor, {
+      actorId: "conversation.general",
+      view: expect.objectContaining({ state: "working", revision: 2 }),
+    });
+
+    controller.setLayout("office");
+    expect(mocks.created?.setBounds).toHaveBeenCalledWith({
+      x: 100,
+      y: 100,
+      width: 520,
+      height: 360,
+    });
   });
 
   it("hides and restores the window around a capture", () => {
     const controller = createPetWindowController(createHost());
     controller.setEnabled(true);
-    controller.setView({ state: "idle", revision: 1 });
+    controller.setScene(scene("idle"));
     mocks.readyListener?.();
     controller.handleReady();
 

@@ -1,4 +1,10 @@
-import { isPetAction, isPetState, PetChannels } from "@answra/shared";
+import {
+  isPetAction,
+  isPetActorReport,
+  isPetReleaseRequest,
+  isPetSceneIntent,
+  PetChannels,
+} from "@answra/shared";
 import { ipcMain } from "electron";
 import {
   getPetSettings,
@@ -7,16 +13,28 @@ import {
   handlePetReady,
   isPetWindowFromSender,
   isWindowFromSender,
-  publishPetState,
+  releasePetActor,
+  reportPetActor,
   setPetEnabled,
   setPetPassthrough,
+  setPetSceneIntent,
 } from "../window";
 
-/** 桌宠 IPC：主窗口只能上报状态/开关，pet 窗口只能上报白名单动作与穿透开关。 */
+/** 桌宠 IPC：主窗口只能上报工位/场景意图/开关，pet 窗口只能上报白名单动作与穿透开关。 */
 export function registerPetIpc(): void {
-  ipcMain.on(PetChannels.Publish, (event, state: unknown) => {
-    if (!isWindowFromSender(getWindow(), event) || !isPetState(state)) return;
-    publishPetState(state);
+  ipcMain.on(PetChannels.Report, (event, payload: unknown) => {
+    if (!isWindowFromSender(getWindow(), event) || !isPetActorReport(payload)) return;
+    reportPetActor(payload);
+  });
+
+  ipcMain.on(PetChannels.Release, (event, payload: unknown) => {
+    if (!isWindowFromSender(getWindow(), event) || !isPetReleaseRequest(payload)) return;
+    releasePetActor(payload);
+  });
+
+  ipcMain.on(PetChannels.SceneIntent, (event, payload: unknown) => {
+    if (!isWindowFromSender(getWindow(), event) || !isPetSceneIntent(payload)) return;
+    setPetSceneIntent(payload);
   });
 
   ipcMain.on(PetChannels.Ready, (event) => {

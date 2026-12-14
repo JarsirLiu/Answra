@@ -14,9 +14,12 @@ import {
   type ConversationSnapshot,
   type LiveFrame,
   type PetAction,
+  type PetActorReport,
   PetChannels,
+  type PetLayout,
+  type PetReleaseRequest,
+  type PetSceneIntent,
   type PetSettings,
-  type PetState,
   type RegionSelection,
   RemoteHostChannels,
   type RemoteHostStatus,
@@ -308,9 +311,21 @@ export function setPetEnabled(enabled: boolean): PetSettings {
   ensureControllers();
   return petService.setEnabled(enabled);
 }
-export function publishPetState(state: PetState): void {
+export function reportPetActor(report: PetActorReport): void {
   ensureControllers();
-  petService.publish(state);
+  petService.report(report);
+}
+export function releasePetActor(request: PetReleaseRequest): void {
+  ensureControllers();
+  petService.release(request);
+}
+export function setPetSceneIntent(intent: PetSceneIntent): void {
+  ensureControllers();
+  petService.setSceneIntent(intent);
+}
+export function setPetLayout(layout: PetLayout): void {
+  ensureControllers();
+  petService.setLayout(layout);
 }
 export function isPetWindowFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
   ensureControllers();

@@ -2,7 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const PET_ROOT = join(import.meta.dirname, "..", "src", "pet");
+const SRC = join(import.meta.dirname, "..", "src");
+const PET_ROOT = join(SRC, "pet");
+const SESSION_ROOT = join(SRC, "session");
 
 function collectFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -12,21 +14,32 @@ function collectFiles(directory: string): string[] {
   });
 }
 
-/** 桌宠是消费既有事实的叶子域：它不能反向依赖组合根或任何面板的内部形态。 */
-const FORBIDDEN = [/(?:^|\/)app\//, /(?:^|\/)components\//];
+function importsOf(file: string): string[] {
+  return [...readFileSync(file, "utf8").matchAll(/from\s+"([^"]+)"/g)].map(
+    (match) => match[1] ?? "",
+  );
+}
+
+function violationsIn(root: string, patterns: readonly RegExp[]): string[] {
+  return collectFiles(root).flatMap((file) =>
+    importsOf(file)
+      .filter((specifier) => patterns.some((pattern) => pattern.test(specifier)))
+      .map((specifier) => `${relative(root, file)} -> ${specifier}`),
+  );
+}
 
 describe("pet domain boundaries", () => {
-  it("does not import the composition root or panel internals", () => {
-    const violations: string[] = [];
-    for (const file of collectFiles(PET_ROOT)) {
-      const text = readFileSync(file, "utf8");
-      for (const match of text.matchAll(/from\s+"([^"]+)"/g)) {
-        const specifier = match[1] ?? "";
-        if (FORBIDDEN.some((pattern) => pattern.test(specifier))) {
-          violations.push(`${relative(PET_ROOT, file)} -> ${specifier}`);
-        }
-      }
-    }
-    expect(violations).toEqual([]);
+  it("does not import the composition root, panel internals or occupancy storage", () => {
+    expect(
+      violationsIn(PET_ROOT, [
+        /(?:^|\/)app\//,
+        /(?:^|\/)components\//,
+        /(?:^|\/)session\/actorCatalog/,
+      ]),
+    ).toEqual([]);
+  });
+
+  it("keeps neutral fact layers free of pet imports", () => {
+    expect(violationsIn(SESSION_ROOT, [/(?:^|\/)pet\//])).toEqual([]);
   });
 });

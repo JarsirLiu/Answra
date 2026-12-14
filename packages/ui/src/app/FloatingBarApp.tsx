@@ -6,7 +6,7 @@ import {
   isAgentServiceDisconnectedError,
   isAuthRequiredError,
 } from "@answra/shared";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { AGENT_SERVICE_UNAVAILABLE_NOTICE } from "../components/chat";
 import { TooltipProvider } from "../components/controls/Tooltip";
 import { FloatingBar } from "../components/floating-bar/FloatingBar";
@@ -21,16 +21,16 @@ import { useStealthDocumentFlag } from "../hooks/useStealthDocumentFlag";
 import { useStealthInputGuard } from "../hooks/useStealthInputGuard";
 import { useSurfaceWidth } from "../hooks/useSurfaceWidth";
 import { ANSWER_MODE, applyModeAvailability, MODES, type Mode, type ModeAction } from "../model";
-import { aggregateActivity } from "../pet/petView";
 import { usePetController } from "../pet/usePetController";
 import { usePetPublisher } from "../pet/usePetPublisher";
-import { useActivityFacts } from "../session/activityFacts";
 import { ChatFeaturePanel } from "./ChatFeaturePanel";
 import { InterviewFeaturePanel } from "./InterviewFeaturePanel";
+import { useActorReports } from "./useActorReports";
 import { useAppearanceController } from "./useAppearanceController";
 import { useConnectionState } from "./useConnectionState";
 import { useScreenshotAnswer } from "./useConversationChat";
 import { useInterviewFeature } from "./useInterviewFeature";
+import { usePetFocus } from "./usePetFocus";
 import { useReplyDetail } from "./useReplyDetail";
 import { useReplyWorkflow } from "./useReplyWorkflow";
 import { useSurfaceCoordinator } from "./useSurfaceCoordinator";
@@ -199,33 +199,12 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
     setAttachments,
     triggerScreenshot,
   } = reply;
-  // 桌宠只消费既有事实：聊天/答题/面试各自发布活动，这里只聚合出一个主 actor。
-  const activityFacts = useActivityFacts();
+  // 桌宠只消费既有事实：聊天/答题/面试各自发布活动与占用，这里只 join 并选主。
   const pet = usePetController(platform);
-  usePetPublisher(platform, {
-    enabled: pet.enabled,
-    connection,
-    activity: aggregateActivity(activityFacts),
-  });
-  // 桌宠动作只表达意图；这里复用现有入口，回调经 ref 取最新闭包，避免反复订阅。
-  const petActionsRef = useRef({ mode, openPanel: surfaces.openPanel, triggerScreenshot });
-  petActionsRef.current = { mode, openPanel: surfaces.openPanel, triggerScreenshot };
-  useEffect(() => {
-    const subscribe = platform?.onPetAction;
-    if (!subscribe) return;
-    return subscribe((action) => {
-      const handlers = petActionsRef.current;
-      if (action.type === "capture") {
-        handlers.triggerScreenshot();
-        return;
-      }
-      if (action.type === "settings") {
-        handlers.openPanel("settings");
-        return;
-      }
-      handlers.openPanel(handlers.mode === "interview" ? "interview" : "chat");
-    });
-  }, [platform]);
+  const { reports, primaryActorId } = useActorReports(platform, mode, connection);
+  usePetPublisher(platform, { enabled: pet.enabled, reports, primaryActorId });
+  // pet 动作 → 面板入口的唯一映射；main 只转发 actorId。
+  usePetFocus(platform, { mode, openPanel: surfaces.openPanel, triggerScreenshot });
   // 回复详情展开态：导航条下方弹出本轮对话流（composing 时自动折叠）。
   const replyDetail = useReplyDetail(replyPhase);
   // 功能槽占用态：回复工作流激活时，导航条右侧（功能段 + 工作区段）整段换成发送条/回复条。
