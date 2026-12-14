@@ -4,6 +4,7 @@ import { sharedConfigPath } from "@answra/config";
 import {
   emptyInterviewProfileSeed,
   type InterviewProfileSeed,
+  type PetAction,
   type ReleaseManifest,
 } from "@answra/shared";
 import { app, type BrowserWindow, Menu, shell } from "electron";
@@ -40,6 +41,8 @@ import { registerAmbientIpc } from "./ipc/ambientIpc";
 import { registerWindowIpc } from "./ipc/windowIpc";
 import { activateMainWindow } from "./mainWindowActivation";
 import { registerModelIpc } from "./model/modelIpc";
+import { registerPetIpc } from "./pet/petIpc";
+import { createPetTray } from "./pet/petTray";
 import { DesktopRemoteHostService } from "./remote/host/desktopRemoteHostService";
 import { registerRemoteHostIpc } from "./remote/remoteIpc";
 import { registerSurfaceIpc } from "./surface/surfaceIpc";
@@ -54,12 +57,16 @@ import { applyUserShellEnv } from "./userShellEnv";
 import {
   createMainWindow,
   executeBrowserCommand,
+  forwardPetAction,
+  getPetSettings,
   getWindow,
+  onPetSettingsChanged,
   prepareWindowToShow,
   sendAuthStatus,
   sendTtsAudio,
   sendTtsFailed,
   sendTtsStopped,
+  setPetEnabled,
 } from "./window";
 import { registerWorkspaceSchemePrivileges } from "./workspace/scheme";
 
@@ -97,6 +104,8 @@ let readInterviewProfileSeed: () => Promise<InterviewProfileSeed> = async () =>
   emptyInterviewProfileSeed();
 let isInterviewProfileReady: () => Promise<boolean> = async () => true;
 let disposeWorkspace: (() => void) | undefined;
+let petTray: ReturnType<typeof createPetTray> | undefined;
+let disposePetSettings: (() => void) | undefined;
 let updateController: ReturnType<typeof createUpdateController> | undefined;
 let disposeUpdateIpc: (() => void) | undefined;
 let disposeTtsIpc: (() => void) | undefined;
@@ -239,6 +248,7 @@ if (!app.requestSingleInstanceLock()) {
     await ttsSettings.init();
     registerWindowIpc();
     registerSurfaceIpc();
+    registerPetIpc();
     registerBrowserIpc();
     registerBrowserShortcut();
     registerCaptureIpc();
@@ -339,6 +349,9 @@ if (!app.requestSingleInstanceLock()) {
     disposeUpdateIpc = registerUpdateIpc(updateController);
     // 第二次启动可能在启动等待期间已经重建主窗口，不能重复创建。
     if (!getWindow()) createManagedMainWindow();
+    // 托盘只在桌宠首次启用后出现，之后保留恢复入口；关闭桌宠不销毁托盘。
+    disposePetSettings = onPetSettingsChanged(() => ensurePetTray());
+    ensurePetTray();
     void authService
       .restore()
       .catch((error) => console.warn("[auth] 登录态恢复失败", error))
@@ -359,7 +372,34 @@ if (!app.requestSingleInstanceLock()) {
   app.on("window-all-closed", () => app.quit());
 }
 
+/** 桌宠启用后才创建托盘；已存在的托盘在关闭桌宠后保留「显示桌宠」入口。 */
+function ensurePetTray(): void {
+  if (petTray || !getPetSettings().enabled) return;
+  petTray = createPetTray({
+    isEnabled: () => getPetSettings().enabled,
+    setEnabled: (enabled) => setPetEnabled(enabled),
+    subscribe: (listener) => onPetSettingsChanged(() => listener()),
+    openConversation: () => openFromTray({ type: "open" }),
+    openSettings: () => openFromTray({ type: "settings" }),
+    openMainWindow: () => activateOrCreateMainWindow(),
+    quit: () => app.quit(),
+  });
+}
+
+/** 主窗口仍存在时直接复用；窗口刚重建时只激活，等 renderer 就绪后由用户再点一次。 */
+function openFromTray(action: PetAction): void {
+  if (!getWindow()) {
+    activateOrCreateMainWindow();
+    return;
+  }
+  forwardPetAction(action);
+  activateOrCreateMainWindow();
+}
+
 async function shutdownForQuit(): Promise<void> {
+  disposePetSettings?.();
+  petTray?.dispose();
+  petTray = undefined;
   disposeUpdateIpc?.();
   disposeTtsIpc?.();
   disposeAsrIpc?.();

@@ -83,7 +83,13 @@ export function useConversationView(
     (frame: SessionFrame): boolean => {
       const current = viewRef.current;
       if (frame.sessionId !== activeIdRef.current) return true;
-      if (frame.seq <= current.lastSeq) return true;
+      if (frame.seq <= current.lastSeq) {
+        // 游标跳过这段区间时（快照推进、整段重读），帧本身不会改变视图，
+        // 但终态事实仍必须兑现，否则等待方会永远等一个已经结束的 Turn。
+        const terminal = turnOutcomeOf(frame);
+        if (terminal !== undefined) resolveOutcome(terminal.turnId, terminal.outcome);
+        return true;
+      }
       if (frame.seq !== current.lastSeq + 1) return false;
       const terminal = turnOutcomeOf(frame);
       if (terminal !== undefined) resolveOutcome(terminal.turnId, terminal.outcome);
@@ -145,6 +151,34 @@ export function useConversationView(
     setView(next);
   }, []);
 
+  /**
+   * 快照会把游标一次推到 `snapshot.lastSeq`。这段区间里没被折叠的帧
+   * （初始化期间被推迟、重连后补发、IPC 丢帧）会被永久跳过；其中若含 `turn-end`，
+   * 等待方就再也拿不到终态，发送态会一直挂住（桌宠表现为永远「排队中」）。
+   * 推进游标前先把缺口读回来按 `seq` 折叠。
+   */
+  const foldGap = useCallback(
+    async (id: string, upTo: number): Promise<void> => {
+      if (upTo <= viewRef.current.lastSeq) return;
+      let frames: SessionFrame[];
+      try {
+        frames = await readAfter(id, viewRef.current.lastSeq);
+      } catch (error) {
+        // 补读失败不能挡住快照本身：视图仍要更新，下一帧或下一次重读再补。
+        console.error("[conversation-view] failed to replay the snapshot gap", error);
+        return;
+      }
+      for (const frame of frames) {
+        if (frame.seq > upTo) return;
+        if (!applySequential(frame)) {
+          resyncRef.current = true;
+          return;
+        }
+      }
+    },
+    [applySequential, readAfter],
+  );
+
   const isStaleSnapshot = useCallback(
     (snapshot: ConversationSnapshot) => snapshot.lastSeq < viewRef.current.lastSeq,
     [],
@@ -180,10 +214,12 @@ export function useConversationView(
       const generation = ++generationRef.current;
       initializingRef.current = true;
       resyncRef.current = false;
-      const next = applyConversationSnapshot(viewRef.current, snapshot, optionsRef.current);
-      viewRef.current = next;
-      setView(next);
       try {
+        await foldGap(snapshot.conversationId, snapshot.lastSeq);
+        if (generation !== generationRef.current) return;
+        const next = applyConversationSnapshot(viewRef.current, snapshot, optionsRef.current);
+        viewRef.current = next;
+        setView(next);
         const frames = await readAfter(snapshot.conversationId, next.lastSeq);
         if (generation !== generationRef.current) return;
         for (const frame of frames) {
@@ -196,7 +232,7 @@ export function useConversationView(
         }
       }
     },
-    [applySequential, isStaleSnapshot, readAfter, syncCursor],
+    [applySequential, foldGap, isStaleSnapshot, readAfter, syncCursor],
   );
   const receiveSnapshot = useCallback(
     (snapshot: ConversationSnapshot) => {

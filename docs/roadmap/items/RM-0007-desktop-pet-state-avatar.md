@@ -1,0 +1,36 @@
+---
+id: RM-0007
+title: "桌面形象与工作状态桌宠"
+status: in-progress
+parent: null
+depends: []
+milestone:
+ref: docs/notes/proposed/feature/2026-12-14-desktop-pet-state-avatar.md
+updated: 2026-12-14
+shipped: []
+external: null
+---
+
+## 目标
+
+在不打开面板的情况下，用桌面上的常驻形象表达助手的空闲、监听、思考、执行工具、回复、完成、出错和离线状态，并提供打开对话、截图提问等轻入口。
+
+## 进展
+
+- [x] P0：pet 窗口、状态派生与发布、一套内置形象（生成位图帧、每状态 2~3 帧的眨眼/打字/写字/口型循环）、单击/双击/拖动、位置记忆、设置开关、状态预览网格、捕获保护、截图排除、托盘
+- [ ] P1：面试监听与 TTS 说话、静态气泡、alpha 命中测试、全屏隐藏、安静模式、收起为桌宠
+- [ ] P2：自定义皮肤包、Live2D/VRM 适配器、任务中心与多会话聚合；办公室场景（按模式分办公区、工位绑定 bot、点击工位进详情）见 [桌宠领域分层与办公室场景](../../notes/proposed/architecture/2026-12-14-pet-domain-boundaries-and-office.md)
+
+P0 实现取舍与测试证据见 `docs/notes/implemented/feature/2026-12-14-desktop-pet-p0.md`；Windows 11 的非激活点击、拖动与多屏恢复仍待实机验证。
+
+## 下一步
+
+先按 [桌宠领域分层与办公室场景](../../notes/proposed/architecture/2026-12-14-pet-domain-boundaries-and-office.md) 落阶段①（活动事实收敛，纯 renderer、用户不可见），再评审 actor 契约与气泡；办公室视觉依赖前四阶段。同时按 P0 实施 Note 的待验证清单在 Windows 11 上跑非激活点击/穿透/拖动、多显示器、共享屏幕与打包托盘。
+
+## 验收
+
+开启桌宠后，聊天、截图答题与面试的状态变化无需打开面板即可观察；透明区域点击穿透、不抢前台焦点；隐身共享屏幕与自有截图都不包含桌宠；位置可恢复；托盘可显示/隐藏、打开对话、设置和退出。
+
+## 风险 / 阻塞
+
+非激活窗口点击可靠性、捕获保护不可用、自有截图排除、状态抖动与动画性能、形象素材授权均需实机验证或提前定约束。

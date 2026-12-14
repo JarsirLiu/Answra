@@ -7,6 +7,7 @@ import { AnnouncementList } from "./AnnouncementList";
 import { AsrSettingsGroup } from "./AsrSettingsGroup";
 import { ModelSettingsGroup } from "./ModelSettingsGroup";
 import { PanelShell, type PanelTab } from "./PanelShell";
+import { PetSettingsGroup } from "./PetSettingsGroup";
 import { RemoteHostSettings } from "./RemoteHostSettings";
 import { TtsSettingsGroup } from "./TtsSettingsGroup";
 import { UpdateSettingsGroup } from "./UpdateSettingsGroup";
@@ -212,6 +213,8 @@ export function SettingsPanel({
               />
             </div>
           </section>
+
+          <PetSettingsGroup bridge={bridge} />
 
           <ModelSettingsGroup bridge={bridge} />
 

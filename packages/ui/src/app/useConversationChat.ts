@@ -22,6 +22,8 @@ function useAiConversation(
     trackActivities: operation === "answer.send",
   });
   const [sendPending, setSendPending] = useState(false);
+  // 宿主明确回到 `queued` 时才为 true：这是「排队中」的唯一事实来源。
+  const [queued, setQueued] = useState(false);
   const [sendError, setSendError] = useState<string>();
   const [hideActivities, setHideActivities] = useState(false);
   const lastActivityMessageIdRef = useRef<string | undefined>(undefined);
@@ -116,16 +118,18 @@ function useAiConversation(
           turnId = accepted.turnId;
         } else {
           if (!platform.waitForConversationQueue) throw new Error("当前宿主未提供排队消息等待能力");
-          const queued = await platform.waitForConversationQueue(
+          setQueued(true);
+          const queuedResult = await platform.waitForConversationQueue(
             targetConversationId,
             accepted.queueId,
           );
-          if (queued.outcome !== "completed") {
-            if (queued.outcome === "aborted") return "cancelled";
+          setQueued(false);
+          if (queuedResult.outcome !== "completed") {
+            if (queuedResult.outcome === "aborted") return "cancelled";
             throw new Error("模型请求失败");
           }
-          if (!queued.turnId) throw new Error("排队消息未启动");
-          turnId = queued.turnId;
+          if (!queuedResult.turnId) throw new Error("排队消息未启动");
+          turnId = queuedResult.turnId;
         }
         if (cancelRequestedRef.current) cancelActivity(targetConversationId, turnId);
         const outcome = await waitForOutcome(turnId);
@@ -142,6 +146,7 @@ function useAiConversation(
         throw error;
       } finally {
         setSendPending(false);
+        setQueued(false);
       }
     },
     [
@@ -187,6 +192,7 @@ function useAiConversation(
     replyError: sendError ?? (hasMessageError(view) ? undefined : view.error),
     replyPending: Boolean(view.activeTurnId || view.activeMessageId || sendPending),
     sendPending,
+    queued,
     replyActivities,
     retry: view.retry,
     send,

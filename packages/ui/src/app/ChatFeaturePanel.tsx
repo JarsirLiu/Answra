@@ -4,9 +4,10 @@ import {
   isAgentServiceDisconnectedError,
   isAuthRequiredError,
 } from "@answra/shared";
-import { type ChangeEvent, type RefObject, useEffect, useState } from "react";
+import { type ChangeEvent, type RefObject, useEffect, useMemo, useState } from "react";
 import { AGENT_SERVICE_UNAVAILABLE_NOTICE } from "../components/chat";
 import { type ChatAttachment, ChatPanel } from "../components/panels/ChatPanel";
+import { activityFromConversation, type ConversationActivity } from "../pet/petView";
 import { useChatSessions } from "./useChatSessions";
 import { useGeneralChat } from "./useConversationChat";
 
@@ -27,6 +28,8 @@ interface ChatFeaturePanelProps {
   onClose: () => void;
   onVote: (vote: "up" | "down" | null) => void;
   onSent: () => void;
+  /** 上报会话活动投影；桌宠据此展示工作状态，不上提 store。 */
+  onActivity?: (activity: ConversationActivity) => void;
   /** 本地模型可用时传入：登录失败提示里给出「配置本地模型」替代路径。 */
   onConfigureModel?: () => void;
 }
@@ -49,11 +52,35 @@ export function ChatFeaturePanel({
   onClose,
   onVote,
   onSent,
+  onActivity,
   onConfigureModel,
 }: ChatFeaturePanelProps) {
   const sessions = useChatSessions(bridge);
   const conversation = useGeneralChat(bridge, sessions.activeConversationId);
   const [failure, setFailure] = useState<{ message: string; needsSignIn: boolean }>();
+  // 依赖逐字段列出：会话句柄每次渲染都是新对象，直接依赖它会让上报变成无限循环。
+  const activity = useMemo(
+    () =>
+      activityFromConversation({
+        activeTurnId: conversation.activeTurnId,
+        activeMessageId: conversation.activeMessageId,
+        sendPending: conversation.sendPending,
+        queued: conversation.queued,
+        replyError: conversation.replyError,
+        messages: conversation.messages,
+      }),
+    [
+      conversation.activeTurnId,
+      conversation.activeMessageId,
+      conversation.sendPending,
+      conversation.queued,
+      conversation.replyError,
+      conversation.messages,
+    ],
+  );
+  useEffect(() => {
+    onActivity?.(activity);
+  }, [activity, onActivity]);
   useEffect(() => {
     if (signedIn) setFailure(undefined);
   }, [signedIn]);

@@ -1,4 +1,10 @@
-import { BrowserWindowApp, FloatingBarApp, ReplyBarWindowApp, SurfaceWindowApp } from "@answra/ui";
+import {
+  BrowserWindowApp,
+  FloatingBarApp,
+  PetWindowApp,
+  ReplyBarWindowApp,
+  SurfaceWindowApp,
+} from "@answra/ui";
 import { createRoot } from "react-dom/client";
 import "@answra/ui/styles.css";
 
@@ -16,6 +22,8 @@ createRoot(container).render(
     <BrowserWindowApp />
   ) : surfaceKind === "surface" ? (
     <SurfaceWindowApp />
+  ) : surfaceKind === "pet" ? (
+    <PetWindowApp />
   ) : (
     <FloatingBarApp />
   ),

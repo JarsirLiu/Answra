@@ -36,6 +36,11 @@ import {
   type ModelCatalogRequest,
   ModelChannels,
   type ModelSettings,
+  type PetAction,
+  PetChannels,
+  type PetSettings,
+  type PetState,
+  type PetWindowState,
   type RegionCaptureOptions,
   type ReleaseManifest,
   RemoteHostChannels,
@@ -185,6 +190,36 @@ const bridge: DesktopBridge = {
       listener(event);
     ipcRenderer.on(SurfaceChannels.ActionForwarded, wrapped);
     return () => ipcRenderer.removeListener(SurfaceChannels.ActionForwarded, wrapped);
+  },
+  publishPetState: (state: PetState) => {
+    ipcRenderer.send(PetChannels.Publish, state);
+  },
+  getPetSettings: () => ipcRenderer.invoke(PetChannels.GetSettings),
+  setPetEnabled: (enabled: boolean) => ipcRenderer.invoke(PetChannels.SetEnabled, { enabled }),
+  onPetSettings: (listener: (settings: PetSettings) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, settings: PetSettings) =>
+      listener(settings);
+    ipcRenderer.on(PetChannels.SettingsChanged, wrapped);
+    return () => ipcRenderer.removeListener(PetChannels.SettingsChanged, wrapped);
+  },
+  onPetState: (listener: (state: PetWindowState) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: PetWindowState) => listener(state);
+    ipcRenderer.on(PetChannels.State, wrapped);
+    return () => ipcRenderer.removeListener(PetChannels.State, wrapped);
+  },
+  requestPetState: () => {
+    ipcRenderer.send(PetChannels.Ready);
+  },
+  sendPetAction: (action: PetAction) => {
+    ipcRenderer.send(PetChannels.Action, action);
+  },
+  onPetAction: (listener: (action: PetAction) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, action: PetAction) => listener(action);
+    ipcRenderer.on(PetChannels.ActionForwarded, wrapped);
+    return () => ipcRenderer.removeListener(PetChannels.ActionForwarded, wrapped);
+  },
+  setPetPassthrough: (ignore: boolean) => {
+    ipcRenderer.send(PetChannels.SetPassthrough, { ignore });
   },
   setStealth: (value: boolean) => {
     ipcRenderer.send(WindowChannels.SetStealth, value);

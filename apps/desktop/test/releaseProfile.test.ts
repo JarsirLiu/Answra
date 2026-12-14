@@ -101,7 +101,7 @@ describe("release profile resolution", () => {
     const packageJson = JSON.parse(await readFile("package.json", "utf8"));
     const { builder } = await resolveReleaseProfile(["--profile=answer"]);
     const config = applyReleaseBuilder(structuredClone(packageJson.build), builder);
-    expect(config.extraResources).toEqual([]);
+    expect(config.extraResources).toEqual([{ from: "build/icon.png", to: "icon.png" }]);
     expect(config.asarUnpack).toEqual([
       "**/node_modules/@napi-rs/keyring*/**",
       "**/node_modules/node-datachannel/**",

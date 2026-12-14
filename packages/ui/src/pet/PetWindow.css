@@ -1,0 +1,164 @@
+/* ── 桌宠窗口：透明角色 + 状态气泡 + 单一点击入口 ───────────────── */
+.pet-window-root {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  color: var(--ink);
+  background: transparent;
+  user-select: none;
+}
+
+/* P0 使用包围盒命中；P1 换 alpha 掩码。 */
+.pet-hit {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 112px;
+  height: 136px;
+  padding-bottom: var(--space-2);
+}
+
+/* 帧图自带 10px 留白与底部锚点；这里只负责显示尺寸与拖动。
+   多帧叠在同一个盒子里，靠 data-active 切可见性。 */
+.pet-character {
+  position: relative;
+  display: block;
+  width: 96px;
+  height: 96px;
+  transform-origin: 50% 100%;
+  -webkit-app-region: drag;
+  cursor: grab;
+}
+
+.pet-character:active {
+  cursor: grabbing;
+}
+
+.pet-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pet-frame[data-active="true"] {
+  opacity: 1;
+}
+
+/* 状态气泡：点击打开、双击截图、右键菜单。 */
+.pet-state-chip {
+  position: absolute;
+  top: var(--space-1);
+  left: 50%;
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--ctl-radius-pill);
+  color: var(--ink);
+  background: var(--glass);
+  box-shadow: var(--shadow-ctl);
+  font-size: var(--font-xs);
+  font-weight: var(--label-weight);
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+
+.pet-state-chip:hover {
+  background: var(--hover);
+}
+
+.pet-window-root[data-state="error"] .pet-state-chip {
+  color: var(--danger);
+}
+
+.pet-state-dot {
+  width: var(--space-1-5);
+  height: var(--space-1-5);
+  border-radius: 50%;
+  background: var(--mint);
+}
+
+.pet-window-root[data-state="error"] .pet-state-dot {
+  background: var(--danger);
+}
+
+.pet-window-root[data-state="idle"] .pet-state-chip {
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+}
+
+/* 唯一常驻入口：右下角圆形按钮。 */
+.pet-open-badge {
+  position: absolute;
+  right: calc(-1 * var(--space-1));
+  bottom: var(--space-1);
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--mint-contrast);
+  background: var(--mint);
+  box-shadow: var(--shadow-ctl);
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.pet-open-badge:hover {
+  transform: scale(1.06);
+}
+
+.pet-open-badge:active {
+  transform: scale(0.96);
+}
+
+/* 帧序列本身已经在动，CSS 只补帧图做不到的两件事：
+   完成态整只跳一下、出错态整只抖一下。其余状态不再叠 transform，避免和逐帧动画打架。 */
+@media (prefers-reduced-motion: no-preference) {
+  .pet-window-root[data-state="done"] .pet-character {
+    animation: pet-hop 0.55s ease-out 2;
+  }
+  .pet-window-root[data-state="error"] .pet-character {
+    animation: pet-shake 0.4s ease-in-out 3;
+  }
+}
+
+@keyframes pet-hop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(-10px);
+  }
+}
+@keyframes pet-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}

@@ -6,7 +6,7 @@ import {
   isAgentServiceDisconnectedError,
   isAuthRequiredError,
 } from "@answra/shared";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AGENT_SERVICE_UNAVAILABLE_NOTICE } from "../components/chat";
 import { TooltipProvider } from "../components/controls/Tooltip";
 import { FloatingBar } from "../components/floating-bar/FloatingBar";
@@ -21,6 +21,13 @@ import { useStealthDocumentFlag } from "../hooks/useStealthDocumentFlag";
 import { useStealthInputGuard } from "../hooks/useStealthInputGuard";
 import { useSurfaceWidth } from "../hooks/useSurfaceWidth";
 import { ANSWER_MODE, applyModeAvailability, MODES, type Mode, type ModeAction } from "../model";
+import {
+  activityFromConversation,
+  type ConversationActivity,
+  pickConversationActivity,
+} from "../pet/petView";
+import { usePetController } from "../pet/usePetController";
+import { usePetPublisher } from "../pet/usePetPublisher";
 import { ChatFeaturePanel } from "./ChatFeaturePanel";
 import { InterviewFeaturePanel } from "./InterviewFeaturePanel";
 import { useAppearanceController } from "./useAppearanceController";
@@ -195,6 +202,37 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
     setAttachments,
     triggerScreenshot,
   } = reply;
+  // 桌宠只消费既有事实：聊天活动由面板上报，截图答题直接取句柄，面试取语音态。
+  const [chatActivity, setChatActivity] = useState<ConversationActivity>();
+  const handleChatActivity = useCallback((next: ConversationActivity) => {
+    setChatActivity(next);
+  }, []);
+  const pet = usePetController(platform);
+  usePetPublisher(platform, {
+    enabled: pet.enabled,
+    connection,
+    activity: pickConversationActivity(chatActivity, activityFromConversation(answer)),
+    listening: mode === "interview" && (interview.voice.active || interview.voice.starting),
+  });
+  // 桌宠动作只表达意图；这里复用现有入口，回调经 ref 取最新闭包，避免反复订阅。
+  const petActionsRef = useRef({ mode, openPanel: surfaces.openPanel, triggerScreenshot });
+  petActionsRef.current = { mode, openPanel: surfaces.openPanel, triggerScreenshot };
+  useEffect(() => {
+    const subscribe = platform?.onPetAction;
+    if (!subscribe) return;
+    return subscribe((action) => {
+      const handlers = petActionsRef.current;
+      if (action.type === "capture") {
+        handlers.triggerScreenshot();
+        return;
+      }
+      if (action.type === "settings") {
+        handlers.openPanel("settings");
+        return;
+      }
+      handlers.openPanel(handlers.mode === "interview" ? "interview" : "chat");
+    });
+  }, [platform]);
   // 回复详情展开态：导航条下方弹出本轮对话流（composing 时自动折叠）。
   const replyDetail = useReplyDetail(replyPhase);
   // 功能槽占用态：回复工作流激活时，导航条右侧（功能段 + 工作区段）整段换成发送条/回复条。
@@ -383,6 +421,7 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
               })
             }
             onSent={reply.clearPending}
+            onActivity={handleChatActivity}
             onConfigureModel={localModelAvailable ? openModelSettings : undefined}
           />
         )}

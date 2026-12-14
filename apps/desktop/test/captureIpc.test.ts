@@ -32,6 +32,7 @@ const shared = vi.hoisted(() => ({
   },
   visible: true,
   replyVisible: false,
+  petVisible: false,
   stealthEnabled: false,
   escapeHandler: undefined as (() => void) | undefined,
   handlers: {} as Record<string, (...args: unknown[]) => unknown>,
@@ -79,6 +80,14 @@ vi.mock("../src/main/window", () => ({
   restoreReplyBarWindowAfterCapture: vi.fn((wasVisible: boolean) => {
     shared.replyVisible = wasVisible;
   }),
+  hidePetWindowForCapture: vi.fn(() => {
+    const previous = shared.petVisible;
+    shared.petVisible = false;
+    return previous;
+  }),
+  restorePetWindowAfterCapture: vi.fn((wasVisible: boolean) => {
+    shared.petVisible = wasVisible;
+  }),
   setReplyBarAnchor: vi.fn(),
   refreshStealthCaptureProtection: vi.fn(),
   registerWindowSurface: vi.fn(),
@@ -118,9 +127,11 @@ import {
 } from "../src/main/capture/captureService";
 import { createSelectionWindows, hideSelectionWindows } from "../src/main/capture/selectionWindow";
 import {
+  hidePetWindowForCapture,
   isWindowFromSender,
   prepareWindowCaptureProtection,
   prepareWindowToShow,
+  restorePetWindowAfterCapture,
   setReplyBarAnchor,
 } from "../src/main/window";
 
@@ -145,6 +156,7 @@ describe("captureIpc 区域截图编排", () => {
     vi.mocked(isWindowFromSender).mockReturnValue(true);
     shared.stealthEnabled = false;
     shared.visible = true;
+    shared.petVisible = false;
     registerCaptureIpc();
   });
 
@@ -274,6 +286,29 @@ describe("captureIpc 区域截图编排", () => {
       }
     },
   );
+
+  it("hides the pet window for the capture and restores its previous visibility", async () => {
+    shared.petVisible = true;
+    vi.mocked(captureDisplay).mockResolvedValue({ image: {}, scaleFactor: 1 });
+    vi.mocked(cropToDataUrl).mockReturnValue({
+      dataUrl: "data:image/png;base64,QUJD",
+      height: 10,
+      ok: true,
+      width: 10,
+    });
+
+    const start = shared.handlers[CaptureChannels.StartRegionCapture]({}, {});
+    expect(hidePetWindowForCapture).toHaveBeenCalledOnce();
+    expect(shared.petVisible).toBe(false);
+    shared.handlers[CaptureChannels.RegionSelected](
+      { sender: shared.fakeOverlay.webContents },
+      VALID_SELECTION,
+    );
+    await start;
+
+    expect(restorePetWindowAfterCapture).toHaveBeenCalledWith(true);
+    expect(shared.petVisible).toBe(true);
+  });
 
   it("waits for desktop composition after hiding the overlay before capture", async () => {
     vi.useFakeTimers();

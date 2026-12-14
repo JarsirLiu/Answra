@@ -1,0 +1,80 @@
+import type { DesktopBridge, PetAction, PetSettings } from "@answra/shared";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { FloatingBarApp } from "../src/app/FloatingBarApp";
+import { createConversationBridge, resetFloatingBarTestState } from "./support/floatingBarHarness";
+
+function createPetBridge() {
+  let settingsListener: ((settings: PetSettings) => void) | undefined;
+  let actionListener: ((action: PetAction) => void) | undefined;
+  const bridge = {
+    ...createConversationBridge(),
+    getPetSettings: vi.fn(async () => ({ enabled: true })),
+    setPetEnabled: vi.fn(async (enabled: boolean) => ({ enabled })),
+    onPetSettings: vi.fn((listener: (settings: PetSettings) => void) => {
+      settingsListener = listener;
+      return () => {
+        settingsListener = undefined;
+      };
+    }),
+    publishPetState: vi.fn(),
+    onPetAction: vi.fn((listener: (action: PetAction) => void) => {
+      actionListener = listener;
+      return () => {
+        actionListener = undefined;
+      };
+    }),
+    startRegionCapture: vi.fn(async () => ({ ok: false as const, reason: "cancelled" as const })),
+  } as unknown as DesktopBridge;
+
+  return {
+    bridge,
+    pushSettings(settings: PetSettings) {
+      act(() => settingsListener?.(settings));
+    },
+    pushAction(action: PetAction) {
+      act(() => actionListener?.(action));
+    },
+  };
+}
+
+describe("floating bar pet integration", () => {
+  beforeEach(resetFloatingBarTestState);
+
+  it("publishes the derived state once the pet is enabled", async () => {
+    const harness = createPetBridge();
+    render(<FloatingBarApp bridge={harness.bridge} />);
+
+    await waitFor(() => expect(harness.bridge.publishPetState).toHaveBeenCalledWith("idle"));
+  });
+
+  it("routes pet actions to the existing panels and capture entry", async () => {
+    const harness = createPetBridge();
+    render(<FloatingBarApp bridge={harness.bridge} />);
+    await waitFor(() => expect(harness.bridge.onPetAction).toHaveBeenCalled());
+
+    harness.pushAction({ type: "capture" });
+    expect(harness.bridge.startRegionCapture).toHaveBeenCalled();
+
+    harness.pushAction({ type: "open" });
+    expect(await screen.findByRole("heading", { name: "AI 对话" })).toBeInTheDocument();
+
+    harness.pushAction({ type: "settings" });
+    expect(await screen.findByRole("tab", { name: "设置" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("mirrors tray-side setting changes into the settings switch", async () => {
+    const harness = createPetBridge();
+    render(<FloatingBarApp bridge={harness.bridge} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+    const toggle = await screen.findByRole("checkbox", { name: "显示桌面形象" });
+    expect(toggle).toBeChecked();
+
+    harness.pushSettings({ enabled: false });
+    await waitFor(() => expect(toggle).not.toBeChecked());
+  });
+});

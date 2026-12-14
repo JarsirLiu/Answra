@@ -13,6 +13,10 @@ import {
   ConversationChannels,
   type ConversationSnapshot,
   type LiveFrame,
+  type PetAction,
+  PetChannels,
+  type PetSettings,
+  type PetState,
   type RegionSelection,
   RemoteHostChannels,
   type RemoteHostStatus,
@@ -31,6 +35,7 @@ import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { app, type BrowserWindow } from "electron";
 import { createBrowserWindowController } from "./browser/window/browserWindowController";
 import { createMainWindowController } from "./mainWindowController";
+import { createPetService } from "./pet/petService";
 import { createReplyBarWindowController } from "./replyBarWindowController";
 import { createSurfaceService } from "./surface/surfaceService";
 import { createSurfaceStateStore } from "./surface/surfaceStateStore";
@@ -43,6 +48,7 @@ let stealthController: ReturnType<typeof createWindowStealthController>;
 let replyBarController: ReturnType<typeof createReplyBarWindowController>;
 let browserController: ReturnType<typeof createBrowserWindowController>;
 let surfaceService: ReturnType<typeof createSurfaceService>;
+let petService: ReturnType<typeof createPetService>;
 const windowSurfaceRegistry = createWindowSurfaceRegistry();
 const surfaceStateStore = createSurfaceStateStore(() =>
   join(app.getPath("appData"), "Answra", "surfaces", "state.json"),
@@ -71,6 +77,7 @@ function ensureControllers(): void {
     onClosed: () => {
       replyBarController?.close();
       surfaceService?.dismiss();
+      petService?.controller.close();
     },
   });
   replyBarController = createReplyBarWindowController({
@@ -102,6 +109,23 @@ function ensureControllers(): void {
         mainWindow.webContents.send(SurfaceChannels.ActionForwarded, event);
       }
     },
+  });
+  petService = createPetService({
+    registerWindowSurface,
+    prepareWindowToShow,
+    statePath: () => join(app.getPath("appData"), "Answra", "pet", "state.json"),
+    forwardAction: (action) => {
+      const mainWindow = windowController.getWindow();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(PetChannels.ActionForwarded, action);
+      }
+    },
+  });
+  petService.subscribeSettings((settings) => {
+    const mainWindow = windowController.getWindow();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(PetChannels.SettingsChanged, settings);
+    }
   });
 }
 
@@ -276,6 +300,55 @@ export function resizeSurfaceWindow(size: ContentSize): void {
   ensureControllers();
   surfaceService.resize(size);
 }
+export function getPetSettings(): PetSettings {
+  ensureControllers();
+  return petService.getSettings();
+}
+export function setPetEnabled(enabled: boolean): PetSettings {
+  ensureControllers();
+  return petService.setEnabled(enabled);
+}
+export function publishPetState(state: PetState): void {
+  ensureControllers();
+  petService.publish(state);
+}
+export function isPetWindowFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  ensureControllers();
+  return petService.controller.isFromSender(event);
+}
+/** pet renderer 就绪：必须调用 handleReady 才会打开状态推送并显示窗口。 */
+export function handlePetReady(): void {
+  ensureControllers();
+  petService.controller.handleReady();
+}
+export function handlePetAction(action: PetAction): void {
+  ensureControllers();
+  petService.handleAction(action);
+}
+/** 托盘等主进程入口把动作转给主窗口，与 pet 窗口动作走同一条渲染层通道。 */
+export function forwardPetAction(action: PetAction): void {
+  ensureControllers();
+  const mainWindow = windowController.getWindow();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(PetChannels.ActionForwarded, action);
+  }
+}
+export function setPetPassthrough(ignore: boolean): void {
+  ensureControllers();
+  petService.controller.setIgnoreMouseEvents(ignore);
+}
+export function hidePetWindowForCapture(): boolean {
+  ensureControllers();
+  return petService.controller.hideForCapture();
+}
+export function restorePetWindowAfterCapture(wasVisible: boolean): void {
+  ensureControllers();
+  petService.controller.restoreAfterCapture(wasVisible);
+}
+export function onPetSettingsChanged(listener: (settings: PetSettings) => void): () => void {
+  ensureControllers();
+  return petService.subscribeSettings(listener);
+}
 export function openBrowserWindow(): { opened: boolean } {
   ensureControllers();
   return { opened: browserController.open() };
@@ -382,6 +455,8 @@ function logCaptureSurfaceState(reason: string, window: BrowserWindow): void {
 export function createMainWindow(): BrowserWindow {
   ensureControllers();
   const window = windowController.create();
+  // 主窗口重建后重新拉起已启用的桌宠；窗口关闭时桌宠会一起收起。
+  petService?.init();
   return window;
 }
 export { app };

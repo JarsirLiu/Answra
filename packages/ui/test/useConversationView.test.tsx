@@ -411,6 +411,69 @@ describe("useConversationView recovery", () => {
     expect(result.current.view.lastSeq).toBe(1);
   });
 
+  it("settles a turn waiter when a snapshot advances past a turn-end frame it never folded", async () => {
+    const history: SessionFrame[] = [];
+    let pushSnapshot: ((snapshot: ConversationSnapshot) => void) | undefined;
+    const bridge = {
+      getConversationSnapshot: vi.fn(async () => ({
+        conversationId: "conversation-1",
+        lastSeq: 0,
+        messages: [],
+      })),
+      readSessionFrames: vi.fn(async (_id: string, afterSeq: number) =>
+        history.filter((item) => item.seq > afterSeq),
+      ),
+      onSessionFrame: vi.fn(() => () => undefined),
+      onLiveFrame: vi.fn(() => () => undefined),
+      onConversationSnapshot: (listener: (snapshot: ConversationSnapshot) => void) => {
+        pushSnapshot = listener;
+        return () => undefined;
+      },
+    } as unknown as DesktopBridge;
+
+    const { result } = renderHook(() => useConversationView(bridge, "conversation-1"));
+    await waitFor(() => expect(pushSnapshot).toBeDefined());
+
+    const outcome = result.current.waitForOutcome("turn-1");
+    history.push(frame(1, turnEndItem(), { turnId: "turn-1" }));
+    // 快照把游标一次推到 1，这一帧从未被折叠；终态仍必须兑现。
+    act(() => pushSnapshot?.({ conversationId: "conversation-1", lastSeq: 1, messages: [] }));
+
+    await expect(outcome).resolves.toBe("completed");
+  });
+
+  it("settles a turn waiter when the terminal frame was already skipped by the cursor", async () => {
+    const listeners = new Set<(frame: SessionFrame) => void>();
+    let pushSnapshot: ((snapshot: ConversationSnapshot) => void) | undefined;
+    const bridge = {
+      getConversationSnapshot: vi.fn(async () => ({
+        conversationId: "conversation-1",
+        lastSeq: 0,
+        messages: [],
+      })),
+      readSessionFrames: vi.fn(async () => []),
+      onSessionFrame: subscribeFrames(listeners),
+      onLiveFrame: vi.fn(() => () => undefined),
+      onConversationSnapshot: (listener: (snapshot: ConversationSnapshot) => void) => {
+        pushSnapshot = listener;
+        return () => undefined;
+      },
+    } as unknown as DesktopBridge;
+
+    const { result } = renderHook(() => useConversationView(bridge, "conversation-1"));
+    await waitFor(() => expect(pushSnapshot).toBeDefined());
+    act(() => pushSnapshot?.({ conversationId: "conversation-1", lastSeq: 1, messages: [] }));
+    await waitFor(() => expect(result.current.view.lastSeq).toBe(1));
+
+    const outcome = result.current.waitForOutcome("turn-1");
+    // seq 1 已被快照覆盖，视图不再变化，但等待方必须拿到终态。
+    act(() => {
+      for (const listener of listeners) listener(frame(1, turnEndItem(), { turnId: "turn-1" }));
+    });
+
+    await expect(outcome).resolves.toBe("completed");
+  });
+
   it("resets the frame cursor when cleared so a restarted worker's frames apply again", async () => {
     const listeners = new Set<(frame: SessionFrame) => void>();
     const bridge = {

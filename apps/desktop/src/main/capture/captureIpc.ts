@@ -5,12 +5,14 @@ import type { IpcMainEvent } from "electron";
 import { BrowserWindow, globalShortcut, ipcMain } from "electron";
 import {
   getWindow,
+  hidePetWindowForCapture,
   hideReplyBarWindowForCapture,
   isStealthEnabled,
   isWindowFromSender,
   prepareWindowCaptureProtection,
   prepareWindowToShow,
   registerWindowSurface,
+  restorePetWindowAfterCapture,
   restoreReplyBarWindowAfterCapture,
   setReplyBarAnchor,
 } from "../window";
@@ -90,6 +92,8 @@ async function runRegionCapture(
   );
   const mainWindowHiddenForCapture = wasVisible && !canKeepProtectedMainWindowVisible;
   const replyBarWasVisible = hideReplyBarWindowForCapture();
+  // 自有截图走 desktopCapturer，桌宠会被截进去；必须显式隐藏，不能只靠隐身上的捕获保护。
+  const petWasVisible = hidePetWindowForCapture();
   const focusSnapshots: SelectionWindowFocusSnapshot[] = [];
   let selectionWindows: BrowserWindow[] = [];
   let selectedDisplayId: number | undefined;
@@ -191,6 +195,7 @@ async function runRegionCapture(
     }
     restoreReplyBarWindowAfterCapture(replyBarWasVisible);
     recordCaptureFocusPhase("reply-bar-restored", selectionWindows, mainWindow, focusSnapshots);
+    restorePetWindowAfterCapture(petWasVisible);
     console.info(
       "[capture][focus]",
       JSON.stringify({

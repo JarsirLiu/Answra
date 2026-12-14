@@ -1,0 +1,5 @@
+{
+  "done": { "scale": 0.86 },
+  "speaking": { "scale": 0.88 },
+  "waiting": { "scale": 1.03 }
+}

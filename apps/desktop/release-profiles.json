@@ -20,7 +20,13 @@
           "**/node_modules/node-datachannel/**",
           "**/node_modules/@node-datachannel/**"
         ],
-        "filesExclude": ["**/node_modules/sherpa-onnx-node/**", "**/node_modules/sherpa-onnx-*/**"]
+        "filesExclude": ["**/node_modules/sherpa-onnx-node/**", "**/node_modules/sherpa-onnx-*/**"],
+        "extraResourcesAppend": [
+          {
+            "from": "build/icon.png",
+            "to": "icon.png"
+          }
+        ]
       }
     },
     "full": {
@@ -48,6 +54,10 @@
             "from": "resources/asr",
             "to": "asr",
             "filter": ["**/*"]
+          },
+          {
+            "from": "build/icon.png",
+            "to": "icon.png"
           }
         ]
       }

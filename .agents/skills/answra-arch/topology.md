@@ -67,6 +67,26 @@ renderer / TUI 输入
 
 项目控制的逐次请求已按提案首阶段落地：SDK 单次响应、项目执行工具、TurnExecutor 决定是否继续。真实兼容端点的工具历史格式与长 Turn 清理/压缩时序仍需集成验证，证据边界见 [逐次请求 Note](../../../docs/notes/proposed/architecture/2026-11-24-project-controlled-model-request-loop.md)。
 
+## 桌面形象（pet）窗口
+
+```text
+主窗口 renderer（唯一派生）
+  derivePetState ← connection / chatActivity / answer / interview.voice
+        │ PetChannels.Publish { state }
+        ▼
+desktop main petService：校验枚举 → 盖 revision → 缓存 + 推给 pet 窗口
+        │ PetChannels.State { view }
+        ▼
+pet renderer（只渲染；不订阅 SnapshotChanged / LiveFrame、不发 Agent 命令）
+        │ PetChannels.Action { open | capture | settings | menu }
+        ▼
+main → 主窗口 ActionForwarded（open / capture / settings 复用现有入口；menu 由 main 弹原生菜单）
+```
+
+- `pet` 是独立原生窗口角色：`alwaysOnTop=floating`、`nonActivating=always`、`captureProtection=stealth-only` + `failClosed`。
+- 开关与坐标存 `appData/Answra/pet/state.json`；状态与内容不落盘。
+- 自有截图走 `desktopCapturer`，必须显式隐藏/恢复 pet，不能只依赖隐身捕获保护。
+
 ## 宿主职责边界
 
 | 宿主 | 允许 | 禁止 |
