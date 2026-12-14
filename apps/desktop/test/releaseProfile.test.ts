@@ -33,10 +33,10 @@ describe("release profile resolution", () => {
     expect(manifest.features).not.toContain("interview");
   });
 
-  it("keeps local models out of the internal full profile", async () => {
+  it("keeps local models available in both profiles", async () => {
     const { manifest } = await resolveReleaseProfile(["--profile=full"]);
     expect(manifest.features).toContain("interview");
-    expect(manifest.features).not.toContain("local-model");
+    expect(manifest.features).toContain("local-model");
   });
 
   it("keeps the manifest feature order deterministic", async () => {

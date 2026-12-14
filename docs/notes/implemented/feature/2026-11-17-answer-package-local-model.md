@@ -60,3 +60,7 @@
 ## 后续变更（2026-11-19）
 
 「本地模型」已建模为功能位 `local-model`，`answer` Profile 包含、`full` 排除，可用性只读发布清单；本文中“新增独立 feature ID 舍弃”的判断已被 [发布 Profile 改为数据驱动](../architecture/2026-11-19-release-profile-data-driven.md) 取代。安装版曾因 UI 静默吞掉 Key 读取错误而整块隐藏「模型」分组，修复见 [安装版设置页丢失模型分组](../bug-fix/2026-11-19-settings-model-group-hidden-by-keychain.md)。
+
+## 后续变更（2026-12-14）
+
+`full` Profile 也加入了 `local-model`，本文第 41、49 行「full 保持 `localAvailable=false`」的约束作废，改由 [答题包与完整版都开放本地模型](2026-12-14-local-model-open-in-both-profiles.md) 决定：`.release-profiles.json` 的 `full.include` 含 `local-model`，设置页在完整版同样显示「本地模型 / 云端订阅」二选一。

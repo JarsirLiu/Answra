@@ -33,9 +33,10 @@
         "account",
         "announcements",
         "updates",
-        "stealth"
+        "stealth",
+        "local-model"
       ],
-      "exclude": ["local-model"],
+      "exclude": [],
       "builder": {
         "appId": "dev.answra.desktop.internal",
         "productName": "Answra Internal",

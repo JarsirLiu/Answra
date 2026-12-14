@@ -47,3 +47,7 @@
 - `packages/ui/test/FloatingBarApp.settings.test.tsx`：`localAvailable=false` 时显示「云端订阅」，不出现「本地模型」按钮与模型 ID 输入框。
 - `pnpm --filter @answra/desktop dev:answer` 或 `build:answer` + `audit:packaged`：answer 不包含语音设置模块，full 仍包含。
 - `pnpm verify`、`pnpm notes:check` 通过。
+
+## 后续变更（2026-12-14）
+
+`full` 已加入 `local-model` 功能位，两个 Profile 都开放自定义厂商。本文第 34 行「给 `full` 加回 `local-model`：舍弃」的决定被 [答题包与完整版都开放本地模型](2026-12-14-local-model-open-in-both-profiles.md) 取代；`localAvailable=false` 时保留「模型来源：云端订阅」的约束仍然有效，`localAvailable=true` 时输出仍是「本地模型 / 云端订阅」二选一。
