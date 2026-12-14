@@ -83,7 +83,7 @@
   opacity: 1;
 }
 
-/* 状态气泡：点击打开、双击截图、右键菜单。 */
+/* 状态气泡：点击打开、右键菜单（截图提问只在菜单里）。 */
 .pet-state-chip {
   position: absolute;
   top: var(--space-1);

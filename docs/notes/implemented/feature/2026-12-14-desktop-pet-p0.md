@@ -78,11 +78,11 @@
 - 帧间几何闸门：`process.mjs` 逐帧算出「装进画框」的缩放比，与第 0 帧的偏差超过 6%（`FRAME_SCALE_TOLERANCE`）就**丢弃该帧**。模型经常把某个变体整体重画大一圈（实测 `working` 第 3 帧偏差 18%、`done` 第 2 帧 16%、`thinking` 第 2 帧两次都偏 13%），这种帧留在序列里会让角色周期性胀缩，比少一帧动画难看得多。实测结果：`idle`/`listening`/`error`/`offline` 各 2 帧，`working` 2 帧、`replying`/`speaking` 各 3 帧，`thinking`/`waiting`/`done` 退回单帧。
 - 丢弃是显式的：`process.mjs` 会打印被丢的帧与偏差百分比，需要时按那条日志重出该帧，不是静默降级。
 - 状态语义仍落在道具上：`working` 伏在电脑前、`replying` 在笔记本上写字、`speaking` 才用张嘴与对话泡，这样“执行工具”和“回复文本”在小尺寸下也能一眼区分。
-- 设置页的 `PetStateGallery` 仍把同一套 `PetStage` 按 `PET_STATES` 铺成只读网格，现在直接呈现真实帧；它不参与状态派生、不发布 IPC，缩略图覆盖 `-webkit-app-region`，避免在设置面板里抢拖动。
+- 设置页的“桌面形象”分组只保留一个开关（2026-12-14 调整）：原先的 `PetStateGallery` 把十种状态铺成只读网格，在设置里占了整屏，已删除；形象审阅改为直接看桌面上的真实桌宠，设置页不再维护第二套预览视图。
 
 ### 4. 交互边界
 
-- 角色本体用 `-webkit-app-region: drag` 拖动；状态气泡与右下角圆形按钮是 `no-drag` 的真实按钮，负责单击打开、双击截图、右键原生菜单。
+- 角色本体用 `-webkit-app-region: drag` 拖动；状态气泡与右下角圆形按钮是 `no-drag` 的真实按钮，只负责单击打开与右键原生菜单。双击不再触发截图（2026-12-14 调整）：截图提问只保留在右键菜单里，避免双击「打开对话」图标时误截屏。
 - 透明窗口默认 `setIgnoreMouseEvents(true, { forward: true })`；渲染器用 `elementFromPoint` 判断指针是否落在 `[data-pet-hit]`，命中才关闭穿透。P0 是包围盒命中，alpha 掩码留 P1。
 - 动作白名单固定为 `open / capture / settings / menu`；`menu` 由主进程直接 `Menu.popup`，其余动作转发回主窗口，复用现有 `openPanel` / `triggerScreenshot`，pet 窗口不直接调用 Agent 或写文件。
 - 单击打开按当前模式选择对话或面试面板；设置动作直接打开设置页。
@@ -130,7 +130,6 @@
 - 自动化：
   - `packages/ui/test/petView.test.ts`：活动投影、截图/聊天优先级、状态优先级、最短停留与 `done` 保持。
   - `packages/ui/test/PetWindowApp.test.tsx`：revision 丢弃旧帧、动作白名单、穿透命中切换。
-  - `packages/ui/test/PetStateGallery.test.tsx`：设置页预览覆盖全部 `PET_STATES` 与本地文案。
   - `packages/ui/test/PetStage.test.tsx`：每个状态都有等长的帧与时长、按各自时长推进并回绕、`prefers-reduced-motion` 时停在第一帧。
   - `packages/ui/test/FloatingBarApp.pet.test.tsx`：启用后发布、托盘/桌宠动作复用现有入口、设置开关镜像。
   - `apps/desktop/test/petIpc.test.ts`：主窗口/pet 窗口来源校验、状态与动作白名单、开关 IPC，以及 `Ready` 必须走就绪握手。

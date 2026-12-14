@@ -17,7 +17,7 @@ external: null
 
 ## 进展
 
-- [x] P0：pet 窗口、状态派生与发布、一套内置形象（生成位图帧、每状态 2~3 帧的眨眼/打字/写字/口型循环）、单击/双击/拖动、位置记忆、设置开关、状态预览网格、捕获保护、截图排除、托盘
+- [x] P0：pet 窗口、状态派生与发布、一套内置形象（生成位图帧、每状态 2~3 帧的眨眼/打字/写字/口型循环）、单击打开/右键菜单/拖动、位置记忆、设置开关、捕获保护、截图排除与托盘；设置页只保留开关，双击不再触发截图（2026-12-14 调整）
 - [x] 办公室阶段①：活动事实收敛到 `packages/ui/src/session/activityFacts.ts`，聊天/答题/面试各自发布，桌宠只订阅并聚合主 actor；删除面板 `onActivity` 回调链
 - [x] 办公室阶段②：`PetActorReport` / `PetScene` / `Actor` 契约替换单 actor 契约；主进程 `actorRegistry` 按 `actorId` 盖 revision 并聚合 `1 actor : N conversations`；renderer 新增占用声明、report join、场景 reducer；`petService` 退回接线
 - [x] 办公室阶段③：`Speak` / `Speech` 频道、`PetSpeechDraft` / `PetSpeech` 契约；`toBubbleText` 投影与 per-actor 200ms 节流；main 盖章 revision，`single` 扩窗显示气泡并在 9s 后收起且角色位置不漂移

@@ -96,44 +96,47 @@ describe("PetWindowApp", () => {
     expect(screen.getByRole("button", { name: /处理中/ })).toBeInTheDocument();
   });
 
-  it("forwards focus, capture and menu actions with the primary actor", () => {
-    vi.useFakeTimers();
+  it("forwards focus and menu actions with the primary actor", () => {
     const harness = createBridge();
     render(<PetWindowApp bridge={harness.bridge} />);
     harness.pushScene("replying", 1);
 
     fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
-    expect(harness.bridge.sendPetAction).not.toHaveBeenCalled();
-    act(() => vi.advanceTimersByTime(250));
     expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({
       type: "focus",
       actorId: "conversation.general",
     });
-
-    fireEvent.doubleClick(screen.getByRole("button", { name: /回复中/ }));
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({ type: "capture" });
 
     fireEvent.contextMenu(screen.getByRole("button", { name: /回复中/ }));
     expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({
       type: "menu",
       actorId: "conversation.general",
     });
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(3);
+    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(2);
   });
 
-  it("cancels the delayed focus when a double click turns into capture", () => {
-    vi.useFakeTimers();
+  it("never turns a double click into a screenshot", () => {
     const harness = createBridge();
     render(<PetWindowApp bridge={harness.bridge} />);
     harness.pushScene("idle", 1);
+    const badge = screen.getByRole("button", { name: "打开对话" });
     const chip = screen.getByRole("button", { name: /待机/ });
 
+    // 真实双击会先派发两次 click 再派发 dblclick。
+    fireEvent.click(badge);
+    fireEvent.click(badge);
+    fireEvent.doubleClick(badge);
     fireEvent.click(chip);
     fireEvent.doubleClick(chip);
-    act(() => vi.advanceTimersByTime(250));
 
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledOnce();
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({ type: "capture" });
+    expect(harness.bridge.sendPetAction).not.toHaveBeenCalledWith({ type: "capture" });
+    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(3);
+    for (const index of [1, 2, 3]) {
+      expect(harness.bridge.sendPetAction).toHaveBeenNthCalledWith(index, {
+        type: "focus",
+        actorId: "conversation.general",
+      });
+    }
   });
 
   it("only releases passthrough when the pointer is over a hit area", () => {

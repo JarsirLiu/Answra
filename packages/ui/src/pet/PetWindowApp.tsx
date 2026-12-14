@@ -8,9 +8,6 @@ import { PET_STATE_LABELS } from "./petView";
 import { usePetScene } from "./usePetScene";
 import { usePetSpeech } from "./usePetSpeech";
 
-/** 单击与双击的区分窗口，需小于系统双击间隔（约 500ms）。 */
-const PET_CLICK_DELAY_MS = 240;
-
 interface PetWindowAppProps {
   /** 桌面平台桥；默认使用 preload 注入的 window.answra，测试可注入 mock。 */
   bridge?: DesktopBridge;
@@ -31,7 +28,6 @@ export function PetWindowApp({ bridge }: PetWindowAppProps) {
   const state = primary?.state ?? "idle";
   const speech = usePetSpeech(platform, primary?.actorId ?? "");
   const ignoreRef = useRef(true);
-  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     platform?.setPetPassthrough?.(true);
@@ -53,40 +49,18 @@ export function PetWindowApp({ bridge }: PetWindowAppProps) {
     return () => document.removeEventListener("pointermove", onPointerMove);
   }, [platform]);
 
-  useEffect(
-    () => () => {
-      if (clickTimerRef.current !== undefined) clearTimeout(clickTimerRef.current);
-    },
-    [],
-  );
-
   function send(action: PetAction) {
     platform?.sendPetAction?.(action);
   }
 
-  function cancelPendingOpen(): void {
-    if (clickTimerRef.current === undefined) return;
-    clearTimeout(clickTimerRef.current);
-    clickTimerRef.current = undefined;
-  }
-
-  // 双击会先派发两次 click；延后单击，双击时取消，避免「打开面板 + 截图」同时发生。
+  // 两个非拖动控件只有「打开」一个动作；截图提问只走右键菜单，避免双击误触。
   function onClick(): void {
-    if (clickTimerRef.current !== undefined || primary === undefined) return;
-    clickTimerRef.current = setTimeout(() => {
-      clickTimerRef.current = undefined;
-      send({ type: "focus", actorId: primary.actorId });
-    }, PET_CLICK_DELAY_MS);
-  }
-
-  function onDoubleClick(): void {
-    cancelPendingOpen();
-    send({ type: "capture" });
+    if (primary === undefined) return;
+    send({ type: "focus", actorId: primary.actorId });
   }
 
   function onContextMenu(event: MouseEvent) {
     event.preventDefault();
-    cancelPendingOpen();
     send(primary === undefined ? { type: "menu" } : { type: "menu", actorId: primary.actorId });
   }
 
@@ -99,8 +73,7 @@ export function PetWindowApp({ bridge }: PetWindowAppProps) {
           className="pet-state-chip"
           onClick={onClick}
           onContextMenu={onContextMenu}
-          onDoubleClick={onDoubleClick}
-          title="点击打开，双击截图提问"
+          title="点击打开"
           type="button"
         >
           <span aria-hidden="true" className="pet-state-dot" />
@@ -112,8 +85,7 @@ export function PetWindowApp({ bridge }: PetWindowAppProps) {
           className="pet-open-badge"
           onClick={onClick}
           onContextMenu={onContextMenu}
-          onDoubleClick={onDoubleClick}
-          title="点击打开，双击截图提问"
+          title="打开对话"
           type="button"
         >
           <MessagesSquare aria-hidden="true" size={ICON_SM} />
