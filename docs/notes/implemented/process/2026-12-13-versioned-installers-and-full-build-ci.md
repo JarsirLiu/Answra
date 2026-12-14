@@ -43,7 +43,7 @@
 
 **同一个 `v<version>` Release 只更新附件，不会产生新的发布时间。** 只要 `apps/desktop/package.json` 的 version 不变，`Build installers` 每次都是对既有 `v0.1.1` Release 执行 `gh release upload --clobber`；`published_at` 保持首次发布时间，Release 列表看起来仍是旧日期，但附件的 `updated_at` 是本次构建。要让 Releases 列表出现新条目，必须提升 version 并让流水线创建新的 `v<version>`。2026-12-14 因此把 version 提到 `0.1.2`。
 
-**full 的 macOS 包按架构分 job 原生打包。** 第一次实跑暴露了两个问题：`audit-packaged-app.cjs` 把 `sherpa-onnx-win-x64` 写死成 full 的必需依赖，导致 macOS full 在 `Package installer` 阶段审计失败；即使修掉，`sherpa-onnx-darwin-*` 是可选依赖、pnpm 只装宿主架构那一份，在 arm64 runner 上交叉打 x64 包会缺 ASR 原生库。现在审计按 `electronPlatformName` + `arch` 校验对应平台包，full 的 macOS 走两个 job：`macos-15`（arm64）与 `macos-15-intel`（x64，GitHub 最后一个 x86_64 镜像，支持到 2027-08）。**answer 的 macOS 双架构仍由一个 job 产出**：两份包共用同一份 `latest-mac.yml`，拆 job 会让更新清单只剩最后上传的架构。
+**full 的 macOS 包按架构分 job 原生打包。** 第一次实跑暴露了两个问题：`audit-packaged-app.cjs` 把 `sherpa-onnx-win-x64` 写死成 full 的必需依赖，导致 macOS full 在 `Package installer` 阶段审计失败；即使修掉，`sherpa-onnx-darwin-*` 是可选依赖、pnpm 只装宿主架构那一份，在 arm64 runner 上交叉打 x64 包会缺 ASR 原生库。现在审计按 `electronPlatformName` + `arch` 校验对应平台包，full 的 macOS 走两个 job：`macos-15`（arm64）与 `macos-15-intel`（x64，GitHub 最后一个 x86_64 镜像，支持到 2027-08）。**answer 的 macOS 双架构仍由一个 job 产出**：两份包共用同一份 `latest-mac.yml`，拆 job 会让更新清单只剩最后上传的架构。`v0.1.2` 实跑还证实：即使同一个 job 内分两次 `electron-builder` 调用（`package:mac:answer:arm64 && package:mac:answer:x64`），后一次也会覆盖前一次的 `latest-mac.yml`，清单里只剩 x64；answer 的 macOS 必须一次 `--mac --arm64 --x64` 打完。
 
 ## 流程变化
 
@@ -70,6 +70,7 @@
 - full 的 `latest*.yml` 不得与 answer 的同名清单放入同一目录或同一 Release 上传列表。
 - full 的 macOS 包必须在对应架构的 runner 上原生打包；在 arm64 机器上交叉打 x64 会因缺 `sherpa-onnx-darwin-x64` 被 `audit-packaged-app.cjs` 拒绝。审计的必需原生依赖按 `electronPlatformName` + `arch` 推导，不得再写死 `sherpa-onnx-win-x64`。
 - answer 的 macOS 双架构不要拆成两个 job：两份包共用 `latest-mac.yml`，分开上传会让更新清单只保留一个架构。
+- answer 的 macOS 双架构也不能拆成两次 `electron-builder` 调用：每次调用都会重写 `latest-mac.yml`，`package:mac:answer:arm64 && package:mac:answer:x64` 实测把 `v0.1.2` 的清单写成只剩 x64。必须用一次 `--mac --arm64 --x64` 产出合并清单。
 
 ## 验证
 
