@@ -165,15 +165,61 @@ export interface PetSettings {
   enabled: boolean;
 }
 
+/** 气泡语气：只影响样式，不改变文本来源。 */
+export const PET_SPEECH_TONES = ["reply", "error", "status"] as const;
+
+export type PetSpeechTone = (typeof PET_SPEECH_TONES)[number];
+
+/**
+ * 主 renderer → main：一段可展示的短文本。
+ *
+ * `final` 只用于让生产者侧的节流立即收口；main 不解释它，也不据此改窗口尺寸。
+ */
+export interface PetSpeechDraft {
+  actorId: string;
+  text: string;
+  tone: PetSpeechTone;
+  final: boolean;
+}
+
+/** main → pet：盖章后的气泡文本；`revision` 按 actor 单调，供渲染器丢弃乱序。 */
+export interface PetSpeech extends PetSpeechDraft {
+  revision: number;
+}
+
+function isSpeechTone(value: unknown): value is PetSpeechTone {
+  return typeof value === "string" && (PET_SPEECH_TONES as readonly string[]).includes(value);
+}
+
+export function isPetSpeechDraft(value: unknown): value is PetSpeechDraft {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.actorId) &&
+    isNonEmptyString(value.text) &&
+    isSpeechTone(value.tone) &&
+    typeof value.final === "boolean"
+  );
+}
+
 /** `single` 布局的固定窗口尺寸（CSS 像素）。 */
 export const PET_WINDOW_SIZE = { width: 128, height: 156 } as const;
+
+/** `single` 带气泡时的窗口尺寸：向上、向左扩出气泡区，角色屏幕位置不变。 */
+export const PET_SPEECH_SIZE = { width: 260, height: 248 } as const;
 
 /** `office` 布局的初始窗口尺寸；工位坐标由布局资产决定。 */
 export const PET_OFFICE_SIZE = { width: 520, height: 360 } as const;
 
-/** 尺寸只由布局派生，controller 与渲染器都不写死宽高。 */
-export function petWindowSize(layout: PetLayout): { width: number; height: number } {
-  return layout === "office" ? PET_OFFICE_SIZE : PET_WINDOW_SIZE;
+/** 气泡在最后一次文本后保留多久；main 收起窗口与渲染器清空文本共用这个值。 */
+export const PET_SPEECH_HOLD_MS = 9000;
+
+/** 尺寸只由布局（以及 single 的气泡区）派生，controller 与渲染器都不写死宽高。 */
+export function petWindowSize(
+  layout: PetLayout,
+  options?: { speech?: boolean },
+): { width: number; height: number } {
+  if (layout === "office") return PET_OFFICE_SIZE;
+  return options?.speech ? PET_SPEECH_SIZE : PET_WINDOW_SIZE;
 }
 
 export const PetChannels = {
@@ -183,6 +229,10 @@ export const PetChannels = {
   Release: "answra:pet:release",
   /** 主窗口 renderer 声明主 actor。 */
   SceneIntent: "answra:pet:scene-intent",
+  /** 主窗口 renderer 上报一段气泡文本。 */
+  Speak: "answra:pet:speak",
+  /** 主进程把盖章后的气泡文本推给 pet 窗口。 */
+  Speech: "answra:pet:speech",
   /** 主进程把完整场景快照推给 pet 窗口。 */
   Scene: "answra:pet:scene",
   /** 主进程把单个工位增量推给 pet 窗口。 */
@@ -207,6 +257,8 @@ export interface PetChannelMap {
   [PetChannels.Report]: { request: PetActorReport; response: undefined };
   [PetChannels.Release]: { request: PetReleaseRequest; response: undefined };
   [PetChannels.SceneIntent]: { request: PetSceneIntent; response: undefined };
+  [PetChannels.Speak]: { request: PetSpeechDraft; response: undefined };
+  [PetChannels.Speech]: { request: PetSpeech; response: undefined };
   [PetChannels.Scene]: { request: undefined; response: undefined };
   [PetChannels.Actor]: { request: undefined; response: undefined };
   [PetChannels.Ready]: { request: undefined; response: undefined };

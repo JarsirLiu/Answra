@@ -1,10 +1,11 @@
-import { type PetActorView, PetChannels, type PetScene } from "@answra/shared";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PET_SPEECH_HOLD_MS, type PetActorView, PetChannels, type PetScene } from "@answra/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type FakeWindow = ReturnType<typeof createWindow>;
 
 const mocks = vi.hoisted(() => ({
   created: undefined as FakeWindow | undefined,
+  windowOptions: undefined as Record<string, unknown> | undefined,
   primaryWorkArea: { x: 0, y: 0, width: 800, height: 600 },
   displayWorkArea: { x: 0, y: 0, width: 800, height: 600 },
   moveListener: undefined as (() => void) | undefined,
@@ -14,7 +15,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("electron", () => ({
   app: { isPackaged: true },
-  BrowserWindow: vi.fn(function (this: object) {
+  BrowserWindow: vi.fn(function (this: object, options?: Record<string, unknown>) {
+    mocks.windowOptions = options;
     return mocks.created ?? this;
   }),
   screen: {
@@ -28,8 +30,8 @@ import {
   type PetWindowControllerHost,
 } from "../src/main/pet/petWindowController";
 
-function createWindow() {
-  let bounds = { x: 100, y: 100, width: 128, height: 156 };
+function createWindow(initial = { x: 400, y: 300, width: 128, height: 156 }) {
+  let bounds = initial;
   let visible = false;
   return {
     id: 1,
@@ -100,9 +102,14 @@ function scene(state: PetActorView["state"] = "idle"): PetScene {
 describe("pet window lifecycle", () => {
   beforeEach(() => {
     mocks.created = createWindow();
+    mocks.windowOptions = undefined;
     mocks.moveListener = undefined;
     mocks.readyListener = undefined;
     mocks.closedListener = undefined;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("registers the pet role and only shows after renderer and ready-to-show handshakes", () => {
@@ -165,8 +172,8 @@ describe("pet window lifecycle", () => {
 
     controller.setLayout("office");
     expect(mocks.created?.setBounds).toHaveBeenCalledWith({
-      x: 100,
-      y: 100,
+      x: 8,
+      y: 96,
       width: 520,
       height: 360,
     });
@@ -185,5 +192,125 @@ describe("pet window lifecycle", () => {
 
     controller.restoreAfterCapture(true);
     expect(mocks.created?.showInactive).toHaveBeenCalledTimes(2);
+  });
+
+  it("expands for speech, keeps the character anchored and collapses after the hold", () => {
+    vi.useFakeTimers();
+    const controller = createPetWindowController(createHost());
+    controller.setEnabled(true);
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+    mocks.created?.setBounds.mockClear();
+
+    controller.setSpeech({
+      actorId: "conversation.general",
+      text: "好的",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+
+    expect(mocks.created?.webContents.send).toHaveBeenCalledWith(
+      PetChannels.Speech,
+      expect.objectContaining({ text: "好的", revision: 1 }),
+    );
+    expect(mocks.created?.setBounds).toHaveBeenCalledWith({
+      x: 268,
+      y: 208,
+      width: 260,
+      height: 248,
+    });
+
+    // 同一气泡的后续文本不重复扩窗，只重置保留计时。
+    mocks.created?.setBounds.mockClear();
+    controller.setSpeech({
+      actorId: "conversation.general",
+      text: "好的，",
+      tone: "reply",
+      final: true,
+      revision: 2,
+    });
+    expect(mocks.created?.setBounds).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(PET_SPEECH_HOLD_MS);
+    expect(mocks.created?.setBounds).toHaveBeenCalledWith({
+      x: 400,
+      y: 300,
+      width: 128,
+      height: 156,
+    });
+  });
+
+  it("keeps the character anchored at the left edge instead of pushing it inward", () => {
+    vi.useFakeTimers();
+    mocks.created = createWindow({ x: 0, y: 0, width: 128, height: 156 });
+    const controller = createPetWindowController(createHost());
+    controller.setEnabled(true);
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+    mocks.created?.setBounds.mockClear();
+
+    controller.setSpeech({
+      actorId: "conversation.general",
+      text: "贴边的气泡",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+    expect(mocks.created?.setBounds).toHaveBeenLastCalledWith({
+      x: -132,
+      y: -92,
+      width: 260,
+      height: 248,
+    });
+
+    // 展开态的移窗事件不能再按工作区回推，否则角色会被挤回屏幕内。
+    mocks.moveListener?.();
+    expect(mocks.created?.setPosition).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(PET_SPEECH_HOLD_MS);
+    expect(mocks.created?.setBounds).toHaveBeenLastCalledWith({
+      x: 0,
+      y: 0,
+      width: 128,
+      height: 156,
+    });
+  });
+
+  it("ignores speech while the pet is disabled", () => {
+    const controller = createPetWindowController(createHost());
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+    mocks.created?.setBounds.mockClear();
+    mocks.created?.webContents.send.mockClear();
+
+    controller.setSpeech({
+      actorId: "conversation.general",
+      text: "不该显示",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+
+    expect(mocks.created?.setBounds).not.toHaveBeenCalled();
+    expect(mocks.created?.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it("creates a larger layout anchored to the saved compact position", () => {
+    const host = {
+      ...createHost(),
+      readPosition: vi.fn(() => ({ x: 400, y: 300 })),
+    };
+    const controller = createPetWindowController(host);
+    controller.setLayout("office");
+    controller.setEnabled(true);
+
+    expect(mocks.windowOptions).toMatchObject({ x: 8, y: 96, width: 520, height: 360 });
+
+    controller.setEnabled(false);
+    expect(host.writePosition).toHaveBeenCalledWith({ x: 400, y: 300 });
   });
 });

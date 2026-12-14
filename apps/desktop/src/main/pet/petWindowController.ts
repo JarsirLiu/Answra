@@ -1,10 +1,13 @@
 import path from "node:path";
 import {
   applyPetActorDelta,
+  PET_SPEECH_HOLD_MS,
+  PET_WINDOW_SIZE,
   type PetActorDelta,
   PetChannels,
   type PetLayout,
   type PetScene,
+  type PetSpeech,
   petWindowSize,
 } from "@answra/shared";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
@@ -37,6 +40,8 @@ export function createPetWindowController(host: PetWindowControllerHost) {
   let position: PetPosition | undefined;
   let lastScene: PetScene | undefined;
   let positionPersistTimer: ReturnType<typeof setTimeout> | undefined;
+  let speechVisible = false;
+  let speechTimer: ReturnType<typeof setTimeout> | undefined;
 
   function isFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
     return event.sender === windowRef?.webContents;
@@ -76,7 +81,27 @@ export function createPetWindowController(host: PetWindowControllerHost) {
 
   function setLayout(next: PetLayout): void {
     layout = next;
-    applyLayoutBounds();
+    applyWindowSize();
+  }
+
+  /**
+   * 显示一段气泡：先按需扩窗，再重置保留计时。main 不解析文本。
+   * 布局为 office 时尺寸不变（气泡区为布局资产预留），文本仍照常转发。
+   * 窗口未就绪时直接丢弃：气泡是瞬时预览，不补播。
+   */
+  function setSpeech(speech: PetSpeech): void {
+    if (!enabled || !windowRef || windowRef.isDestroyed() || !rendererReady) return;
+    if (!speechVisible) {
+      speechVisible = true;
+      applyWindowSize();
+    }
+    windowRef.webContents.send(PetChannels.Speech, speech);
+    if (speechTimer) clearTimeout(speechTimer);
+    speechTimer = setTimeout(() => {
+      speechTimer = undefined;
+      speechVisible = false;
+      applyWindowSize();
+    }, PET_SPEECH_HOLD_MS);
   }
 
   function sendScene(): void {
@@ -115,6 +140,11 @@ export function createPetWindowController(host: PetWindowControllerHost) {
 
   function close(): void {
     flushPositionPersist();
+    if (speechTimer) {
+      clearTimeout(speechTimer);
+      speechTimer = undefined;
+    }
+    speechVisible = false;
     const target = windowRef;
     windowRef = undefined;
     rendererReady = false;
@@ -122,22 +152,46 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     if (target && !target.isDestroyed()) target.close();
   }
 
-  function applyLayoutBounds(): void {
-    if (!windowRef || windowRef.isDestroyed()) return;
-    const bounds = windowRef.getBounds();
-    const size = petWindowSize(layout);
+  /**
+   * 以角色盒右下角为锚点调整窗口：宽度向左、高度向上扩出气泡区，
+   * 角色的屏幕位置不变。位置持久化只存角色盒（`single`）的左上角，避免开关气泡造成漂移。
+   *
+   * 这里不做工作区回推：贴边时宁可让气泡被屏幕边缘裁掉一部分，也不移动角色；
+   * 拖动时仍由 `move` 把窗口拉回工作区。
+   */
+  function applyWindowSize(): void {
+    const target = windowRef;
+    if (!target || target.isDestroyed()) return;
+    const bounds = target.getBounds();
+    const size = petWindowSize(layout, { speech: speechVisible });
     if (bounds.width === size.width && bounds.height === size.height) return;
-    windowRef.setBounds({ x: bounds.x, y: bounds.y, ...size });
-    position = { x: bounds.x, y: bounds.y };
+    const next = {
+      x: bounds.x - (size.width - bounds.width),
+      y: bounds.y - (size.height - bounds.height),
+      ...size,
+    };
+    target.setBounds(next);
+    position = persistablePosition(next);
     schedulePositionPersist();
   }
 
+  /** 持久化锚点始终是 `single`（角色盒）左上角；与当前 layout 的气泡/办公区无关。 */
+  function persistablePosition(
+    bounds: PetPosition & { width: number; height: number },
+  ): PetPosition {
+    return {
+      x: bounds.x + (bounds.width - PET_WINDOW_SIZE.width),
+      y: bounds.y + (bounds.height - PET_WINDOW_SIZE.height),
+    };
+  }
+
   function createWindow(): void {
-    const initial = resolveInitialPosition();
-    position = initial;
+    const size = petWindowSize(layout, { speech: speechVisible });
+    const initial = resolveInitialBounds(size);
+    position = persistablePosition({ ...initial, ...size });
     const created = new BrowserWindow({
       ...initial,
-      ...petWindowSize(layout),
+      ...size,
       frame: false,
       transparent: true,
       backgroundColor: "#00000000",
@@ -173,12 +227,15 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     created.on("move", () => {
       if (created.isDestroyed()) return;
       const bounds = created.getBounds();
-      const area = screen.getDisplayMatching(bounds).workArea;
-      const clamped = clampWindowBoundsToWorkArea(bounds, area);
-      if (bounds.x !== clamped.x || bounds.y !== clamped.y) {
-        created.setPosition(clamped.x, clamped.y, false);
+      // 气泡展开时窗口可能为给角色让位而越出工作区，不能按屏幕回推。
+      if (!speechVisible) {
+        const area = screen.getDisplayMatching(bounds).workArea;
+        const clamped = clampWindowBoundsToWorkArea(bounds, area);
+        if (bounds.x !== clamped.x || bounds.y !== clamped.y) {
+          created.setPosition(clamped.x, clamped.y, false);
+        }
       }
-      position = { x: clamped.x, y: clamped.y };
+      position = persistablePosition(created.getBounds());
       schedulePositionPersist();
     });
     created.once("ready-to-show", () => {
@@ -190,6 +247,11 @@ export function createPetWindowController(host: PetWindowControllerHost) {
       windowRef = undefined;
       rendererReady = false;
       readyToShow = false;
+      if (speechTimer) {
+        clearTimeout(speechTimer);
+        speechTimer = undefined;
+      }
+      speechVisible = false;
       flushPositionPersist();
     });
     created.webContents.on("render-process-gone", (_event, details) =>
@@ -204,16 +266,27 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     }
   }
 
-  function resolveInitialPosition(): PetPosition {
+  /**
+   * 计算目标窗口的左上角。持久化锚点是角色盒（`single`）的左上角，更大的布局
+   * （`office`、气泡态）从该锚点向左上铺开，角色右下角在屏幕上的位置不变。
+   */
+  function resolveInitialBounds(size: { width: number; height: number }): PetPosition {
     const area = screen.getPrimaryDisplay().workArea;
-    const size = petWindowSize(layout);
+    const anchorWidth = PET_WINDOW_SIZE.width;
+    const anchorHeight = PET_WINDOW_SIZE.height;
     const saved = host.readPosition();
-    const base = saved ?? {
-      x: area.x + area.width - size.width - WORK_AREA_MARGIN,
-      y: area.y + area.height - size.height - WORK_AREA_MARGIN,
+    const anchor = saved ?? {
+      x: area.x + area.width - anchorWidth - WORK_AREA_MARGIN,
+      y: area.y + area.height - anchorHeight - WORK_AREA_MARGIN,
     };
-    const clamped = clampWindowBoundsToWorkArea({ x: base.x, y: base.y, ...size }, area);
-    return { x: clamped.x, y: clamped.y };
+    const clamped = clampWindowBoundsToWorkArea(
+      { x: anchor.x, y: anchor.y, width: anchorWidth, height: anchorHeight },
+      area,
+    );
+    return {
+      x: clamped.x - (size.width - anchorWidth),
+      y: clamped.y - (size.height - anchorHeight),
+    };
   }
 
   function schedulePositionPersist(): void {
@@ -245,6 +318,7 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     setIgnoreMouseEvents,
     setLayout,
     setScene,
+    setSpeech,
     show,
   };
 }

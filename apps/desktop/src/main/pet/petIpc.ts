@@ -3,6 +3,7 @@ import {
   isPetActorReport,
   isPetReleaseRequest,
   isPetSceneIntent,
+  isPetSpeechDraft,
   PetChannels,
 } from "@answra/shared";
 import { ipcMain } from "electron";
@@ -13,6 +14,7 @@ import {
   handlePetReady,
   isPetWindowFromSender,
   isWindowFromSender,
+  relayPetSpeech,
   releasePetActor,
   reportPetActor,
   setPetEnabled,
@@ -35,6 +37,11 @@ export function registerPetIpc(): void {
   ipcMain.on(PetChannels.SceneIntent, (event, payload: unknown) => {
     if (!isWindowFromSender(getWindow(), event) || !isPetSceneIntent(payload)) return;
     setPetSceneIntent(payload);
+  });
+
+  ipcMain.on(PetChannels.Speak, (event, payload: unknown) => {
+    if (!isWindowFromSender(getWindow(), event) || !isPetSpeechDraft(payload)) return;
+    relayPetSpeech(payload);
   });
 
   ipcMain.on(PetChannels.Ready, (event) => {

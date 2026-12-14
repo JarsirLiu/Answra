@@ -36,6 +36,8 @@ import type {
   PetScene,
   PetSceneIntent,
   PetSettings,
+  PetSpeech,
+  PetSpeechDraft,
   RegionCaptureOptions,
   RemoteHostConnectResult,
   RemoteHostStatus,
@@ -166,6 +168,8 @@ export interface DesktopBridge {
   releasePetActor?: (request: PetReleaseRequest) => void;
   /** 主窗口声明主 actor；main 不知道当前产品模式，选择规则只在 renderer。 */
   setPetSceneIntent?: (intent: PetSceneIntent) => void;
+  /** 主窗口上报一段气泡文本；main 盖章 revision 后转发 pet 窗口。 */
+  sendPetSpeech?: (draft: PetSpeechDraft) => void;
   /** 读取桌宠开关。 */
   getPetSettings?: () => Promise<PetSettings>;
   /** 切换桌宠开关；返回主进程确认后的设置。 */
@@ -176,6 +180,8 @@ export interface DesktopBridge {
   onPetScene?: (listener: (scene: PetScene) => void) => () => void;
   /** pet 窗口订阅单个工位增量。 */
   onPetActor?: (listener: (delta: PetActorDelta) => void) => () => void;
+  /** pet 窗口订阅气泡文本。 */
+  onPetSpeech?: (listener: (speech: PetSpeech) => void) => () => void;
   /** pet 窗口就绪后请求当前场景。 */
   requestPetState?: () => void;
   /** pet 窗口发起白名单动作。 */

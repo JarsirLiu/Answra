@@ -44,6 +44,8 @@ import {
   type PetScene,
   type PetSceneIntent,
   type PetSettings,
+  type PetSpeech,
+  type PetSpeechDraft,
   type RegionCaptureOptions,
   type ReleaseManifest,
   RemoteHostChannels,
@@ -203,6 +205,9 @@ const bridge: DesktopBridge = {
   setPetSceneIntent: (intent: PetSceneIntent) => {
     ipcRenderer.send(PetChannels.SceneIntent, intent);
   },
+  sendPetSpeech: (draft: PetSpeechDraft) => {
+    ipcRenderer.send(PetChannels.Speak, draft);
+  },
   getPetSettings: () => ipcRenderer.invoke(PetChannels.GetSettings),
   setPetEnabled: (enabled: boolean) => ipcRenderer.invoke(PetChannels.SetEnabled, { enabled }),
   onPetSettings: (listener: (settings: PetSettings) => void) => {
@@ -220,6 +225,11 @@ const bridge: DesktopBridge = {
     const wrapped = (_event: Electron.IpcRendererEvent, delta: PetActorDelta) => listener(delta);
     ipcRenderer.on(PetChannels.Actor, wrapped);
     return () => ipcRenderer.removeListener(PetChannels.Actor, wrapped);
+  },
+  onPetSpeech: (listener: (speech: PetSpeech) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, speech: PetSpeech) => listener(speech);
+    ipcRenderer.on(PetChannels.Speech, wrapped);
+    return () => ipcRenderer.removeListener(PetChannels.Speech, wrapped);
   },
   requestPetState: () => {
     ipcRenderer.send(PetChannels.Ready);

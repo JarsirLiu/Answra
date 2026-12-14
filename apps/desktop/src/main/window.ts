@@ -20,6 +20,7 @@ import {
   type PetReleaseRequest,
   type PetSceneIntent,
   type PetSettings,
+  type PetSpeechDraft,
   type RegionSelection,
   RemoteHostChannels,
   type RemoteHostStatus,
@@ -322,6 +323,10 @@ export function releasePetActor(request: PetReleaseRequest): void {
 export function setPetSceneIntent(intent: PetSceneIntent): void {
   ensureControllers();
   petService.setSceneIntent(intent);
+}
+export function relayPetSpeech(draft: PetSpeechDraft): void {
+  ensureControllers();
+  petService.speak(draft);
 }
 export function setPetLayout(layout: PetLayout): void {
   ensureControllers();

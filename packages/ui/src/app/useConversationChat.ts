@@ -6,6 +6,7 @@ import { publishActivity } from "../session/activityFacts";
 import { ACTOR_IDS, declareActor, withdrawActor } from "../session/actorCatalog";
 import { attachmentToImage } from "./attachments";
 import { activityFromConversation } from "./chatActivity";
+import { useConversationSpeech } from "./useConversationSpeech";
 import { useConversationView } from "./useConversationView";
 
 function useAiConversation(
@@ -63,6 +64,9 @@ function useAiConversation(
     declareActor({ actorId, mode: actorMode, conversationId });
     return () => withdrawActor(actorId);
   }, [actorId, actorMode, conversationId]);
+
+  // 气泡文本：只投影本轮真正流式过的正文，收口补 final；节流在组合根。
+  useConversationSpeech(actorId, view, replyError);
 
   useEffect(() => {
     if (!hideActivities) return;

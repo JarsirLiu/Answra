@@ -7,6 +7,7 @@ const shared = vi.hoisted(() => ({
   reportPetActor: vi.fn(),
   releasePetActor: vi.fn(),
   setPetSceneIntent: vi.fn(),
+  relayPetSpeech: vi.fn(),
   handlePetReady: vi.fn(),
   handlePetAction: vi.fn(),
   setPetPassthrough: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("../src/main/window", () => ({
   reportPetActor: shared.reportPetActor,
   releasePetActor: shared.releasePetActor,
   setPetSceneIntent: shared.setPetSceneIntent,
+  relayPetSpeech: shared.relayPetSpeech,
   handlePetReady: shared.handlePetReady,
   handlePetAction: shared.handlePetAction,
   setPetPassthrough: shared.setPetPassthrough,
@@ -54,6 +56,7 @@ describe("pet IPC", () => {
     shared.reportPetActor.mockClear();
     shared.releasePetActor.mockClear();
     shared.setPetSceneIntent.mockClear();
+    shared.relayPetSpeech.mockClear();
     shared.handlePetReady.mockClear();
     shared.handlePetAction.mockClear();
     shared.setPetPassthrough.mockClear();
@@ -96,6 +99,22 @@ describe("pet IPC", () => {
     expect(shared.setPetSceneIntent).toHaveBeenCalledWith({
       primaryActorId: "conversation.general",
     });
+  });
+
+  it("relays speech drafts only from the main renderer and only with valid text", () => {
+    const speech = {
+      actorId: "conversation.general",
+      text: "好的",
+      tone: "reply" as const,
+      final: false,
+    };
+    shared.handlers[PetChannels.Speak]({ sender: "main" }, speech);
+    expect(shared.relayPetSpeech).toHaveBeenCalledWith(speech);
+
+    shared.handlers[PetChannels.Speak]({ sender: "pet" }, speech);
+    shared.handlers[PetChannels.Speak]({ sender: "main" }, { ...speech, text: "" });
+    shared.handlers[PetChannels.Speak]({ sender: "main" }, { ...speech, tone: "shout" });
+    expect(shared.relayPetSpeech).toHaveBeenCalledTimes(1);
   });
 
   it("answers readiness and actions only from the pet renderer", () => {

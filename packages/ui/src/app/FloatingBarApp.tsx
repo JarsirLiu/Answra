@@ -31,6 +31,7 @@ import { useConnectionState } from "./useConnectionState";
 import { useScreenshotAnswer } from "./useConversationChat";
 import { useInterviewFeature } from "./useInterviewFeature";
 import { usePetFocus } from "./usePetFocus";
+import { usePetSpeechPublisher } from "./usePetSpeechPublisher";
 import { useReplyDetail } from "./useReplyDetail";
 import { useReplyWorkflow } from "./useReplyWorkflow";
 import { useSurfaceCoordinator } from "./useSurfaceCoordinator";
@@ -203,6 +204,7 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
   const pet = usePetController(platform);
   const { reports, primaryActorId } = useActorReports(platform, mode, connection);
   usePetPublisher(platform, { enabled: pet.enabled, reports, primaryActorId });
+  usePetSpeechPublisher(platform, pet.enabled);
   // pet 动作 → 面板入口的唯一映射；main 只转发 actorId。
   usePetFocus(platform, { mode, openPanel: surfaces.openPanel, triggerScreenshot });
   // 回复详情展开态：导航条下方弹出本轮对话流（composing 时自动折叠）。

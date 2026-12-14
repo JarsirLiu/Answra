@@ -6,12 +6,14 @@ import type {
   PetScene,
   PetSceneIntent,
   PetSettings,
+  PetSpeechDraft,
 } from "@answra/shared";
 import { applyPetActorDelta, buildPetScene } from "@answra/shared";
 import { app } from "electron";
 import { createActorRegistry } from "./actorRegistry";
 import { resolvePetAction } from "./petActionRouter";
 import { showPetMenu } from "./petMenu";
+import { createPetSpeechRelay } from "./petSpeechRelay";
 import { createPetStateStore, type PetPosition } from "./petStateStore";
 import { createPetWindowController, type PetWindowControllerHost } from "./petWindowController";
 
@@ -44,6 +46,8 @@ export function createPetService(host: PetServiceHost) {
     readPosition: () => store.read().position,
     writePosition: (position: PetPosition) => store.writePosition(position),
   });
+  // 气泡文本只做盖章转发；不进入场景快照，也不参与 actor 聚合。
+  const speechRelay = createPetSpeechRelay((speech) => controller.setSpeech(speech));
   controller.setScene(scene);
 
   function getSettings(): PetSettings {
@@ -88,6 +92,10 @@ export function createPetService(host: PetServiceHost) {
   function setSceneIntent(intent: PetSceneIntent): void {
     primaryActorId = intent.primaryActorId;
     refreshScene();
+  }
+
+  function speak(draft: PetSpeechDraft): void {
+    speechRelay.relay(draft);
   }
 
   function setLayout(next: PetLayout): void {
@@ -143,6 +151,7 @@ export function createPetService(host: PetServiceHost) {
     setEnabled,
     setLayout,
     setSceneIntent,
+    speak,
     subscribeSettings(listener: (settings: PetSettings) => void): () => void {
       settingsListeners.add(listener);
       return () => settingsListeners.delete(listener);

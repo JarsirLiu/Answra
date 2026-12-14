@@ -1,4 +1,11 @@
-import type { DesktopBridge, PetActorDelta, PetActorView, PetScene } from "@answra/shared";
+import type {
+  DesktopBridge,
+  PetActorDelta,
+  PetActorView,
+  PetScene,
+  PetSpeech,
+} from "@answra/shared";
+import { PET_SPEECH_HOLD_MS } from "@answra/shared";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PetWindowApp } from "../src/pet/PetWindowApp";
@@ -25,6 +32,7 @@ function scene(state: PetActorView["state"], revision: number): PetScene {
 function createBridge() {
   let sceneListener: ((scene: PetScene) => void) | undefined;
   let actorListener: ((delta: PetActorDelta) => void) | undefined;
+  let speechListener: ((speech: PetSpeech) => void) | undefined;
   const bridge = {
     onPetScene: vi.fn((next: (scene: PetScene) => void) => {
       sceneListener = next;
@@ -36,6 +44,12 @@ function createBridge() {
       actorListener = next;
       return () => {
         actorListener = undefined;
+      };
+    }),
+    onPetSpeech: vi.fn((next: (speech: PetSpeech) => void) => {
+      speechListener = next;
+      return () => {
+        speechListener = undefined;
       };
     }),
     requestPetState: vi.fn(),
@@ -50,6 +64,9 @@ function createBridge() {
     },
     pushActor(state: PetActorView["state"], revision: number) {
       act(() => actorListener?.({ actorId: "conversation.general", view: actor(state, revision) }));
+    },
+    pushSpeech(speech: PetSpeech) {
+      act(() => speechListener?.(speech));
     },
   };
 }
@@ -134,5 +151,50 @@ describe("PetWindowApp", () => {
     elementFromPoint.mockReturnValue(hit as Element);
     document.dispatchEvent(new MouseEvent("pointermove", { clientX: 12, clientY: 12 }));
     expect(harness.bridge.setPetPassthrough).toHaveBeenLastCalledWith(false);
+  });
+
+  it("shows only the primary actor's speech, drops stale revisions and clears after the hold", () => {
+    vi.useFakeTimers();
+    const harness = createBridge();
+    render(<PetWindowApp bridge={harness.bridge} />);
+    harness.pushScene("replying", 1);
+
+    harness.pushSpeech({
+      actorId: "answer.screenshot",
+      text: "答题的旁白",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+    expect(screen.queryByText("答题的旁白")).toBeNull();
+
+    harness.pushSpeech({
+      actorId: "conversation.general",
+      text: "好的",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+    expect(screen.getByText("好的")).toBeInTheDocument();
+
+    harness.pushSpeech({
+      actorId: "conversation.general",
+      text: "更新的回复",
+      tone: "reply",
+      final: true,
+      revision: 3,
+    });
+    harness.pushSpeech({
+      actorId: "conversation.general",
+      text: "乱序的旧回复",
+      tone: "reply",
+      final: true,
+      revision: 2,
+    });
+    expect(screen.getByText("更新的回复")).toBeInTheDocument();
+    expect(screen.queryByText("乱序的旧回复")).toBeNull();
+
+    act(() => vi.advanceTimersByTime(PET_SPEECH_HOLD_MS));
+    expect(screen.queryByText("更新的回复")).toBeNull();
   });
 });

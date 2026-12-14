@@ -171,6 +171,11 @@ export interface PetSceneIntent {
 | 纯规则 | `ui/src/pet/actorState.ts`（新） | `selectPrimaryActor`、`sortActors` | 不 import app/components/session 存储 |
 | 纯规则 | `ui/src/pet/actorReports.ts`（新） | 活动事实 + 占用声明 + 目录 + 连接 + 当前模式 → `PetActorReport[]`（含默认工位兜底） | 不发布、不订阅 |
 | 纯规则 | `ui/src/pet/sceneReducer.ts`（新） | 场景/增量应用 + `(actorId, revision)` 单调过滤 | 不订阅 IPC、不渲染 |
+| 纯规则 | `ui/src/pet/speech.ts`（新，阶段③） | `toBubbleText` 文本投影 | 不订阅、不发 IPC |
+| 纯规则 | `ui/src/pet/speechThrottle.ts`（新，阶段③） | per-actor 200ms 合并 + `final` 立即发 | 不认识 actor 语义、不读桥 |
+| 事实 | `ui/src/session/speechFacts.ts`（新，阶段③） | 领域原始文本 → 订阅者 | 不快照、不 import `pet/**` |
+| 组合 | `ui/src/app/usePetSpeechPublisher.ts`（新，阶段③） | 订阅 → 投影 → 节流 → bridge | 不渲染 |
+| 组合 | `ui/src/app/useConversationSpeech.ts`（新，阶段③） | 会话视图 → 气泡事实；只收口本轮流式过的消息 | 不投影文本、不发 IPC |
 | 事实 | `ui/src/session/activityFacts.ts` | “这个 actor 正在做什么” | 不持有 bot 名、mode、会话 id |
 | 事实 | `ui/src/session/actorCatalog.ts`（新） | “这个 actor 开着哪个会话”（`{ mode, conversationId }`） | 不 import `pet/**`、`app/**`；不推导状态 |
 | 组合 | `ui/src/app/useActorReports.ts`（新） | 订阅两套事实 + 调纯函数 join、选主 actor | 不写 UI、不发 IPC |
@@ -180,11 +185,13 @@ export interface PetSceneIntent {
 | 副作用 | `ui/src/pet/usePetScene.ts`（新） | 桥订阅 → `sceneReducer` | 不渲染 |
 | 视图 | `ui/src/pet/PetWindowApp.tsx` | 组装、布局、命中、动作 | 不解析规则、不拼状态 |
 | 视图 | `ui/src/pet/PetStage.tsx` | 单角色帧播放 | 不认识 actor/场景 |
+| 视图 | `ui/src/pet/usePetSpeech.ts` + `PetBubble.tsx`（新，阶段③） | 主工位文本、revision 过滤、定时清空 | 不解析文本、不发 IPC |
 | 纯规则 | `shared/src/pet/scene.ts`（新，`@answra/shared/pet` 导出） | `buildPetScene` / `applyPetActorDelta`（排序、主 actor 回落、增量应用） | 不 import Electron/React；不推导 state |
 | 注册表 | `main/pet/actorRegistry.ts`（新） | `Map<actorId, { view, conversations }>`、per-actor revision、`report`/`release`/`snapshot`/`has` | 不 import Electron/窗口/文件；不拼 scene |
+| 注册表 | `main/pet/petSpeechRelay.ts`（新，阶段③） | 气泡文本 per-actor revision 盖章 | 不解析文本、不碰窗口 |
 | 纯规则 | `main/pet/petActionRouter.ts`（新） | 白名单 + `actorId` 必须命中注册表 → `forward`/`menu`/`layout`/`ignore` | 不弹菜单、不碰窗口 |
 | 编排 | `main/pet/petService.ts` | registry + controller + 设置 + scene intent 接线 | 不存 actor 数据结构、不写场景规则 |
-| 窗口 | `main/pet/petWindowController.ts` | 生命周期、尺寸、位置、发 `Scene`/`Actor` | 不认识 actor 语义、不算 revision |
+| 窗口 | `main/pet/petWindowController.ts` | 生命周期、尺寸、位置、发 `Scene`/`Actor`/`Speech` | 不认识 actor 语义、不算 revision |
 | 菜单 | `main/pet/petMenu.ts`（新） | 右键菜单模板与弹出 | 不读注册表、不读会话标题 |
 | 传输 | `main/pet/petIpc.ts` | sender 校验 + 调 shared 守卫 | 不含业务判断 |
 | 持久化 | `main/pet/petStateStore.ts` | 开关/layout/anchor + 纯迁移函数 | 不读运行时状态 |
@@ -228,7 +235,7 @@ pet/sceneReducer（per-actor revision 丢弃）→ PetWindowApp 渲染
 - 办公室里的“自己”就是 `single` 形态那只，不引入第二套形象。
 - 空闲工位不是空的：跑 `idle` 帧打盹，亮灯的工位跑 `working` / `error`。这是办公室观感的来源，不需要新增状态。
 - 工位布局来自资产（`scripts/pet-assets/office.json`：背景图 + 工位槽位），不在组件里写死坐标。
-- 持久化改为**锚点**模型：`state.json` 存角色右下角的屏幕点，窗口 bounds 由 `anchor + layout` 派生。`single` 向右上扩展气泡、`office` 向左下铺开，角色在屏幕上的位置都不变。旧 `position` 一次性迁移（`anchorVersion: 2`），迁移函数留在 `petStateStore` 并单测。
+- 持久化改为**锚点**模型：`state.json` 存角色右下角的屏幕点，窗口 bounds 由 `anchor + layout` 派生。`single` 向左上扩展气泡、`office` 向左下铺开，角色在屏幕上的位置都不变。旧 `position` 一次性迁移（`anchorVersion: 2`），迁移函数留在 `petStateStore` 并单测。
 
 ### 4. 点击链路：pet 窗口只发 actorId，映射留在受信一侧
 
@@ -246,10 +253,10 @@ main          → 白名单 + actorId 必须命中注册表 → 原样转发主 
 
 ### 5. 气泡：独立 Speech 通道，场景内区域，不逐 token
 
-- 新增 `PetChannels.Speech`，载荷 `{ actorId, text, tone: "reply" | "error" | "status", final, revision }`，与状态通道分开；状态每秒都可能跳，文本一轮一条，混用一个 `revision` 会让每次状态变化都重发正文。
-- renderer 侧 200ms 节流 + 收口立即发一次；气泡是预览，不是正文。
+- 新增一对频道：`Speak`（主 renderer → main）与 `Speech`（main → pet）。上游载荷是 `PetSpeechDraft { actorId, text, tone, final }`，下游 `PetSpeech` 多一个由 main 按 actor 单调盖章的 `revision`；与状态通道分开，状态每秒都可能跳，文本一轮一条，混用一个 `revision` 会让每次状态变化都重发正文。
+- 领域只把正文发到中立事实层 `session/speechFacts.ts`（fire-and-forget，不快照）；投影与节流在组合根：`usePetSpeechPublisher` 调 `toBubbleText` 后交给 `createSpeechThrottle`，200ms 合并、`final` 立即发。`useConversationSpeech` 只收口本轮流式过的消息，切换会话或回放历史不产生气泡。领域不认识气泡，气泡不知道文本来源。
 - `packages/ui/src/pet/speech.ts` 导出纯函数 `toBubbleText(text, max = 140)`：去代码块、去链接、折叠空白、超长截断，直接单测。
-- 气泡是场景窗口内的区域，不新开窗口。`single` 只在气泡出现/消失时 resize 一次（向左上扩展），不随文本长度抖动；`office` 预留固定气泡区，完全不 resize。同一条消息内的文本更新只改 `textContent`。
+- 气泡是场景窗口内的区域，不新开窗口。`single` 只在气泡出现/消失时 resize 一次：窗口向左上扩出气泡区、角色屏幕位置不变，不随文本长度抖动；贴边时不为气泡回推窗口，宁可让气泡被屏幕边缘裁掉一部分，也不移动角色（compact 位置仍由拖动事件约束在工作区内）；`office` 预留固定气泡区，完全不 resize。同一条消息内的文本更新只改 `textContent`。
 - 气泡不解析 Markdown，也不朗读；朗读属于 P1 的 TTS，用 `speaking` 事实接。
 
 ### 6. 性能预算与降级
@@ -312,7 +319,9 @@ main          → 白名单 + actorId 必须命中注册表 → 原样转发主 
 
 阶段①已于 2026-12-14 落地：新增 `packages/ui/src/session/activityFacts.ts`（按 actor 键发布/订阅、快照引用稳定），聊天与答题共用 `packages/ui/src/app/chatActivity.ts` 的投影并在 `useConversationChat` 内发布，面试在 `useInterviewFeature` 内发布语音事实；`derivePetState` 收敛成 `(connection, activity)`，`aggregateActivity` 取代面板回调链，`ChatFeaturePanel.onActivity` 与 `FloatingBarApp.chatActivity` 已删除；`packages/ui/test/petBoundaries.test.ts` 强制 `pet/**` 不得反向依赖 `app/**`、`components/**`。其余阶段仍为提案。
 
-阶段②已于 2026-12-14 落地：`PetActorReport` / `PetActorView` / `PetScene` / `PetActorDelta` / `PetSceneIntent` / `PetReleaseRequest` 替换单 actor 契约（`Report` / `Release` / `SceneIntent` / `Scene` / `Actor`），`shared/pet/statePriority.ts` 与 `shared/pet/scene.ts` 成为 main 与 renderer 共用的唯一规则；主进程新增 `actorRegistry`（`Set<conversationId>` + per-actor revision）、`petActionRouter`、`petMenu`，`petService` 退回接线；renderer 新增 `actorCatalog`（占用）与 `actorReports` / `actorState` / `sceneReducer` / `usePetScene`，信息流变为 `report 进、scene 出`。`derivePetState` 与 `activityFromConversation` 保持阶段①形状；`label` 只来自 `listBots()`。阶段③（`Speech` 气泡）为下一步。
+阶段②已于 2026-12-14 落地：`PetActorReport` / `PetActorView` / `PetScene` / `PetActorDelta` / `PetSceneIntent` / `PetReleaseRequest` 替换单 actor 契约（`Report` / `Release` / `SceneIntent` / `Scene` / `Actor`），`shared/pet/statePriority.ts` 与 `shared/pet/scene.ts` 成为 main 与 renderer 共用的唯一规则；主进程新增 `actorRegistry`（`Set<conversationId>` + per-actor revision）、`petActionRouter`、`petMenu`，`petService` 退回接线；renderer 新增 `actorCatalog`（占用）与 `actorReports` / `actorState` / `sceneReducer` / `usePetScene`，信息流变为 `report 进、scene 出`。`derivePetState` 与 `activityFromConversation` 保持阶段①形状；`label` 只来自 `listBots()`。
+
+阶段③已于 2026-12-14 落地：`Speak` / `Speech` 频道与 `PetSpeechDraft` / `PetSpeech` 契约；`session/speechFacts.ts` 收领域原始文本，`useConversationSpeech` 只投影本轮流式过的 assistant 正文并补 `final`，`usePetSpeechPublisher` 在组合根做 `toBubbleText` 投影与 200ms per-actor 节流；main 的 `petSpeechRelay` 只按 actor 盖单调 `revision`，`petWindowController.setSpeech` 负责扩窗与 9s 收起，`single` 尺寸由 `petWindowSize(layout, { speech })` 派生、持久化锚点仍是角色盒（`single`）左上角，贴边时保持角色不动、允许气泡被裁；`PetWindowApp` 只渲染主工位的文本并按 revision 丢弃乱序。阶段④（入口与多会话菜单）为下一步。
 
 ## 模块边界
 
@@ -385,14 +394,20 @@ packages/ui/src/session/actorCatalog.ts        占用声明（不 import pet / �
   - `packages/ui/test/petActorReports.test.ts`：facts + catalog + 连接 join 成 report；无占用不产 report；`label` 在目录缺失时回落 `mode` 文案。
   - `packages/ui/test/petSceneReducer.test.ts`：per-actor revision 丢弃、增量先于全量、`view: null` 移除、重复 actor 幂等。
   - `packages/ui/test/petSpeech.test.ts`：`toBubbleText` 的代码块/链接/超长/空白处理。
-  - `packages/ui/test/PetWindowApp.test.tsx`：per-actor revision 丢弃、布局切换、多点命中、`focus` 动作只带 `actorId`。
+  - `packages/ui/test/speechThrottle.test.ts`：per-actor 200ms 合并、`final` 立即发、dispose 丢弃。
+  - `packages/ui/test/speechFacts.test.ts`：领域文本只转发给当前订阅者，不保留历史。
+  - `packages/ui/test/usePetSpeechPublisher.test.tsx`：投影 + 节流 + 开关关闭不订阅。
+  - `packages/ui/test/useConversationSpeech.test.tsx`：流式增量、收口只发一次、切换会话不回放历史、错误语气。
+  - `packages/ui/test/PetWindowApp.test.tsx`：per-actor revision 丢弃、布局切换、多点命中、`focus` 动作只带 `actorId`、非主工位文本不显示。
   - `packages/ui/test/FloatingBarApp.pet.test.tsx`：不再经 `onActivity` 回调仍能发布；主 actor 选择规则。
   - `apps/desktop/test/actorRegistry.test.ts`：1 actor : N conversations 聚合、`conversationCount`、per-actor revision 单调、`release` 带/不带 `conversationId` 的两级移除与幂等、空集合不删除工位。
   - `packages/shared/test/petScene.test.ts`：`PetSceneIntent` 失效时的确定性回落、增量应用的排序与移除。
+  - `packages/shared/test/petSpeech.test.ts`：气泡草稿校验与尺寸派生。
+  - `apps/desktop/test/petSpeechRelay.test.ts`：per-actor revision 盖章与字段透传。
   - `apps/desktop/test/petActionRouter.test.ts`：未知 `actorId` 被忽略、`focus` 必须命中注册表、`layout` 只接受 `PetLayout`。
-  - `apps/desktop/test/petIpc.test.ts`：新增频道的 sender 校验、`Release` 幂等。
-  - `apps/desktop/test/petStateStore.test.ts`：`anchorVersion` 迁移与 `layout` 持久化。
-  - `apps/desktop/test/petWindowController.test.ts`：布局切换 `setBounds`、office 态不参与秒级 nudge。
+  - `apps/desktop/test/petIpc.test.ts`：新增频道的 sender 校验、`Release` 幂等、`Speak` 只接受合法草稿。
+  - `apps/desktop/test/petStateStore.test.ts`：开关/位置持久化、坏文件回落、非整数位置拒绝（`anchorVersion` 迁移仍属阶段⑤）。
+  - `apps/desktop/test/petWindowController.test.ts`：布局切换 `setBounds`、office 态不参与秒级 nudge、气泡扩窗与 9s 收起、贴边扩窗不移动角色、大布局按保存的锚点创建。
   - 边界检查：`pet/**` 不得导入 `app/**`、`components/**`、`session/actorCatalog`；事实层不得导入 `pet/**`；main 纯规则文件不得导入 `electron`。
   - 门禁：`pnpm verify`、`pnpm notes:check`、`pnpm roadmap:check`。
 - 需要的实机验证（Windows 11）：

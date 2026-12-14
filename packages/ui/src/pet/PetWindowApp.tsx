@@ -2,9 +2,11 @@ import type { DesktopBridge, PetAction, PetActorView } from "@answra/shared";
 import { MessagesSquare } from "lucide-react";
 import { type MouseEvent, useEffect, useRef } from "react";
 import { ICON_SM } from "../tokens";
+import { PetBubble } from "./PetBubble";
 import { PetStage } from "./PetStage";
 import { PET_STATE_LABELS } from "./petView";
 import { usePetScene } from "./usePetScene";
+import { usePetSpeech } from "./usePetSpeech";
 
 /** 单击与双击的区分窗口，需小于系统双击间隔（约 500ms）。 */
 const PET_CLICK_DELAY_MS = 240;
@@ -27,6 +29,7 @@ export function PetWindowApp({ bridge }: PetWindowAppProps) {
   const scene = usePetScene(platform);
   const primary = primaryActorOf(scene);
   const state = primary?.state ?? "idle";
+  const speech = usePetSpeech(platform, primary?.actorId ?? "");
   const ignoreRef = useRef(true);
   const clickTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -89,6 +92,7 @@ export function PetWindowApp({ bridge }: PetWindowAppProps) {
 
   return (
     <main className="pet-window-root" data-state={state}>
+      {speech === undefined ? null : <PetBubble text={speech.text} tone={speech.tone} />}
       <div className="pet-hit" data-pet-hit="true">
         <button
           aria-live="polite"
