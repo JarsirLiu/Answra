@@ -58,8 +58,7 @@ export type HandoffErrorCode =
   | "handoff-self"
   | "handoff-target-invisible"
   | "handoff-target-not-participant"
-  | "handoff-task-invalid"
-  | "handoff-source-not-active";
+  | "handoff-task-invalid";
 
 /** Who a message is addressed to; user-visible messages omit the bot audience. */
 export const messageAudienceSchema = z.discriminatedUnion("kind", [

@@ -123,7 +123,6 @@ core/*  ─╳→  conversation / interview   （core 永不向上 import 领域
   handoff-target-invisible
   handoff-target-not-participant
   handoff-task-invalid
-  handoff-source-not-active
   ```
 
 - `core/team` 不 import store、不调 AI SDK、不写领域 prompt；它只回答「这份任务合法吗、这个目标允许吗」。
@@ -191,8 +190,11 @@ core/*  ─╳→  conversation / interview   （core 永不向上 import 领域
 | ACL fail-closed | `core/bot/directory.ts`、`conversation/application.ts` | 目标必须在参与者名单内；缺名单传空数组直接拒绝；`HandoffDeniedError.code` 区分 not-participant / invisible |
 | 排队 Turn 接待 Bot | `core/session/scheduler.ts`、`sessionRuntime.ts` | 用户 Turn 启动时读 `store.activeAgentId`；Turn 投影同步更新 `agentId` |
 | 取消 / 崩溃不变量 | `test/core/session/sessionRuntime.test.ts`、`test/core/transcript/sqliteConversationStore.test.ts` | 交接链取消后排队消息由新 owner 接待；SQLite 重开后 owner 与参与者名单保持 |
+| 折叠同形 | `packages/shared/src/schema/session/fold.ts` | 交接条目折回时仍是「`complete`、无 `parts`、正文为 `task`」的同一形状；实时写与重启折叠不会出现两套消息结构 |
 
-错误码词汇统一在 `packages/shared/src/schema/conversation.ts` 的 `HandoffErrorCode`。策略层只产出 3 个 decision code；ACL 与存储边界各自抛出可直接展示的中文原因，`turn-end.errorText` 不出现裸码。
+错误码词汇统一在 `packages/shared/src/schema/conversation.ts` 的 `HandoffErrorCode`。策略层只产出 3 个 decision code；ACL 与存储边界各自抛出可直接展示的中文原因，`turn-end.errorText` 不出现裸码。存储边界另外复核「不能交给自己」「任务长度」，这是分层导致的刻意双保险，不是第二套判定来源。
+
+单个会话的 Turn 串行执行，交接不可能并发：`recordHandoff` 只面对「当前活动 Turn 的一条活动消息」，不需要为并发交接设计隔离或重试；跨 store 与 items 的崩溃窗口是唯一残留边界（见第 6 节）。
 
 ## 模块边界
 
@@ -219,9 +221,9 @@ core/*  ─╳→  conversation / interview   （core 永不向上 import 领域
   - 交接消息对用户折叠、对目标 Bot 为 `user`、对其他 Bot 隐藏；`task` 不出现在用户可见文本。
   - 缺 `participantAgentIds` 的旧会话发起交接被拒绝，不再全目录放行。
 - 自动化验证：
-  - `shared`：`isHandoffMessage`/`isHandoffItem` 正反例；schema 对「bot audience 但 role=user / 缺 author / 非 complete / 有 parts」拒绝。
+  - `shared`：`isHandoffMessage`/`isHandoffItem` 正反例；schema 对「bot audience 但 role=user / 缺 author / 非 complete / 有 parts」拒绝；折叠出的交接消息与写入形状一致。
   - `core/team`：`handoff-self`、`handoff-task-invalid` 等错误码稳定。
-  - `core/transcript`：原子 `recordHandoff` 成功一次写全、失败不留半写；`handoff-source-not-active` 生效。
+  - `core/transcript`：原子 `recordHandoff` 成功一次写全、失败不留半写；源消息不是活动消息时拒绝写入。
   - `core/session`：失败/中止不写交接；交接后 steer 不留空消息；取消整条链；崩溃恢复不重放交接。
   - `ui`：作者标签、交接折叠、单 Bot 隐藏、其他 Bot 工具/推理不泄露。
 - 需要的实机验证：

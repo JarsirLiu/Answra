@@ -216,7 +216,8 @@ describe("memory conversation transcript store", () => {
       nextMessageId: "assistant-2",
     });
 
-    await expect(store.load("team")).resolves.toMatchObject({
+    const snapshot = await store.load("team");
+    expect(snapshot).toMatchObject({
       activeAgentId: "intake",
       activeMessageId: "assistant-2",
       messages: [
@@ -233,6 +234,8 @@ describe("memory conversation transcript store", () => {
         { id: "assistant-2", role: "assistant", authorAgentId: "intake", status: "streaming" },
       ],
     });
+    // 与折叠结果同形：交接消息不携带 parts，避免重启/远程快照校验出现两套形状。
+    expect(snapshot.messages.find((message) => message.id === "handoff-1")?.parts).toBeUndefined();
   });
 
   it("rejects an invalid handoff without mutating the transcript", async () => {

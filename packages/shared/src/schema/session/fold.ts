@@ -37,6 +37,8 @@ interface AssistantDraft {
   turnId?: string;
   authorAgentId?: string;
   audienceAgentId?: string;
+  /** 交接消息的正文；交接不是流式 part，折回时不拼进 `parts`。 */
+  handoffText?: string;
   parts: ConversationMessagePart[];
   toolIndexes: Map<string, number>;
   resolvedToolCalls: Set<string>;
@@ -171,7 +173,12 @@ function applyItem(draft: AssistantDraft, item: SessionItem): void {
   const payload = item.payload;
   switch (payload.kind) {
     case "text":
-    case "reasoning":
+    case "reasoning": {
+      // 交接事实是一条完整的 bot→bot 消息，不参与流式 part 累积；schema 也禁止它携带 parts。
+      if (payload.kind === "text" && item.audienceAgentId !== undefined) {
+        draft.handoffText = (draft.handoffText ?? "") + payload.text;
+        return;
+      }
       draft.parts.push({
         id: item.itemId,
         kind: payload.kind,
@@ -179,6 +186,7 @@ function applyItem(draft: AssistantDraft, item: SessionItem): void {
         state: partStateOf(item.status),
       });
       return;
+    }
     case "tool-call":
       draft.toolIndexes.set(payload.toolCallId, draft.parts.length);
       draft.parts.push({
@@ -216,6 +224,7 @@ function applyItem(draft: AssistantDraft, item: SessionItem): void {
 
 function assistantMessageOf(draft: AssistantDraft, context: FoldContext): ConversationMessage {
   const phase = turnPhaseOf(draft.turnId, context);
+  const isHandoff = draft.audienceAgentId !== undefined;
   const parts = draft.parts.map((part) => {
     if (part.kind !== "tool" || draft.resolvedToolCalls.has(part.toolCallId)) return part;
     return { ...part, state: unresolvedToolState(phase) };
@@ -233,10 +242,11 @@ function assistantMessageOf(draft: AssistantDraft, context: FoldContext): Conver
       draft.audienceAgentId === undefined
         ? { kind: "user" }
         : { kind: "bot", agentId: draft.audienceAgentId },
-    text: joinParts(parts, "text"),
+    text: isHandoff ? (draft.handoffText ?? "") : joinParts(parts, "text"),
     images: [],
-    status: messageStatusOf(draft, parts, phase, context),
-    parts,
+    // 交接在写入时就是 `complete`，且不携带 parts；折叠必须复现同一形状，不能按 Turn 相位改写。
+    status: isHandoff ? "complete" : messageStatusOf(draft, parts, phase, context),
+    ...(isHandoff ? {} : { parts }),
     ...(reasoning ? { reasoning } : {}),
     ...(errorText === undefined ? {} : { errorText }),
   };

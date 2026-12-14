@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compactionItemId,
+  conversationMessageSchema,
   isHandoffItem,
   type SessionItem,
   type SessionItemInterruption,
@@ -218,6 +219,30 @@ describe("foldSessionItems", () => {
       authorAgentId: "bot-b",
       status: "failed",
     });
+  });
+
+  it("folds a handoff item into the same complete, part-less shape the writer stores", () => {
+    const handoff = item({
+      seq: 1,
+      itemId: "handoff-1:text",
+      messageId: "handoff-1",
+      authorAgentId: "bot-a",
+      audienceAgentId: "bot-b",
+      payload: { kind: "text", text: "交给 bot-b" },
+    });
+    const [message] = foldSessionItems([handoff], { openTurnId: TURN });
+
+    expect(message).toMatchObject({
+      id: "handoff-1",
+      role: "assistant",
+      authorAgentId: "bot-a",
+      audience: { kind: "bot", agentId: "bot-b" },
+      text: "交给 bot-b",
+      status: "complete",
+    });
+    // schema 对 bot audience 的硬约束：交接不携带 parts；折叠不能把任务正文变成 part。
+    expect(message?.parts).toBeUndefined();
+    expect(conversationMessageSchema.safeParse(message).success).toBe(true);
   });
 
   it("orders messages by first seq and parts by their own seq", () => {

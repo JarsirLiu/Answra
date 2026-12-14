@@ -454,7 +454,6 @@ function createHandoffMessage(handoff: SessionHandoffInput): ConversationMessage
     text: handoff.task,
     images: [],
     status: "complete",
-    parts: [],
   };
 }
 

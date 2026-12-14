@@ -2,6 +2,7 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { conversationSnapshotSchema } from "@answra/shared/schema";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionRecordPayload } from "../../../src/core/transcript/persistence/sessionRecord";
 import { MIGRATIONS } from "../../../src/core/transcript/persistence/sqlite/migration/registry.gen";
@@ -113,6 +114,8 @@ describe("SQLite conversation store", () => {
     const snapshot = await reloaded.load("team-1");
     expect(snapshot.activeAgentId).toBe("intake");
     expect(snapshot.participantAgentIds).toEqual(["candidate", "intake"]);
+    // 折出的交接消息必须仍满足跨进程 schema（无 parts、complete），否则远程快照会解析失败。
+    expect(conversationSnapshotSchema.safeParse(snapshot).success).toBe(true);
   });
 
   it("filters interview sessions by their persisted mode", async () => {
