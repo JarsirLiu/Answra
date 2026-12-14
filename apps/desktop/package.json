@@ -1,6 +1,6 @@
 {
   "name": "@answra/desktop",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "AI 面试与笔试助手",
   "type": "module",
