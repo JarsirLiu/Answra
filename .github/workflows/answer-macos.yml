@@ -16,31 +16,45 @@ permissions:
 
 jobs:
   build:
-    name: Build ${{ matrix.platform }} ${{ matrix.profile }} installer
+    name: Build ${{ matrix.platform }} ${{ matrix.arch }} ${{ matrix.profile }} installer
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: windows
+            arch: x64
             os: windows-latest
             profile: answer
             build: build:answer
             package: package:win:answer
+          # answer 的 macOS 双架构仍由一个 job 产出：两份安装包共用同一份
+          # latest-mac.yml，拆成两个 job 会让更新清单只剩最后上传的架构。
           - platform: macos
+            arch: both
             os: macos-15
             profile: answer
             build: build:answer
             package: package:mac:answer
           - platform: windows
+            arch: x64
             os: windows-latest
             profile: full
             build: build
             package: package:win:full
+          # full 不走更新清单，按架构原生打包：sherpa-onnx 的原生库只装宿主架构，
+          # 交叉架构打出来的包里会缺 ASR 依赖。
           - platform: macos
+            arch: arm64
             os: macos-15
             profile: full
             build: build
-            package: package:mac:full
+            package: package:mac:full:arm64
+          - platform: macos
+            arch: x64
+            os: macos-15-intel
+            profile: full
+            build: build
+            package: package:mac:full:x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     # 内部 full 构建失败不应挡住 answer 的自动发布；失败仍保留在对应 job 日志里。
@@ -134,6 +148,7 @@ jobs:
         shell: bash
         env:
           PROFILE: ${{ matrix.profile }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
           version="$(node -e 'const { readFileSync } = require("node:fs"); console.log(JSON.parse(readFileSync("apps/desktop/package.json", "utf8")).version)')"
@@ -145,15 +160,20 @@ jobs:
             prefix=Answra-Internal
           fi
           shopt -s nullglob
-          arm=("$dir/$prefix-$version-arm64.dmg")
-          intel=("$dir/$prefix-$version-x64.dmg")
-          test "${#arm[@]}" -gt 0
-          test "${#intel[@]}" -gt 0
+          if [ "$ARCH" = "both" ]; then
+            arm=("$dir/$prefix-$version-arm64.dmg")
+            intel=("$dir/$prefix-$version-x64.dmg")
+            test "${#arm[@]}" -gt 0
+            test "${#intel[@]}" -gt 0
+          else
+            files=("$dir/$prefix-$version-$ARCH.dmg")
+            test "${#files[@]}" -gt 0
+          fi
 
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: answra-${{ matrix.profile }}-${{ matrix.platform }}
+          name: answra-${{ matrix.profile }}-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.dmg

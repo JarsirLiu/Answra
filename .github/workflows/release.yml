@@ -64,23 +64,40 @@ jobs:
         run: |
           node --input-type=module -e '
             import { appendFileSync } from "node:fs";
-            const platforms = [
+            // macOS 的 answer 双架构仍由一个 job 产出（共用一份 latest-mac.yml）；
+            // full 不走更新清单，按架构原生打包，避免缺 sherpa-onnx-darwin-* 原生库。
+            const targets = [
               {
                 platform: "windows",
+                arch: "x64",
                 os: "windows-latest",
-                scripts: { answer: "dist:win", full: "dist:win:full" },
-                artifacts: {
-                  answer: ["apps/desktop/release/*.exe"],
-                  full: ["apps/desktop/release/full/*.exe"],
+                profiles: {
+                  answer: { script: "dist:win", artifact: "apps/desktop/release/*.exe" },
+                  full: { script: "dist:win:full", artifact: "apps/desktop/release/full/*.exe" },
                 },
               },
               {
                 platform: "macos",
-                os: "macos-14",
-                scripts: { answer: "dist:mac", full: "dist:mac:full" },
-                artifacts: {
-                  answer: ["apps/desktop/release/*.dmg"],
-                  full: ["apps/desktop/release/full/*.dmg"],
+                arch: "both",
+                os: "macos-15",
+                profiles: {
+                  answer: { script: "dist:mac", artifact: "apps/desktop/release/*.dmg" },
+                },
+              },
+              {
+                platform: "macos",
+                arch: "arm64",
+                os: "macos-15",
+                profiles: {
+                  full: { script: "dist:mac:full:arm64", artifact: "apps/desktop/release/full/*-arm64.dmg" },
+                },
+              },
+              {
+                platform: "macos",
+                arch: "x64",
+                os: "macos-15-intel",
+                profiles: {
+                  full: { script: "dist:mac:full:x64", artifact: "apps/desktop/release/full/*-x64.dmg" },
                 },
               },
             ];
@@ -88,13 +105,13 @@ jobs:
             const requestedPlatform = process.env.PLATFORM || "all";
             const requestedProfile = process.env.PROFILE || "all";
             const manual = process.env.EVENT_NAME === "workflow_dispatch";
-            const selectedPlatforms = manual
-              ? platforms.filter((entry) => requestedPlatform === "all" || entry.platform === requestedPlatform)
-              : platforms;
+            const selectedTargets = manual
+              ? targets.filter((entry) => requestedPlatform === "all" || entry.platform === requestedPlatform)
+              : targets;
             const selectedProfiles = manual
               ? profiles.filter((profile) => requestedProfile === "all" || profile === requestedProfile)
               : profiles;
-            if (selectedPlatforms.length === 0) {
+            if (selectedTargets.length === 0) {
               console.error(`::error::未知平台 ${requestedPlatform}`);
               process.exit(1);
             }
@@ -103,14 +120,17 @@ jobs:
               process.exit(1);
             }
             const include = [];
-            for (const platform of selectedPlatforms) {
+            for (const target of selectedTargets) {
               for (const profile of selectedProfiles) {
+                const entry = target.profiles[profile];
+                if (!entry) continue;
                 include.push({
-                  platform: platform.platform,
-                  os: platform.os,
+                  platform: target.platform,
+                  arch: target.arch,
+                  os: target.os,
                   profile,
-                  script: platform.scripts[profile],
-                  artifact: platform.artifacts[profile][0],
+                  script: entry.script,
+                  artifact: entry.artifact,
                 });
               }
             }
@@ -118,7 +138,7 @@ jobs:
           '
 
   build:
-    name: Build ${{ matrix.platform }} ${{ matrix.profile }}
+    name: Build ${{ matrix.platform }} ${{ matrix.arch }} ${{ matrix.profile }}
     needs: prepare
     strategy:
       fail-fast: false
@@ -179,7 +199,7 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: answra-${{ matrix.profile }}-${{ matrix.platform }}
+          name: answra-${{ matrix.profile }}-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
             apps/desktop/release/*.exe
             apps/desktop/release/*.dmg

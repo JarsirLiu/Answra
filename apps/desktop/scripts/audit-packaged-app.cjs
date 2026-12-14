@@ -48,6 +48,21 @@ function runtimePackageName(entry) {
   return /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(entry)?.[1];
 }
 
+/** electron-builder 的 Arch 枚举是数字（见 builder-util），产物依赖名需要架构字符串。 */
+const PACKAGED_ARCH_NAMES = {
+  0: "ia32",
+  1: "x64",
+  2: "armv7l",
+  3: "arm64",
+  4: "universal",
+};
+
+function packagedArchName(arch) {
+  const name = PACKAGED_ARCH_NAMES[arch];
+  if (!name) throw new Error(`未知的打包架构：${arch}`);
+  return name;
+}
+
 /** Verify the actual Electron app directory after electron-builder has assembled it. */
 module.exports = async function auditPackagedApp(context) {
   const manifest = JSON.parse(await readFile("out/release-manifest.json", "utf8"));
@@ -148,7 +163,15 @@ module.exports = async function auditPackagedApp(context) {
     }
   }
   if (manifest.profile === "full") {
-    for (const dependency of ["sherpa-onnx-node", "sherpa-onnx-win-x64"]) {
+    // 平台二进制是 sherpa-onnx-node 的可选依赖，pnpm 只装宿主平台那一份；
+    // 跨架构构建必须在对应架构的 runner 上跑，这里按实际打包目标校验。
+    const nativeDependencies = ["sherpa-onnx-node"];
+    if (context.electronPlatformName === "win32") {
+      nativeDependencies.push("sherpa-onnx-win-x64");
+    } else if (context.electronPlatformName === "darwin") {
+      nativeDependencies.push(`sherpa-onnx-darwin-${packagedArchName(context.arch)}`);
+    }
+    for (const dependency of nativeDependencies) {
       try {
         await stat(join(resourcesDir, "app.asar.unpacked", "node_modules", dependency));
       } catch (error) {
