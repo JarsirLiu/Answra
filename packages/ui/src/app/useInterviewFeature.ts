@@ -17,6 +17,7 @@ import {
   useInterviewOnboarding,
 } from "../interview/onboarding/useInterviewOnboarding";
 import { type InterviewVoiceHandle, useInterviewVoice } from "../interview/voice/useInterviewVoice";
+import { ACTIVITY_ACTORS, publishActivity } from "../session/activityFacts";
 import { type InterviewSessionsHandle, useInterviewSessions } from "./useInterviewSessions";
 
 /** 面试入口当前落在哪个阶段；引导未完成时不展示会话面板。 */
@@ -84,6 +85,20 @@ export function useInterviewFeature(
     stage === "rehearsal" ? conversationId : ActiveInterviewIntakeConversationId,
     stage === "rehearsal" ? mode : undefined,
   );
+  // 面试域发布自己的语音事实：麦克风只在面试模式里代表「在听」，其他模式不冒领。
+  const listening = active && (voice.active || voice.starting);
+  useEffect(() => {
+    publishActivity(ACTIVITY_ACTORS.interview, {
+      pending: false,
+      thinking: false,
+      working: false,
+      replying: false,
+      waiting: false,
+      listening,
+    });
+  }, [listening]);
+  useEffect(() => () => publishActivity(ACTIVITY_ACTORS.interview, undefined), []);
+
   const stopVoice = voice.stop;
   const startOnboardingRehearsal = onboarding.startRehearsal;
   const startNewRehearsal = sessions.startNewRehearsal;

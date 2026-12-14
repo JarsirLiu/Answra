@@ -1,16 +1,14 @@
 import type { AgentConnectionState, ConversationMessagePart } from "@answra/shared";
 import { describe, expect, it } from "vitest";
+import { activityFromConversation } from "../src/app/chatActivity";
 import type { ConversationViewMessage } from "../src/components/chat/conversationMessage";
-import {
-  activityFromConversation,
-  derivePetState,
-  pickConversationActivity,
-} from "../src/pet/petView";
+import { aggregateActivity, derivePetState } from "../src/pet/petView";
 import {
   PET_DONE_HOLD_MS,
   PET_MIN_DWELL_MS,
   planPetTransition,
 } from "../src/pet/usePetPresentation";
+import { ACTIVITY_ACTORS, type ConversationActivity } from "../src/session/activityFacts";
 
 function message(overrides: Partial<ConversationViewMessage>): ConversationViewMessage {
   return {
@@ -58,6 +56,16 @@ function reconnecting(revision: number): AgentConnectionState {
     maxAttempts: 3,
     nextRetryAt: 0,
     reason: "worker-exit",
+  };
+}
+
+function idleActivity(): ConversationActivity {
+  return {
+    pending: false,
+    thinking: false,
+    working: false,
+    replying: false,
+    waiting: false,
   };
 }
 
@@ -137,41 +145,45 @@ describe("activityFromConversation", () => {
   });
 });
 
-describe("pickConversationActivity", () => {
+describe("aggregateActivity", () => {
   it("prefers a pending screenshot answer over idle chat", () => {
-    const chat = {
-      pending: false,
-      thinking: false,
-      working: false,
-      replying: false,
-      waiting: false,
-    };
+    const chat = idleActivity();
     const answer = { ...chat, pending: true, thinking: true };
-    expect(pickConversationActivity(chat, answer)).toBe(answer);
+    expect(
+      aggregateActivity({ [ACTIVITY_ACTORS.chat]: chat, [ACTIVITY_ACTORS.answer]: answer }),
+    ).toBe(answer);
   });
 
   it("keeps a chat error when the screenshot answer is idle", () => {
-    const chat = {
-      pending: false,
-      thinking: false,
-      working: false,
-      replying: false,
-      waiting: false,
-      error: "发送失败",
-    };
-    const answer = {
-      pending: false,
-      thinking: false,
-      working: false,
-      replying: false,
-      waiting: false,
-    };
-    expect(pickConversationActivity(chat, answer)).toBe(chat);
+    const chat = { ...idleActivity(), error: "发送失败" };
+    expect(
+      aggregateActivity({ [ACTIVITY_ACTORS.chat]: chat, [ACTIVITY_ACTORS.answer]: idleActivity() }),
+    ).toBe(chat);
+  });
+
+  it("lets live interview listening outrank a working chat turn", () => {
+    const chat = { ...idleActivity(), pending: true, working: true };
+    const interview = { ...idleActivity(), listening: true };
+    expect(
+      aggregateActivity({
+        [ACTIVITY_ACTORS.chat]: chat,
+        [ACTIVITY_ACTORS.interview]: interview,
+      }),
+    ).toBe(interview);
+  });
+
+  it("returns undefined when every actor is idle", () => {
+    expect(
+      aggregateActivity({
+        [ACTIVITY_ACTORS.chat]: idleActivity(),
+        [ACTIVITY_ACTORS.interview]: idleActivity(),
+      }),
+    ).toBeUndefined();
   });
 });
 
 describe("derivePetState", () => {
-  const activity = {
+  const activity: ConversationActivity = {
     pending: true,
     thinking: true,
     working: false,
@@ -180,37 +192,24 @@ describe("derivePetState", () => {
   };
 
   it("maps disconnected workers to offline before any activity", () => {
-    expect(
-      derivePetState({
-        connection: reconnecting(1),
-        activity,
-        listening: true,
-      }),
-    ).toBe("offline");
+    expect(derivePetState(reconnecting(1), { ...activity, listening: true })).toBe("offline");
   });
 
   it("keeps error above listening and working", () => {
     expect(
-      derivePetState({
-        connection: connected(2),
-        activity: { ...activity, working: true, error: "失败" },
-        listening: true,
-      }),
+      derivePetState(connected(2), { ...activity, working: true, listening: true, error: "失败" }),
     ).toBe("error");
   });
 
   it("lets listening win over working while the microphone is live", () => {
-    expect(
-      derivePetState({
-        connection: connected(3),
-        activity: { ...activity, working: true },
-        listening: true,
-      }),
-    ).toBe("listening");
+    expect(derivePetState(connected(3), { ...activity, working: true, listening: true })).toBe(
+      "listening",
+    );
   });
 
   it("falls back to idle when connected and quiet", () => {
-    expect(derivePetState({ connection: connected(4) })).toBe("idle");
+    expect(derivePetState(connected(4), undefined)).toBe("idle");
+    expect(derivePetState(connected(4), idleActivity())).toBe("idle");
   });
 });
 

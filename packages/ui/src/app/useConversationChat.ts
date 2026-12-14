@@ -2,7 +2,9 @@ import type { DesktopBridge, ReplyBarActivity } from "@answra/shared";
 import { isAgentServiceDisconnectedError } from "@answra/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatAttachment } from "../components/panels/ChatPanel";
+import { ACTIVITY_ACTORS, publishActivity } from "../session/activityFacts";
 import { attachmentToImage } from "./attachments";
+import { activityFromConversation } from "./chatActivity";
 import { useConversationView } from "./useConversationView";
 
 function useAiConversation(
@@ -34,6 +36,26 @@ function useAiConversation(
   const [thinkingMs, setThinkingMs] = useState<number>();
   const runStartRef = useRef<number | undefined>(undefined);
   const thinkingSetRef = useRef(true);
+
+  // 活动事实由拥有它的 hook 自己发布：面板不再逐层往上传，桌宠只订阅。
+  const actorId = operation === "answer.send" ? ACTIVITY_ACTORS.answer : ACTIVITY_ACTORS.chat;
+  const replyError = sendError ?? (hasMessageError(view) ? undefined : view.error);
+  const activity = useMemo(
+    () =>
+      activityFromConversation({
+        activeTurnId: view.activeTurnId,
+        activeMessageId: view.activeMessageId,
+        sendPending,
+        queued,
+        replyError,
+        messages: view.messages,
+      }),
+    [view.activeMessageId, view.activeTurnId, view.messages, sendPending, queued, replyError],
+  );
+  useEffect(() => {
+    publishActivity(actorId, activity);
+  }, [actorId, activity]);
+  useEffect(() => () => publishActivity(actorId, undefined), [actorId]);
 
   useEffect(() => {
     if (!hideActivities) return;
@@ -189,7 +211,7 @@ function useAiConversation(
     reconcileSnapshot,
     messages: view.messages,
     // 会话级 error 只在没有消息承载失败原因时兜底，避免与消息内提示重复。
-    replyError: sendError ?? (hasMessageError(view) ? undefined : view.error),
+    replyError,
     replyPending: Boolean(view.activeTurnId || view.activeMessageId || sendPending),
     sendPending,
     queued,

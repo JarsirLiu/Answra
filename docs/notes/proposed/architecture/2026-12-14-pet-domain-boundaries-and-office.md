@@ -194,6 +194,8 @@ main          → 注册表解析 actorId → { mode, conversationId }
 
 ① 必须先做，因为 ② 的注册表就是 ① 那张 Map 的扩展。③ ④ 可并行。⑤ 依赖 ②③④。⑥ 不阻塞任何一步，也不在本提案范围内。
 
+阶段①已于 2026-12-14 落地：新增 `packages/ui/src/session/activityFacts.ts`（按 actor 键发布/订阅、快照引用稳定），聊天与答题共用 `packages/ui/src/app/chatActivity.ts` 的投影并在 `useConversationChat` 内发布，面试在 `useInterviewFeature` 内发布语音事实；`derivePetState` 收敛成 `(connection, activity)`，`aggregateActivity` 取代面板回调链，`ChatFeaturePanel.onActivity` 与 `FloatingBarApp.chatActivity` 已删除；`packages/ui/test/petBoundaries.test.ts` 强制 `pet/**` 不得反向依赖 `app/**`、`components/**`。其余阶段仍为提案。
+
 ## 模块边界
 
 依赖方向固定为：

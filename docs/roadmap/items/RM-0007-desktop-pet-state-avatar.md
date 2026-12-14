@@ -18,6 +18,7 @@ external: null
 ## 进展
 
 - [x] P0：pet 窗口、状态派生与发布、一套内置形象（生成位图帧、每状态 2~3 帧的眨眼/打字/写字/口型循环）、单击/双击/拖动、位置记忆、设置开关、状态预览网格、捕获保护、截图排除、托盘
+- [x] 办公室阶段①：活动事实收敛到 `packages/ui/src/session/activityFacts.ts`，聊天/答题/面试各自发布，桌宠只订阅并聚合主 actor；删除面板 `onActivity` 回调链
 - [ ] P1：面试监听与 TTS 说话、静态气泡、alpha 命中测试、全屏隐藏、安静模式、收起为桌宠
 - [ ] P2：自定义皮肤包、Live2D/VRM 适配器、任务中心与多会话聚合；办公室场景（按模式分办公区、工位绑定 bot、点击工位进详情）见 [桌宠领域分层与办公室场景](../../notes/proposed/architecture/2026-12-14-pet-domain-boundaries-and-office.md)
 
@@ -25,7 +26,7 @@ P0 实现取舍与测试证据见 `docs/notes/implemented/feature/2026-12-14-des
 
 ## 下一步
 
-先按 [桌宠领域分层与办公室场景](../../notes/proposed/architecture/2026-12-14-pet-domain-boundaries-and-office.md) 落阶段①（活动事实收敛，纯 renderer、用户不可见），再评审 actor 契约与气泡；办公室视觉依赖前四阶段。同时按 P0 实施 Note 的待验证清单在 Windows 11 上跑非激活点击/穿透/拖动、多显示器、共享屏幕与打包托盘。
+评审 [桌宠领域分层与办公室场景](../../notes/proposed/architecture/2026-12-14-pet-domain-boundaries-and-office.md) 阶段②的 actor 契约（`PetActorReport` / `PetScene` / `Release`）与阶段③气泡；办公室视觉依赖前四阶段。同时按 P0 实施 Note 的待验证清单在 Windows 11 上跑非激活点击/穿透/拖动、多显示器、共享屏幕与打包托盘。
 
 ## 验收
 

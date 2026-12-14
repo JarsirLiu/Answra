@@ -6,7 +6,7 @@ import {
   isAgentServiceDisconnectedError,
   isAuthRequiredError,
 } from "@answra/shared";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { AGENT_SERVICE_UNAVAILABLE_NOTICE } from "../components/chat";
 import { TooltipProvider } from "../components/controls/Tooltip";
 import { FloatingBar } from "../components/floating-bar/FloatingBar";
@@ -21,13 +21,10 @@ import { useStealthDocumentFlag } from "../hooks/useStealthDocumentFlag";
 import { useStealthInputGuard } from "../hooks/useStealthInputGuard";
 import { useSurfaceWidth } from "../hooks/useSurfaceWidth";
 import { ANSWER_MODE, applyModeAvailability, MODES, type Mode, type ModeAction } from "../model";
-import {
-  activityFromConversation,
-  type ConversationActivity,
-  pickConversationActivity,
-} from "../pet/petView";
+import { aggregateActivity } from "../pet/petView";
 import { usePetController } from "../pet/usePetController";
 import { usePetPublisher } from "../pet/usePetPublisher";
+import { useActivityFacts } from "../session/activityFacts";
 import { ChatFeaturePanel } from "./ChatFeaturePanel";
 import { InterviewFeaturePanel } from "./InterviewFeaturePanel";
 import { useAppearanceController } from "./useAppearanceController";
@@ -202,17 +199,13 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
     setAttachments,
     triggerScreenshot,
   } = reply;
-  // 桌宠只消费既有事实：聊天活动由面板上报，截图答题直接取句柄，面试取语音态。
-  const [chatActivity, setChatActivity] = useState<ConversationActivity>();
-  const handleChatActivity = useCallback((next: ConversationActivity) => {
-    setChatActivity(next);
-  }, []);
+  // 桌宠只消费既有事实：聊天/答题/面试各自发布活动，这里只聚合出一个主 actor。
+  const activityFacts = useActivityFacts();
   const pet = usePetController(platform);
   usePetPublisher(platform, {
     enabled: pet.enabled,
     connection,
-    activity: pickConversationActivity(chatActivity, activityFromConversation(answer)),
-    listening: mode === "interview" && (interview.voice.active || interview.voice.starting),
+    activity: aggregateActivity(activityFacts),
   });
   // 桌宠动作只表达意图；这里复用现有入口，回调经 ref 取最新闭包，避免反复订阅。
   const petActionsRef = useRef({ mode, openPanel: surfaces.openPanel, triggerScreenshot });
@@ -421,7 +414,6 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
               })
             }
             onSent={reply.clearPending}
-            onActivity={handleChatActivity}
             onConfigureModel={localModelAvailable ? openModelSettings : undefined}
           />
         )}

@@ -1,95 +1,55 @@
+/**
+ * 桌宠状态派生：只读中立活动事实与连接状态，不读 store、不订阅频道、不产生第二套状态。
+ * 优先级固定为 offline > error > listening > working > thinking > replying > waiting > speaking > idle。
+ */
 import type { AgentConnectionState, PetState } from "@answra/shared";
-import type { ConversationViewMessage } from "../components/chat/conversationMessage";
+import type { ActivitySnapshot, ConversationActivity } from "../session/activityFacts";
 
 /**
- * 桌宠状态是既有运行事实的纯投影：不读 store、不订阅频道、不产生第二套状态。
- * 优先级固定为 offline > error > listening > working > thinking > replying > waiting > idle。
+ * 一次活动的紧急度：与 `derivePetState` 的优先级一致，用于多 actor 聚合时选出主活动。
+ * 数值只在这里定义，新增状态必须同步两处，避免聚合与派生说两套话。
  */
-
-const ACTIVE_TOOL_STATES = new Set(["input-streaming", "pending", "awaiting-approval", "running"]);
-const STREAMING_PART_STATES = new Set(["started", "streaming"]);
-
-/** `useGeneralChat` / `useScreenshotAnswer` 中桌宠需要的字段子集。 */
-export interface ConversationActivitySource {
-  activeTurnId?: string | undefined;
-  activeMessageId?: string | undefined;
-  sendPending: boolean;
-  /** 宿主以 `status: "queued"` 确认消息已进入队列、Turn 尚未开始。 */
-  queued?: boolean | undefined;
-  replyError?: string | undefined;
-  messages: readonly ConversationViewMessage[];
-}
-
-export interface ConversationActivity {
-  pending: boolean;
-  thinking: boolean;
-  working: boolean;
-  replying: boolean;
-  waiting: boolean;
-  error?: string;
-}
-
-/** 把一次会话的活动句柄折叠成粗粒度状态；是纯函数，便于单测与复用。 */
-export function activityFromConversation(source: ConversationActivitySource): ConversationActivity {
-  const active = source.activeMessageId
-    ? source.messages.find((message) => message.id === source.activeMessageId)
-    : undefined;
-  const parts = active?.parts ?? [];
-  const working = parts.some((part) => part.kind === "tool" && ACTIVE_TOOL_STATES.has(part.state));
-  const streamingText =
-    parts.some((part) => part.kind === "text" && STREAMING_PART_STATES.has(part.state)) ||
-    (active?.status === "streaming" && !working && active.text.length > 0);
-  const pending = Boolean(
-    source.activeTurnId || source.activeMessageId || source.sendPending || source.queued,
-  );
-  // 「排队中」只认宿主确认过的队列事实。`sendPending` 是发送调用的在途标记，
-  // 它不会因为任何一方没兑现而自愈；拿它推导队列状态，一旦某个等待悬挂，
-  // 桌宠就会在回复早已结束后一直显示「排队中」。
-  const waiting = source.queued === true;
-  const replying = pending && !working && streamingText;
-  const thinking = pending && !working && !replying && !waiting;
-  return {
-    pending,
-    thinking,
-    working,
-    replying,
-    waiting,
-    ...(source.replyError ? { error: source.replyError } : {}),
-  };
+function activityRank(activity: ConversationActivity): number {
+  if (activity.error) return 7;
+  if (activity.listening) return 6;
+  if (activity.working) return 5;
+  if (activity.thinking) return 4;
+  if (activity.replying) return 3;
+  if (activity.waiting) return 2;
+  if (activity.speaking) return 1;
+  return 0;
 }
 
 /**
- * 聊天与截图答题可能同时存在；截图流程是用户刚发起的即时动作，优先展示它。
- * 没有进行中的流程时保留聊天侧的错误，让失败提示不会被另一个空闲句柄盖掉。
+ * 多个 actor 同时有活动时选一个代表：只有列表形态的「主桌宠」需要，
+ * 办公室阶段每个工位各自派生，不经过这里。
  */
-export function pickConversationActivity(
-  chat: ConversationActivity | undefined,
-  answer: ConversationActivity | undefined,
-): ConversationActivity | undefined {
-  if (answer && (answer.pending || answer.error)) return answer;
-  if (chat?.error) return chat;
-  return chat ?? answer;
-}
-
-export interface PetDerivationInput {
-  connection?: AgentConnectionState | undefined;
-  activity?: ConversationActivity | undefined;
-  /** 面试麦克风正在采集或启动。 */
-  listening?: boolean;
-  /** TTS 正在播放；P0 未接入，保留给 P1。 */
-  speaking?: boolean;
+export function aggregateActivity(snapshot: ActivitySnapshot): ConversationActivity | undefined {
+  let best: ConversationActivity | undefined;
+  let bestRank = 0;
+  for (const activity of Object.values(snapshot)) {
+    const rank = activityRank(activity);
+    if (rank > bestRank) {
+      best = activity;
+      bestRank = rank;
+    }
+  }
+  return best;
 }
 
 /** 状态派生唯一入口；优先级写在这里，渲染器不自行判断。 */
-export function derivePetState(input: PetDerivationInput): PetState {
-  if (input.connection && input.connection.status !== "connected") return "offline";
-  if (input.activity?.error) return "error";
-  if (input.listening) return "listening";
-  if (input.activity?.working) return "working";
-  if (input.activity?.thinking) return "thinking";
-  if (input.activity?.replying) return "replying";
-  if (input.activity?.waiting) return "waiting";
-  if (input.speaking) return "speaking";
+export function derivePetState(
+  connection: AgentConnectionState | undefined,
+  activity: ConversationActivity | undefined,
+): PetState {
+  if (connection && connection.status !== "connected") return "offline";
+  if (activity?.error) return "error";
+  if (activity?.listening) return "listening";
+  if (activity?.working) return "working";
+  if (activity?.thinking) return "thinking";
+  if (activity?.replying) return "replying";
+  if (activity?.waiting) return "waiting";
+  if (activity?.speaking) return "speaking";
   return "idle";
 }
 
