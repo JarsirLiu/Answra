@@ -1,7 +1,7 @@
 /** 一轮问答的 Turn 内编排：当前 Bot、step 循环与同 Turn handoff；不写终态条目。 */
 import { randomUUID } from "node:crypto";
 import type { AgentFinishReason, AgentUsage } from "@answra/shared/schema";
-import { assertHandoffTask } from "../team/handoff";
+import { decideHandoff, handoffErrorText } from "../team/handoff";
 import type {
   StepExecutor,
   StepHandoff,
@@ -9,14 +9,12 @@ import type {
   StepResult,
   TurnExecutor,
   TurnFinish,
-  TurnHandoff,
   TurnRecorder,
   TurnRunContext,
   TurnStart,
   TurnSteerPort,
 } from "./contracts";
 import { stepId } from "./contracts";
-import { sessionErrorText } from "./sessionErrorText";
 
 export interface SessionTurnExecutorOptions {
   recorder: TurnRecorder;
@@ -151,10 +149,11 @@ export class SessionTurnExecutor implements TurnExecutor {
 
       if (result.handoff !== undefined) {
         const fromAgentId = agentId;
-        const nextHandoff = normalizeHandoff(result.handoff);
-        const handoffError = validateHandoff(fromAgentId, nextHandoff);
-        if (handoffError !== undefined) {
-          const settled = await settle(done("failed", "handoff-failed", handoffError));
+        const decision = decideHandoff(fromAgentId, result.handoff);
+        if (!decision.ok) {
+          const settled = await settle(
+            done("failed", "handoff-failed", handoffErrorText(decision.code)),
+          );
           if (settled !== undefined) return settled;
           index += 1;
           continue;
@@ -164,16 +163,16 @@ export class SessionTurnExecutor implements TurnExecutor {
         await this.recorder.recordHandoff(turn.sessionId, {
           turnId: turn.turnId,
           fromAgentId,
-          toAgentId: nextHandoff.toAgentId,
-          task: nextHandoff.task,
+          toAgentId: decision.toAgentId,
+          task: decision.task,
           sourceMessageId,
           nextMessageId,
         });
-        agentId = nextHandoff.toAgentId;
+        agentId = decision.toAgentId;
         messageId = nextMessageId;
         handoff = {
           fromAgentId,
-          task: nextHandoff.task,
+          task: decision.task,
           sourceMessageId,
         };
         index += 1;
@@ -189,24 +188,6 @@ export class SessionTurnExecutor implements TurnExecutor {
       if (settled !== undefined) return settled;
       index += 1;
     }
-  }
-}
-
-function normalizeHandoff(handoff: TurnHandoff): TurnHandoff {
-  return {
-    toAgentId: handoff.toAgentId.trim(),
-    task: handoff.task.trim(),
-  };
-}
-
-function validateHandoff(fromAgentId: string, handoff: TurnHandoff): string | undefined {
-  if (!handoff.toAgentId) return "交接目标不能为空";
-  if (handoff.toAgentId === fromAgentId) return "交接目标不能是当前 Bot";
-  try {
-    assertHandoffTask(handoff.task);
-    return undefined;
-  } catch (error) {
-    return sessionErrorText(error);
   }
 }
 

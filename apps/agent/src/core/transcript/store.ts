@@ -113,6 +113,11 @@ export interface ConversationStore {
     messageId: string,
     authorAgentId: string,
   ): Promise<void>;
+  /**
+   * 丢弃一条尚未产生内容的 assistant 占位；返回是否真的丢弃。
+   * 只服务 steer 紧邻交接的清理，正常收口仍走 `finishSessionAssistant`。
+   */
+  discardEmptyAssistant(conversationId: string, messageId: string): Promise<boolean>;
   /** 新 Session 运行时：按 assistant messageId 写回模型流事件，不依赖旧 runId。 */
   applySessionStreamEvent(
     conversationId: string,

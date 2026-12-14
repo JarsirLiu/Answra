@@ -21,7 +21,7 @@
 
 ## 切换的两条路
 
-1. **模型主动交接**：写 `turn-handoff` 事实；来源消息完结后为目标 Bot 占位；落库前经 `assertCanHandoff` 校验 `discovery.visibleTo`（`core/bot/directory.ts`）。交接发生在同一 Turn 内，不新建 Turn。
+1. **模型主动交接**：在 transcript 里写一条 `assistant` 消息（`authorAgentId=来源`、`audience={kind:"bot",agentId:目标}`），并落一条同归属的 `text` 条目；来源消息收口后为目标 Bot 开 assistant 占位。落库前经 `assertCanHandoff` 校验 `discovery.visibleTo`（`core/bot/directory.ts`）。交接发生在同一 Turn 内，不新建 Turn，也不写独立事件。
 2. **新建会话时选择** Bot 或团队；`submitTurn` 校验 `botId === activeAgentId`，运行中不能换 Bot。
 
 ## 现状与缺口

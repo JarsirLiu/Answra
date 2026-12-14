@@ -21,6 +21,8 @@ export {
   conversationMessagePartSchema,
   conversationMessageSchema,
   conversationSnapshotSchema,
+  isHandoffMessage,
+  MAX_HANDOFF_TASK_CHARS,
   type MessageAudience,
   messageAudienceSchema,
 } from "./conversation";

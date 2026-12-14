@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compactionItemId,
+  isHandoffItem,
   type SessionItem,
   type SessionItemInterruption,
   sessionItemSchema,
@@ -560,5 +561,31 @@ describe("sessionItemSchema", () => {
     expect(toolResultItemId("tool-1")).not.toBe("tool-1");
     expect(turnEndItemId(TURN)).not.toBe(TURN);
     expect(new Set(["tool-1", toolResultItemId("tool-1"), turnEndItemId(TURN)]).size).toBe(3);
+  });
+});
+
+describe("isHandoffItem", () => {
+  it("recognizes only bot-authored text items addressed to a bot", () => {
+    expect(
+      isHandoffItem({
+        payload: { kind: "text", text: "交给 intake" },
+        authorAgentId: "candidate",
+        audienceAgentId: "intake",
+      }),
+    ).toBe(true);
+    expect(
+      isHandoffItem({
+        payload: { kind: "text", text: "普通回复" },
+        authorAgentId: "candidate",
+      }),
+    ).toBe(false);
+    expect(isHandoffItem({ payload: { kind: "user", text: "hi", images: [] } })).toBe(false);
+    expect(
+      isHandoffItem({
+        payload: { kind: "reasoning", text: "思考" },
+        authorAgentId: "candidate",
+        audienceAgentId: "intake",
+      }),
+    ).toBe(false);
   });
 });

@@ -119,6 +119,7 @@ export class SessionItemRecorder implements StepEventRecorder, TurnRecorder {
   /**
    * steer 投递后收口旧 assistant，并在用户插入之后开新的 assistant 占位。
    * 旧消息的文本/工具条目已按 seq 落库；这里只改内存视图，保证下一步上下文顺序正确。
+   * 交接后紧邻 steer 时旧占位仍为空，直接丢弃，避免 transcript 留下空回复。
    */
   async beginSteeredAssistant(
     sessionId: SessionId,
@@ -126,7 +127,10 @@ export class SessionItemRecorder implements StepEventRecorder, TurnRecorder {
     nextMessageId: string,
     authorAgentId: string,
   ): Promise<void> {
-    await this.store.finishSessionAssistant(sessionId, previousMessageId, "completed");
+    const discarded = await this.store.discardEmptyAssistant(sessionId, previousMessageId);
+    if (!discarded) {
+      await this.store.finishSessionAssistant(sessionId, previousMessageId, "completed");
+    }
     await this.store.beginSteeredAssistant(sessionId, nextMessageId, authorAgentId);
     await this.publishSnapshot(sessionId);
   }

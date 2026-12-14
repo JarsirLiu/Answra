@@ -204,7 +204,10 @@ export {
   type AgentConnectionState,
   agentServiceDisconnectedError,
   isAgentServiceDisconnectedError,
+  isHandoffItem,
+  isHandoffMessage,
   MANUAL_COMPACTION_INSTRUCTIONS_MAX_CHARS,
+  MAX_HANDOFF_TASK_CHARS,
 } from "./schema";
 export * from "./schema/browser";
 export * from "./schema/remote";

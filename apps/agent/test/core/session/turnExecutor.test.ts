@@ -199,8 +199,33 @@ describe("SessionTurnExecutor", () => {
     const finish = await executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal);
 
     expect(finish).toMatchObject({ outcome: "failed", reason: "handoff-failed" });
+    expect(finish.errorText).toBe("交接目标不能是当前 Bot");
     expect(recorder.handoffs).toEqual([]);
     expect(stepExecutor.calls).toHaveLength(1);
+  });
+
+  it("fails the turn when the handoff task is empty", async () => {
+    const recorder = new RecordingTurnRecorder();
+    const stepExecutor = new ScriptedStepExecutor({
+      stepId: "step-1" as StepResult["stepId"],
+      outcome: "completed",
+      finishReason: "stop",
+      handoff: { toAgentId: "reviewer", task: "   " },
+    });
+    const executor = new SessionTurnExecutor({
+      recorder,
+      stepExecutor,
+      createMessageId: () => "m",
+    });
+
+    const finish = await executor.run(turnStart(), TEST_TURN_RUNTIME, new AbortController().signal);
+
+    expect(finish).toMatchObject({
+      outcome: "failed",
+      reason: "handoff-failed",
+      errorText: "交接内容无效或过长",
+    });
+    expect(recorder.handoffs).toEqual([]);
   });
 
   it("advances the Turn step index across continued tool steps", async () => {

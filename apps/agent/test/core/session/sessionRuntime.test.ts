@@ -1,3 +1,4 @@
+import { isHandoffMessage } from "@answra/shared";
 import type { ManualCompactionResult } from "@answra/shared/schema";
 import { describe, expect, it } from "vitest";
 import type {
@@ -133,6 +134,31 @@ class AbortableHandoffRunner implements StepRunner {
   }
 }
 
+class HandoffThenSteerRunner implements StepRunner {
+  inbox: SessionInboxStore | undefined;
+
+  async run(step: StepStart): Promise<StepRunnerResult> {
+    if (step.turnId === TEST_TURN_ID && step.agentId === "general") {
+      if (this.inbox === undefined) throw new Error("测试未注入收件箱");
+      await this.inbox.admit({
+        inputId: "steer-1",
+        sessionId: TEST_SESSION_ID,
+        delivery: "steer",
+        turnId: TEST_TURN_ID,
+        text: "先看这个",
+        images: [],
+        createdAt: "2026-12-14T10:00:00.000Z",
+      });
+      return {
+        outcome: "completed",
+        finishReason: "stop",
+        handoff: { toAgentId: "intake", task: "整理资料" },
+      };
+    }
+    return { outcome: "completed", finishReason: "stop" };
+  }
+}
+
 class BlockingTurnExecutor implements TurnExecutor {
   readonly starts: TurnStart[] = [];
   private readonly runs = new Map<string, Deferred<TurnFinish>>();
@@ -163,6 +189,7 @@ class FakeCompactor implements SessionCompactor {
 interface Harness {
   store: MemoryConversationStore;
   items: SessionItemStore;
+  inbox: SessionInboxStore;
   runtime: SessionRuntime;
 }
 
@@ -201,7 +228,7 @@ async function harnessWith(
       ? {}
       : { onSessionReleased: options.onSessionReleased }),
   });
-  return { store, items, runtime };
+  return { store, items, inbox, runtime };
 }
 
 function submitUser(
@@ -316,6 +343,31 @@ describe("SessionRuntime", () => {
       (item) => item.payload.kind === "user" && item.turnId === TEST_TURN_ID_2,
     );
     expect(secondUser?.itemId).toBe("turn-2");
+  });
+
+  it("drops the empty handoff placeholder when a steer arrives before the target replies", async () => {
+    const runner = new HandoffThenSteerRunner();
+    const { runtime, store, inbox } = await harnessWith({ stepRunner: runner });
+    runner.inbox = inbox;
+
+    await submitUser(runtime, "turn-1");
+    await runtime.waitForIdle(TEST_SESSION_ID);
+
+    const snapshot = await store.load(TEST_SESSION_ID);
+    const assistants = snapshot.messages.filter((message) => message.role === "assistant");
+    const assistantIds = assistants.map((message) => message.id);
+    // 来源占位 + 交接消息 + 目标最后一条回复；被丢弃的是交接后立即轮换的空占位。
+    expect(assistants).toHaveLength(3);
+    expect(assistantIds).not.toContain("assistant-1");
+    expect(assistantIds).toContain("assistant-2");
+    expect(assistants.filter((message) => isHandoffMessage(message))).toHaveLength(1);
+    expect(snapshot.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
   });
 
   it("cancels the whole handoff chain and keeps the queued user turn", async () => {

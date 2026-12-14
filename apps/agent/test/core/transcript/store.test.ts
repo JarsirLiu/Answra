@@ -213,4 +213,39 @@ describe("memory conversation transcript store", () => {
       ],
     });
   });
+
+  it("discards an empty streaming assistant but keeps a message with content", async () => {
+    const store = new MemoryConversationStore();
+    await store.create("team", {
+      activeAgentId: "candidate",
+      participantAgentIds: ["candidate", "intake"],
+    });
+    await store.appendHandoffMessage("team", {
+      id: "handoff-1",
+      fromAgentId: "candidate",
+      toAgentId: "intake",
+      task: "整理资料",
+    });
+    await store.beginSessionAssistant("team", "assistant-2", "intake");
+
+    await expect(store.discardEmptyAssistant("team", "assistant-2")).resolves.toBe(true);
+    await expect(store.load("team")).resolves.toMatchObject({
+      activeAgentId: "intake",
+      activeMessageId: undefined,
+      messages: [expect.objectContaining({ id: "handoff-1" })],
+    });
+
+    await store.beginSessionTurn("team", {
+      turnId: "turn-1",
+      messageId: "assistant-3",
+      authorAgentId: "intake",
+      userMessage: userMessage("user-1"),
+    });
+    await store.applySessionStreamEvent("team", "assistant-3", {
+      type: "text-delta",
+      partId: "text-1",
+      delta: "已有内容",
+    });
+    await expect(store.discardEmptyAssistant("team", "assistant-3")).resolves.toBe(false);
+  });
 });

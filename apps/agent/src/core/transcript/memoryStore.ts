@@ -1,9 +1,11 @@
 ﻿/** 进程内 transcript 仓储；不记录 Agent 事件事实。 */
-import type {
-  ConversationMessage,
-  ConversationMessagePart,
-  ConversationSessionScope,
-  ConversationSnapshot,
+import {
+  type ConversationMessage,
+  type ConversationMessagePart,
+  type ConversationSessionScope,
+  type ConversationSnapshot,
+  isHandoffMessage,
+  MAX_HANDOFF_TASK_CHARS,
 } from "@answra/shared";
 import type { AgentStreamEvent, TurnOutcome } from "@answra/shared/schema";
 import type { ContextState } from "./contextState";
@@ -26,8 +28,6 @@ export interface ConversationSessionRecord {
 }
 
 type Session = ConversationSessionRecord;
-
-const MAX_HANDOFF_TASK_CHARS = 32_000;
 
 export class MemoryConversationStore implements ConversationStore {
   protected readonly sessions = new Map<string, Session>();
@@ -141,14 +141,12 @@ export class MemoryConversationStore implements ConversationStore {
     const session = this.requireSession(conversationId);
     if (session.snapshot.activeMessageId) throw new Error("当前回复尚未完成");
     const last = session.snapshot.messages.at(-1);
-    if (
-      last?.role !== "assistant" ||
-      last.status !== "complete" ||
-      last.audience?.kind !== "bot" ||
-      last.audience.agentId !== authorAgentId
-    ) {
-      throw new Error("没有可接管给当前 Bot 的交接消息");
-    }
+    const isTargetHandoff =
+      last !== undefined &&
+      isHandoffMessage(last) &&
+      last.status === "complete" &&
+      last.audience.agentId === authorAgentId;
+    if (!isTargetHandoff) throw new Error("没有可接管给当前 Bot 的交接消息");
     const previous = cloneRecord(session);
     session.snapshot = {
       ...session.snapshot,
@@ -180,6 +178,35 @@ export class MemoryConversationStore implements ConversationStore {
       kind: "run-started",
       dirtyMessageIds: [messageId],
     });
+  }
+
+  /**
+   * 丢弃尚未产生内容的 assistant 占位（交接后紧邻 steer 的场景）。
+   *
+   * 用户插入已经排在这条占位之前；若正常收口，transcript 会留下一条空回复。
+   * 只删除 `streaming` 且没有任何正文/part 的消息；返回 false 时调用方应按正常收口处理。
+   */
+  async discardEmptyAssistant(conversationId: string, messageId: string): Promise<boolean> {
+    const session = this.requireSession(conversationId);
+    const message = session.snapshot.messages.find((item) => item.id === messageId);
+    if (
+      message === undefined ||
+      message.role !== "assistant" ||
+      message.status !== "streaming" ||
+      hasMessageContent(message)
+    ) {
+      return false;
+    }
+    session.snapshot = {
+      ...session.snapshot,
+      ...(session.snapshot.activeMessageId === messageId ? { activeMessageId: undefined } : {}),
+      messages: session.snapshot.messages.filter((item) => item.id !== messageId),
+    };
+    await this.afterMutation(conversationId, {
+      kind: "changed",
+      dirtyMessageIds: [messageId],
+    });
+    return true;
   }
 
   async finishSessionTurn(conversationId: string, turnId: string): Promise<void> {

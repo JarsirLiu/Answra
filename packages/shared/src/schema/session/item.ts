@@ -191,6 +191,17 @@ export type SessionItemInterruption = z.infer<typeof sessionItemInterruptionSche
 export type SessionItemPayload = z.infer<typeof sessionItemPayloadSchema>;
 export type SessionItem = z.infer<typeof sessionItemSchema>;
 
+/** 交接条目的唯一判定：作者与接收方 Bot 都存在的一条 `text` 事实。 */
+export function isHandoffItem(
+  item: Pick<SessionItem, "payload" | "authorAgentId" | "audienceAgentId">,
+): boolean {
+  return (
+    item.payload.kind === "text" &&
+    item.authorAgentId !== undefined &&
+    item.audienceAgentId !== undefined
+  );
+}
+
 /**
  * 工具结果的条目 id：同一个 `toolCallId` 的 call 与 result 不会互相覆盖，
  * 且 `tool-execution-finished` 与 `tool-result` 各写一次时命中同一条唯一约束。

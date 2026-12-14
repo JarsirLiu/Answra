@@ -11,6 +11,7 @@
  */
 import type { ConversationMessage } from "@answra/shared";
 import {
+  isHandoffItem,
   type SessionItem,
   type SessionItemInterruption,
   type TurnFinishReason,
@@ -234,7 +235,7 @@ function messageIdsOf(items: readonly SessionItem[]): readonly string[] {
 function handoffCountOf(items: readonly SessionItem[]): number {
   const ids = new Set<string>();
   for (const item of items) {
-    if (item.audienceAgentId === undefined || item.messageId === undefined) continue;
+    if (!isHandoffItem(item) || item.messageId === undefined) continue;
     ids.add(item.messageId);
   }
   return ids.size;

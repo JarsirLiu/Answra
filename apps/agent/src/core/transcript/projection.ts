@@ -1,4 +1,5 @@
 /** 将会话消息按 author/audience 投影为模型消息；纯函数，不依赖任何领域。 */
+import { isHandoffMessage } from "@answra/shared";
 import type { ModelMessage, TextPart, ToolCallPart, ToolResultPart } from "ai";
 import { parseDataUrl } from "../model/imageInput";
 import type { ContextMessage, ContextMessagePart } from "./contextMessage";
@@ -25,7 +26,7 @@ export function projectConversationMessages({
   const projectable = messages.filter((message) => isProjectable(message, activeMessageId));
   if (!viewerAgentId) return projectable.flatMap(legacyMessage);
   return projectable.flatMap((message) => {
-    if (message.audience?.kind === "bot") {
+    if (isHandoffMessage(message)) {
       if (message.audience.agentId === viewerAgentId)
         return [
           {

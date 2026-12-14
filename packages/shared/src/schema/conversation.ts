@@ -46,31 +46,49 @@ export const conversationMessagePartSchema = z.discriminatedUnion("kind", [
   reasoningPartSchema,
   toolPartSchema,
 ]);
+/** 单次交接任务正文上限；存储边界、策略层与 UI 共用同一数值。 */
+export const MAX_HANDOFF_TASK_CHARS = 32_000;
+
 /** Who a message is addressed to; user-visible messages omit the bot audience. */
 export const messageAudienceSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("user") }),
   z.strictObject({ kind: z.literal("bot"), agentId: z.string() }),
 ]);
-export const conversationMessageSchema = z.strictObject({
-  id: z.string(),
-  role: z.enum(["user", "assistant"]),
-  /** Bot that authored the message; absent for user messages and legacy messages. */
-  authorAgentId: z.string().optional(),
-  /** Addressee of the message; absent means user-visible (legacy transcript shape). */
-  audience: messageAudienceSchema.optional(),
-  text: z.string(),
-  images: z.array(conversationImageSchema),
-  status: agentMessageStateSchema,
-  parts: z.array(conversationMessagePartSchema).optional(),
-  reasoning: z.string().optional(),
-  /**
-   * 该条 assistant 消息所属 Turn 的失败原因；由 `turn-end.errorText` 归位。
-   *
-   * 错误归属到消息而不是会话级状态：失败提示只属于发起请求的那一轮，
-   * 新消息或新一轮成功都不会把它带到别处。
-   */
-  errorText: z.string().optional(),
-});
+export const conversationMessageSchema = z
+  .strictObject({
+    id: z.string(),
+    role: z.enum(["user", "assistant"]),
+    /** Bot that authored the message; absent for user messages and legacy messages. */
+    authorAgentId: z.string().optional(),
+    /** Addressee of the message; absent means user-visible (legacy transcript shape). */
+    audience: messageAudienceSchema.optional(),
+    text: z.string(),
+    images: z.array(conversationImageSchema),
+    status: agentMessageStateSchema,
+    parts: z.array(conversationMessagePartSchema).optional(),
+    reasoning: z.string().optional(),
+    /**
+     * 该条 assistant 消息所属 Turn 的失败原因；由 `turn-end.errorText` 归位。
+     *
+     * 错误归属到消息而不是会话级状态：失败提示只属于发起请求的那一轮，
+     * 新消息或新一轮成功都不会把它带到别处。
+     */
+    errorText: z.string().optional(),
+  })
+  .superRefine((message, context) => {
+    // Bot→Bot 交接是唯一会带 bot audience 的事实，形状在这里一次收紧。
+    if (message.audience?.kind !== "bot") return;
+    const fail = (text: string): void => {
+      context.addIssue({ code: "custom", message: text });
+    };
+    if (message.role !== "assistant") fail("交接消息必须是 assistant");
+    if (message.authorAgentId === undefined) fail("交接消息必须携带作者 Bot");
+    if (message.status !== "complete") fail("交接消息写入即 complete");
+    if ((message.parts?.length ?? 0) > 0) fail("交接消息不携带 parts");
+    if (message.images.length > 0) fail("交接消息不携带图片");
+    if (!message.text.trim()) fail("交接消息正文不能为空");
+    if (message.text.length > MAX_HANDOFF_TASK_CHARS) fail("交接消息正文过长");
+  });
 
 const conversationBotSchema = z.strictObject({
   id: z.string(),
@@ -112,3 +130,10 @@ export type ConversationBot = z.infer<typeof conversationBotSchema>;
 export type ConversationMessage = z.infer<typeof conversationMessageSchema>;
 export type ConversationMessagePart = z.infer<typeof conversationMessagePartSchema>;
 export type ConversationSnapshot = z.infer<typeof conversationSnapshotSchema>;
+
+/** 交接消息的唯一判定：Bot 写给另一个 Bot 的 assistant 事实。 */
+export function isHandoffMessage<T extends Pick<ConversationMessage, "role" | "audience">>(
+  message: T,
+): message is T & { role: "assistant"; audience: { kind: "bot"; agentId: string } } {
+  return message.role === "assistant" && message.audience?.kind === "bot";
+}

@@ -9,6 +9,8 @@ import {
   conversationMessageSchema,
   conversationSnapshotSchema,
   editDiffDisplaySchema,
+  isHandoffMessage,
+  MAX_HANDOFF_TASK_CHARS,
   stepOutcomeSchema,
   turnOutcomeSchema,
   turnSourceSchema,
@@ -224,6 +226,56 @@ describe("conversation message audience", () => {
     };
 
     expect(conversationMessageSchema.parse(JSON.parse(JSON.stringify(message)))).toEqual(message);
+  });
+
+  it("detects a handoff only when an assistant addresses another bot", () => {
+    expect(
+      isHandoffMessage({ role: "assistant", audience: { kind: "bot", agentId: "intake" } }),
+    ).toBe(true);
+    expect(isHandoffMessage({ role: "assistant", audience: { kind: "user" } })).toBe(false);
+    expect(isHandoffMessage({ role: "user", audience: { kind: "bot", agentId: "intake" } })).toBe(
+      false,
+    );
+    expect(isHandoffMessage({ role: "assistant" })).toBe(false);
+  });
+
+  it("rejects bot-audience messages that are not complete assistant facts", () => {
+    const handoff = {
+      id: "handoff-1",
+      role: "assistant",
+      authorAgentId: "candidate",
+      audience: { kind: "bot", agentId: "intake" },
+      text: "整理简历",
+      images: [],
+      status: "complete",
+    };
+    expect(conversationMessageSchema.safeParse(handoff).success).toBe(true);
+    expect(conversationMessageSchema.safeParse({ ...handoff, role: "user" }).success).toBe(false);
+    expect(
+      conversationMessageSchema.safeParse({ ...handoff, authorAgentId: undefined }).success,
+    ).toBe(false);
+    expect(conversationMessageSchema.safeParse({ ...handoff, status: "streaming" }).success).toBe(
+      false,
+    );
+    expect(
+      conversationMessageSchema.safeParse({
+        ...handoff,
+        parts: [{ id: "text-1", kind: "text", text: "x", state: "completed" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      conversationMessageSchema.safeParse({
+        ...handoff,
+        images: [{ name: "a.png", dataUrl: "data:image/png;base64,AA==" }],
+      }).success,
+    ).toBe(false);
+    expect(conversationMessageSchema.safeParse({ ...handoff, text: "   " }).success).toBe(false);
+    expect(
+      conversationMessageSchema.safeParse({
+        ...handoff,
+        text: "x".repeat(MAX_HANDOFF_TASK_CHARS + 1),
+      }).success,
+    ).toBe(false);
   });
 
   it("keeps a legacy message without audience as user-visible", () => {
