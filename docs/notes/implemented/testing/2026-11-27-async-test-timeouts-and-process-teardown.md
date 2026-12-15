@@ -39,6 +39,7 @@
 - `removeWorkspace` 在可重试的删除错误后按工作区绝对路径结束残留 node 进程；只匹配命令行含该路径的进程，不碰宿主与其他测试。
 - 输出截断与累计省略字节两个用例不再在 `start()` 的 5s yield 上断言完成，改为 `waitForCompletion()`；轮询沿用用例自己的 `maxOutputLength`，保证截断文案不因续读而改变。
 - 面试登录提示用例在点击「发送消息」前等按钮可用：打开会话是异步的，`sending` 为真时按钮禁用，负载下直接点会被吞掉。
+- 2026-12-15 补充：`returns output and exit code when the command finishes` 仍以单次 `start({ yieldTimeMs: 20_000 })` 直接断言 `completed`，CI Windows 并发负载下 PowerShell 引导超过窗口后返回 `running`。按第 3 条规则改为 `start` 取首帧后由 `waitForCompletion()` 轮询到终态，累计断言 stdout/stderr，不再把固定 yield 当完成保证。
 
 ## 曾考虑的替代方案
 

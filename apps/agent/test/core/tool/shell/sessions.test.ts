@@ -192,17 +192,23 @@ function registerConfigurationTests(): void {
 }
 
 function registerCompletionTests(): void {
-  it("returns output and exit code when the command finishes inside the wait window", async () => {
+  it("returns output and exit code when the command finishes", async () => {
     const { manager, workspace } = await createHarness();
     const command = await writeScript(workspace, "complete.mjs", "process.stdout.write('done')");
-    const result = await manager.start({ command, cwd: workspace, yieldTimeMs: 20_000 });
+    // 不赌一次 start 的固定等待：并发负载下 PowerShell 引导可能超过阈值，
+    // 与截断/编码用例一样轮询到完成，再断言结果与二次读取。
+    const started = await manager.start({ command, cwd: workspace, yieldTimeMs: 5_000 });
+    const { result, stdout, stderr } =
+      started.status === "completed"
+        ? { result: started, stdout: started.stdout, stderr: started.stderr }
+        : await waitForCompletion(manager, started, 20_000);
 
     expect(result).toMatchObject({
       status: "completed",
-      stdout: "done",
-      stderr: "",
       exitCode: 0,
     });
+    expect(stdout).toBe("done");
+    expect(stderr).toBe("");
     expect(result.sessionId).toBeTypeOf("string");
 
     const reread = await manager.writeStdin({
