@@ -29,6 +29,7 @@ jobs:
             package: package:win:answer
           # answer 的 macOS 双架构仍由一个 job 产出：两份安装包共用同一份
           # latest-mac.yml，拆成两个 job 会让更新清单只剩最后上传的架构。
+          # macOS 安装包不打包 CLI，也不再需要跨架构的 CLI 原生依赖。
           - platform: macos
             arch: both
             os: macos-15
@@ -88,6 +89,7 @@ jobs:
       # 打包链拆成具名步骤：失败时从步骤名就能定位是 CLI、媒体资源、
       # 应用构建还是 electron-builder 出的问题，不必翻完整日志。
       - name: Build CLI bundle
+        if: matrix.platform == 'windows'
         shell: bash
         run: |
           set -o pipefail
@@ -142,6 +144,13 @@ jobs:
           shopt -s nullglob
           files=("$dir/$prefix-$version-x64.exe")
           test "${#files[@]}" -gt 0
+
+          # 验证打包态 CLI：shim 指向实际主程序，能加载 bundle 与原生依赖。
+          unpacked="$dir/win-unpacked"
+          test -f "$unpacked/answra.cmd"
+          cli_version="$(cd "$unpacked" && cmd //c "answra.cmd --version" 2>&1)"
+          printf '%s\n' "$cli_version"
+          grep -Eq '^answra [0-9]+\.[0-9]+\.[0-9]+' <<< "$cli_version"
 
       - name: Validate macOS installers
         if: matrix.platform == 'macos'

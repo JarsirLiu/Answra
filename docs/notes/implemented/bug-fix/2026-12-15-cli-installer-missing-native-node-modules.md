@@ -45,7 +45,7 @@ electron-builder 的 `createFilter` 会无条件跳过复制源根目录的 `nod
 
 ## 后果与防回退
 
-- 两个 Profile 安装后的 `resources/cli/node_modules` 都包含 CLI 运行所需原生依赖；CLI 不再依赖从工作区祖先目录解析。
+- Windows 两个 Profile 安装后的 `resources/cli/node_modules` 都包含 CLI 运行所需原生依赖；CLI 不再依赖从工作区祖先目录解析。
 - 打包审计会拦截「主 bundle 在但原生依赖缺失」的安装包；后续新增 CLI external 原生依赖时必须同步更新 `apps/cli/scripts/build.mjs` 与审计清单。
 - 直接安装 0.1.3 旧包的用户仍需重新下载覆盖安装；在已安装目录手动补 `resources\cli\node_modules` 只能临时绕过。
 

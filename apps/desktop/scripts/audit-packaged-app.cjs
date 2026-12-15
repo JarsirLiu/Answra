@@ -1,5 +1,5 @@
 const { readFile, stat } = require("node:fs/promises");
-const { join } = require("node:path");
+const { dirname, join } = require("node:path");
 const { extractFile, listPackage } = require("@electron/asar");
 
 /**
@@ -63,6 +63,69 @@ function packagedArchName(arch) {
   return name;
 }
 
+async function pathExists(path) {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** Windows 安装包必须包含可运行的 CLI bundle、目标架构原生依赖与 Profile shim。 */
+async function auditWindowsCli(context, resourcesDir, violations) {
+  if (!(await pathExists(join(resourcesDir, "cli", "main.mjs")))) {
+    violations.push("安装包缺少 CLI bundle：resources/cli/main.mjs");
+  }
+  // CLI bundle 在 Electron Node 模式下运行，原生依赖必须能沿 resources/cli/node_modules 解析；
+  // electron-builder 不会随主 bundle 自动复制 from 根目录的 node_modules。
+  const arch = packagedArchName(context.arch);
+  const cliNativeDependencies = [
+    "@napi-rs/keyring",
+    "node-datachannel",
+    `@napi-rs/keyring-win32-${arch}-msvc`,
+    `@node-datachannel/win32-${arch}-msvc`,
+  ];
+  for (const dependency of cliNativeDependencies) {
+    if (!(await pathExists(join(resourcesDir, "cli", "node_modules", dependency)))) {
+      violations.push(`CLI 安装包缺少原生依赖：resources/cli/node_modules/${dependency}`);
+    }
+  }
+  const executableName = context.packager.appInfo.productFilename;
+  const shimPath = join(context.appOutDir, "answra.cmd");
+  if (await pathExists(shimPath)) {
+    const shim = await readFile(shimPath, "utf8");
+    const expectedExecutable = `"%~dp0${executableName}.exe"`;
+    if (!shim.includes(expectedExecutable)) {
+      violations.push(`Windows CLI shim 未指向安装后的可执行文件：期望 ${expectedExecutable}`);
+    }
+  } else {
+    violations.push("Windows 安装包缺少 CLI shim：answra.cmd");
+  }
+  if (!(await pathExists(join(context.appOutDir, `${executableName}.exe`)))) {
+    violations.push(`Windows 安装包缺少主程序：${executableName}.exe`);
+  }
+}
+
+/** macOS 安装包不提供 CLI 终端入口，因此不得携带 CLI 资源或 Windows shim。 */
+async function auditMacosWithoutCli(context, resourcesDir, violations) {
+  if (await pathExists(join(resourcesDir, "cli"))) {
+    violations.push("macOS 安装包不应包含 CLI 资源：resources/cli");
+  }
+  const shimCandidates = [
+    join(dirname(resourcesDir), "answra.cmd"),
+    join(context.appOutDir, "answra.cmd"),
+  ];
+  for (const shimPath of shimCandidates) {
+    if (await pathExists(shimPath)) {
+      violations.push(`macOS 安装包不应包含 Windows CLI shim：${shimPath}`);
+    }
+  }
+}
+
 /** Verify the actual Electron app directory after electron-builder has assembled it. */
 module.exports = async function auditPackagedApp(context) {
   const manifest = JSON.parse(await readFile("out/release-manifest.json", "utf8"));
@@ -118,67 +181,10 @@ module.exports = async function auditPackagedApp(context) {
     }
   }
 
-  try {
-    await stat(join(resourcesDir, "cli", "main.mjs"));
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-      violations.push("安装包缺少 CLI bundle：resources/cli/main.mjs");
-    } else {
-      throw error;
-    }
-  }
-  // CLI bundle 在 Electron Node 模式下运行，原生依赖必须能沿 resources/cli/node_modules 解析；
-  // electron-builder 不会随主 bundle 自动复制 from 根目录的 node_modules。
-  const cliNativeDependencies = ["@napi-rs/keyring", "node-datachannel"];
   if (context.electronPlatformName === "win32") {
-    const arch = packagedArchName(context.arch);
-    cliNativeDependencies.push(
-      `@napi-rs/keyring-win32-${arch}-msvc`,
-      `@node-datachannel/win32-${arch}-msvc`,
-    );
+    await auditWindowsCli(context, resourcesDir, violations);
   } else if (context.electronPlatformName === "darwin") {
-    const arch = packagedArchName(context.arch);
-    cliNativeDependencies.push(
-      `@napi-rs/keyring-darwin-${arch}`,
-      `@node-datachannel/darwin-${arch}`,
-    );
-  }
-  for (const dependency of cliNativeDependencies) {
-    try {
-      await stat(join(resourcesDir, "cli", "node_modules", dependency));
-    } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-        violations.push(`CLI 安装包缺少原生依赖：resources/cli/node_modules/${dependency}`);
-        continue;
-      }
-      throw error;
-    }
-  }
-  if (context.electronPlatformName === "win32") {
-    const shimPath = join(context.appOutDir, "answra.cmd");
-    const executableName = context.packager.appInfo.productFilename;
-    try {
-      const shim = await readFile(shimPath, "utf8");
-      const expectedExecutable = `"%~dp0${executableName}.exe"`;
-      if (!shim.includes(expectedExecutable)) {
-        violations.push(`Windows CLI shim 未指向安装后的可执行文件：期望 ${expectedExecutable}`);
-      }
-    } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-        violations.push("Windows 安装包缺少 CLI shim：answra.cmd");
-      } else {
-        throw error;
-      }
-    }
-    try {
-      await stat(join(context.appOutDir, `${executableName}.exe`));
-    } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-        violations.push(`Windows 安装包缺少主程序：${executableName}.exe`);
-      } else {
-        throw error;
-      }
-    }
+    await auditMacosWithoutCli(context, resourcesDir, violations);
   }
 
   for (const resource of ["vad", "asr"]) {

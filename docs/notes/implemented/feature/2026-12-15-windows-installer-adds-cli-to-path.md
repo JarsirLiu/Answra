@@ -19,7 +19,7 @@
 - Windows 安装/覆盖安装成功后，安装目录进入当前用户或所有用户的 PATH；新开的终端可以直接运行 `answra code`。
 - 卸载或升级移动目录时，只移除该安装目录对应的 PATH 项，不覆盖用户的其余环境变量。
 - 已打开的终端和资源管理器不会自动刷新环境变量，需要重新打开；这是 Windows 广播机制的限制。
-- macOS 安装包行为不变，仍只分发 app bundle 内的 CLI 资源。
+- macOS 安装包不包含 CLI 资源或终端命令入口，行为见 [macOS 安装包移除 CLI 打包](../bug-fix/2026-12-15-macos-installer-drops-cli-packaging.md)。
 
 ## 决定
 
@@ -40,7 +40,7 @@
 - Windows 安装/覆盖安装后新开的终端可直接运行 `answra code`；已打开的终端需重新打开才能读取新 PATH。
 - 卸载器会移除安装目录条目，不会删除用户 PATH 中其他内容；升级移动安装目录时由旧卸载、新安装分别处理条目。
 - `build/installer.nsh` 必须保持 ASCII：NSIS 按 ACP 读取 `.nsh`，中文注释会直接导致编译失败；测试同时约束 ASCII 与 PATH 宏关键语句。
-- macOS 安装包仍是普通 app bundle，没有把 CLI shim 放入 `/usr/local/bin`；如需要另行设计。
+- macOS 安装包仍是普通 app bundle，不包含 CLI shim 或 `/usr/local/bin` 链接；未签名 macOS 包不提供终端命令入口。
 
 ## 验证
 

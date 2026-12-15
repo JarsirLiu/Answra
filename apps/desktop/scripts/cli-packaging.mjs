@@ -36,7 +36,30 @@ export function resolveWindowsExecutableName(config) {
   return config.win?.executableName ?? config.executableName ?? config.productName ?? "Answra";
 }
 
-export function applyCliPackaging(config, windowsShimSource) {
+const PACKAGING_PLATFORMS = new Set(["win32", "darwin"]);
+
+export function resolvePackagingPlatform(args = []) {
+  const supplied = args.filter((argument) => argument.startsWith("--platform="));
+  if (supplied.length !== 1) {
+    throw new Error("必须且只能指定一个 --platform=win32 或 --platform=darwin");
+  }
+  const platform = supplied[0].slice("--platform=".length);
+  if (!PACKAGING_PLATFORMS.has(platform)) {
+    throw new Error(`不支持的打包平台：${platform || "(空)"}`);
+  }
+  return platform;
+}
+
+/**
+ * 仅 Windows 安装包分发 CLI：bundle、原生依赖与按 Profile 生成的 shim。
+ * macOS 安装包不提供终端命令入口，也不打包 CLI 资源，避免在跨架构构建时
+ * 依赖宿主机架构的 pnpm 可选原生包，并减小安装包体积。
+ */
+export function applyCliPackaging(config, { platform, windowsShimSource } = {}) {
+  if (platform === "darwin") return;
+  if (platform !== "win32") {
+    throw new Error(`不支持的 CLI 打包平台：${String(platform)}`);
+  }
   if (windowsShimSource === undefined) {
     throw new Error("缺少 Windows CLI shim 源文件；shim 必须按 Profile 生成");
   }

@@ -36,7 +36,7 @@
   - `apps/agent/src/conversation/`：不修改；桌面对话的 prompt、profile 和上下文构建保持原样。
   - `packages/ui/package.json`、`packages/ui/src/app/conversationView.ts`、`packages/ui/src/app/conversationParts.ts`：增加 `./conversation-view` 纯投影子入口。
   - `scripts/architecture/architecture-check.mjs`：把 `apps/cli/src` 加入 node 内置模块白名单；TUI 原语先留在 `apps/cli/src/tui`，不新增 `packages/tui`。
-  - `apps/desktop/scripts/cli-packaging.mjs`、`apps/desktop/resources/cli/answra.cmd`、`apps/desktop/scripts/audit-packaged-app.cjs`、`apps/desktop/package.json`：安装包分发 CLI bundle、Windows shim 与打包审计。
+  - `apps/desktop/scripts/cli-packaging.mjs`、`apps/desktop/scripts/write-electron-builder-config.mjs`、`apps/desktop/scripts/audit-packaged-app.cjs`、`apps/desktop/package.json`：Windows 安装包分发 CLI bundle、Profile 专属 shim 与打包审计（按平台显式生成配置）。
   - `AGENTS.md`、`README.md`：同步包结构、依赖方向、领域表与仓库结构表。
 - UI/进程/协议/持久化表面：
   - 进程：开发/系统 Node 模式为独立 Node 进程；安装包分发复用 Electron 35.0.0 内置 Node 22.14（`ELECTRON_RUN_AS_NODE=1`），不启动 GUI/Chromium，不新增 Node sidecar，不新增本地监听。
@@ -178,7 +178,7 @@ v1 业务组件：
 - 验证证据（2026-11-13）：`pnpm --filter @answra/cli test` 77 个测试通过，覆盖排队、取消清队列、`/help`、`/clear`、Ctrl-C 提示、session clear、虚拟窗口、PgUp/滚轮滚动、宽字符输入与思考折叠；`pnpm verify` 曾全仓通过。为消除 Windows 并行负载下两个 shell 测试的偶发超时，只放宽了 `localShell` 流式测试与 `sessions` 完成窗口的测试时限，未改运行时行为。
 - 事件链路：`CodingHost.onSnapshot` → `TuiViewStore.applySnapshot`，`emitEvent` → 16ms 批量 `applyAgentEvent`；`CodingSession.open()` 返回初始 snapshot 且幂等。
 - CLI bundle 因 Ink 8/yoga-layout 的 top-level await 改为 ESM `dist/main.mjs`；esbuild CJS 无法打包，`react-devtools-core` 在非 DEV 构建中用本地 stub 替代。
-- CLI bundle 已接入 answer/full 安装包：`apps/desktop/scripts/cli-packaging.mjs` 注入 `extraResources`（`../cli/dist` → `resources/cli`，另有独立的 `../cli/dist/node_modules` → `cli/node_modules` 以避开 electron-builder 跳过复制源根 `node_modules` 的规则）和按 Profile 生成的 Windows `extraFiles`（`.release-audit/<profile>/answra.cmd` → `answra.cmd`，指向该 Profile 实际主程序）；`dist:win`/`dist:mac` 先执行 `build:cli`。安装目录审计检查 `resources/cli/main.mjs`、`resources/cli/node_modules` 的原生依赖目标与 Windows shim 的目标可执行文件。
+- CLI bundle 仅接入 Windows 的 answer/full 安装包：`apps/desktop/scripts/cli-packaging.mjs` 按显式平台只对 `win32` 注入 `extraResources`（`../cli/dist` → `resources/cli`，另有独立的 `../cli/dist/node_modules` → `cli/node_modules` 以避开 electron-builder 跳过复制源根 `node_modules` 的规则）和按 Profile 生成的 `extraFiles`（`.release-audit/<profile>/answra.cmd` → `answra.cmd`，指向该 Profile 实际主程序）；`dist:win` 先执行 `build:cli`，macOS 打包不再构建或携带 CLI。安装目录审计在 Windows 检查 `resources/cli/main.mjs`、`resources/cli/node_modules` 的原生依赖目标与 shim 的目标可执行文件，在 macOS 检查 CLI 资源与 `answra.cmd` 均不存在。
 
 运行时选择（2026-11-13 修订）：
 
@@ -251,4 +251,4 @@ v1 业务组件：
 - 放宽 `node:` 白名单会扩大平台依赖面；必须只放行 `apps/cli/src`、`apps/cli/scripts`，未来抽出 `packages/tui` 时再单独放行；仍禁止本地监听与 Electron 依赖。
 - CLI 复用 Electron 35 的 Node 22.14 意味着 CLI 也继承该版本的维护期风险；后续升级仍必须完成 Windows 捕获 A/B，不能用 CLI 需求绕过。
 - 迁移后系统 Node 20.9 不再能运行 CLI；`--help`、README 与安装包说明必须明确 Node >=22.13，避免用户把旧 Node 环境的失败误判为 Agent 故障。
-- Windows 安装器通过 `apps/desktop/build/installer.nsh` 把安装目录加入 PATH 并在卸载时移除，用户重开终端即可直接运行 `answra`（full 的 shim 指向 `Answra Internal.exe`，见 [完整版 CLI shim 修复](../../implemented/bug-fix/2026-12-15-full-installer-cli-shim-executable.md) 与 [Windows 安装器把安装目录加入 PATH](../../implemented/feature/2026-12-15-windows-installer-adds-cli-to-path.md)）。macOS/Linux 当前只分发 CLI bundle，尚未提供 POSIX shim。
+- Windows 安装器通过 `apps/desktop/build/installer.nsh` 把安装目录加入 PATH 并在卸载时移除，用户重开终端即可直接运行 `answra`（full 的 shim 指向 `Answra Internal.exe`，见 [完整版 CLI shim 修复](../../implemented/bug-fix/2026-12-15-full-installer-cli-shim-executable.md) 与 [Windows 安装器把安装目录加入 PATH](../../implemented/feature/2026-12-15-windows-installer-adds-cli-to-path.md)）。macOS 安装包不包含 CLI 资源、POSIX shim 或终端命令入口（见 [macOS 安装包移除 CLI 打包](../../implemented/bug-fix/2026-12-15-macos-installer-drops-cli-packaging.md)）。

@@ -48,7 +48,7 @@ Answra 把桌面辅助、终端编码和远程连接放在同一个本地优先�
 
 ### 终端 Coding Agent
 
-- **代码协作**：运行 `answra code` 进入 TUI，支持文件读写、ripgrep 搜索和 shell 执行。Windows 安装包会把安装目录加入用户 PATH（卸载时移除），重新打开终端后可直接运行 `answra code`；macOS 安装包只分发 CLI bundle，暂未提供终端 shim。
+- **代码协作**：运行 `answra code` 进入 TUI，支持文件读写、ripgrep 搜索和 shell 执行。Windows 安装包会把安装目录加入当前用户或所有用户的 PATH（卸载时移除），重新打开终端后可直接运行 `answra code`；macOS 安装包不包含 CLI，也不提供终端命令入口。
 - **会话管理**：多会话并行，支持 SQLite 持久化、列表、恢复和删除。
 - **模型配置**：通过 `/provider` 管理厂商端点、模型与 API Key，密钥使用 OS keychain 存储。
 - **高效交互**：提供 `/help`、`/sessions`、`/model`、`/summarize` 等 Slash 命令，以及命令提示和参数补全。
