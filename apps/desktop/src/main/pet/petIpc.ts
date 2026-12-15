@@ -8,10 +8,13 @@ import {
 } from "@answra/shared";
 import { ipcMain } from "electron";
 import {
+  dismissPetOverlay,
   getPetSettings,
   getWindow,
   handlePetAction,
+  handlePetOverlayReady,
   handlePetReady,
+  isPetOverlayFromSender,
   isPetWindowFromSender,
   isWindowFromSender,
   relayPetSpeech,
@@ -52,6 +55,21 @@ export function registerPetIpc(): void {
   ipcMain.on(PetChannels.Action, (event, action: unknown) => {
     if (!isPetWindowFromSender(event) || !isPetAction(action)) return;
     handlePetAction(action);
+  });
+
+  ipcMain.on(PetChannels.OverlayReady, (event) => {
+    if (!isPetOverlayFromSender(event)) return;
+    handlePetOverlayReady();
+  });
+
+  ipcMain.on(PetChannels.OverlayAction, (event, action: unknown) => {
+    if (!isPetOverlayFromSender(event) || !isPetAction(action)) return;
+    handlePetAction(action);
+  });
+
+  ipcMain.on(PetChannels.OverlayDismiss, (event) => {
+    if (!isPetOverlayFromSender(event) && !isPetWindowFromSender(event)) return;
+    dismissPetOverlay();
   });
 
   ipcMain.on(PetChannels.SetPassthrough, (event, payload: unknown) => {

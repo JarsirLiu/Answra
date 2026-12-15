@@ -40,6 +40,7 @@ import {
   type PetActorDelta,
   type PetActorReport,
   PetChannels,
+  type PetOverlayView,
   type PetReleaseRequest,
   type PetScene,
   type PetSceneIntent,
@@ -244,6 +245,20 @@ const bridge: DesktopBridge = {
   },
   setPetPassthrough: (ignore: boolean) => {
     ipcRenderer.send(PetChannels.SetPassthrough, { ignore });
+  },
+  requestPetOverlayState: () => {
+    ipcRenderer.send(PetChannels.OverlayReady);
+  },
+  onPetOverlayView: (listener: (view: PetOverlayView) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, view: PetOverlayView) => listener(view);
+    ipcRenderer.on(PetChannels.OverlayView, wrapped);
+    return () => ipcRenderer.removeListener(PetChannels.OverlayView, wrapped);
+  },
+  sendPetOverlayAction: (action: PetAction) => {
+    ipcRenderer.send(PetChannels.OverlayAction, action);
+  },
+  dismissPetOverlay: () => {
+    ipcRenderer.send(PetChannels.OverlayDismiss);
   },
   setStealth: (value: boolean) => {
     ipcRenderer.send(WindowChannels.SetStealth, value);

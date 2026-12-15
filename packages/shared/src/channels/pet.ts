@@ -129,7 +129,16 @@ export function isPetSceneIntent(value: unknown): value is PetSceneIntent {
  * 桌宠动作白名单：只表达用户意图，不携带任意命令或内容。
  * `menu` 由主进程直接展开原生菜单，不转发给渲染器。
  */
-export const PET_ACTIONS = ["focus", "menu", "capture", "settings", "layout"] as const;
+export const PET_ACTIONS = [
+  "focus",
+  "menu",
+  "capture",
+  "chat",
+  "interview",
+  "browser",
+  "settings",
+  "layout",
+] as const;
 
 export type PetActionType = (typeof PET_ACTIONS)[number];
 
@@ -137,6 +146,9 @@ export type PetAction =
   | { type: "focus"; actorId?: string; conversationId?: string }
   | { type: "menu"; actorId?: string }
   | { type: "capture" }
+  | { type: "chat" }
+  | { type: "interview" }
+  | { type: "browser" }
   | { type: "settings" }
   | { type: "layout"; layout: PetLayout };
 
@@ -153,6 +165,9 @@ export function isPetAction(value: unknown): value is PetAction {
     case "layout":
       return isPetLayout(value.layout);
     case "capture":
+    case "chat":
+    case "interview":
+    case "browser":
     case "settings":
       return true;
     default:
@@ -204,22 +219,99 @@ export function isPetSpeechDraft(value: unknown): value is PetSpeechDraft {
 /** `single` 布局的固定窗口尺寸（CSS 像素）。 */
 export const PET_WINDOW_SIZE = { width: 128, height: 156 } as const;
 
-/** `single` 带气泡时的窗口尺寸：向上、向左扩出气泡区，角色屏幕位置不变。 */
-export const PET_SPEECH_SIZE = { width: 260, height: 248 } as const;
+/** 单层入口弧的宽度：6 个入口 + 5 个 4px 间隔，与浮层 CSS 一致。 */
+export const PET_ENTRY_FAN_WIDTH = 272;
+
+/** 浮层内容（入口弧/气泡）与工作区边缘的最小间距。 */
+export const PET_CONTENT_EDGE_MARGIN = 8;
+
+/** 气泡可见宽度，与浮层 CSS 的 `.pet-bubble` 一致。 */
+export const PET_OVERLAY_BUBBLE_WIDTH = 244;
+
+/**
+ * 贴边时把一块内容（气泡或入口弧）夹在工作区内，并返回它相对角色中心的水平偏移。
+ * 窗口本身始终关于角色中心对称加宽，所以这里只计算内容自身的平移量。
+ */
+function petCenteredContentShift(
+  anchorX: number,
+  workArea: { x: number; width: number },
+  contentWidth: number,
+): number {
+  const petCenterX = anchorX + PET_WINDOW_SIZE.width / 2;
+  const idealLeft = petCenterX - contentWidth / 2;
+  const minLeft = workArea.x + PET_CONTENT_EDGE_MARGIN;
+  const maxLeft = workArea.x + workArea.width - PET_CONTENT_EDGE_MARGIN - contentWidth;
+  if (maxLeft < minLeft) return minLeft - idealLeft;
+  return Math.min(Math.max(idealLeft, minLeft), maxLeft) - idealLeft;
+}
+
+/** 入口弧贴边偏移：入口弧被夹在工作区内，角色不动。 */
+export function petEntryFanLayout(
+  anchorX: number,
+  workArea: { x: number; width: number },
+): { shiftX: number } {
+  return {
+    shiftX: petCenteredContentShift(anchorX, workArea, PET_ENTRY_FAN_WIDTH),
+  };
+}
+
+/** 气泡贴边偏移：气泡被夹在工作区内，角色不动。 */
+export function petSpeechLayout(
+  anchorX: number,
+  workArea: { x: number; width: number },
+): { shiftX: number } {
+  return {
+    shiftX: petCenteredContentShift(anchorX, workArea, PET_OVERLAY_BUBBLE_WIDTH),
+  };
+}
 
 /** `office` 布局的初始窗口尺寸；工位坐标由布局资产决定。 */
 export const PET_OFFICE_SIZE = { width: 520, height: 360 } as const;
 
-/** 气泡在最后一次文本后保留多久；main 收起窗口与渲染器清空文本共用这个值。 */
+/** 气泡在最后一次文本后保留多久；main 收起浮层与清空文本共用这个值。 */
 export const PET_SPEECH_HOLD_MS = 9000;
 
-/** 尺寸只由布局（以及 single 的气泡区）派生，controller 与渲染器都不写死宽高。 */
-export function petWindowSize(
-  layout: PetLayout,
-  options?: { speech?: boolean },
-): { width: number; height: number } {
-  if (layout === "office") return PET_OFFICE_SIZE;
-  return options?.speech ? PET_SPEECH_SIZE : PET_WINDOW_SIZE;
+/** 宠物窗口尺寸只由布局派生；气泡与入口在独立浮层，不参与这里。 */
+export function petWindowSize(layout: PetLayout): { width: number; height: number } {
+  return layout === "office" ? PET_OFFICE_SIZE : PET_WINDOW_SIZE;
+}
+
+/** 悬浮意图与移出宽限：给鼠标留出从宠物移到入口的时间，手扫过时不误弹。 */
+export const PET_ENTRY_OPEN_DELAY_MS = 150;
+export const PET_ENTRY_CLOSE_DELAY_MS = 200;
+
+/**
+ * `pet-overlay` 独立浮层窗口的固定尺寸（CSS px）。气泡与入口弧都画在这个窗口里，
+ * 窗口只做显隐与平移，从不 resize，因此展开入口不会让宠物窗口重绘或闪动。
+ */
+export const PET_OVERLAY_SIZE = { width: 480, height: 280 } as const;
+
+/**
+ * main → pet-overlay 的浮层视图。浮层不是 agent 事实，只把已有气泡/入口状态投影出去。
+ * `speech` 为 `undefined` 表示气泡收起，`entriesOpen` 独立控制入口弧。
+ */
+export interface PetOverlayView {
+  speech: PetSpeech | undefined;
+  entriesOpen: boolean;
+  contentShiftX: number;
+}
+
+/**
+ * 入口弧相对角色盒（`PET_WINDOW_SIZE`）左上角的命中矩形，含浅弧最高抬升与贴边偏移。
+ * main 用它判断光标是否落在入口区域，必须与浮层 CSS 的 `left: 50%` + `--pet-shift-x`
+ * 及 `bottom` 保持一致；点击本身仍由浮层按钮的 DOM 事件处理。
+ */
+export function petEntryFanHitRect(
+  anchorX: number,
+  anchorY: number,
+  contentShiftX: number,
+): { x: number; y: number; width: number; height: number } {
+  return {
+    x: anchorX + PET_WINDOW_SIZE.width / 2 - PET_ENTRY_FAN_WIDTH / 2 + contentShiftX,
+    y: anchorY + PET_WINDOW_SIZE.height - 122 - 56,
+    width: PET_ENTRY_FAN_WIDTH,
+    height: 56,
+  };
 }
 
 export const PetChannels = {
@@ -251,6 +343,14 @@ export const PetChannels = {
   SettingsChanged: "answra:pet:settings-changed",
   /** pet 窗口切换点击穿透；`ignore=true` 表示透明区域放行鼠标。 */
   SetPassthrough: "answra:pet:set-passthrough",
+  /** pet-overlay 浮层就绪后请求当前视图。 */
+  OverlayReady: "answra:pet:overlay-ready",
+  /** main → pet-overlay：推送气泡/入口/贴边偏移视图。 */
+  OverlayView: "answra:pet:overlay-view",
+  /** pet-overlay 浮层发起白名单动作。 */
+  OverlayAction: "answra:pet:overlay-action",
+  /** pet-overlay 浮层主动请求收起（Esc）；main 是展开状态的唯一所有者。 */
+  OverlayDismiss: "answra:pet:overlay-dismiss",
 } as const;
 
 export interface PetChannelMap {
@@ -268,4 +368,8 @@ export interface PetChannelMap {
   [PetChannels.SetEnabled]: { request: { enabled: boolean }; response: PetSettings };
   [PetChannels.SettingsChanged]: { request: PetSettings; response: undefined };
   [PetChannels.SetPassthrough]: { request: { ignore: boolean }; response: undefined };
+  [PetChannels.OverlayReady]: { request: undefined; response: undefined };
+  [PetChannels.OverlayView]: { request: PetOverlayView; response: undefined };
+  [PetChannels.OverlayAction]: { request: PetAction; response: undefined };
+  [PetChannels.OverlayDismiss]: { request: undefined; response: undefined };
 }

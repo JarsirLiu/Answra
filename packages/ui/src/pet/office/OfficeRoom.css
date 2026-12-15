@@ -1,0 +1,214 @@
+/* 单个办公区特写：2.5D 房间背景 + 猫在桌后 + 名牌钉在桌正面。 */
+.office-room-scene {
+  animation: office-zoom-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes office-zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .office-room-scene {
+    animation: none;
+  }
+}
+
+/* 房间背景图由生成流程输出，尺寸 1040×720（窗口 2x）。 */
+.office-room-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center bottom;
+  pointer-events: none;
+}
+
+.office-room-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* 工位：猫坐在桌后，桌面图片压在猫身前形成遮挡；名牌钉在桌子正面。 */
+.office-stations {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-2);
+  left: var(--space-3);
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--space-1-5);
+}
+
+.office-station {
+  position: relative;
+  flex: 1 1 0;
+  max-width: 164px;
+  height: 168px;
+  padding: 0;
+  border: none;
+  border-radius: var(--space-2);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.office-station:focus-visible {
+  outline: 1px solid var(--mint-line-focus);
+  outline-offset: 2px;
+}
+
+/* 没有占用者的工位只留桌椅，不伪造一个 bot 或状态。 */
+.office-station--empty {
+  cursor: default;
+}
+
+/* 主工位在猫身后打一圈淡薄荷底光，不新增第二套形象。 */
+.office-station[data-primary="true"]::before {
+  content: "";
+  position: absolute;
+  right: 50%;
+  bottom: 72px;
+  width: 132px;
+  height: 104px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, var(--mint-wash-strong), transparent 70%);
+  translate: 50% 0;
+  pointer-events: none;
+}
+
+.office-actor {
+  position: absolute;
+  bottom: 80px;
+  left: 50%;
+  z-index: 1;
+  display: block;
+  width: 88px;
+  height: 88px;
+  translate: -50% 0;
+  animation: office-breathe 4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.office-station[data-state="offline"] .office-actor,
+.office-station[data-state="idle"] .office-actor {
+  animation-duration: 6s;
+}
+
+@keyframes office-breathe {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .office-actor {
+    animation: none;
+  }
+}
+
+.office-actor .pet-character {
+  width: 100%;
+  height: 100%;
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+}
+
+/* 桌子素材：296×233（CSS 148×116.5），底边对齐工位底部。 */
+.office-desk {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  z-index: 2;
+  display: block;
+  width: 148px;
+  height: auto;
+  translate: -50% 0;
+  pointer-events: none;
+  transition: filter 0.15s ease;
+}
+
+/* 空桌不抢“正在工作”的语义：降饱和处理。 */
+.office-station--empty .office-desk {
+  filter: saturate(0.55);
+  opacity: 0.85;
+}
+
+.office-station:not(.office-station--empty):hover .office-desk {
+  filter: drop-shadow(0 0 3px var(--mint-line-focus));
+}
+
+/* 名牌：名字 + 状态灯 + 状态文案，压在桌子正面围板上。 */
+.office-plate {
+  position: absolute;
+  top: 88px;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 136px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--space-3);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: var(--font-xs);
+  translate: -50% 0;
+  pointer-events: none;
+  box-shadow: var(--shadow-ctl);
+}
+
+.office-station--empty .office-plate {
+  opacity: 0.72;
+}
+
+.office-label {
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 72px;
+}
+
+.office-state {
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+/* 多会话角标：同一个 bot 开了不止一个会话时压在工位右上角。 */
+.office-count {
+  position: absolute;
+  top: 0;
+  right: var(--space-1);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--space-3);
+  background: var(--paper);
+  color: var(--ink-soft);
+  font-size: var(--font-xs);
+  pointer-events: none;
+}

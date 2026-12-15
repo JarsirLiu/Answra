@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   isPetSpeechDraft,
-  PET_SPEECH_SIZE,
+  PET_ENTRY_FAN_WIDTH,
+  PET_OFFICE_SIZE,
   PET_WINDOW_SIZE,
+  petEntryFanHitRect,
+  petEntryFanLayout,
+  petSpeechLayout,
   petWindowSize,
 } from "../src/channels/pet";
 
@@ -26,11 +30,26 @@ describe("pet speech contract", () => {
     expect(isPetSpeechDraft(null)).toBe(false);
   });
 
-  it("derives the speech window size from the layout instead of hardcoding", () => {
+  it("derives the fixed pet window size from the layout alone", () => {
     expect(petWindowSize("single")).toEqual(PET_WINDOW_SIZE);
-    expect(petWindowSize("single", { speech: true })).toEqual(PET_SPEECH_SIZE);
-    expect(petWindowSize("office", { speech: true })).toEqual(petWindowSize("office"));
-    expect(PET_SPEECH_SIZE.width).toBeGreaterThan(PET_WINDOW_SIZE.width);
-    expect(PET_SPEECH_SIZE.height).toBeGreaterThan(PET_WINDOW_SIZE.height);
+    expect(petWindowSize("office")).toEqual(PET_OFFICE_SIZE);
+  });
+
+  it("clamps the overlay fan and bubble into the work area without moving the pet", () => {
+    const area = { x: 0, width: 800 };
+    expect(petEntryFanLayout(336, area)).toEqual({ shiftX: 0 });
+    expect(petEntryFanLayout(0, area)).toEqual({ shiftX: 80 });
+    expect(petEntryFanLayout(672, area)).toEqual({ shiftX: -80 });
+    expect(petEntryFanLayout(600, area)).toEqual({ shiftX: -8 });
+    expect(petSpeechLayout(0, area)).toEqual({ shiftX: 66 });
+    expect(petSpeechLayout(672, area)).toEqual({ shiftX: -66 });
+    expect(petSpeechLayout(1330, { x: 0, width: 1475 })).toEqual({ shiftX: -49 });
+  });
+
+  it("derives the overlay fan hit rect from the same geometry as the CSS", () => {
+    expect(petEntryFanHitRect(0, 0, 0)).toEqual({ x: -72, y: -22, width: 272, height: 56 });
+    expect(petEntryFanHitRect(100, 50, 0)).toEqual({ x: 28, y: 28, width: 272, height: 56 });
+    expect(petEntryFanHitRect(100, 50, -63)).toEqual({ x: -35, y: 28, width: 272, height: 56 });
+    expect(petEntryFanHitRect(0, 0, 0).width).toBe(PET_ENTRY_FAN_WIDTH);
   });
 });

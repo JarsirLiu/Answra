@@ -1,49 +1,24 @@
-/* ── 桌宠窗口：透明角色 + 状态气泡 + 单一点击入口 ───────────────── */
-/* 两行：气泡（可无）+ 固定 156px 的角色行。窗口向上扩时角色行仍在底部，
-   向右对齐让窗口向左扩时角色屏幕位置不变（尺寸由 petWindowSize 派生）。 */
+/* ── 桌宠窗口：透明角色 + 状态标签 + 单一点击入口 ─────────────────
+   窗口尺寸恒为 128×156（single）；气泡与功能入口都在独立浮层，所以这里
+   不随任何展开态 resize。角色在窗内水平居中并贴底。 */
 .pet-window-root {
   box-sizing: border-box;
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template-rows: auto 156px;
+  grid-template-rows: 156px;
   align-content: end;
-  justify-items: end;
-  overflow: visible;
-  padding: 0 var(--space-2);
+  justify-items: center;
   color: var(--ink);
   background: transparent;
   user-select: none;
 }
 
-/* 气泡是预览：正文在面板里，所以不参与命中，也不解析 Markdown。 */
-.pet-bubble {
-  box-sizing: border-box;
-  width: 100%;
-  margin: 0 0 var(--space-2);
-  max-height: 84px;
-  overflow: hidden;
-  padding: var(--space-2) var(--space-2-5);
-  border: 1px solid var(--glass-line);
-  border-radius: var(--ctl-radius);
-  color: var(--ink);
-  background: var(--glass);
-  box-shadow: var(--shadow-ctl);
-  font-size: var(--font-xs);
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
-}
-
-.pet-bubble[data-tone="error"] {
-  color: var(--danger);
-}
-
 /* P0 使用包围盒命中；P1 换 alpha 掩码。 */
 .pet-hit {
   position: relative;
+  /* 固定占最后一行（角色行）：角色始终贴底对齐。 */
+  grid-row: -2;
   align-self: center;
   display: flex;
   align-items: flex-end;

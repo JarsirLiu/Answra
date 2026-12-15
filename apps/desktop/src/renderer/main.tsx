@@ -1,6 +1,7 @@
 import {
   BrowserWindowApp,
   FloatingBarApp,
+  PetOverlayApp,
   PetWindowApp,
   ReplyBarWindowApp,
   SurfaceWindowApp,
@@ -24,6 +25,8 @@ createRoot(container).render(
     <SurfaceWindowApp />
   ) : surfaceKind === "pet" ? (
     <PetWindowApp />
+  ) : surfaceKind === "pet-overlay" ? (
+    <PetOverlayApp />
   ) : (
     <FloatingBarApp />
   ),

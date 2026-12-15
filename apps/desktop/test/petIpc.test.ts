@@ -9,7 +9,9 @@ const shared = vi.hoisted(() => ({
   setPetSceneIntent: vi.fn(),
   relayPetSpeech: vi.fn(),
   handlePetReady: vi.fn(),
+  handlePetOverlayReady: vi.fn(),
   handlePetAction: vi.fn(),
+  dismissPetOverlay: vi.fn(),
   setPetPassthrough: vi.fn(),
 }));
 
@@ -28,6 +30,9 @@ vi.mock("../src/main/window", () => ({
   getWindow: () => ({ webContents: { id: "main" } }),
   isWindowFromSender: (_window: unknown, event: { sender: string }) => event.sender === "main",
   isPetWindowFromSender: (event: { sender: string }) => event.sender === "pet",
+  isPetOverlayFromSender: (event: { sender: string }) => event.sender === "overlay",
+  handlePetOverlayReady: shared.handlePetOverlayReady,
+  dismissPetOverlay: shared.dismissPetOverlay,
   getPetSettings: shared.getPetSettings,
   setPetEnabled: shared.setPetEnabled,
   reportPetActor: shared.reportPetActor,
@@ -58,7 +63,9 @@ describe("pet IPC", () => {
     shared.setPetSceneIntent.mockClear();
     shared.relayPetSpeech.mockClear();
     shared.handlePetReady.mockClear();
+    shared.handlePetOverlayReady.mockClear();
     shared.handlePetAction.mockClear();
+    shared.dismissPetOverlay.mockClear();
     shared.setPetPassthrough.mockClear();
     registerPetIpc();
   });
@@ -130,12 +137,32 @@ describe("pet IPC", () => {
     expect(shared.handlePetAction).toHaveBeenCalledWith({ type: "capture" });
   });
 
+  it("answers overlay readiness and actions only from the overlay renderer", () => {
+    shared.handlers[PetChannels.OverlayReady]({ sender: "pet" });
+    shared.handlers[PetChannels.OverlayReady]({ sender: "overlay" });
+    expect(shared.handlePetOverlayReady).toHaveBeenCalledOnce();
+
+    shared.handlePetAction.mockClear();
+    shared.handlers[PetChannels.OverlayAction]({ sender: "pet" }, { type: "chat" });
+    shared.handlers[PetChannels.OverlayAction]({ sender: "overlay" }, { type: "quit" });
+    shared.handlers[PetChannels.OverlayAction]({ sender: "overlay" }, { type: "browser" });
+    expect(shared.handlePetAction).toHaveBeenCalledOnce();
+    expect(shared.handlePetAction).toHaveBeenCalledWith({ type: "browser" });
+  });
+
   it("forwards passthrough changes only as booleans from the pet renderer", () => {
     shared.handlers[PetChannels.SetPassthrough]({ sender: "pet" }, { ignore: false });
     shared.handlers[PetChannels.SetPassthrough]({ sender: "pet" }, { ignore: "no" });
     shared.handlers[PetChannels.SetPassthrough]({ sender: "main" }, { ignore: true });
     expect(shared.setPetPassthrough).toHaveBeenCalledOnce();
     expect(shared.setPetPassthrough).toHaveBeenCalledWith(false);
+  });
+
+  it("accepts an overlay dismiss only from the two pet-owned windows", () => {
+    shared.handlers[PetChannels.OverlayDismiss]({ sender: "overlay" });
+    shared.handlers[PetChannels.OverlayDismiss]({ sender: "pet" });
+    shared.handlers[PetChannels.OverlayDismiss]({ sender: "main" });
+    expect(shared.dismissPetOverlay).toHaveBeenCalledTimes(2);
   });
 
   it("exposes settings only to the main renderer", () => {

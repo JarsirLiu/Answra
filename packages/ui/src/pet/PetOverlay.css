@@ -1,0 +1,139 @@
+/* ── 桌宠独立浮层：气泡 + 单层浅弧入口 ─────────────────────────────
+   浮层窗口固定 480×280、底边对齐宠物窗口底边；只做显隐与平移。
+   --pet-shift-x 由 main 按贴边几何给出，只平移这两块内容，宠物本体不动。 */
+.pet-overlay-root {
+  --pet-shift-x: 0px;
+
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  color: var(--ink);
+  background: transparent;
+  user-select: none;
+}
+
+/* 气泡是预览：正文在面板里，所以不参与命中，也不解析 Markdown。 */
+.pet-bubble {
+  position: absolute;
+  left: 50%;
+  bottom: 192px;
+  box-sizing: border-box;
+  /* 窗口为容纳贴边偏移会对称加宽，气泡保持自己的可见宽度（260 - 两侧 8px），
+     入口组展开时与入口弧同宽（272），只跟 --pet-shift-x 一起平移。 */
+  width: 244px;
+  max-width: 100%;
+  translate: calc(var(--pet-shift-x) - 50%) 0;
+  max-height: 84px;
+  overflow: hidden;
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--ctl-radius);
+  color: var(--ink);
+  background: var(--glass);
+  box-shadow: var(--shadow-ctl);
+  font-size: var(--font-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+.pet-overlay-root[data-entries-open="true"] .pet-bubble {
+  width: 272px;
+}
+
+.pet-bubble[data-tone="error"] {
+  color: var(--danger);
+}
+
+/* 单层浅弧：同一行从左到右排开，中间高、两端低；整条弧只按 --pet-shift-x 平移。 */
+.pet-entry-fan {
+  position: absolute;
+  left: 50%;
+  bottom: 122px;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  translate: calc(var(--pet-shift-x) - 50%) 0;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+}
+
+.pet-entry {
+  --entry-lift: 0px;
+  --entry-order: 0;
+
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-0-5);
+  width: 42px;
+  height: 46px;
+  margin-bottom: var(--entry-lift);
+  padding: var(--space-0-5) 0;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--space-3);
+  color: var(--ink);
+  background: var(--glass);
+  box-shadow: var(--shadow-ctl);
+  font: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition:
+    transform 0.15s ease,
+    background 0.15s ease,
+    border-color 0.15s ease;
+  animation: pet-entry-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  animation-delay: calc(var(--entry-order) * 40ms);
+}
+
+.pet-entry:hover {
+  border-color: var(--mint-line-focus);
+  background: var(--paper);
+  transform: translateY(-2px) scale(1.04);
+}
+
+.pet-entry:active {
+  transform: translateY(0) scale(0.96);
+}
+
+.pet-entry-icon {
+  display: grid;
+  place-items: center;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  border-radius: 50%;
+  color: var(--mint-text);
+  background: var(--mint-wash);
+}
+
+.pet-entry-label {
+  font-size: var(--font-2xs);
+  font-weight: var(--label-weight);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+@keyframes pet-entry-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-entry {
+    animation: none;
+  }
+}

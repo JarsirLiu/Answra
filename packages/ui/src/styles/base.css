@@ -46,6 +46,18 @@ html[data-surface="browser"] #root {
   height: 100%;
   background: var(--panel);
 }
+/* 桌宠窗口与独立浮层尺寸都由 main 给定，内容必须撑满整窗。
+   沿用 fit-content 时 body 高度为 auto，办公室布局与浮层都是绝对定位子元素，
+   高度会塌成 0（整块不可见），把桌宠也一起“弄丢”。 */
+html[data-surface="pet"],
+html[data-surface="pet-overlay"],
+html[data-surface="pet"] body,
+html[data-surface="pet-overlay"] body,
+html[data-surface="pet"] #root,
+html[data-surface="pet-overlay"] #root {
+  width: 100%;
+  height: 100%;
+}
 button,
 textarea,
 input {

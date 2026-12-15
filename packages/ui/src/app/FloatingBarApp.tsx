@@ -205,8 +205,22 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
   const { reports, primaryActorId } = useActorReports(platform, mode, connection);
   usePetPublisher(platform, { enabled: pet.enabled, reports, primaryActorId });
   usePetSpeechPublisher(platform, pet.enabled);
+  const openBrowser = platform?.openBrowserWindow
+    ? () => {
+        void platform.openBrowserWindow?.();
+      }
+    : undefined;
   // pet 动作 → 面板入口的唯一映射；main 只转发 actorId。
-  usePetFocus(platform, { mode, openPanel: surfaces.openPanel, triggerScreenshot });
+  usePetFocus(platform, {
+    mode,
+    openPanel: surfaces.openPanel,
+    triggerScreenshot,
+    openBrowser,
+    // 桌宠入口走与导航条同一条模式切换路径，保证 mode 与面板一致：
+    // 面试只有 active（mode === "interview"）时才加载引导，否则是占位页。
+    openChat: () => handleModeChange("conversation"),
+    openInterview: () => handleModeChange("interview"),
+  });
   // 回复详情展开态：导航条下方弹出本轮对话流（composing 时自动折叠）。
   const replyDetail = useReplyDetail(replyPhase);
   // 功能槽占用态：回复工作流激活时，导航条右侧（功能段 + 工作区段）整段换成发送条/回复条。
@@ -359,9 +373,7 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
           onModeAction={handleModeAction}
           onModeChange={handleModeChange}
           onDismissModeMenu={surfaces.closeFloatingLayers}
-          onOpenBrowser={
-            platform?.openBrowserWindow ? () => void platform.openBrowserWindow?.() : undefined
-          }
+          onOpenBrowser={openBrowser}
           onToggleModeMenu={toggleModeMenu}
           onTogglePanel={surfaces.togglePanel}
           panel={panel}

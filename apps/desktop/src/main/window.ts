@@ -336,10 +336,24 @@ export function isPetWindowFromSender(event: IpcMainEvent | IpcMainInvokeEvent):
   ensureControllers();
   return petService.controller.isFromSender(event);
 }
+export function isPetOverlayFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  ensureControllers();
+  return petService.overlay.isFromSender(event);
+}
 /** pet renderer 就绪：必须调用 handleReady 才会打开状态推送并显示窗口。 */
 export function handlePetReady(): void {
   ensureControllers();
   petService.controller.handleReady();
+}
+/** pet-overlay 浮层请求收起（Esc）：状态由 main 收口。 */
+export function dismissPetOverlay(): void {
+  ensureControllers();
+  petService.dismissOverlay();
+}
+/** pet-overlay 浮层就绪：开始接收气泡/入口视图。 */
+export function handlePetOverlayReady(): void {
+  ensureControllers();
+  petService.overlay.handleReady();
 }
 export function handlePetAction(action: PetAction): void {
   ensureControllers();

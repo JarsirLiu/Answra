@@ -1,8 +1,8 @@
 import type { DesktopBridge, PetAction, PetActorView } from "@answra/shared";
 import { MessagesSquare } from "lucide-react";
-import { type MouseEvent, useEffect, useRef } from "react";
+import { type MouseEvent, useEffect } from "react";
 import { ICON_SM } from "../tokens";
-import { PetBubble } from "./PetBubble";
+import { PetOffice } from "./PetOffice";
 import { PetStage } from "./PetStage";
 import { PET_STATE_LABELS } from "./petView";
 import { usePetScene } from "./usePetScene";
@@ -20,58 +20,65 @@ function primaryActorOf(scene: {
   return scene.actors.find((actor) => actor.actorId === scene.primaryActorId) ?? scene.actors[0];
 }
 
-/** 独立桌宠渲染器：只消费 main 推来的场景，不订阅 transcript。 */
+/**
+ * 独立桌宠窗口：只画角色与状态。气泡和功能入口在独立浮层，展开时本窗口尺寸与
+ * 角色位置都不变；办公室是整窗可交互场景，气泡仍由这里直接投影。
+ */
 export function PetWindowApp({ bridge }: PetWindowAppProps) {
   const platform = bridge ?? (globalThis as { answra?: DesktopBridge }).answra;
   const scene = usePetScene(platform);
   const primary = primaryActorOf(scene);
   const state = primary?.state ?? "idle";
   const speech = usePetSpeech(platform, primary?.actorId ?? "");
-  const ignoreRef = useRef(true);
 
+  // 办公室整窗可交互；single 的穿透与悬浮展开由 main 轮询统一控制。
   useEffect(() => {
-    platform?.setPetPassthrough?.(true);
-  }, [platform]);
+    platform?.setPetPassthrough?.(scene.layout !== "office");
+  }, [platform, scene.layout]);
 
-  // 透明窗口默认放行鼠标；指针进入角色/气泡区域时才收回穿透。
-  // 用 elementFromPoint 而不是事件目标：ignore+forward 下不同 Chromium 版本的 target 不一致。
+  // 两个透明窗口都不保证拿到键盘焦点，任一窗口收到 Esc 都交给 main 收口。
   useEffect(() => {
-    const setPassthrough = (ignore: boolean) => {
-      if (ignoreRef.current === ignore) return;
-      ignoreRef.current = ignore;
-      platform?.setPetPassthrough?.(ignore);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") platform?.dismissPetOverlay?.();
     };
-    const onPointerMove = (event: PointerEvent) => {
-      const element = document.elementFromPoint(event.clientX, event.clientY);
-      setPassthrough(element?.closest("[data-pet-hit]") == null);
-    };
-    document.addEventListener("pointermove", onPointerMove);
-    return () => document.removeEventListener("pointermove", onPointerMove);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [platform]);
 
   function send(action: PetAction) {
     platform?.sendPetAction?.(action);
   }
 
-  // 两个非拖动控件只有「打开」一个动作；截图提问只走右键菜单，避免双击误触。
-  function onClick(): void {
-    if (primary === undefined) return;
-    send({ type: "focus", actorId: primary.actorId });
+  // 单击宠物只打开对话；截图提问走入口组或右键菜单，双击不会触发截图。
+  function onClickPet(): void {
+    send({ type: "chat" });
   }
 
-  function onContextMenu(event: MouseEvent) {
+  function onContextMenu(event: MouseEvent): void {
     event.preventDefault();
     send(primary === undefined ? { type: "menu" } : { type: "menu", actorId: primary.actorId });
   }
 
+  if (scene.layout === "office") {
+    return (
+      <PetOffice
+        actors={scene.actors}
+        onCollapse={() => send({ type: "layout", layout: "single" })}
+        onFocus={(actorId) => send({ type: "focus", actorId })}
+        onMenu={(actorId) => send({ type: "menu", actorId })}
+        primaryActorId={scene.primaryActorId}
+        speech={speech}
+      />
+    );
+  }
+
   return (
     <main className="pet-window-root" data-state={state}>
-      {speech === undefined ? null : <PetBubble text={speech.text} tone={speech.tone} />}
       <div className="pet-hit" data-pet-hit="true">
         <button
           aria-live="polite"
           className="pet-state-chip"
-          onClick={onClick}
+          onClick={onClickPet}
           onContextMenu={onContextMenu}
           title="点击打开"
           type="button"
@@ -83,7 +90,7 @@ export function PetWindowApp({ bridge }: PetWindowAppProps) {
         <button
           aria-label="打开对话"
           className="pet-open-badge"
-          onClick={onClick}
+          onClick={onClickPet}
           onContextMenu={onContextMenu}
           title="打开对话"
           type="button"

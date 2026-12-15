@@ -8,6 +8,15 @@ export interface PetFocusHandlers {
   mode: PetMode;
   openPanel: (panel: Panel) => void;
   triggerScreenshot: () => void;
+  /**
+   * 以对话模式打开面板。桌宠入口必须先切模式再开面板：面试引导的可见性由
+   * `mode === "interview"` 决定，只开面板会落到「当前版本不支持」占位页。
+   */
+  openChat: () => void;
+  /** 以面试模式打开面板，加载引导/资料整理/演练的真实面试流程。 */
+  openInterview: () => void;
+  /** 桌面提供浏览器浮窗入口时传入；没有实现时入口点击为空操作。 */
+  openBrowser?: (() => void) | undefined;
   /** 阶段④/⑤接入多会话后再传；今天只打开面板。 */
   selectConversation?: (conversationId: string) => void;
 }
@@ -31,6 +40,18 @@ export function usePetFocus(bridge: DesktopBridge | undefined, handlers: PetFocu
         current.triggerScreenshot();
         return;
       }
+      if (action.type === "chat") {
+        current.openChat();
+        return;
+      }
+      if (action.type === "interview") {
+        current.openInterview();
+        return;
+      }
+      if (action.type === "browser") {
+        current.openBrowser?.();
+        return;
+      }
       if (action.type === "settings") {
         current.openPanel("settings");
         return;
@@ -39,7 +60,9 @@ export function usePetFocus(bridge: DesktopBridge | undefined, handlers: PetFocu
       const mode =
         (action.actorId === undefined ? undefined : currentActors[action.actorId]?.mode) ??
         current.mode;
-      current.openPanel(mode === "interview" ? "interview" : "chat");
+      // 聚焦某个 actor 也要让模式与面板一致，否则面试 actor 会落进占位页。
+      if (mode === "interview") current.openInterview();
+      else current.openChat();
       if (action.conversationId !== undefined) {
         current.selectConversation?.(action.conversationId);
       }

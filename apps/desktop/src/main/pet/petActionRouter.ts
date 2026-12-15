@@ -27,6 +27,9 @@ export function resolvePetAction(
     case "layout":
       return { kind: "layout", layout: action.layout };
     case "capture":
+    case "chat":
+    case "interview":
+    case "browser":
     case "settings":
       return { kind: "forward", action };
   }

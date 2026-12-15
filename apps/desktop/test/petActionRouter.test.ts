@@ -29,8 +29,20 @@ describe("pet action router", () => {
     });
   });
 
-  it("routes capture/settings and layout without touching the registry", () => {
+  it("routes capture/chat/interview/browser/settings and layout without touching the registry", () => {
     expect(resolvePetAction({ type: "capture" }, known)).toMatchObject({ kind: "forward" });
+    expect(resolvePetAction({ type: "chat" }, known)).toEqual({
+      kind: "forward",
+      action: { type: "chat" },
+    });
+    expect(resolvePetAction({ type: "interview" }, known)).toEqual({
+      kind: "forward",
+      action: { type: "interview" },
+    });
+    expect(resolvePetAction({ type: "browser" }, known)).toEqual({
+      kind: "forward",
+      action: { type: "browser" },
+    });
     expect(resolvePetAction({ type: "settings" }, known)).toMatchObject({ kind: "forward" });
     expect(resolvePetAction({ type: "layout", layout: "office" }, known)).toEqual({
       kind: "layout",

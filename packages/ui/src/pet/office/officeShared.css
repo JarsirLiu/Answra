@@ -1,0 +1,113 @@
+/* 办公室共用外壳：窗口底板、顶栏、胶囊按钮与状态灯语义。 */
+.pet-office {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--ctl-radius);
+  background: var(--paper);
+  color: var(--ink);
+  user-select: none;
+}
+
+/* 顶栏是办公室唯一的拖动区；按钮必须 no-drag。 */
+.office-topbar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  -webkit-app-region: drag;
+}
+
+.office-title,
+.office-collapse,
+.office-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--glass-line);
+  border-radius: var(--ctl-radius-pill);
+  background: var(--glass);
+  color: var(--ink-soft);
+  box-shadow: var(--shadow-ctl);
+  font-size: var(--font-xs);
+  white-space: nowrap;
+}
+
+.office-title {
+  color: var(--ink);
+  font-weight: var(--label-weight);
+}
+
+.office-collapse,
+.office-back {
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+}
+
+.office-collapse:hover,
+.office-back:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.office-more {
+  padding: 0 var(--space-1);
+  border-radius: var(--space-1);
+  background: var(--mint-wash);
+  color: var(--mint-text);
+  font-weight: normal;
+}
+
+/* 状态灯铺在名牌与概览 bot 胶囊里；颜色语义只在这里定义一次。 */
+.office-state-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-soft);
+  opacity: 0.35;
+}
+
+[data-state="listening"] .office-state-dot,
+[data-state="thinking"] .office-state-dot,
+[data-state="working"] .office-state-dot,
+[data-state="replying"] .office-state-dot,
+[data-state="speaking"] .office-state-dot {
+  background: var(--mint);
+  opacity: 1;
+}
+
+[data-state="waiting"] .office-state-dot {
+  background: var(--warning);
+  opacity: 1;
+}
+
+[data-state="done"] .office-state-dot {
+  background: var(--mint-deep);
+  opacity: 1;
+}
+
+[data-state="error"] .office-state-dot {
+  background: var(--danger);
+  opacity: 1;
+}
+
+/* 气泡：办公室不 resize，气泡浮在墙面左侧，9s 后由 main 清空。 */
+.office-bubble {
+  position: absolute;
+  top: 46px;
+  left: var(--space-4);
+  z-index: 5;
+  width: 300px;
+}

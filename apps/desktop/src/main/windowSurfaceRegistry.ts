@@ -2,7 +2,14 @@ import type { BrowserWindow } from "electron";
 import { setWindowCaptureProtection } from "./windowCaptureProtection";
 import { isNonActivatingPlatform } from "./windowInteractionPolicy";
 
-export type WindowRole = "main" | "reply-bar" | "surface" | "pet" | "selection-overlay" | "browser";
+export type WindowRole =
+  | "main"
+  | "reply-bar"
+  | "surface"
+  | "pet"
+  | "pet-overlay"
+  | "selection-overlay"
+  | "browser";
 export type CaptureProtectionPolicy = "stealth-only" | "always" | "never";
 export type WindowFocusEvent = {
   window: BrowserWindow;
@@ -51,6 +58,8 @@ const SURFACE_POLICIES: Record<WindowRole, SurfacePolicy> = {
   "reply-bar": { alwaysOnTopLevel: "floating", topmostKeeper: true, nonActivating: "stealth" },
   surface: { alwaysOnTopLevel: "floating", topmostKeeper: true, nonActivating: "stealth" },
   pet: { alwaysOnTopLevel: "floating", topmostKeeper: true, nonActivating: "always" },
+  /** 入口/气泡浮层：比宠物窗口高一档，但不参与置顶守护，避免两窗互相抢 z-order。 */
+  "pet-overlay": { alwaysOnTopLevel: "pop-up-menu", topmostKeeper: false, nonActivating: "always" },
   "selection-overlay": { alwaysOnTopLevel: "screen-saver", nonActivating: "always" },
   browser: { alwaysOnTopLevel: "floating", alwaysOnTop: false, nonActivating: "never" },
 };

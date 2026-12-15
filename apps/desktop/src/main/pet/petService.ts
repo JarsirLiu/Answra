@@ -9,20 +9,21 @@ import type {
   PetSpeechDraft,
 } from "@answra/shared";
 import { applyPetActorDelta, buildPetScene } from "@answra/shared";
+import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { app } from "electron";
 import { createActorRegistry } from "./actorRegistry";
 import { resolvePetAction } from "./petActionRouter";
 import { showPetMenu } from "./petMenu";
+import { createPetOverlayController } from "./petOverlayController";
 import { createPetSpeechRelay } from "./petSpeechRelay";
 import { createPetStateStore, type PetPosition } from "./petStateStore";
 import { createPetWindowController, type PetWindowControllerHost } from "./petWindowController";
 
 export interface PetServiceHost
-  extends Omit<PetWindowControllerHost, "readPosition" | "writePosition"> {
+  extends Omit<PetWindowControllerHost, "readPosition" | "writePosition" | "overlay"> {
   /** 把白名单动作转发回主窗口 renderer。 */
   forwardAction: (action: PetAction) => void;
   statePath: () => string;
-  log?: (message: string, details?: unknown) => void;
 }
 
 /**
@@ -32,19 +33,22 @@ export interface PetServiceHost
 export function createPetService(host: PetServiceHost) {
   const store = createPetStateStore(host.statePath);
   const registry = createActorRegistry();
-  const log = host.log ?? ((message, details) => console.warn(message, details));
   const settingsListeners = new Set<(settings: PetSettings) => void>();
   let settings = store.read();
   let layout: PetLayout = "single";
   let primaryActorId = "";
   let scene: PetScene = buildPetScene([], { layout, primaryActorId });
 
+  const overlay = createPetOverlayController({
+    registerWindowSurface: host.registerWindowSurface,
+    prepareWindowToShow: host.prepareWindowToShow,
+  });
   const controller = createPetWindowController({
     registerWindowSurface: host.registerWindowSurface,
     prepareWindowToShow: host.prepareWindowToShow,
-    log,
     readPosition: () => store.read().position,
     writePosition: (position: PetPosition) => store.writePosition(position),
+    overlay,
   });
   // 气泡文本只做盖章转发；不进入场景快照，也不参与 actor 聚合。
   const speechRelay = createPetSpeechRelay((speech) => controller.setSpeech(speech));
@@ -67,6 +71,7 @@ export function createPetService(host: PetServiceHost) {
     settings = { enabled };
     store.writeEnabled(enabled);
     controller.setEnabled(enabled);
+    if (!enabled) overlay.close();
     notifySettings();
     return getSettings();
   }
@@ -111,15 +116,23 @@ export function createPetService(host: PetServiceHost) {
     const target = actorId ?? primaryActorId;
     showPetMenu(window, {
       hasTarget: target.length > 0,
+      layout,
       onFocus: () => host.forwardAction({ type: "focus", actorId: target }),
       onCapture: () => host.forwardAction({ type: "capture" }),
       onSettings: () => host.forwardAction({ type: "settings" }),
+      onLayoutChange: (next) => setLayout(next),
       onDisable: () => setEnabled(false),
       onQuit: () => app.quit(),
     });
   }
 
+  function dismissOverlay(): void {
+    controller.dismissEntries();
+  }
+
   function handleAction(action: PetAction): void {
+    // 单击宠物或点击入口都收起浮层，状态只在 main 改一次。
+    dismissOverlay();
     const resolution = resolvePetAction(action, (actorId) => registry.has(actorId));
     switch (resolution.kind) {
       case "forward":
@@ -136,6 +149,14 @@ export function createPetService(host: PetServiceHost) {
     }
   }
 
+  function handlePetOverlayReady(): void {
+    overlay.handleReady();
+  }
+
+  function isPetOverlayFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+    return overlay.isFromSender(event);
+  }
+
   function init(): void {
     controller.setEnabled(settings.enabled);
     refreshScene();
@@ -143,6 +164,10 @@ export function createPetService(host: PetServiceHost) {
 
   return {
     controller,
+    dismissOverlay,
+    handlePetOverlayReady,
+    isPetOverlayFromSender,
+    overlay,
     getSettings,
     handleAction,
     init,

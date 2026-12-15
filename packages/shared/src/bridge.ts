@@ -32,6 +32,7 @@ import type {
   PetAction,
   PetActorDelta,
   PetActorReport,
+  PetOverlayView,
   PetReleaseRequest,
   PetScene,
   PetSceneIntent,
@@ -190,6 +191,14 @@ export interface DesktopBridge {
   onPetAction?: (listener: (action: PetAction) => void) => () => void;
   /** pet 窗口切换透明区域点击穿透。 */
   setPetPassthrough?: (ignore: boolean) => void;
+  /** pet-overlay 浮层就绪后请求当前视图。 */
+  requestPetOverlayState?: () => void;
+  /** pet-overlay 浮层订阅 main 推来的气泡/入口/几何视图。 */
+  onPetOverlayView?: (listener: (view: PetOverlayView) => void) => () => void;
+  /** pet-overlay 浮层发起白名单动作，与宠物窗口动作走同一条路由。 */
+  sendPetOverlayAction?: (action: PetAction) => void;
+  /** pet-overlay 浮层请求收起入口（Esc），由 main 统一改状态。 */
+  dismissPetOverlay?: () => void;
   /**
    * 切换会议隐身。开启后，系统支持的捕获路径会排除本应用窗口，
    * 且应用从任务栏/Dock 与 Alt+Tab/Cmd+Tab 中隐藏；用户自身屏幕上仍正常可见。

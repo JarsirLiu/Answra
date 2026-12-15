@@ -1,124 +1,100 @@
-import type {
-  DesktopBridge,
-  PetActorDelta,
-  PetActorView,
-  PetScene,
-  PetSpeech,
-} from "@answra/shared";
-import { PET_SPEECH_HOLD_MS } from "@answra/shared";
+import type { PetScene } from "@answra/shared";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { PetWindowApp } from "../src/pet/PetWindowApp";
+import { PET_ENTRIES } from "../src/pet/petEntries";
+import { createPetWindowHarness, petTestActor } from "./support/petWindowHarness";
 
-function actor(state: PetActorView["state"], revision: number): PetActorView {
-  return {
-    actorId: "conversation.general",
-    mode: "conversation",
-    label: "通用助手",
-    state,
-    conversationCount: 1,
-    revision,
-  };
-}
-
-function scene(state: PetActorView["state"], revision: number): PetScene {
+function singleScene(): PetScene {
   return {
     layout: "single",
     primaryActorId: "conversation.general",
-    actors: [actor(state, revision)],
-  };
-}
-
-function createBridge() {
-  let sceneListener: ((scene: PetScene) => void) | undefined;
-  let actorListener: ((delta: PetActorDelta) => void) | undefined;
-  let speechListener: ((speech: PetSpeech) => void) | undefined;
-  const bridge = {
-    onPetScene: vi.fn((next: (scene: PetScene) => void) => {
-      sceneListener = next;
-      return () => {
-        sceneListener = undefined;
-      };
-    }),
-    onPetActor: vi.fn((next: (delta: PetActorDelta) => void) => {
-      actorListener = next;
-      return () => {
-        actorListener = undefined;
-      };
-    }),
-    onPetSpeech: vi.fn((next: (speech: PetSpeech) => void) => {
-      speechListener = next;
-      return () => {
-        speechListener = undefined;
-      };
-    }),
-    requestPetState: vi.fn(),
-    setPetPassthrough: vi.fn(),
-    sendPetAction: vi.fn(),
-  } as unknown as DesktopBridge;
-
-  return {
-    bridge,
-    pushScene(state: PetActorView["state"], revision: number) {
-      act(() => sceneListener?.(scene(state, revision)));
-    },
-    pushActor(state: PetActorView["state"], revision: number) {
-      act(() => actorListener?.({ actorId: "conversation.general", view: actor(state, revision) }));
-    },
-    pushSpeech(speech: PetSpeech) {
-      act(() => speechListener?.(speech));
-    },
+    actors: [petTestActor("conversation.general", "conversation", "通用助手", "idle")],
   };
 }
 
 describe("PetWindowApp", () => {
-  afterEach(() => vi.useRealTimers());
-
   it("requests the current scene and starts in passthrough mode", () => {
-    const { bridge } = createBridge();
-    render(<PetWindowApp bridge={bridge} />);
+    const harness = createPetWindowHarness();
+    render(<PetWindowApp bridge={harness.bridge} />);
 
-    expect(bridge.requestPetState).toHaveBeenCalledOnce();
-    expect(bridge.setPetPassthrough).toHaveBeenCalledWith(true);
+    expect(harness.bridge.requestPetState).toHaveBeenCalledOnce();
+    expect(harness.bridge.setPetPassthrough).toHaveBeenCalledWith(true);
+    expect(harness.bridge.sendPetAction).not.toHaveBeenCalled();
   });
 
   it("renders the pushed state label and ignores stale per-actor revisions", () => {
-    const harness = createBridge();
+    const harness = createPetWindowHarness();
     render(<PetWindowApp bridge={harness.bridge} />);
 
-    harness.pushScene("thinking", 2);
+    harness.pushFullScene({
+      ...singleScene(),
+      actors: [
+        petTestActor("conversation.general", "conversation", "通用助手", "thinking", {
+          revision: 2,
+        }),
+      ],
+    });
     expect(screen.getByRole("button", { name: /思考中/ })).toBeInTheDocument();
 
-    harness.pushActor("working", 1);
+    harness.pushActor({
+      actorId: "conversation.general",
+      view: petTestActor("conversation.general", "conversation", "通用助手", "working", {
+        revision: 1,
+      }),
+    });
     expect(screen.getByRole("button", { name: /思考中/ })).toBeInTheDocument();
 
-    harness.pushActor("working", 3);
+    harness.pushActor({
+      actorId: "conversation.general",
+      view: petTestActor("conversation.general", "conversation", "通用助手", "working", {
+        revision: 3,
+      }),
+    });
     expect(screen.getByRole("button", { name: /处理中/ })).toBeInTheDocument();
   });
 
-  it("forwards focus and menu actions with the primary actor", () => {
-    const harness = createBridge();
+  it("turns a single click into chat and forwards the context menu with the primary actor", () => {
+    const harness = createPetWindowHarness();
     render(<PetWindowApp bridge={harness.bridge} />);
-    harness.pushScene("replying", 1);
-
-    fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({
-      type: "focus",
-      actorId: "conversation.general",
+    harness.pushFullScene({
+      ...singleScene(),
+      actors: [petTestActor("conversation.general", "conversation", "通用助手", "replying")],
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
+    expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({ type: "chat" });
+
+    fireEvent.click(screen.getByRole("button", { name: /回复中/ }));
+    expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({ type: "chat" });
+
     fireEvent.contextMenu(screen.getByRole("button", { name: /回复中/ }));
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledWith({
+    expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({
       type: "menu",
       actorId: "conversation.general",
     });
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(2);
+    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks main to dismiss the overlay on Escape", () => {
+    const harness = createPetWindowHarness();
+    render(<PetWindowApp bridge={harness.bridge} />);
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    });
+    expect(harness.bridge.dismissPetOverlay).not.toHaveBeenCalled();
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(harness.bridge.dismissPetOverlay).toHaveBeenCalledOnce();
   });
 
   it("never turns a double click into a screenshot", () => {
-    const harness = createBridge();
+    const harness = createPetWindowHarness();
     render(<PetWindowApp bridge={harness.bridge} />);
-    harness.pushScene("idle", 1);
+    harness.pushFullScene(singleScene());
     const badge = screen.getByRole("button", { name: "打开对话" });
     const chip = screen.getByRole("button", { name: /待机/ });
 
@@ -132,72 +108,78 @@ describe("PetWindowApp", () => {
     expect(harness.bridge.sendPetAction).not.toHaveBeenCalledWith({ type: "capture" });
     expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(3);
     for (const index of [1, 2, 3]) {
-      expect(harness.bridge.sendPetAction).toHaveBeenNthCalledWith(index, {
-        type: "focus",
-        actorId: "conversation.general",
-      });
+      expect(harness.bridge.sendPetAction).toHaveBeenNthCalledWith(index, { type: "chat" });
     }
   });
 
-  it("only releases passthrough when the pointer is over a hit area", () => {
-    const harness = createBridge();
+  it("opens on the office overview and zooms into a room with only that zone's actors", () => {
+    const harness = createPetWindowHarness();
     render(<PetWindowApp bridge={harness.bridge} />);
-    const hit = screen.getByRole("button", { name: /待机/ }).closest("[data-pet-hit]");
-    const elementFromPoint = vi.fn(() => null as unknown as Element);
-    Object.defineProperty(document, "elementFromPoint", {
-      configurable: true,
-      value: elementFromPoint,
+    harness.pushFullScene({
+      layout: "office",
+      primaryActorId: "conversation.general",
+      actors: [
+        petTestActor("conversation.general", "conversation", "通用助手", "working", {
+          conversationCount: 2,
+        }),
+        petTestActor("answer.screenshot", "exam", "截图答题", "idle"),
+      ],
     });
-    document.dispatchEvent(new MouseEvent("pointermove", { clientX: 12, clientY: 12 }));
-    expect(harness.bridge.setPetPassthrough).toHaveBeenLastCalledWith(true);
 
-    elementFromPoint.mockReturnValue(hit as Element);
-    document.dispatchEvent(new MouseEvent("pointermove", { clientX: 12, clientY: 12 }));
+    // 进入办公室先看办公区概览，每个 bot 的状态直接列在所属办公区卡片里。
+    expect(screen.getByText("办公区概览")).toBeInTheDocument();
+    expect(screen.getByText("通用助手")).toBeInTheDocument();
+    expect(screen.getByText("截图答题")).toBeInTheDocument();
+    expect(screen.getByText("面试办公区")).toBeInTheDocument();
+    expect(screen.getByText("暂无助手")).toBeInTheDocument();
+    // 办公室整块可交互，不再按角色包围盒做穿透。
     expect(harness.bridge.setPetPassthrough).toHaveBeenLastCalledWith(false);
+
+    harness.pushSpeech({
+      actorId: "conversation.general",
+      text: "正在整理今天的记录",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+    expect(screen.queryByText("正在整理今天的记录")).not.toBeInTheDocument();
+
+    // 点办公区卡片放大到该办公区的特写，只显示这个区的 bot。
+    fireEvent.click(screen.getByRole("button", { name: /对话办公区/ }));
+    expect(screen.getByText("对话办公区")).toBeInTheDocument();
+    expect(screen.getByText("通用助手")).toBeInTheDocument();
+    expect(screen.queryByText("截图答题")).not.toBeInTheDocument();
+    expect(screen.getAllByText("空闲工位")).toHaveLength(2);
+    expect(screen.getByText("正在整理今天的记录")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /通用助手/ }));
+    expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({
+      type: "focus",
+      actorId: "conversation.general",
+    });
+
+    // 返回概览后再进入另一个办公区，看到的是那个区的 bot。
+    fireEvent.click(screen.getByRole("button", { name: /办公区概览/ }));
+    expect(screen.getByText("办公区概览")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /答题办公区/ }));
+    expect(screen.getByText("截图答题")).toBeInTheDocument();
+    expect(screen.queryByText("通用助手")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "收起" }));
+    expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({
+      type: "layout",
+      layout: "single",
+    });
   });
 
-  it("shows only the primary actor's speech, drops stale revisions and clears after the hold", () => {
-    vi.useFakeTimers();
-    const harness = createBridge();
-    render(<PetWindowApp bridge={harness.bridge} />);
-    harness.pushScene("replying", 1);
-
-    harness.pushSpeech({
-      actorId: "answer.screenshot",
-      text: "答题的旁白",
-      tone: "reply",
-      final: true,
-      revision: 1,
-    });
-    expect(screen.queryByText("答题的旁白")).toBeNull();
-
-    harness.pushSpeech({
-      actorId: "conversation.general",
-      text: "好的",
-      tone: "reply",
-      final: true,
-      revision: 1,
-    });
-    expect(screen.getByText("好的")).toBeInTheDocument();
-
-    harness.pushSpeech({
-      actorId: "conversation.general",
-      text: "更新的回复",
-      tone: "reply",
-      final: true,
-      revision: 3,
-    });
-    harness.pushSpeech({
-      actorId: "conversation.general",
-      text: "乱序的旧回复",
-      tone: "reply",
-      final: true,
-      revision: 2,
-    });
-    expect(screen.getByText("更新的回复")).toBeInTheDocument();
-    expect(screen.queryByText("乱序的旧回复")).toBeNull();
-
-    act(() => vi.advanceTimersByTime(PET_SPEECH_HOLD_MS));
-    expect(screen.queryByText("更新的回复")).toBeNull();
+  it("keeps the six entry definitions in product order with one action each", () => {
+    expect(PET_ENTRIES.map((entry) => entry.label)).toEqual([
+      "对话",
+      "答题",
+      "面试",
+      "办公区",
+      "浏览器",
+      "设置",
+    ]);
   });
 });

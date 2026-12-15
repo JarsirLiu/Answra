@@ -27,6 +27,7 @@ function createPetBridge() {
       };
     }),
     startRegionCapture: vi.fn(async () => ({ ok: false as const, reason: "cancelled" as const })),
+    openBrowserWindow: vi.fn(async () => ({ opened: true })),
   } as unknown as DesktopBridge;
 
   return {
@@ -69,6 +70,20 @@ describe("floating bar pet integration", () => {
     harness.pushAction({ type: "capture" });
     expect(harness.bridge.startRegionCapture).toHaveBeenCalled();
 
+    harness.pushAction({ type: "chat" });
+    expect(await screen.findByRole("heading", { name: "AI 对话" })).toBeInTheDocument();
+    expect(document.querySelector(".mode-picker-trigger")?.textContent).toContain("对话");
+
+    // 面试入口必须切到面试模式再开面板，否则 active 为 false 会落到占位页。
+    harness.pushAction({ type: "interview" });
+    expect(await screen.findByRole("region", { name: "面试分身" })).toBeInTheDocument();
+    expect(document.querySelector(".mode-picker-trigger")?.textContent).toContain("面试");
+
+    harness.pushAction({ type: "browser" });
+    expect(harness.bridge.openBrowserWindow).toHaveBeenCalledOnce();
+
+    // focus 未指定 actor 时继承当前模式；先回到对话模式再验证它落到对话面板。
+    harness.pushAction({ type: "chat" });
     harness.pushAction({ type: "focus" });
     expect(await screen.findByRole("heading", { name: "AI 对话" })).toBeInTheDocument();
 
