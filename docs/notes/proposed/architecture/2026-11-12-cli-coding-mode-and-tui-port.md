@@ -178,7 +178,7 @@ v1 业务组件：
 - 验证证据（2026-11-13）：`pnpm --filter @answra/cli test` 77 个测试通过，覆盖排队、取消清队列、`/help`、`/clear`、Ctrl-C 提示、session clear、虚拟窗口、PgUp/滚轮滚动、宽字符输入与思考折叠；`pnpm verify` 曾全仓通过。为消除 Windows 并行负载下两个 shell 测试的偶发超时，只放宽了 `localShell` 流式测试与 `sessions` 完成窗口的测试时限，未改运行时行为。
 - 事件链路：`CodingHost.onSnapshot` → `TuiViewStore.applySnapshot`，`emitEvent` → 16ms 批量 `applyAgentEvent`；`CodingSession.open()` 返回初始 snapshot 且幂等。
 - CLI bundle 因 Ink 8/yoga-layout 的 top-level await 改为 ESM `dist/main.mjs`；esbuild CJS 无法打包，`react-devtools-core` 在非 DEV 构建中用本地 stub 替代。
-- CLI bundle 已接入 answer/full 安装包：`apps/desktop/scripts/cli-packaging.mjs` 注入 `extraResources`（`../cli/dist` → `resources/cli`）和 Windows `extraFiles`（`resources/cli/answra.cmd` → `answra.cmd`）；`dist:win`/`dist:mac` 先执行 `build:cli`。安装目录审计检查 `resources/cli/main.mjs` 与 Windows shim。
+- CLI bundle 已接入 answer/full 安装包：`apps/desktop/scripts/cli-packaging.mjs` 注入 `extraResources`（`../cli/dist` → `resources/cli`）和按 Profile 生成的 Windows `extraFiles`（`.release-audit/<profile>/answra.cmd` → `answra.cmd`，指向该 Profile 实际主程序）；`dist:win`/`dist:mac` 先执行 `build:cli`。安装目录审计检查 `resources/cli/main.mjs` 与 Windows shim 的目标可执行文件。
 
 运行时选择（2026-11-13 修订）：
 
@@ -251,4 +251,4 @@ v1 业务组件：
 - 放宽 `node:` 白名单会扩大平台依赖面；必须只放行 `apps/cli/src`、`apps/cli/scripts`，未来抽出 `packages/tui` 时再单独放行；仍禁止本地监听与 Electron 依赖。
 - CLI 复用 Electron 35 的 Node 22.14 意味着 CLI 也继承该版本的维护期风险；后续升级仍必须完成 Windows 捕获 A/B，不能用 CLI 需求绕过。
 - 迁移后系统 Node 20.9 不再能运行 CLI；`--help`、README 与安装包说明必须明确 Node >=22.13，避免用户把旧 Node 环境的失败误判为 Agent 故障。
-- Windows shim 不自动注册 PATH；用户需使用安装目录内的 `answra.cmd` 或手动加入 PATH。macOS/Linux 当前只分发 CLI bundle，尚未提供 POSIX shim。
+- Windows shim 不自动注册 PATH；用户需使用安装目录内的 `answra.cmd` 或手动加入 PATH（full 的 shim 指向 `Answra Internal.exe`，见 [完整版 CLI shim 修复](../../implemented/bug-fix/2026-12-15-full-installer-cli-shim-executable.md)）。macOS/Linux 当前只分发 CLI bundle，尚未提供 POSIX shim。

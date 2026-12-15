@@ -128,11 +128,26 @@ module.exports = async function auditPackagedApp(context) {
     }
   }
   if (context.electronPlatformName === "win32") {
+    const shimPath = join(context.appOutDir, "answra.cmd");
+    const executableName = context.packager.appInfo.productFilename;
     try {
-      await stat(join(context.appOutDir, "answra.cmd"));
+      const shim = await readFile(shimPath, "utf8");
+      const expectedExecutable = `"%~dp0${executableName}.exe"`;
+      if (!shim.includes(expectedExecutable)) {
+        violations.push(`Windows CLI shim 未指向安装后的可执行文件：期望 ${expectedExecutable}`);
+      }
     } catch (error) {
       if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
         violations.push("Windows 安装包缺少 CLI shim：answra.cmd");
+      } else {
+        throw error;
+      }
+    }
+    try {
+      await stat(join(context.appOutDir, `${executableName}.exe`));
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+        violations.push(`Windows 安装包缺少主程序：${executableName}.exe`);
       } else {
         throw error;
       }
