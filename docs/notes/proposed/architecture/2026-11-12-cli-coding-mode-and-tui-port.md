@@ -178,7 +178,7 @@ v1 业务组件：
 - 验证证据（2026-11-13）：`pnpm --filter @answra/cli test` 77 个测试通过，覆盖排队、取消清队列、`/help`、`/clear`、Ctrl-C 提示、session clear、虚拟窗口、PgUp/滚轮滚动、宽字符输入与思考折叠；`pnpm verify` 曾全仓通过。为消除 Windows 并行负载下两个 shell 测试的偶发超时，只放宽了 `localShell` 流式测试与 `sessions` 完成窗口的测试时限，未改运行时行为。
 - 事件链路：`CodingHost.onSnapshot` → `TuiViewStore.applySnapshot`，`emitEvent` → 16ms 批量 `applyAgentEvent`；`CodingSession.open()` 返回初始 snapshot 且幂等。
 - CLI bundle 因 Ink 8/yoga-layout 的 top-level await 改为 ESM `dist/main.mjs`；esbuild CJS 无法打包，`react-devtools-core` 在非 DEV 构建中用本地 stub 替代。
-- CLI bundle 已接入 answer/full 安装包：`apps/desktop/scripts/cli-packaging.mjs` 注入 `extraResources`（`../cli/dist` → `resources/cli`）和按 Profile 生成的 Windows `extraFiles`（`.release-audit/<profile>/answra.cmd` → `answra.cmd`，指向该 Profile 实际主程序）；`dist:win`/`dist:mac` 先执行 `build:cli`。安装目录审计检查 `resources/cli/main.mjs` 与 Windows shim 的目标可执行文件。
+- CLI bundle 已接入 answer/full 安装包：`apps/desktop/scripts/cli-packaging.mjs` 注入 `extraResources`（`../cli/dist` → `resources/cli`，另有独立的 `../cli/dist/node_modules` → `cli/node_modules` 以避开 electron-builder 跳过复制源根 `node_modules` 的规则）和按 Profile 生成的 Windows `extraFiles`（`.release-audit/<profile>/answra.cmd` → `answra.cmd`，指向该 Profile 实际主程序）；`dist:win`/`dist:mac` 先执行 `build:cli`。安装目录审计检查 `resources/cli/main.mjs`、`resources/cli/node_modules` 的原生依赖目标与 Windows shim 的目标可执行文件。
 
 运行时选择（2026-11-13 修订）：
 

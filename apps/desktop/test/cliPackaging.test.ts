@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import {
   applyCliPackaging,
+  CLI_NODE_MODULES_RESOURCE,
   CLI_RESOURCE,
   resolveWindowsExecutableName,
   windowsCliShimContent,
@@ -17,11 +18,14 @@ describe("CLI packaging", () => {
     };
     applyCliPackaging(answer, "shim-answer.cmd");
     expect(answer.extraResources).toContainEqual(CLI_RESOURCE);
+    expect(answer.extraResources).toContainEqual(CLI_NODE_MODULES_RESOURCE);
+    expect(CLI_NODE_MODULES_RESOURCE.from).toBe("../cli/dist/node_modules");
+    expect(CLI_NODE_MODULES_RESOURCE.to).toBe("cli/node_modules");
     expect(answer.extraFiles).toEqual([{ from: "shim-answer.cmd", to: "answra.cmd" }]);
 
     const full = { extraResources: [] };
     applyCliPackaging(full, "shim-full.cmd");
-    expect(full.extraResources).toEqual([CLI_RESOURCE]);
+    expect(full.extraResources).toEqual([CLI_RESOURCE, CLI_NODE_MODULES_RESOURCE]);
     expect(full.extraFiles).toEqual([{ from: "shim-full.cmd", to: "answra.cmd" }]);
   });
 

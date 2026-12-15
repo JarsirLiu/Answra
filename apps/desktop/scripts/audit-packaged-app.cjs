@@ -127,6 +127,33 @@ module.exports = async function auditPackagedApp(context) {
       throw error;
     }
   }
+  // CLI bundle 在 Electron Node 模式下运行，原生依赖必须能沿 resources/cli/node_modules 解析；
+  // electron-builder 不会随主 bundle 自动复制 from 根目录的 node_modules。
+  const cliNativeDependencies = ["@napi-rs/keyring", "node-datachannel"];
+  if (context.electronPlatformName === "win32") {
+    const arch = packagedArchName(context.arch);
+    cliNativeDependencies.push(
+      `@napi-rs/keyring-win32-${arch}-msvc`,
+      `@node-datachannel/win32-${arch}-msvc`,
+    );
+  } else if (context.electronPlatformName === "darwin") {
+    const arch = packagedArchName(context.arch);
+    cliNativeDependencies.push(
+      `@napi-rs/keyring-darwin-${arch}`,
+      `@node-datachannel/darwin-${arch}`,
+    );
+  }
+  for (const dependency of cliNativeDependencies) {
+    try {
+      await stat(join(resourcesDir, "cli", "node_modules", dependency));
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+        violations.push(`CLI 安装包缺少原生依赖：resources/cli/node_modules/${dependency}`);
+        continue;
+      }
+      throw error;
+    }
+  }
   if (context.electronPlatformName === "win32") {
     const shimPath = join(context.appOutDir, "answra.cmd");
     const executableName = context.packager.appInfo.productFilename;

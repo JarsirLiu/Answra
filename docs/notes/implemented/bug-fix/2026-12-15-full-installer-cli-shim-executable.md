@@ -10,7 +10,7 @@
 
 - 代码/模块：`apps/desktop/scripts/cli-packaging.mjs`、`apps/desktop/scripts/write-electron-builder-config.mjs`、`apps/desktop/scripts/audit-packaged-app.cjs`、`apps/desktop/test/cliPackaging.test.ts`
 - 打包配置：Windows `answra.cmd` 改为按 Profile 生成；删除静态 `apps/desktop/resources/cli/answra.cmd`
-- 相关 Note：[CLI coding 模式与 TUI 移植](../../proposed/architecture/2026-11-12-cli-coding-mode-and-tui-port.md)、[安装包功能裁切与发布 Profile](../architecture/2026-11-01-answer-only-release-profile.md)
+- 相关 Note：[CLI coding 模式与 TUI 移植](../../proposed/architecture/2026-11-12-cli-coding-mode-and-tui-port.md)、[安装包功能裁切与发布 Profile](../architecture/2026-11-01-answer-only-release-profile.md)、[安装包 CLI 缺少原生依赖 node_modules](./2026-12-15-cli-installer-missing-native-node-modules.md)
 
 ## 根因
 
@@ -54,3 +54,4 @@
 - `apps/desktop/test/cliPackaging.test.ts`：两个 Profile 都注入 CLI `extraResources` 与生成的 `extraFiles`；shim 含 `ELECTRON_RUN_AS_NODE=1`、正确 exe 与 `resources\cli\main.mjs`；真实 `release-profiles.json` 解析出 answer=`Answra`、full=`Answra Internal`。
 - 命令：`pnpm --filter @answra/desktop test -- cliPackaging`。
 - 本机旧 `release/full/win-unpacked` 复现：`answra.cmd --version` 因 `Answra.exe` 不存在返回 9009；改用同目录 `Answra Internal.exe` 执行 `resources/cli/main.mjs --version` 输出 `answra 0.1.0`。下一次 CI 构建后需重新安装完整版并验证 `answra.cmd code` 可启动。
+- 覆盖安装后实测发现第二个问题：`resources/cli/node_modules` 未被打包，运行 shim 报 `ERR_MODULE_NOT_FOUND: node-datachannel`；已由 [安装包 CLI 缺少原生依赖 node_modules](./2026-12-15-cli-installer-missing-native-node-modules.md) 修复，需再次覆盖安装后验证。
