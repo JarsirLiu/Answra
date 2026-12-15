@@ -127,7 +127,7 @@
 - CLI 会话历史由 `main.ts` 注入 `SqliteConversationStore(resolveDefaultConfigDir()/cli/sessions)`；数据库为根目录下 `sessions.sqlite`，旧 JSON 首次启动导入 `legacy/`；列表按 `(updated_at, conversation_id)` keyset 游标分页（默认 50、上限 200），`/sessions` 按页追加；`src/session` 只切会话，`/new`、`/sessions`、`/resume`、`/delete` 走 `CodingSession` 与 catalog，host 由 `runInteractive` 统一 dispose。
 - CLI 运行时目标为 Node >=22.13，构建 target 为 `node22.14`，与仓库开发、CI 与 pnpm 下限一致。
 - 安装包分发复用 Electron 35.0.0 的 Node 22.14（`ELECTRON_RUN_AS_NODE=1`）运行 CLI bundle，不新增 Node sidecar、不启动 GUI。
-- CLI 使用 ESM（`dist/main.mjs`）：Ink 8 与 yoga-layout 含 top-level await，不能打成 CJS；安装包通过 electron-builder `extraResources` 分发 `resources/cli/main.mjs`，Windows 的 `answra.cmd` 按 Profile 生成并只复用同目录主程序（answer `Answra.exe`、full `Answra Internal.exe`）；不新增 CLI 可执行文件，shim 不自动注册 PATH。
+- CLI 使用 ESM（`dist/main.mjs`）：Ink 8 与 yoga-layout 含 top-level await，不能打成 CJS；安装包通过 electron-builder `extraResources` 分发 `resources/cli/main.mjs`，Windows 的 `answra.cmd` 按 Profile 生成并只复用同目录主程序（answer `Answra.exe`、full `Answra Internal.exe`）；不新增 CLI 可执行文件，安装器通过 `build/installer.nsh` 把安装目录加入 PATH 并在卸载时移除。
 - `apps/desktop` 锁定 Electron 35.0.0（Node 22.14），捕获保护已在 Windows 11 实测通过；升级前按 `docs/notes/implemented/bug-fix/2026-10-11-electron-capture-protection-compatibility.md` 重跑系统截图/录屏验收。desktop worker 与 CLI bundle target 统一为 `node22.14`。
 
 ## 移动端入口（apps/mobile）

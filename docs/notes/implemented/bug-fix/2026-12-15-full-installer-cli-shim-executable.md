@@ -26,7 +26,7 @@
 
 **打包审计校验 shim 内容与主程序存在。** `afterPack` 在 Windows 上读取安装目录的 `answra.cmd`，要求包含 `"%~dp0<productFilename>.exe"`，并确认该 exe 存在；两个条件任一不满足都让打包失败。
 
-**保持不自动注册 PATH。** 这是既有产品边界，本次只修正 shim 本身；README 补充安装包 CLI 的入口说明，避免把安装目录内命令误解为全局命令。
+**当轮未自动注册 PATH。** 后续用户指出常规软件安装后应可直接使用命令，已由 [Windows 安装器把安装目录加入 PATH](../feature/2026-12-15-windows-installer-adds-cli-to-path.md) 补齐；本 Note 只保留 shim 本身的目标可执行文件修复。
 
 ## 修复
 

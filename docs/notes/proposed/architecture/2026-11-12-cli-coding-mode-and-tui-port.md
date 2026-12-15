@@ -251,4 +251,4 @@ v1 业务组件：
 - 放宽 `node:` 白名单会扩大平台依赖面；必须只放行 `apps/cli/src`、`apps/cli/scripts`，未来抽出 `packages/tui` 时再单独放行；仍禁止本地监听与 Electron 依赖。
 - CLI 复用 Electron 35 的 Node 22.14 意味着 CLI 也继承该版本的维护期风险；后续升级仍必须完成 Windows 捕获 A/B，不能用 CLI 需求绕过。
 - 迁移后系统 Node 20.9 不再能运行 CLI；`--help`、README 与安装包说明必须明确 Node >=22.13，避免用户把旧 Node 环境的失败误判为 Agent 故障。
-- Windows shim 不自动注册 PATH；用户需使用安装目录内的 `answra.cmd` 或手动加入 PATH（full 的 shim 指向 `Answra Internal.exe`，见 [完整版 CLI shim 修复](../../implemented/bug-fix/2026-12-15-full-installer-cli-shim-executable.md)）。macOS/Linux 当前只分发 CLI bundle，尚未提供 POSIX shim。
+- Windows 安装器通过 `apps/desktop/build/installer.nsh` 把安装目录加入 PATH 并在卸载时移除，用户重开终端即可直接运行 `answra`（full 的 shim 指向 `Answra Internal.exe`，见 [完整版 CLI shim 修复](../../implemented/bug-fix/2026-12-15-full-installer-cli-shim-executable.md) 与 [Windows 安装器把安装目录加入 PATH](../../implemented/feature/2026-12-15-windows-installer-adds-cli-to-path.md)）。macOS/Linux 当前只分发 CLI bundle，尚未提供 POSIX shim。
