@@ -13,15 +13,15 @@
 - 代码/模块：
   - `apps/desktop/src/main/windowSurfaceRegistry.ts`：注册新的 `computer-overlay` 窗口角色和置顶策略
   - `apps/desktop/src/main/windowCaptureProtection.ts`：确保引导层不进入 computer 截图
-  - `apps/desktop/src/main/computer/`：由桌面操控服务发布动作反馈和清理信号
+  - `apps/desktop/src/main/computer/`：由桌面操控服务接收引导场景和清理信号
   - `apps/desktop/src/renderer/`、`apps/desktop/src/preload/`：引导层渲染与受限 IPC 转发
   - `packages/shared/src/schema/`：唯一的引导场景、图形原语和生命周期 DTO
   - `packages/ui/`：仅在需要共享视觉 token 或纯渲染组件时扩展，不承载 Electron 窗口生命周期
 - UI/进程/协议/持久化表面：
-  - 新增一个透明、非激活、鼠标穿透的 Electron BrowserWindow，默认覆盖当前活动显示器
+  - 新增一个按需创建或复用的透明、非激活、鼠标穿透 Electron BrowserWindow，只在有动作引导场景时覆盖当前活动显示器
   - Agent worker 不直接控制窗口，desktop main 是引导层的唯一 writer
   - 不新增会话数据库表，不把截图或动画帧写入 transcript
-- AI 操作期间不弹出完整主对话面板，只保留引导层和可选的极小状态提示
+  - 只有模型主动调用 `ComputerGuide` 时显示引导层，不因 `ComputerAct` 自动出现
 - 相关 Note：
   - [桌面操控执行底座](../architecture/2026-12-17-reusable-computer-use-foundation.md)
   - [对话作为超级入口与桌面操控](2026-12-17-conversation-super-entry-desktop-control.md)
@@ -29,11 +29,11 @@
 
 ## 提案
 
-### 1. 引导层是桌面表现面，不是第二个执行器
+### 1. 引导层是模型可单独调用的桌面标注面
 
 新增 `computer-overlay` 窗口角色，复用 `windowSurfaceRegistry` 的窗口注册、非激活和置顶策略。窗口由 desktop main 创建和销毁，renderer 只消费经过 schema 校验的场景快照。
 
-窗口具备以下行为：
+窗口只在收到 `ComputerGuide` 提交的有效标注场景时显示，场景为空时保持隐藏或销毁。`ComputerAct`、`ComputerObserve` 和 `ComputerApp` 不会自动创建引导层。窗口具备以下行为：
 
 - 透明、无边框、跳过任务栏、不可聚焦、鼠标事件穿透
 - 只覆盖当前活动显示器，沿用 `ComputerAct` 的 `displayId` 和 `0~1000` 坐标
@@ -58,33 +58,35 @@
 
 每个元素包含 `displayId`、归一化坐标、颜色 token、持续时间和动画类型。路径点数、文本长度、元素数量和 TTL 由 shared schema 限制。颜色只能使用 Answra 预定义 token，避免模型传入任意 CSS。
 
-### 3. 动作反馈由桌面服务自动生成
+### 3. `ComputerGuide` 是独立的屏幕标注工具
 
-普通动作不要求模型额外规划动画：
+第一阶段增加 `ComputerGuide` 工具。它只提交结构化标注场景，不拥有鼠标、键盘、窗口或应用权限，也不能绕过 `computerService` 的显示器和坐标校验。
 
-- `move` 自动显示短路径
-- `click` 自动显示点击光圈
-- `scroll` 显示目标位置和方向提示
-- `type` / `key` 显示短暂目标提示
-- `observe.region` 显示区域框
+模型可以用它完成以下工作：
 
-模型需要解释复杂目标时，才调用一个受限的引导命令来显示圈选、箭头或说明。这个命令只提交结构化场景，不拥有桌面输入权限，也不能绕过 `computerService`。
+- 圈出一个按钮、图标或区域
+- 绘制矩形高亮和有限长度路径
+- 绘制箭头或指向线
+- 显示一条短标签或操作提示
+- 在当前显示器上同时标记多个相关区域
+
+`ComputerAct` 不自动生成光圈、轨迹或其他蒙板动画。模型需要向用户解释屏幕位置时，显式调用 `ComputerGuide`。模型完成标注后可以清空场景，或者等待 TTL 到期自动清理。
 
 ### 4. 默认的低打扰运行表现
 
-不新增“后台模式”配置，也不让用户在多个模式之间切换。只要 AI 正在调用桌面操控工具，完整主对话面板就保持现有的隐藏/隐身状态，桌面前景只显示透明引导层和可选的极小状态提示。
+不新增“后台模式”配置，也不让用户在多个模式之间切换。AI 空闲、观察或执行 `ComputerAct` 时都不显示蒙板。只有模型主动调用 `ComputerGuide` 提交有效标注场景时，才显示透明引导层。场景清空或 TTL 到期后隐藏窗口，不保留常驻蒙板。
 
 - Agent worker 和 `computerService` 继续运行，主窗口不参与动作执行
-- 引导层默认只显示动作光圈、短轨迹和错误提示
+- 引导层只在 `ComputerGuide` 标注场景存在时显示区域、路径和提示
 - 用户仍通过现有快捷键呼出主对话窗口
-- 用户移动鼠标、按键或主动呼出主窗口时，暂停尚未注入的动作并清空引导层
-- 当前动作结束、取消、超时、用户接管或 Agent 断开时自动清空场景
+- 用户移动鼠标、点击、按键、输入或切换前台窗口时，立即清空引导层
+- `ComputerGuide` 清空、TTL 到期、用户接管、Agent 断开、窗口销毁或应用退出时自动清空场景
 
 这个运行表现不自动开启持续屏幕推流。模型仍按现有 `computer.observe` 和 `computer.act` 工具获取观察与执行动作。
 
 ### 5. 截图、焦点和生命周期
 
-引导层在动作开始前显示，在动作完成后按短 TTL 自动消失。动作取消、超时、失败、用户接管、Agent 断开、窗口销毁和应用退出时立即清除。引导层必须在截图前完成捕获排除，截图完成后再恢复显示状态。截图保护失败时不把引导层当作真实桌面内容回传给模型。引导层的显示状态和 `ComputerObservation` 的 `foreground` 状态分开维护，不能把引导层误报成用户目标应用。
+引导层在 `ComputerGuide` 成功提交标注场景时显示。`ComputerAct` 和 `ComputerObserve` 不显示蒙板。用户移动鼠标、点击、按键、输入或切换前台窗口时立即清除并隐藏窗口。场景清空、TTL 到期、Agent 断开、窗口销毁和应用退出时也立即清除。引导层必须在截图前完成捕获排除，截图完成后再恢复显示状态。截图保护失败时不把引导层当作真实桌面内容回传给模型。引导层的显示状态和 `ComputerObservation` 的 `foreground` 状态分开维护，不能把引导层误报成用户目标应用。
 
 desktop main 负责唯一的场景生命周期：同一显示器同一时刻只有一个活动场景，新的动作反馈替换或更新旧场景，过期元素由主进程清理。renderer 崩溃或 IPC 断开时，主进程销毁窗口并清空场景。
 
@@ -92,7 +94,7 @@ desktop main 负责唯一的场景生命周期：同一显示器同一时刻只�
 
 - 新增 `computer-overlay` 窗口角色、透明渲染页面和受限 preload API。
 - 新增共享 `ComputerOverlayScene`、`ComputerOverlayElement` 和场景生命周期命令。
-- `computerService` 增加动作反馈事件出口，但继续保持唯一的输入执行路径。
+- 新增 Agent 侧 `ComputerGuide` 工具和 desktop main 的标注场景入口，不改变现有输入执行路径。
 - `windowSurfaceRegistry` 和捕获保护增加引导层策略与自动化测试。
 - 沿用现有主窗口快捷键和隐身状态，不修改会话 transcript 和历史数据库。
 
@@ -106,14 +108,14 @@ desktop main 负责唯一的场景生命周期：同一显示器同一时刻只�
 ## 验收标准
 
 - 可观察结果：
-  - AI 执行动作时，当前显示器目标位置出现光圈或轨迹，动作完成后按 TTL 消失。
+  - 模型调用 `ComputerGuide` 后，当前显示器出现对应的区域、路径或提示。
+  - 模型未调用 `ComputerGuide` 时，不创建或显示蒙板窗口。
   - 引导层不抢焦点、不拦截鼠标和键盘，真实点击仍由 `computerService` 执行。
   - `computer.observe` 返回的截图不包含引导层，且 `foreground` 不被引导层改变。
   - 圈选、区域框、路径和标签都使用与 `ComputerAct` 相同的 `0~1000` 坐标。
-  - AI 操作期间不弹出完整主对话面板，现有快捷键可以恢复，动作结束和 Agent 断开会清理引导层。
-  - 用户点击、键入或切换前台窗口后，未执行的 AI 动作停止，不继续操作用户接管后的界面。
+  - AI 操作期间不弹出完整主对话面板，现有快捷键可以恢复。用户操作电脑后，当前蒙板立即消失。
 - 自动化验证：
-  - shared schema 覆盖元素白名单、数量、路径点、文本长度、TTL 和显示器字段。
+  - shared schema 覆盖 `ComputerGuide` 元素白名单、数量、路径点、文本长度、TTL 和显示器字段。
   - desktop main 覆盖场景替换、过期清理、取消清理、窗口销毁和 IPC 来源校验。
   - 窗口注册测试覆盖非激活、置顶、鼠标穿透和捕获保护策略。
   - renderer 测试覆盖坐标映射、元素渲染和非法场景拒绝。
