@@ -28,6 +28,8 @@ import type { AsrTranscriptionConfig } from "@answra/shared/asr";
 import type {
   BrowserExecuteCommand,
   BrowserExecuteResult,
+  ComputerExecuteCommand,
+  ComputerExecuteResult,
   LiveFrame,
   SessionFrame,
 } from "@answra/shared/schema";
@@ -53,6 +55,11 @@ export interface AgentServiceDeps {
   isInterviewProfileReady?: () => Promise<boolean>;
   /** 浏览器工具调用 main 进程的 CDP 原语；agent 不持 webContents。 */
   executeBrowserCommand?: (command: BrowserExecuteCommand) => Promise<BrowserExecuteResult>;
+  /** 桌面操控工具调用 main 进程的 OS 原语；注入时才启用 computer.* 工具。 */
+  executeComputerCommand?: (
+    command: ComputerExecuteCommand,
+    options: { signal: AbortSignal },
+  ) => Promise<ComputerExecuteResult>;
   /** 新输入开始前停止该会话正在播放的朗读；TTS 归宿主，这里只发通知。 */
   stopSpeaking?: (conversationId: string) => void;
   /**
@@ -79,6 +86,9 @@ export class AgentService {
     this.workerHost = new AgentWorkerProcess({
       resolveModel: deps.resolveModel,
       ...(deps.executeBrowserCommand ? { executeBrowserCommand: deps.executeBrowserCommand } : {}),
+      ...(deps.executeComputerCommand
+        ? { executeComputerCommand: deps.executeComputerCommand }
+        : {}),
       log: deps.log,
     });
     this.connection = new AgentConnectionSupervisor(this.workerHost);

@@ -14,6 +14,10 @@ const shared = vi.hoisted(() => ({
 }));
 
 class FakeWorker extends EventEmitter {
+  constructor(readonly forkArgs: readonly string[] = []) {
+    super();
+  }
+
   readonly pid = 1;
   readonly stdout = undefined;
   readonly stderr = undefined;
@@ -71,15 +75,15 @@ vi.mock("electron", () => ({
     isPackaged: false,
   },
   utilityProcess: {
-    fork: () => {
-      const worker = new FakeWorker();
+    fork: (_workerPath: string, args: string[]) => {
+      const worker = new FakeWorker(args);
       shared.workers.push(worker);
       return worker;
     },
   },
 }));
 
-import { AgentService } from "../src/main/agent/agentService";
+import { AgentService, type AgentServiceDeps } from "../src/main/agent/agentService";
 
 const emptySnapshot = (conversationId: string): ConversationSnapshot => ({
   conversationId,
@@ -93,7 +97,7 @@ function lastWorker(): FakeWorker {
   return worker;
 }
 
-function createService(): AgentService {
+function createService(overrides: Partial<AgentServiceDeps> = {}): AgentService {
   return new AgentService({
     resolveModel: async () => ({
       config: {
@@ -111,6 +115,7 @@ function createService(): AgentService {
     }),
     getWorkspaceRoot: () => null,
     getInterviewDataRoot: () => "C:/data/interview",
+    ...overrides,
   });
 }
 
@@ -332,4 +337,118 @@ describe("AgentService connection lifecycle", () => {
     );
     await service.stop();
   });
+
+  it("enables computer tools only when the desktop executor is injected and answers frames", async () => {
+    const observation = {
+      actionStartedAt: 1_000,
+      actionCompletedAt: 1_010,
+      capturedAt: 1_030,
+      settleWaitMs: 12,
+      captureMs: 8,
+      stable: true,
+      display: {
+        id: "display-1",
+        bounds: { x: 0, y: 0, width: 1_280, height: 720 },
+        scaleFactor: 1,
+      },
+      foreground: "none",
+      activeWindow: null,
+      screenshot: { mediaType: "image/jpeg" as const, base64: "QUJD", width: 1, height: 1 },
+    };
+    const executeComputerCommand = vi.fn(async () => ({ ok: true as const, observation }));
+    const service = createService({ executeComputerCommand });
+    await service.start();
+
+    const worker = lastWorker();
+    expect(worker.forkArgs).toContain("--enable-computer");
+    worker.emit("message", {
+      version: 1,
+      type: "computer-execute",
+      id: "computer-1",
+      command: { method: "observe" },
+    } satisfies AgentFrame);
+    await vi.waitFor(() =>
+      expect(worker.postMessage).toHaveBeenCalledWith({
+        id: "computer-1",
+        type: "computer-execute-result",
+        result: { ok: true, observation },
+      }),
+    );
+    expect(executeComputerCommand).toHaveBeenCalledWith(
+      { method: "observe" },
+      { signal: expect.any(AbortSignal) },
+    );
+    await service.stop();
+  });
+
+  it("aborts the in-flight computer execution when the worker sends a cancel frame", async () => {
+    let started: AbortSignal | undefined;
+    const executeComputerCommand = vi.fn((_command: unknown, options: { signal: AbortSignal }) => {
+      started = options.signal;
+      return new Promise<{
+        ok: false;
+        code: "cancelled";
+        message: string;
+      }>((resolve) => {
+        options.signal.addEventListener("abort", () =>
+          resolve({ ok: false, code: "cancelled", message: "???????" }),
+        );
+      });
+    });
+    const service = createService({ executeComputerCommand });
+    await service.start();
+
+    const worker = lastWorker();
+    worker.emit("message", {
+      version: 1,
+      type: "computer-execute",
+      id: "computer-7",
+      command: { method: "observe" },
+    } satisfies AgentFrame);
+    await vi.waitFor(() => expect(started).toBeInstanceOf(AbortSignal));
+    expect(started?.aborted).toBe(false);
+
+    worker.emit("message", {
+      version: 1,
+      type: "computer-execute-cancel",
+      id: "computer-7",
+    } satisfies AgentFrame);
+    await vi.waitFor(() =>
+      expect(worker.postMessage).toHaveBeenCalledWith({
+        id: "computer-7",
+        type: "computer-execute-result",
+        result: { ok: false, code: "cancelled", message: "???????" },
+      }),
+    );
+    expect(started?.aborted).toBe(true);
+    await service.stop();
+  });
+
+  it("leaves computer tools disabled and answers unavailable without a desktop executor", async () => {
+    const service = createService();
+    await service.start();
+
+    const worker = lastWorker();
+    expect(worker.forkArgs).not.toContain("--enable-computer");
+    worker.emit("message", {
+      version: 1,
+      type: "computer-execute",
+      id: "computer-1",
+      command: { method: "observe" },
+    } satisfies AgentFrame);
+    await vi.waitFor(() =>
+      expect(worker.postMessage).toHaveBeenCalledWith({
+        id: "computer-1",
+        type: "computer-execute-result",
+        result: {
+          ok: false,
+          code: "unavailable",
+          message: "桌面操控平台能力未注入",
+        },
+      }),
+    );
+    await service.stop();
+  });
 });
+
+

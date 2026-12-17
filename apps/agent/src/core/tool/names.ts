@@ -9,3 +9,6 @@ export const SKILL_TOOL_NAME = "Skill";
 export const WEB_SEARCH_TOOL_NAME = "WebSearch";
 export const WEB_FETCH_TOOL_NAME = "WebFetch";
 export const BROWSER_USE_TOOL_NAME = "BrowserUse";
+export const COMPUTER_OBSERVE_TOOL_NAME = "ComputerObserve";
+export const COMPUTER_ACT_TOOL_NAME = "ComputerAct";
+export const COMPUTER_APP_TOOL_NAME = "ComputerApp";

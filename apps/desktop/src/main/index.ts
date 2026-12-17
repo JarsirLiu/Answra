@@ -27,6 +27,7 @@ import {
 import { registerBrowserIpc } from "./browser/ipc/browserIpc";
 import { registerCaptureIpc } from "./capture/captureIpc";
 import { configureChromiumCompatibility } from "./chromiumCompatibility";
+import { createComputerService } from "./computer";
 import { registerConnectionIpc } from "./connection/connectionIpc";
 import { registerConversationIpc } from "./conversation/conversationIpc";
 import { isLocalModelAvailable, ModelRouter } from "./conversation/modelRouter";
@@ -170,6 +171,9 @@ const modelRouter = new ModelRouter({
       options?.forceRefresh ? authService.refreshAccessToken() : authService.getAccessToken(),
   },
 });
+// 桌面操控只在含 chat 的 Windows 完整 Profile 上启用；服务持有进程级 FIFO 队列与输入释放状态。
+const computerService =
+  __ANSWRA_FEATURE_CHAT__ && process.platform === "win32" ? createComputerService() : undefined;
 const agentService = new AgentService({
   resolveModel: (options) => modelRouter.resolve(options),
   resolveModelIfReady: () => modelRouter.resolveIfReady(),
@@ -180,6 +184,9 @@ const agentService = new AgentService({
   stopSpeaking: (conversationId) => ttsService.stop({ conversationId }),
   resolveTranscription: () => asrSettings.resolveTranscription(),
   executeBrowserCommand: (command) => executeBrowserCommand(command),
+  ...(computerService
+    ? { executeComputerCommand: computerService.execute.bind(computerService) }
+    : {}),
   log: (message, error) => console.warn(message, error),
 });
 // 只有演练领域会发朗读意图；合成与播放都留在宿主，agent 不持凭证。
@@ -419,6 +426,7 @@ async function shutdownForQuit(): Promise<void> {
   } catch (error) {
     console.warn("[app] Agent worker 收口失败", error);
   }
+  computerService?.dispose();
   disposeWorkspace?.();
   quitComplete = true;
   app.quit();

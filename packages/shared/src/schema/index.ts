@@ -2,6 +2,7 @@
 
 export { type BotSummary, botSummarySchema } from "./bot";
 export * from "./browser";
+export * from "./computer";
 export {
   AGENT_CONNECTION_TARGET,
   AGENT_SERVICE_DISCONNECTED_CODE,

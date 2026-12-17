@@ -37,6 +37,7 @@ export {
   AgentWorkerStartError,
   DEFAULT_AGENT_CONNECTION_POLICY,
 } from "./client/connection";
+export * from "./computer";
 export { ConversationApplication } from "./conversation/application";
 export type {
   LazySkillCatalog,

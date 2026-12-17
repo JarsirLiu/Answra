@@ -7,8 +7,9 @@ import {
 import type { LiveFrame, TurnOutcome } from "@answra/shared/schema";
 import { screenshotAnswerAgent } from "./answer/agent";
 import { AnswerApplication } from "./answer/application";
-import { BROWSER_CHAT_PROFILE } from "./bots/general/profile";
+import { composeGeneralChatProfile } from "./bots/general/profile";
 import { createBrowserJsTool, createBrowserPortBridge } from "./browser";
+import { createComputerPortBridge, createComputerTools } from "./computer";
 import { ConversationApplication } from "./conversation/application";
 import { createConversationBots } from "./conversation/bots";
 import { AgentRuntime } from "./core/agent/runtime";
@@ -91,6 +92,11 @@ export interface AgentHostOptions {
   /** 宿主注入的 BrowserUse Worker 脚本路径；缺省时浏览器工具不可用。 */
   browserWorkerPath?: string;
   /**
+   * 宿主是否已注入桌面操控执行器；缺省 false，不注册 computer.* 工具也不授权。
+   * 只有真实执行器就绪时才应置 true，避免把不可用能力暴露给模型。
+   */
+  computerEnabled?: boolean;
+  /**
    * skill 来源根目录，由宿主解析后注入；缺省表示本会话没有可用 skill。
    * 不提供任何默认目录——不回退到猜测路径。
    */
@@ -127,6 +133,7 @@ export function startAgentHost({
   turnSettler,
   grepWorkerPath,
   browserWorkerPath,
+  computerEnabled = false,
   skillRoots,
 }: AgentHostOptions): AgentHost {
   /** 云端令牌的等待表：run 启动与 401 刷新共用同一条反向请求。 */
@@ -189,6 +196,14 @@ export function startAgentHost({
   // 浏览器工具在 agent 进程执行语义；desktop 只经窄帧提供 CDP 平台原语。
   const browser = createBrowserPortBridge(transport);
   tools.register(createBrowserJsTool(browser.port));
+  // 桌面操控同样是工具能力：只有宿主声明执行器就绪时才注册与授权。
+  const computer = computerEnabled ? createComputerPortBridge(transport) : undefined;
+  if (computer !== undefined) {
+    const computerTools = createComputerTools(computer.port);
+    tools.register(computerTools.observe);
+    tools.register(computerTools.act);
+    tools.register(computerTools.app);
+  }
   // 交接请求只在内存里过一手；工具提交，Turn 结束后宿主取走并切阶段。
   const profileReviewRequests = new InterviewProfileReviewRequests();
   const rehearsalRequests = new InterviewRehearsalRequests();
@@ -206,7 +221,10 @@ export function startAgentHost({
     transcript: contextTranscript,
     tools,
     instructions,
-    profile: BROWSER_CHAT_PROFILE,
+    profile: composeGeneralChatProfile({
+      browser: true,
+      ...(computerEnabled ? { computer: true } : {}),
+    }),
     ...(skills ? { skills } : {}),
   });
   const conversationCatalog = createBotCatalog(conversationBots);
@@ -534,6 +552,7 @@ export function startAgentHost({
     interviewIntake.dispose();
     interviewCoach.dispose();
     rejectTokenRequests();
+    computer?.close();
     skillsReady?.dispose();
     void tools.dispose().catch((error: unknown) => {
       console.warn("[agent] tool cleanup failed", error);
@@ -558,6 +577,7 @@ export function startAgentHost({
       disposed = true;
       rejectTokenRequests();
       browser.close();
+      computer?.close();
       runtime.dispose();
       skillsReady?.dispose();
       await tools.dispose().catch((error: unknown) => {
@@ -606,6 +626,10 @@ export function startAgentHost({
     // 宿主对浏览器平台原语的回答：只完成端口等待，不经过 run()，也不回响应帧。
     if (command.type === "browser-execute-result") {
       browser.resolve(command);
+      return;
+    }
+    if (command.type === "computer-execute-result") {
+      computer?.resolve(command);
       return;
     }
     if (command.type === "interview-audio-frame" || command.type === "voice-audio-frame") {

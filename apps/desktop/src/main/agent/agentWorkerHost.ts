@@ -20,6 +20,8 @@ import {
 import type {
   BrowserExecuteCommand,
   BrowserExecuteResult,
+  ComputerExecuteCommand,
+  ComputerExecuteResult,
   LiveFrame,
   SessionFrame,
 } from "@answra/shared/schema";
@@ -34,10 +36,20 @@ const WORKER_READY_TIMEOUT_MS = 15_000;
 /** 退出时等待 worker 写完最终 transcript 的上限；超时才强制结束进程。 */
 const SHUTDOWN_TIMEOUT_MS = 3_000;
 
+export interface ComputerExecuteCallOptions {
+  /** worker 发出取消帧、连接关闭或进程退出时中止；执行服务据此跳过排队/注入。 */
+  readonly signal: AbortSignal;
+}
+
 export interface AgentWorkerProcessOptions {
   resolveModel: (options?: { forceRefresh?: boolean }) => Promise<ResolvedModel>;
   /** 浏览器工具的平台原语：只在 main 进程持 webContents/debugger。 */
   executeBrowserCommand?: (command: BrowserExecuteCommand) => Promise<BrowserExecuteResult>;
+  /** 桌面操控工具的平台原语：只在 main 进程执行 OS 级观察与输入注入。 */
+  executeComputerCommand?: (
+    command: ComputerExecuteCommand,
+    options: ComputerExecuteCallOptions,
+  ) => Promise<ComputerExecuteResult>;
   log?: (message: string, error?: unknown) => void;
 }
 
@@ -58,6 +70,8 @@ export type InterviewStageEvent =
 export class AgentWorkerProcess implements AgentWorkerHostPort {
   private worker?: UtilityProcess;
   private readonly pending = new Map<string, Pending>();
+  /** 每个在途 computer-execute 帧一个控制器；取消帧/退出/停止时中止。 */
+  private readonly computerExecutions = new Map<string, AbortController>();
   private readonly sessionFrameListeners = new Set<(frame: SessionFrame) => void>();
   private readonly liveFrameListeners = new Set<(frame: LiveFrame) => void>();
   private readonly snapshotListeners = new Set<(snapshot: ConversationSnapshot) => void>();
@@ -75,21 +89,19 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
   async start(): Promise<void> {
     const workerPath = path.join(app.getAppPath(), "out/main/conversation/worker.cjs");
     // worker 无法访问 Electron app 路径 API，资源目录以启动参数传入（见 worker.ts）。
-    const worker = utilityProcess.fork(
-      workerPath,
-      [
-        resolveVadResourceRoot(),
-        resolveAsrResourceRoot(),
-        resolveSessionsRoot(),
-        resolveBuiltinSkillsRoot(),
-        resolveUserSkillsRoot(),
-      ],
-      {
-        cwd: app.getPath("userData"),
-        serviceName: "Answra Agent Runtime",
-        stdio: "pipe",
-      },
-    );
+    const workerArgs = [
+      resolveVadResourceRoot(),
+      resolveAsrResourceRoot(),
+      resolveSessionsRoot(),
+      resolveBuiltinSkillsRoot(),
+      resolveUserSkillsRoot(),
+    ];
+    if (this.options.executeComputerCommand !== undefined) workerArgs.push("--enable-computer");
+    const worker = utilityProcess.fork(workerPath, workerArgs, {
+      cwd: app.getPath("userData"),
+      serviceName: "Answra Agent Runtime",
+      stdio: "pipe",
+    });
     this.worker = worker;
     if (worker.stdout) {
       createInterface({ input: worker.stdout }).on("line", (line) => console.info(line));
@@ -120,6 +132,7 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
     const worker = this.worker;
     this.worker = undefined;
     if (!worker) return;
+    this.abortComputerExecutions();
     await waitForWorkerShutdown(worker);
     this.failPending(agentServiceDisconnectedError("本地 AI 服务已关闭"));
   }
@@ -226,6 +239,7 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
   private handleExit(worker: UtilityProcess, code: number | null): void {
     if (this.worker !== worker) return;
     this.worker = undefined;
+    this.abortComputerExecutions();
     const detail = `Agent worker 已退出 (${code})`;
     this.failPending(agentServiceDisconnectedError(detail));
     const exit: AgentWorkerExit = { code };
@@ -286,6 +300,14 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
       void this.answerBrowserExecute(frame);
       return;
     }
+    if (frame.type === "computer-execute") {
+      void this.answerComputerExecute(frame);
+      return;
+    }
+    if (frame.type === "computer-execute-cancel") {
+      this.computerExecutions.get(frame.id)?.abort();
+      return;
+    }
     const pending = this.pending.get(frame.id);
     if (!pending) return;
     this.pending.delete(frame.id);
@@ -325,6 +347,40 @@ export class AgentWorkerProcess implements AgentWorkerHostPort {
       result = { ok: false, code: "action-failed", message };
     }
     worker.postMessage({ id: frame.id, type: "browser-execute-result", result } as AgentCommand);
+  }
+
+  private async answerComputerExecute(frame: {
+    id: string;
+    command: ComputerExecuteCommand;
+  }): Promise<void> {
+    const worker = this.worker;
+    if (!worker) return;
+    const controller = new AbortController();
+    this.computerExecutions.set(frame.id, controller);
+    let result: ComputerExecuteResult;
+    try {
+      result =
+        (await this.options.executeComputerCommand?.(frame.command, {
+          signal: controller.signal,
+        })) ??
+        ({
+          ok: false,
+          code: "unavailable",
+          message: "桌面操控平台能力未注入",
+        } as const);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "桌面命令执行失败";
+      this.options.log?.("[agent-service] 桌面命令失败", error);
+      result = { ok: false, code: "action-failed", message };
+    } finally {
+      this.computerExecutions.delete(frame.id);
+    }
+    worker.postMessage({ id: frame.id, type: "computer-execute-result", result } as AgentCommand);
+  }
+
+  private abortComputerExecutions(): void {
+    for (const controller of this.computerExecutions.values()) controller.abort();
+    this.computerExecutions.clear();
   }
 
   private failPending(error: Error): void {

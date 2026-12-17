@@ -16,6 +16,8 @@ import type { AsrTranscriptionConfig } from "@answra/shared/asr";
 import type {
   BrowserExecuteCommand,
   BrowserExecuteResult,
+  ComputerExecuteCommand,
+  ComputerExecuteResult,
   LiveFrame,
   SessionFrame,
 } from "@answra/shared/schema";
@@ -126,8 +128,9 @@ export type InterviewWorkerEvent =
  * 只有这里出现在 utility process 边界上，会话与模型细节留在 src 内部。
  *
  * Agent 通过下行命令接收运行输入和授权上下文；Agent 工具在 Agent 进程内执行。
- * 反向请求只有两种专用帧：云端访问令牌刷新，以及浏览器工具调用 desktop 的 CDP 原语。
- * 浏览器反向请求不是通用 RPC，只承载 `browserExecuteCommandSchema` 的四种命令。
+ * 反向请求只有专用帧：云端访问令牌刷新，浏览器工具调用 desktop 的 CDP 原语，
+ * 以及桌面操控工具调用 desktop 的 OS 原语。
+ * 反向请求不是通用 RPC：命令集合由各自的共享 schema 冻结。
  */
 export type AgentCommand =
   | {
@@ -237,6 +240,11 @@ export type AgentCommand =
    * 不是通用反向 RPC：工具语义与校验都在 agent 进程。
    */
   | { id: string; type: "browser-execute-result"; result: BrowserExecuteResult }
+  /**
+   * 宿主对 `computer-execute` 的回答。只承载桌面平台原语的观察/结果，
+   * 不是通用反向 RPC：工具语义与校验都在 agent 进程。
+   */
+  | { id: string; type: "computer-execute-result"; result: ComputerExecuteResult }
   | { id: string; type: "snapshot"; conversationId: string }
   | { id: string; type: "bot-list" }
   | { id: string; type: "session-list"; query?: ConversationSessionQuery }
@@ -323,4 +331,14 @@ export type AgentFrame =
    * 浏览器工具的窄反向请求：只带四种命令 DTO，desktop 执行 CDP 原语后回
    * `browser-execute-result`。禁止把任意 CDP 方法或脚本塞进这里。
    */
-  | { version: 1; type: "browser-execute"; id: string; command: BrowserExecuteCommand };
+  | { version: 1; type: "browser-execute"; id: string; command: BrowserExecuteCommand }
+  /**
+   * 桌面操控工具的窄反向请求：只带共享 schema 冻结的桌面命令 DTO，desktop
+   * 执行 OS 原语后回 `computer-execute-result`。禁止传任意脚本或 shell 命令。
+   */
+  | { version: 1; type: "computer-execute"; id: string; command: ComputerExecuteCommand }
+  /**
+   * 工具侧取消/超时/关闭时撤销同 id 的桌面命令：desktop 必须中止排队或当前动作，
+   * 且在取消后不再向系统注入新的输入。不是可重试请求，不产生单独响应帧。
+   */
+  | { version: 1; type: "computer-execute-cancel"; id: string };
