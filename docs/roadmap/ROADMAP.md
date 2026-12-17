@@ -6,9 +6,9 @@
 
 | 状态 | 数量 |
 | --- | ---: |
-| 在途 | 2 |
+| 在途 | 3 |
 | 阻塞 | 0 |
-| 待办 | 3 |
+| 待办 | 4 |
 | 想法 | 1 |
 | 已完成 | 1 |
 | 已放弃 | 0 |
@@ -17,6 +17,7 @@
 
 - **在途** [RM-0002 实时语音辅助](items/RM-0002-realtime-voice-assistant.md) · `M2` · 7/9
 - **在途** [RM-0007 桌面形象与工作状态桌宠](items/RM-0007-desktop-pet-state-avatar.md) · 6/11
+- **在途** [RM-0008 桌面操控执行底座（批次与观察契约）](items/RM-0008-reusable-computer-foundation.md) · 12/14
 
 ## 阻塞
 
@@ -27,6 +28,7 @@
 - **待办** [RM-0003 会议助理](items/RM-0003-meeting-assistant.md) · `M3` · 0/3
 - **待办** [RM-0004 文档共创](items/RM-0004-document-cowriting.md) · `M4` · 0/3
 - **待办** [RM-0006 面试演练 TTS 音色与节奏](items/RM-0006-interview-rehearsal-tts.md) · `M2` · 0/3 · 上级 RM-0002
+- **待办** [RM-0009 后台桌面操控与透明引导层](items/RM-0009-computer-overlay-assistant.md) · 0/5
 
 ## 想法
 
@@ -49,3 +51,5 @@
 - RM-0004 文档共创 · 待办 · 0/3
 - RM-0005 跨应用微功能 · 想法 · 0/2
 - RM-0007 桌面形象与工作状态桌宠 · 在途 · 6/11
+- RM-0008 桌面操控执行底座（批次与观察契约） · 在途 · 12/14
+- RM-0009 后台桌面操控与透明引导层 · 待办 · 0/5
