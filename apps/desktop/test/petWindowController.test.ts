@@ -235,6 +235,44 @@ describe("pet window lifecycle", () => {
     expect(mocks.created?.showInactive).toHaveBeenCalledTimes(2);
   });
 
+  it("prewarms one detached overlay window and only updates its view on click", () => {
+    const controller = createTrackedController(createHost());
+    controller.setEnabled(true);
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+
+    // 宠物启动即挂载独立透明浮层，内容为空，不碰宠物窗口尺寸。
+    expect(mocks.overlay.show).toHaveBeenCalledOnce();
+    expect(mocks.overlay.show).toHaveBeenCalledWith(
+      { x: 400, y: 300 },
+      { speech: undefined, entriesOpen: false, contentShiftX: 0 },
+    );
+    expect(mocks.overlay.hide).not.toHaveBeenCalled();
+    mocks.created?.setBounds.mockClear();
+    mocks.overlay.show.mockClear();
+
+    controller.toggleEntries();
+    expect(mocks.overlay.show).not.toHaveBeenCalled();
+    expect(mocks.overlay.hide).not.toHaveBeenCalled();
+    expect(mocks.overlay.position).toHaveBeenLastCalledWith({ x: 400, y: 300 });
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith({
+      speech: undefined,
+      entriesOpen: true,
+      contentShiftX: 0,
+    });
+    expect(mocks.created?.setBounds).not.toHaveBeenCalled();
+
+    controller.dismissEntries();
+    expect(mocks.overlay.show).not.toHaveBeenCalled();
+    expect(mocks.overlay.hide).not.toHaveBeenCalled();
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith({
+      speech: undefined,
+      entriesOpen: false,
+      contentShiftX: 0,
+    });
+  });
+
   it("routes speech to the overlay without resizing the pet window", () => {
     vi.useFakeTimers();
     const controller = createTrackedController(createHost());
@@ -243,6 +281,7 @@ describe("pet window lifecycle", () => {
     mocks.readyListener?.();
     controller.handleReady();
     mocks.created?.setBounds.mockClear();
+    mocks.overlay.update.mockClear();
 
     controller.setSpeech({
       actorId: "conversation.general",
@@ -253,14 +292,11 @@ describe("pet window lifecycle", () => {
     });
 
     expect(mocks.created?.setBounds).not.toHaveBeenCalled();
-    expect(mocks.overlay.show).toHaveBeenCalledWith(
-      { x: 400, y: 300 },
-      {
-        speech: expect.objectContaining({ text: "好的", revision: 1 }),
-        entriesOpen: false,
-        contentShiftX: 0,
-      },
-    );
+    expect(mocks.overlay.update).toHaveBeenCalledWith({
+      speech: expect.objectContaining({ text: "好的", revision: 1 }),
+      entriesOpen: false,
+      contentShiftX: 0,
+    });
 
     // 同一气泡的后续文本只更新浮层内容，不碰宠物窗口。
     mocks.created?.setBounds.mockClear();
@@ -277,7 +313,12 @@ describe("pet window lifecycle", () => {
     );
 
     vi.advanceTimersByTime(PET_SPEECH_HOLD_MS);
-    expect(mocks.overlay.hide).toHaveBeenCalled();
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith({
+      speech: undefined,
+      entriesOpen: false,
+      contentShiftX: 0,
+    });
+    expect(mocks.overlay.hide).not.toHaveBeenCalled();
     expect(mocks.created?.setBounds).not.toHaveBeenCalled();
   });
 
@@ -299,8 +340,7 @@ describe("pet window lifecycle", () => {
       revision: 1,
     });
     expect(mocks.created?.setBounds).not.toHaveBeenCalled();
-    expect(mocks.overlay.show).toHaveBeenCalledWith(
-      { x: 0, y: 0 },
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
       expect.objectContaining({ contentShiftX: 66 }),
     );
 
@@ -309,7 +349,12 @@ describe("pet window lifecycle", () => {
     expect(mocks.created?.setPosition).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(PET_SPEECH_HOLD_MS);
-    expect(mocks.overlay.hide).toHaveBeenCalled();
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith({
+      speech: undefined,
+      entriesOpen: false,
+      contentShiftX: 0,
+    });
+    expect(mocks.overlay.hide).not.toHaveBeenCalled();
   });
 
   it("shifts the overlay bubble inward at the right edge without moving the pet window", () => {
@@ -330,26 +375,25 @@ describe("pet window lifecycle", () => {
       revision: 1,
     });
     expect(mocks.created?.setBounds).not.toHaveBeenCalled();
-    expect(mocks.overlay.show).toHaveBeenCalledWith(
-      { x: 672, y: 100 },
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
       expect.objectContaining({ contentShiftX: -66 }),
     );
   });
 
-  it("drives the overlay fan without resizing the pet window, and hides it in office", () => {
+  it("opens and closes the overlay fan by click action without resizing, and hides it in office", () => {
     vi.useFakeTimers();
-    mocks.cursorPoint = { x: 464, y: 380 };
     const controller = createTrackedController(createHost());
     controller.setEnabled(true);
     controller.setScene(scene("idle"));
     mocks.readyListener?.();
     controller.handleReady();
-    vi.advanceTimersByTime(200);
     mocks.created?.setBounds.mockClear();
+    mocks.overlay.show.mockClear();
 
+    controller.toggleEntries();
     expect(mocks.created?.setBounds).not.toHaveBeenCalled();
-    expect(mocks.overlay.show).toHaveBeenCalledWith(
-      { x: 400, y: 300 },
+    expect(mocks.overlay.show).not.toHaveBeenCalled();
+    expect(mocks.overlay.update).toHaveBeenCalledWith(
       expect.objectContaining({ entriesOpen: true }),
     );
 
@@ -372,11 +416,15 @@ describe("pet window lifecycle", () => {
     expect(mocks.created?.setBounds).not.toHaveBeenCalled();
 
     controller.dismissEntries();
-    expect(mocks.overlay.hide).toHaveBeenCalled();
+    expect(mocks.overlay.hide).not.toHaveBeenCalled();
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entriesOpen: false }),
+    );
 
-    vi.advanceTimersByTime(200);
-    expect(mocks.overlay.show).toHaveBeenCalledWith(
-      { x: 400, y: 300 },
+    // 再次点击宠物打开入口同样只更新内容，办公室才真正隐藏浮层窗口。
+    controller.toggleEntries();
+    expect(mocks.overlay.show).not.toHaveBeenCalled();
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
       expect.objectContaining({ entriesOpen: true }),
     );
 
@@ -395,42 +443,60 @@ describe("pet window lifecycle", () => {
 
   it("shifts the overlay fan inward at work-area edges without resizing", () => {
     vi.useFakeTimers();
-    mocks.cursorPoint = { x: 60, y: 180 };
     mocks.created = createWindow({ x: 0, y: 100, width: 128, height: 156 });
     const controller = createTrackedController(createHost({ x: 0, y: 100 }));
     controller.setEnabled(true);
     controller.setScene(scene("idle"));
     mocks.readyListener?.();
     controller.handleReady();
-    vi.advanceTimersByTime(200);
+    controller.toggleEntries();
     mocks.created?.setBounds.mockClear();
 
-    // 左边贴边：入口弧右移 80，宠物窗口尺寸不变。
+    // 左边贴边：入口弧右移，宠物窗口尺寸不变。
     expect(mocks.created?.setBounds).not.toHaveBeenCalled();
-    expect(mocks.overlay.show).toHaveBeenCalledWith(
-      { x: 0, y: 100 },
-      expect.objectContaining({ contentShiftX: 80 }),
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entriesOpen: true, contentShiftX: 57 }),
+    );
+
+    // 气泡（244）与入口弧（226）同时可见时按更宽的气泡夹取，避免气泡贴边溢出。
+    controller.setSpeech({
+      actorId: "conversation.general",
+      text: "好的",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entriesOpen: true, contentShiftX: 66 }),
     );
 
     controller.close();
-    mocks.cursorPoint = { x: 732, y: 180 };
     mocks.created = createWindow({ x: 672, y: 100, width: 128, height: 156 });
     const right = createTrackedController(createHost({ x: 672, y: 100 }));
     right.setEnabled(true);
     right.setScene(scene("idle"));
     mocks.readyListener?.();
     right.handleReady();
-    vi.advanceTimersByTime(200);
+    right.toggleEntries();
     mocks.created?.setBounds.mockClear();
 
     expect(mocks.created?.setBounds).not.toHaveBeenCalled();
-    expect(mocks.overlay.show).toHaveBeenCalledWith(
-      { x: 672, y: 100 },
-      expect.objectContaining({ contentShiftX: -80 }),
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entriesOpen: true, contentShiftX: -57 }),
+    );
+    right.setSpeech({
+      actorId: "conversation.general",
+      text: "好的",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entriesOpen: true, contentShiftX: -66 }),
     );
   });
 
-  it("polls the system cursor to open on hover and pauses while dragging", () => {
+  it("polls the cursor only for passthrough and auto-closes click-opened entries after leaving", () => {
     vi.useFakeTimers();
     mocks.cursorPoint = { x: 464, y: 380 };
     const controller = createTrackedController(createHost());
@@ -438,35 +504,122 @@ describe("pet window lifecycle", () => {
     controller.setScene(scene("idle"));
     mocks.readyListener?.();
     controller.handleReady();
+    mocks.created?.setIgnoreMouseEvents.mockClear();
+    mocks.overlay.setPassthrough.mockClear();
+    mocks.overlay.show.mockClear();
 
-    // 光标落在宠物命中盒内，150ms 后展开浮层；宠物窗口尺寸不动。
-    vi.advanceTimersByTime(40);
+    // 悬浮在宠物上不再自动展开，只把宠物窗口切到可点击。
+    vi.advanceTimersByTime(200);
     expect(mocks.overlay.show).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(150);
-    expect(mocks.overlay.show).toHaveBeenCalledWith(
-      { x: 400, y: 300 },
+    expect(mocks.created?.setIgnoreMouseEvents).toHaveBeenLastCalledWith(false, {
+      forward: true,
+    });
+
+    controller.toggleEntries();
+    expect(mocks.overlay.update).toHaveBeenCalledWith(
       expect.objectContaining({ entriesOpen: true }),
     );
-    expect(mocks.created?.setBounds).not.toHaveBeenCalled();
 
-    // 拖窗期间取消待展开，不再重复弹出。
-    mocks.created?.applyBounds({ x: 450, y: 300, width: 128, height: 156 });
-    mocks.moveListener?.();
-    mocks.overlay.show.mockClear();
-    mocks.cursorPoint = { x: 514, y: 380 };
+    // 光标移到入口弧：入口浮层可点，宠物窗口穿透。
+    mocks.cursorPoint = { x: 460, y: 300 };
     vi.advanceTimersByTime(40);
-    expect(mocks.overlay.show).not.toHaveBeenCalled();
+    expect(mocks.overlay.setPassthrough).toHaveBeenLastCalledWith(false);
+    expect(mocks.created?.setIgnoreMouseEvents).toHaveBeenLastCalledWith(true, {
+      forward: true,
+    });
 
-    // 光标离开命中区域，越过拖窗宽限后再过 200ms 收起浮层。
+    // 离开宠物与入口弧后，经过收起宽限再清空入口内容，但浮层窗口常驻不隐藏。
     mocks.cursorPoint = { x: 1400, y: 900 };
-    vi.advanceTimersByTime(400);
-    expect(mocks.overlay.hide).toHaveBeenCalled();
+    vi.advanceTimersByTime(40);
+    expect(mocks.overlay.update).not.toHaveBeenCalledWith(
+      expect.objectContaining({ entriesOpen: false }),
+    );
+    vi.advanceTimersByTime(200);
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entriesOpen: false }),
+    );
+    expect(mocks.overlay.hide).not.toHaveBeenCalled();
+    expect(mocks.overlay.show).not.toHaveBeenCalled();
 
     controller.setLayout("office");
     mocks.overlay.show.mockClear();
     mocks.cursorPoint = { x: 464, y: 380 };
     vi.advanceTimersByTime(400);
     expect(mocks.overlay.show).not.toHaveBeenCalled();
+  });
+
+  it("recomputes the overlay anchor when auto-close fires after the window moved", () => {
+    vi.useFakeTimers();
+    mocks.cursorPoint = { x: 464, y: 380 };
+    const controller = createTrackedController(createHost());
+    controller.setEnabled(true);
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+    controller.setSpeech({
+      actorId: "conversation.general",
+      text: "好的",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+    controller.toggleEntries();
+
+    mocks.cursorPoint = { x: 1400, y: 900 };
+    vi.advanceTimersByTime(40);
+    mocks.created?.applyBounds({ x: 100, y: 300, width: 128, height: 156 });
+    mocks.moveListener?.();
+    mocks.overlay.position.mockClear();
+    mocks.overlay.update.mockClear();
+    vi.advanceTimersByTime(200);
+
+    expect(mocks.overlay.position).toHaveBeenLastCalledWith({ x: 100, y: 300 });
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entriesOpen: false }),
+    );
+  });
+
+  it("moves the window with the system cursor while dragging and persists on release", () => {
+    vi.useFakeTimers();
+    const host = createHost();
+    const controller = createTrackedController(host);
+    controller.setEnabled(true);
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+    mocks.cursorPoint = { x: 464, y: 380 };
+    mocks.created?.setPosition.mockClear();
+
+    controller.setDragging(true);
+    mocks.cursorPoint = { x: 500, y: 400 };
+    vi.advanceTimersByTime(16);
+    expect(mocks.created?.setPosition).toHaveBeenCalledWith(436, 320, false);
+
+    controller.setDragging(false);
+    mocks.created?.setPosition.mockClear();
+    mocks.cursorPoint = { x: 600, y: 500 };
+    vi.advanceTimersByTime(64);
+    expect(mocks.created?.setPosition).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(200);
+    expect(host.writePosition).toHaveBeenCalled();
+  });
+
+  it("dismisses an open fan when a drag starts", () => {
+    vi.useFakeTimers();
+    mocks.cursorPoint = { x: 464, y: 380 };
+    const controller = createTrackedController(createHost());
+    controller.setEnabled(true);
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+    controller.toggleEntries();
+
+    controller.setDragging(true);
+    expect(mocks.overlay.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ entriesOpen: false }),
+    );
+    expect(mocks.overlay.hide).not.toHaveBeenCalled();
   });
 
   it("ignores speech while the pet is disabled", () => {

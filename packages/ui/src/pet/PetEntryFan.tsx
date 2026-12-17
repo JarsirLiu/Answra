@@ -20,12 +20,7 @@ export function PetEntryFan({ fanRef, onSelect }: PetEntryFanProps) {
             data-pet-hit="true"
             key={entry.id}
             onClick={() => onSelect(entry)}
-            style={
-              {
-                "--entry-lift": `${entry.lift}px`,
-                "--entry-order": entry.order,
-              } as CSSProperties
-            }
+            style={{ "--entry-lift": `${entry.lift}px` } as CSSProperties}
             type="button"
           >
             <span aria-hidden="true" className="pet-entry-icon">

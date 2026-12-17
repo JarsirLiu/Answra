@@ -6,6 +6,7 @@ import type { PetAction, PetLayout } from "@answra/shared";
 export type PetActionResolution =
   | { kind: "forward"; action: PetAction }
   | { kind: "menu"; actorId?: string }
+  | { kind: "entries" }
   | { kind: "layout"; layout: PetLayout }
   | { kind: "ignore" };
 
@@ -24,6 +25,8 @@ export function resolvePetAction(
       return action.actorId === undefined
         ? { kind: "menu" }
         : { kind: "menu", actorId: action.actorId };
+    case "entries":
+      return { kind: "entries" };
     case "layout":
       return { kind: "layout", layout: action.layout };
     case "capture":

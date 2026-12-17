@@ -116,11 +116,9 @@ export function createPetService(host: PetServiceHost) {
     const target = actorId ?? primaryActorId;
     showPetMenu(window, {
       hasTarget: target.length > 0,
-      layout,
       onFocus: () => host.forwardAction({ type: "focus", actorId: target }),
       onCapture: () => host.forwardAction({ type: "capture" }),
       onSettings: () => host.forwardAction({ type: "settings" }),
-      onLayoutChange: (next) => setLayout(next),
       onDisable: () => setEnabled(false),
       onQuit: () => app.quit(),
     });
@@ -131,9 +129,14 @@ export function createPetService(host: PetServiceHost) {
   }
 
   function handleAction(action: PetAction): void {
-    // 单击宠物或点击入口都收起浮层，状态只在 main 改一次。
-    dismissOverlay();
     const resolution = resolvePetAction(action, (actorId) => registry.has(actorId));
+    if (resolution.kind === "ignore") return;
+    if (resolution.kind === "entries") {
+      controller.toggleEntries();
+      return;
+    }
+    // 其余动作都离开入口态：单击入口、右键菜单、Esc 由 main 只改一次状态。
+    dismissOverlay();
     switch (resolution.kind) {
       case "forward":
         host.forwardAction(resolution.action);
@@ -143,8 +146,6 @@ export function createPetService(host: PetServiceHost) {
         return;
       case "layout":
         setLayout(resolution.layout);
-        return;
-      case "ignore":
         return;
     }
   }
@@ -173,6 +174,7 @@ export function createPetService(host: PetServiceHost) {
     init,
     release,
     report,
+    setDragging: (active: boolean) => controller.setDragging(active),
     setEnabled,
     setLayout,
     setSceneIntent,

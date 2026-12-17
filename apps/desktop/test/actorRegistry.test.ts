@@ -34,7 +34,7 @@ describe("actor registry", () => {
     registry.report({ ...base, state: "working" });
     const idle = registry.report({ ...base, conversationId: undefined, state: "idle" });
     expect(idle).toMatchObject({ conversationCount: 1, state: "working" });
-    expect(registry.conversationIds(base.actorId)).toEqual([base.conversationId]);
+    expect(registry.snapshot()).toHaveLength(1);
   });
 
   it("releases one conversation without removing the workstation", () => {

@@ -28,20 +28,28 @@
   padding-bottom: var(--space-2);
 }
 
-/* 帧图自带 10px 留白与底部锚点；这里只负责显示尺寸与拖动。
-   多帧叠在同一个盒子里，靠 data-active 切可见性。 */
+/* 角色本体由按钮承载：单击打开功能入口、按住移动超过阈值后交给 main 拖动。
+   不再用 `-webkit-app-region: drag`，否则拖动区会吞掉单击事件。 */
+.pet-character-button {
+  display: block;
+  width: 96px;
+  height: 96px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-app-region: no-drag;
+}
+
+/* 帧图自带 10px 留白与底部锚点；这里只负责显示尺寸。 */
 .pet-character {
   position: relative;
   display: block;
   width: 96px;
   height: 96px;
   transform-origin: 50% 100%;
-  -webkit-app-region: drag;
-  cursor: grab;
-}
-
-.pet-character:active {
-  cursor: grabbing;
+  pointer-events: none;
 }
 
 .pet-frame {
@@ -58,7 +66,7 @@
   opacity: 1;
 }
 
-/* 状态气泡：点击打开、右键菜单（截图提问只在菜单里）。 */
+/* 状态标签：点击打开功能入口、右键菜单（截图提问只在菜单里）。 */
 .pet-state-chip {
   position: absolute;
   top: var(--space-1);
@@ -108,7 +116,7 @@
   pointer-events: none;
 }
 
-/* 唯一常驻入口：右下角圆形按钮。 */
+/* 右下角对话入口：点击直接打开当前会话。 */
 .pet-open-badge {
   position: absolute;
   right: calc(-1 * var(--space-1));

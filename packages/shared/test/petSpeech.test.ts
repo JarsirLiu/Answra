@@ -38,18 +38,18 @@ describe("pet speech contract", () => {
   it("clamps the overlay fan and bubble into the work area without moving the pet", () => {
     const area = { x: 0, width: 800 };
     expect(petEntryFanLayout(336, area)).toEqual({ shiftX: 0 });
-    expect(petEntryFanLayout(0, area)).toEqual({ shiftX: 80 });
-    expect(petEntryFanLayout(672, area)).toEqual({ shiftX: -80 });
-    expect(petEntryFanLayout(600, area)).toEqual({ shiftX: -8 });
+    expect(petEntryFanLayout(0, area)).toEqual({ shiftX: 57 });
+    expect(petEntryFanLayout(672, area)).toEqual({ shiftX: -57 });
+    expect(petEntryFanLayout(640, area)).toEqual({ shiftX: -25 });
     expect(petSpeechLayout(0, area)).toEqual({ shiftX: 66 });
     expect(petSpeechLayout(672, area)).toEqual({ shiftX: -66 });
     expect(petSpeechLayout(1330, { x: 0, width: 1475 })).toEqual({ shiftX: -49 });
   });
 
   it("derives the overlay fan hit rect from the same geometry as the CSS", () => {
-    expect(petEntryFanHitRect(0, 0, 0)).toEqual({ x: -72, y: -22, width: 272, height: 56 });
-    expect(petEntryFanHitRect(100, 50, 0)).toEqual({ x: 28, y: 28, width: 272, height: 56 });
-    expect(petEntryFanHitRect(100, 50, -63)).toEqual({ x: -35, y: 28, width: 272, height: 56 });
+    expect(petEntryFanHitRect(0, 0, 0)).toEqual({ x: -49, y: -22, width: 226, height: 56 });
+    expect(petEntryFanHitRect(100, 50, 0)).toEqual({ x: 51, y: 28, width: 226, height: 56 });
+    expect(petEntryFanHitRect(100, 50, -63)).toEqual({ x: -12, y: 28, width: 226, height: 56 });
     expect(petEntryFanHitRect(0, 0, 0).width).toBe(PET_ENTRY_FAN_WIDTH);
   });
 });

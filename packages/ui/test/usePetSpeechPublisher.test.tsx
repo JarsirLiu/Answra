@@ -60,6 +60,7 @@ describe("usePetSpeechPublisher", () => {
     expect(send).toHaveBeenCalledOnce();
     const [sent] = send.mock.calls[0] as [{ text: string }];
     expect([...sent.text]).toHaveLength(PET_BUBBLE_MAX_CHARS + 1);
+    expect(sent.text.startsWith("…")).toBe(true);
   });
 
   it("does not subscribe while the pet is disabled", () => {

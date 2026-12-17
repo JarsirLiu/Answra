@@ -18,12 +18,18 @@ describe("toBubbleText", () => {
     ).toBe("见 文档，或 直接看。");
   });
 
-  it("truncates by characters without splitting surrogate pairs", () => {
+  it("keeps the latest characters without splitting surrogate pairs", () => {
     const text = "😀".repeat(10) + "字".repeat(10);
     const result = toBubbleText(text, 12);
     expect([...result]).toHaveLength(13);
-    expect(result.endsWith("…")).toBe(true);
-    expect(result.startsWith("😀".repeat(10))).toBe(true);
+    expect(result.startsWith("…")).toBe(true);
+    expect(result.endsWith("字".repeat(10))).toBe(true);
+  });
+
+  it("keeps the end of a long reply instead of its opening", () => {
+    const result = toBubbleText(`${"开头".repeat(100)}最新回复`, 20);
+    expect(result.startsWith("…")).toBe(true);
+    expect(result).toContain("最新回复");
   });
 
   it("returns an empty string when nothing is left", () => {
@@ -31,8 +37,14 @@ describe("toBubbleText", () => {
     expect(toBubbleText("   ")).toBe("");
   });
 
-  it("uses the 140-character default", () => {
+  it("drops the text but keeps the marker when the budget is zero", () => {
+    expect(toBubbleText("abc", 0)).toBe("…");
+    expect(toBubbleText("", 0)).toBe("");
+  });
+
+  it("uses the 140-character default and marks the omitted opening", () => {
     const result = toBubbleText("字".repeat(200));
     expect([...result]).toHaveLength(PET_BUBBLE_MAX_CHARS + 1);
+    expect(result.startsWith("…")).toBe(true);
   });
 });

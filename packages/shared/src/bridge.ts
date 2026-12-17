@@ -191,6 +191,8 @@ export interface DesktopBridge {
   onPetAction?: (listener: (action: PetAction) => void) => () => void;
   /** pet 窗口切换透明区域点击穿透。 */
   setPetPassthrough?: (ignore: boolean) => void;
+  /** pet 窗口开始/结束手动拖动；main 按系统光标移动并持久化位置。 */
+  setPetDragging?: (active: boolean) => void;
   /** pet-overlay 浮层就绪后请求当前视图。 */
   requestPetOverlayState?: () => void;
   /** pet-overlay 浮层订阅 main 推来的气泡/入口/几何视图。 */

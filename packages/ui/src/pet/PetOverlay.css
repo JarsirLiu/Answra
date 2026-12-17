@@ -13,16 +13,16 @@
   user-select: none;
 }
 
-/* 气泡是预览：正文在面板里，所以不参与命中，也不解析 Markdown。 */
+/* 气泡是预览：正文在面板里，所以不参与命中，也不解析 Markdown。
+   气泡宽度固定与 PET_OVERLAY_BUBBLE_WIDTH（244）一致；入口弧展开时只上移让出浅弧。 */
 .pet-bubble {
   position: absolute;
   left: 50%;
-  bottom: 192px;
+  bottom: 164px;
   box-sizing: border-box;
-  /* 窗口为容纳贴边偏移会对称加宽，气泡保持自己的可见宽度（260 - 两侧 8px），
-     入口组展开时与入口弧同宽（272），只跟 --pet-shift-x 一起平移。 */
   width: 244px;
   max-width: 100%;
+  margin: 0;
   translate: calc(var(--pet-shift-x) - 50%) 0;
   max-height: 84px;
   overflow: hidden;
@@ -35,13 +35,10 @@
   font-size: var(--font-xs);
   line-height: 1.4;
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 5;
 }
 
 .pet-overlay-root[data-entries-open="true"] .pet-bubble {
-  width: 272px;
+  bottom: 192px;
 }
 
 .pet-bubble[data-tone="error"] {
@@ -64,7 +61,6 @@
 
 .pet-entry {
   --entry-lift: 0px;
-  --entry-order: 0;
 
   position: relative;
   flex: none;
@@ -90,8 +86,6 @@
     transform 0.15s ease,
     background 0.15s ease,
     border-color 0.15s ease;
-  animation: pet-entry-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
-  animation-delay: calc(var(--entry-order) * 40ms);
 }
 
 .pet-entry:hover {
@@ -119,21 +113,4 @@
   font-weight: var(--label-weight);
   line-height: 1.15;
   white-space: nowrap;
-}
-
-@keyframes pet-entry-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.6);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pet-entry {
-    animation: none;
-  }
 }

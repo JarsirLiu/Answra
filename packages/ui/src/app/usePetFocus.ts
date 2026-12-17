@@ -17,8 +17,6 @@ export interface PetFocusHandlers {
   openInterview: () => void;
   /** 桌面提供浏览器浮窗入口时传入；没有实现时入口点击为空操作。 */
   openBrowser?: (() => void) | undefined;
-  /** 阶段④/⑤接入多会话后再传；今天只打开面板。 */
-  selectConversation?: (conversationId: string) => void;
 }
 
 /**
@@ -63,9 +61,6 @@ export function usePetFocus(bridge: DesktopBridge | undefined, handlers: PetFocu
       // 聚焦某个 actor 也要让模式与面板一致，否则面试 actor 会落进占位页。
       if (mode === "interview") current.openInterview();
       else current.openChat();
-      if (action.conversationId !== undefined) {
-        current.selectConversation?.(action.conversationId);
-      }
     });
   }, [bridge]);
 }

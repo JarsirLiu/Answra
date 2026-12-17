@@ -1,5 +1,5 @@
 /**
- * pet 窗口控制器：窗口生命周期、位置持久化、场景/气泡转发、悬浮展开状态机与浮层驱动。
+ * pet 窗口控制器：窗口生命周期、位置持久化、场景/气泡转发、入口展开状态机与浮层驱动。
  * 文件超过 400 行规模预算，因为这些职责共享同一份窗口内可变状态；暂不按职责拆分——
  * 抽离状态机会把命中/计时/穿透/浮层同步割成互相回调的两半，更难读也更容易漏状态。
  * 待出现第三种窗口形态复用同一状态机时，再按显式端口拆出。理由同时记在架构 Note。
@@ -8,7 +8,6 @@ import path from "node:path";
 import {
   applyPetActorDelta,
   PET_ENTRY_CLOSE_DELAY_MS,
-  PET_ENTRY_OPEN_DELAY_MS,
   PET_SPEECH_HOLD_MS,
   PET_WINDOW_SIZE,
   type PetActorDelta,
@@ -31,10 +30,10 @@ import type { PetPosition } from "./petStateStore";
 
 const WORK_AREA_MARGIN = 24;
 const POSITION_PERSIST_DELAY_MS = 200;
-/** 拖拽区不派发 pointermove：main 以 40ms 轮询系统光标做悬浮命中。 */
+/** 拖拽期间按 16ms 轮询系统光标移动窗口；入口命中仍以 40ms 轮询穿透。 */
+const DRAG_POLL_MS = 16;
+/** 入口命中靠轮询系统光标，渲染器不上报 hover。 */
 const CURSOR_POLL_MS = 40;
-/** 窗口移动结束后短暂静默，避免拖动途中触发悬浮展开。 */
-const CURSOR_MOVE_GRACE_MS = 150;
 
 /** 角色命中盒相对角色盒左上角的偏移；与 CSS `.pet-hit` 的 112×136 居中一致。 */
 const PET_HIT_INSET_X = 8;
@@ -71,28 +70,31 @@ export function createPetWindowController(host: PetWindowControllerHost) {
   let entriesOpen = false;
   /** 气泡/入口弧相对角色中心的水平偏移；只作用于浮层内容。 */
   let contentShiftX = 0;
-  let overlayVisible = false;
+  /** 浮层原生窗口是否已挂载（与内容是否可见无关；挂载后只更新视图，不反复 show/hide）。 */
+  let overlayMounted = false;
   let lastPassthroughKey = "";
-  let openTimer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let cursorTimer: ReturnType<typeof setInterval> | undefined;
-  let lastWindowMoveAt = Number.NEGATIVE_INFINITY;
+  let dragTimer: ReturnType<typeof setInterval> | undefined;
+  let dragOffset: { x: number; y: number } | undefined;
   let pendingBounds: (PetPosition & { width: number; height: number }) | undefined;
 
   function isFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
     return event.sender === windowRef?.webContents;
   }
 
-  function clearOpenTimer(): void {
-    if (openTimer === undefined) return;
-    clearTimeout(openTimer);
-    openTimer = undefined;
-  }
-
   function clearCloseTimer(): void {
     if (closeTimer === undefined) return;
     clearTimeout(closeTimer);
     closeTimer = undefined;
+  }
+
+  function stopDrag(): void {
+    if (dragTimer !== undefined) {
+      clearInterval(dragTimer);
+      dragTimer = undefined;
+    }
+    dragOffset = undefined;
   }
 
   function stopCursorPolling(): void {
@@ -121,37 +123,36 @@ export function createPetWindowController(host: PetWindowControllerHost) {
   function singleContentShiftX(anchor: PetPosition): number {
     if (layout !== "single") return 0;
     const area = workAreaForAnchor(anchor);
-    if (entriesOpen) return petEntryFanLayout(anchor.x, area).shiftX;
+    // 两内容共用一条偏移；气泡（244）宽于入口弧（226），同时可见时按气泡夹取，
+    // 较窄的入口弧随同一中心平移仍必然留在工作区内。
     if (speech !== undefined) return petSpeechLayout(anchor.x, area).shiftX;
+    if (entriesOpen) return petEntryFanLayout(anchor.x, area).shiftX;
     return 0;
   }
 
-  /** 浮层只做显隐/定位/内容投影，绝不动宠物窗口尺寸。 */
+  /**
+   * 浮层只做定位与内容投影，绝不动宠物窗口尺寸。
+   * 桌面宠物开启期间尽早挂载独立的透明浮层窗口并保持可见：点击入口只更新视图，
+   * 不再每次 show/hide 原生窗口，避免透明窗口重建/重绘造成闪烁。
+   */
   function syncOverlay(anchorOverride?: PetPosition): void {
     if (!enabled || layout !== "single") {
-      if (overlayVisible) {
+      if (overlayMounted) {
         host.overlay.hide();
-        overlayVisible = false;
+        overlayMounted = false;
       }
       return;
     }
     const anchor = anchorOverride ?? position;
     if (!anchor) return;
-    if (!entriesOpen && speech === undefined) {
-      if (overlayVisible) {
-        host.overlay.hide();
-        overlayVisible = false;
-      }
-      return;
-    }
     const view: PetOverlayView = { speech, entriesOpen, contentShiftX };
-    if (overlayVisible) {
+    if (overlayMounted) {
       host.overlay.position(anchor);
       host.overlay.update(view);
       return;
     }
     host.overlay.show(anchor, view);
-    overlayVisible = true;
+    overlayMounted = true;
   }
 
   function hitRegion(anchor: PetPosition, point: { x: number; y: number }): HitRegion {
@@ -179,37 +180,27 @@ export function createPetWindowController(host: PetWindowControllerHost) {
 
   function applyEntriesOpen(open: boolean, anchor: PetPosition): void {
     if (entriesOpen === open) return;
+    if (open) clearCloseTimer();
     entriesOpen = open;
     contentShiftX = singleContentShiftX(anchor);
     syncOverlay(anchor);
   }
 
-  /** 替代旧的「推光标给 renderer」：main 自己命中、计时、切穿透与驱动浮层。 */
+  /** 仅维护命中与穿透：悬浮不再展开入口，点击动作才改变 entriesOpen。 */
   function pollInteraction(): void {
     const target = windowRef;
     if (!target || target.isDestroyed() || layout !== "single") return;
-    if (Date.now() - lastWindowMoveAt < CURSOR_MOVE_GRACE_MS) {
-      clearOpenTimer();
-      return;
-    }
     const anchor = position ?? anchorFromBounds(target.getBounds());
     const region = hitRegion(anchor, screen.getCursorScreenPoint());
     if (region === "pet" || region === "fan") {
       clearCloseTimer();
-      if (!entriesOpen && openTimer === undefined) {
-        openTimer = setTimeout(() => {
-          openTimer = undefined;
-          applyEntriesOpen(true, anchor);
-        }, PET_ENTRY_OPEN_DELAY_MS);
-      }
-    } else {
-      clearOpenTimer();
-      if (entriesOpen && closeTimer === undefined) {
-        closeTimer = setTimeout(() => {
-          closeTimer = undefined;
-          applyEntriesOpen(false, anchor);
-        }, PET_ENTRY_CLOSE_DELAY_MS);
-      }
+    } else if (entriesOpen && closeTimer === undefined) {
+      closeTimer = setTimeout(() => {
+        closeTimer = undefined;
+        // 宽限期间窗口可能被挪动；收起时一律按当前锚点重算偏移，避免把浮层拉回旧位置。
+        const latest = target.isDestroyed() ? anchor : anchorFromBounds(target.getBounds());
+        applyEntriesOpen(false, position ?? latest);
+      }, PET_ENTRY_CLOSE_DELAY_MS);
     }
     syncPassthrough(region);
   }
@@ -270,10 +261,10 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     if (layout !== "single") {
       entriesOpen = false;
       contentShiftX = 0;
-      clearOpenTimer();
       clearCloseTimer();
+      stopDrag();
       host.overlay.hide();
-      overlayVisible = false;
+      overlayMounted = false;
     }
     applyWindowSize();
     syncCursorPolling();
@@ -300,9 +291,20 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     }, PET_SPEECH_HOLD_MS);
   }
 
+  /** 点击宠物切换入口弧展开；main 是展开状态唯一所有者。 */
+  function toggleEntries(): void {
+    if (!enabled || layout !== "single") return;
+    const target = windowRef;
+    const anchor =
+      position ??
+      (target && !target.isDestroyed() ? anchorFromBounds(target.getBounds()) : undefined);
+    if (!anchor) return;
+    clearCloseTimer();
+    applyEntriesOpen(!entriesOpen, anchor);
+  }
+
   /** Esc 或入口动作后由 main 收口：renderer 不自己改展开状态。 */
   function dismissEntries(): void {
-    clearOpenTimer();
     clearCloseTimer();
     const target = windowRef;
     const anchor =
@@ -310,6 +312,35 @@ export function createPetWindowController(host: PetWindowControllerHost) {
       (target && !target.isDestroyed() ? anchorFromBounds(target.getBounds()) : undefined);
     if (!anchor) return;
     applyEntriesOpen(false, anchor);
+  }
+
+  /** 宠物本体可点击后不再用原生 drag 区；拖动期间由 main 按系统光标挪窗。 */
+  function moveWindowWithCursor(): void {
+    const target = windowRef;
+    if (!target || target.isDestroyed() || dragOffset === undefined) return;
+    const point = screen.getCursorScreenPoint();
+    const bounds = target.getBounds();
+    const x = point.x - dragOffset.x;
+    const y = point.y - dragOffset.y;
+    if (bounds.x === x && bounds.y === y) return;
+    target.setPosition(x, y, false);
+  }
+
+  function setDragging(active: boolean): void {
+    if (!active) {
+      stopDrag();
+      schedulePositionPersist();
+      return;
+    }
+    const target = windowRef;
+    if (!enabled || !target || target.isDestroyed() || dragTimer !== undefined) return;
+    if (entriesOpen) dismissEntries();
+    const point = screen.getCursorScreenPoint();
+    const bounds = target.getBounds();
+    dragOffset = { x: point.x - bounds.x, y: point.y - bounds.y };
+    moveWindowWithCursor();
+    dragTimer = setInterval(moveWindowWithCursor, DRAG_POLL_MS);
+    (dragTimer as { unref?: () => void }).unref?.();
   }
 
   function sendScene(): void {
@@ -322,6 +353,8 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     sendScene();
     syncCursorPolling();
     showWhenReady();
+    // 宠物启动即预热透明浮层。首次点击只切换内容，不在用户点击时创建/显示原生窗口。
+    syncOverlay();
   }
 
   function showWhenReady(): void {
@@ -344,7 +377,7 @@ export function createPetWindowController(host: PetWindowControllerHost) {
 
   function close(): void {
     stopCursorPolling();
-    clearOpenTimer();
+    stopDrag();
     clearCloseTimer();
     flushPositionPersist();
     if (speechTimer) {
@@ -354,7 +387,7 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     speech = undefined;
     entriesOpen = false;
     contentShiftX = 0;
-    overlayVisible = false;
+    overlayMounted = false;
     lastPassthroughKey = "";
     host.overlay.hide();
     pendingBounds = undefined;
@@ -463,16 +496,14 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     created.on("move", () => {
       if (created.isDestroyed()) return;
       const bounds = created.getBounds();
-      const matchesProgrammatic =
+      if (
         pendingBounds !== undefined &&
         bounds.x === pendingBounds.x &&
         bounds.y === pendingBounds.y &&
         bounds.width === pendingBounds.width &&
-        bounds.height === pendingBounds.height;
-      if (matchesProgrammatic) {
+        bounds.height === pendingBounds.height
+      ) {
         pendingBounds = undefined;
-      } else {
-        lastWindowMoveAt = Date.now();
       }
       if (!speechVisible() && !entriesOpen) {
         const area = screen.getDisplayMatching(bounds).workArea;
@@ -493,6 +524,8 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     created.on("closed", () => {
       if (windowRef !== created) return;
       stopCursorPolling();
+      stopDrag();
+      clearCloseTimer();
       windowRef = undefined;
       rendererReady = false;
       readyToShow = false;
@@ -504,7 +537,7 @@ export function createPetWindowController(host: PetWindowControllerHost) {
       speech = undefined;
       entriesOpen = false;
       contentShiftX = 0;
-      overlayVisible = false;
+      overlayMounted = false;
       host.overlay.hide();
       flushPositionPersist();
     });
@@ -575,8 +608,10 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     setEnabled,
     setIgnoreMouseEvents,
     setLayout,
+    setDragging,
     setScene,
     setSpeech,
     show,
+    toggleEntries,
   };
 }

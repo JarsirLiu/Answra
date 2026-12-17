@@ -74,7 +74,7 @@ describe("pet window layout", () => {
 });
 
 describe("pet overlay layout", () => {
-  it("keeps six single-row entries inside the overlay with a shallow arc", async () => {
+  it("keeps five single-row entries inside the overlay with a shallow arc", async () => {
     await page.viewport(480, 280);
     const harness = createPetWindowHarness();
     render(<PetOverlayApp bridge={harness.bridge} />, { container: root });
@@ -86,22 +86,34 @@ describe("pet overlay layout", () => {
     await document.fonts.ready;
 
     const entries = Array.from(document.querySelectorAll<HTMLElement>(".pet-entry"));
-    expect(entries).toHaveLength(6);
+    expect(entries).toHaveLength(5);
     expect(
       Array.from(document.querySelectorAll(".pet-entry-label"), (node) => node.textContent),
-    ).toEqual(["对话", "答题", "面试", "办公区", "浏览器", "设置"]);
-    for (const entry of entries) expectInsideViewport(entry);
+    ).toEqual(["对话", "答题", "面试", "浏览器", "设置"]);
+    for (const entry of entries) {
+      expectInsideViewport(entry);
+      expect(getComputedStyle(entry).animationName).toBe("none");
+    }
 
-    // 中间高、两端低的浅弧：中间入口底边更高。
+    // 中间高、两端低的浅弧：中间入口底边更高，相邻入口次之。
     const first = entries[0];
-    const middleLeft = entries[2];
-    const middleRight = entries[3];
-    const last = entries[5];
-    if (!first || !middleLeft || !middleRight || !last) throw new Error("入口数量不足");
-    expect(middleLeft.getBoundingClientRect().bottom).toBeLessThan(
+    const innerLeft = entries[1];
+    const middle = entries[2];
+    const innerRight = entries[3];
+    const last = entries[4];
+    if (!first || !innerLeft || !middle || !innerRight || !last) {
+      throw new Error("入口数量不足");
+    }
+    expect(innerLeft.getBoundingClientRect().bottom).toBeLessThan(
       first.getBoundingClientRect().bottom,
     );
-    expect(middleRight.getBoundingClientRect().bottom).toBeLessThan(
+    expect(middle.getBoundingClientRect().bottom).toBeLessThan(
+      innerLeft.getBoundingClientRect().bottom,
+    );
+    expect(middle.getBoundingClientRect().bottom).toBeLessThan(
+      innerRight.getBoundingClientRect().bottom,
+    );
+    expect(innerRight.getBoundingClientRect().bottom).toBeLessThan(
       last.getBoundingClientRect().bottom,
     );
 
@@ -151,8 +163,37 @@ describe("pet overlay layout", () => {
 
     const bubble = screen.getByText("正在整理今天的记录");
     expectInsideViewport(bubble);
+    // 入口弧展开时气泡保持 244px 宽、上移到 192px，仍让出入口弧。
+    expect(bubble.getBoundingClientRect().width).toBeCloseTo(244, 0);
+    expect(bubble.getBoundingClientRect().bottom).toBeCloseTo(window.innerHeight - 192, 0);
     const fan = requireElement(".pet-entry-fan");
     expect(overlaps(bubble.getBoundingClientRect(), fan.getBoundingClientRect())).toBe(false);
+  });
+
+  it("keeps a lone bubble close to the pet and follows its latest lines", async () => {
+    await page.viewport(480, 280);
+    const harness = createPetWindowHarness();
+    render(<PetOverlayApp bridge={harness.bridge} />, { container: root });
+    const text = `${"开头".repeat(100)}最新回复`;
+    harness.pushOverlayView({
+      speech: {
+        actorId: "conversation.general",
+        text,
+        tone: "reply",
+        final: true,
+        revision: 1,
+      },
+      entriesOpen: false,
+      contentShiftX: 0,
+    });
+    await document.fonts.ready;
+
+    const bubble = requireElement(".pet-bubble") as HTMLElement;
+    // 收起入口时气泡底边距宠物窗口顶边 8px：innerHeight - 164。
+    expect(bubble.getBoundingClientRect().bottom).toBeCloseTo(window.innerHeight - 164, 0);
+    expect(bubble.scrollHeight).toBeGreaterThan(bubble.clientHeight);
+    expect(bubble.scrollTop).toBeGreaterThan(0);
+    expect(bubble.scrollTop + bubble.clientHeight).toBeCloseTo(bubble.scrollHeight, 0);
   });
 
   it("shifts a lone bubble inward at the work-area edge", async () => {

@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { isPetAction } from "../src/channels/pet";
 
 describe("pet action contract", () => {
-  it("accepts the six entry intents plus the existing focus/menu/layout actions", () => {
+  it("accepts the feature entry intents plus focus/menu/entries/layout actions", () => {
     for (const action of [
+      { type: "entries" },
       { type: "capture" },
       { type: "chat" },
       { type: "interview" },

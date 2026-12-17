@@ -246,6 +246,9 @@ const bridge: DesktopBridge = {
   setPetPassthrough: (ignore: boolean) => {
     ipcRenderer.send(PetChannels.SetPassthrough, { ignore });
   },
+  setPetDragging: (active: boolean) => {
+    ipcRenderer.send(PetChannels.Drag, { active });
+  },
   requestPetOverlayState: () => {
     ipcRenderer.send(PetChannels.OverlayReady);
   },

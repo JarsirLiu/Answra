@@ -132,6 +132,7 @@ export function isPetSceneIntent(value: unknown): value is PetSceneIntent {
 export const PET_ACTIONS = [
   "focus",
   "menu",
+  "entries",
   "capture",
   "chat",
   "interview",
@@ -145,6 +146,7 @@ export type PetActionType = (typeof PET_ACTIONS)[number];
 export type PetAction =
   | { type: "focus"; actorId?: string; conversationId?: string }
   | { type: "menu"; actorId?: string }
+  | { type: "entries" }
   | { type: "capture" }
   | { type: "chat" }
   | { type: "interview" }
@@ -164,6 +166,7 @@ export function isPetAction(value: unknown): value is PetAction {
       return value.actorId === undefined || isNonEmptyString(value.actorId);
     case "layout":
       return isPetLayout(value.layout);
+    case "entries":
     case "capture":
     case "chat":
     case "interview":
@@ -219,8 +222,8 @@ export function isPetSpeechDraft(value: unknown): value is PetSpeechDraft {
 /** `single` 布局的固定窗口尺寸（CSS 像素）。 */
 export const PET_WINDOW_SIZE = { width: 128, height: 156 } as const;
 
-/** 单层入口弧的宽度：6 个入口 + 5 个 4px 间隔，与浮层 CSS 一致。 */
-export const PET_ENTRY_FAN_WIDTH = 272;
+/** 单层入口弧的宽度：5 个功能入口 + 4 个 4px 间隔，与浮层 CSS 一致。 */
+export const PET_ENTRY_FAN_WIDTH = 226;
 
 /** 浮层内容（入口弧/气泡）与工作区边缘的最小间距。 */
 export const PET_CONTENT_EDGE_MARGIN = 8;
@@ -276,8 +279,7 @@ export function petWindowSize(layout: PetLayout): { width: number; height: numbe
   return layout === "office" ? PET_OFFICE_SIZE : PET_WINDOW_SIZE;
 }
 
-/** 悬浮意图与移出宽限：给鼠标留出从宠物移到入口的时间，手扫过时不误弹。 */
-export const PET_ENTRY_OPEN_DELAY_MS = 150;
+/** 点击展开后，光标移出宠物与入口区域多久自动收起；宠物本身不再悬浮展开。 */
 export const PET_ENTRY_CLOSE_DELAY_MS = 200;
 
 /**
@@ -343,6 +345,8 @@ export const PetChannels = {
   SettingsChanged: "answra:pet:settings-changed",
   /** pet 窗口切换点击穿透；`ignore=true` 表示透明区域放行鼠标。 */
   SetPassthrough: "answra:pet:set-passthrough",
+  /** pet 窗口上报手动拖动开始/结束；宠物本体可点击后由 main 轮询光标移动窗口。 */
+  Drag: "answra:pet:drag",
   /** pet-overlay 浮层就绪后请求当前视图。 */
   OverlayReady: "answra:pet:overlay-ready",
   /** main → pet-overlay：推送气泡/入口/贴边偏移视图。 */
@@ -368,6 +372,7 @@ export interface PetChannelMap {
   [PetChannels.SetEnabled]: { request: { enabled: boolean }; response: PetSettings };
   [PetChannels.SettingsChanged]: { request: PetSettings; response: undefined };
   [PetChannels.SetPassthrough]: { request: { ignore: boolean }; response: undefined };
+  [PetChannels.Drag]: { request: { active: boolean }; response: undefined };
   [PetChannels.OverlayReady]: { request: undefined; response: undefined };
   [PetChannels.OverlayView]: { request: PetOverlayView; response: undefined };
   [PetChannels.OverlayAction]: { request: PetAction; response: undefined };

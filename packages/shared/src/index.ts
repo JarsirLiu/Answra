@@ -126,7 +126,6 @@ export {
   PET_CONTENT_EDGE_MARGIN,
   PET_ENTRY_CLOSE_DELAY_MS,
   PET_ENTRY_FAN_WIDTH,
-  PET_ENTRY_OPEN_DELAY_MS,
   PET_LAYOUTS,
   PET_MODES,
   PET_OFFICE_SIZE,
@@ -262,6 +261,7 @@ export {
   MAX_HANDOFF_TASK_CHARS,
 } from "./schema";
 export * from "./schema/browser";
+export * from "./schema/computer";
 export * from "./schema/remote";
 export * from "./surfaces";
 export * from "./tts";

@@ -30,6 +30,7 @@ describe("pet action router", () => {
   });
 
   it("routes capture/chat/interview/browser/settings and layout without touching the registry", () => {
+    expect(resolvePetAction({ type: "entries" }, known)).toEqual({ kind: "entries" });
     expect(resolvePetAction({ type: "capture" }, known)).toMatchObject({ kind: "forward" });
     expect(resolvePetAction({ type: "chat" }, known)).toEqual({
       kind: "forward",

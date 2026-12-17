@@ -25,6 +25,21 @@ export interface PetOverlayPort {
   update: (view: PetOverlayView) => void;
 }
 
+const EMPTY_VIEW: PetOverlayView = { speech: undefined, entriesOpen: false, contentShiftX: 0 };
+
+function sameBounds(
+  left: { x: number; y: number; width: number; height: number } | undefined,
+  right: { x: number; y: number; width: number; height: number },
+): boolean {
+  return (
+    left !== undefined &&
+    left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height
+  );
+}
+
 function boundsForAnchor(anchor: PetPosition): PetPosition & { width: number; height: number } {
   return {
     x: anchor.x + PET_WINDOW_SIZE.width / 2 - PET_OVERLAY_SIZE.width / 2,
@@ -37,6 +52,7 @@ function boundsForAnchor(anchor: PetPosition): PetPosition & { width: number; he
 /**
  * 桌宠独立浮层窗口：只承载气泡与功能入口弧，固定 480×280，只做显隐、平移与内容投影。
  * 宠物窗口不参与这里的任何尺寸变化，因此弹出入口不会让猫重绘或闪动。
+ * 宠物开启期间窗口常驻可见（透明且默认穿透），点击入口只 update 内容，不 show/hide。
  */
 export function createPetOverlayController(host: PetOverlayControllerHost): PetOverlayPort & {
   close: () => void;
@@ -47,7 +63,8 @@ export function createPetOverlayController(host: PetOverlayControllerHost): PetO
   let readyToShow = false;
   let wantedVisible = false;
   let anchor: PetPosition = { x: 0, y: 0 };
-  let view: PetOverlayView = { speech: undefined, entriesOpen: false, contentShiftX: 0 };
+  let view: PetOverlayView = EMPTY_VIEW;
+  let appliedBounds: { x: number; y: number; width: number; height: number } | undefined;
 
   function isFromSender(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
     return event.sender === windowRef?.webContents;
@@ -56,7 +73,11 @@ export function createPetOverlayController(host: PetOverlayControllerHost): PetO
   function positionWindow(): void {
     const target = windowRef;
     if (!target || target.isDestroyed()) return;
-    target.setBounds(boundsForAnchor(anchor));
+    const next = boundsForAnchor(anchor);
+    // 透明窗口重复 setBounds 会清掉绘制表面并闪一下；位置未变时不动窗口。
+    if (sameBounds(appliedBounds, next)) return;
+    appliedBounds = next;
+    target.setBounds(next);
   }
 
   function sendView(): void {
@@ -77,8 +98,9 @@ export function createPetOverlayController(host: PetOverlayControllerHost): PetO
   }
 
   function createWindow(): void {
+    const initial = boundsForAnchor(anchor);
     const created = new BrowserWindow({
-      ...boundsForAnchor(anchor),
+      ...initial,
       frame: false,
       transparent: true,
       backgroundColor: "#00000000",
@@ -96,9 +118,14 @@ export function createPetOverlayController(host: PetOverlayControllerHost): PetO
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        // 隐藏期间仍让 renderer 应用 main 推送的视图，下次显示不会先露出旧帧。
+        backgroundThrottling: false,
       },
     });
     windowRef = created;
+    // 构造参数里的 x/y 不能当作已生效的窗口位置：首次显示前仍要显式 setBounds，
+    // 否则部分平台会停在系统默认位置（点击宠物后入口跑到屏幕中间）。
+    appliedBounds = undefined;
     rendererReady = false;
     readyToShow = false;
     host.registerWindowSurface(created, {
@@ -116,6 +143,7 @@ export function createPetOverlayController(host: PetOverlayControllerHost): PetO
     created.on("closed", () => {
       if (windowRef !== created) return;
       windowRef = undefined;
+      appliedBounds = undefined;
       rendererReady = false;
       readyToShow = false;
     });
@@ -134,6 +162,7 @@ export function createPetOverlayController(host: PetOverlayControllerHost): PetO
   return {
     close(): void {
       wantedVisible = false;
+      appliedBounds = undefined;
       const target = windowRef;
       windowRef = undefined;
       rendererReady = false;
@@ -146,7 +175,10 @@ export function createPetOverlayController(host: PetOverlayControllerHost): PetO
       showIfReady();
     },
     hide(): void {
+      // 仅用于关闭/暂停/切换办公室等生命周期；普通入口、气泡收起只 update 空视图。
       wantedVisible = false;
+      view = EMPTY_VIEW;
+      sendView();
       const target = windowRef;
       if (target && !target.isDestroyed() && target.isVisible()) target.hide();
     },

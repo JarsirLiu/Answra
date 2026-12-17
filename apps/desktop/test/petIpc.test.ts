@@ -13,6 +13,7 @@ const shared = vi.hoisted(() => ({
   handlePetAction: vi.fn(),
   dismissPetOverlay: vi.fn(),
   setPetPassthrough: vi.fn(),
+  setPetDragging: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
@@ -42,6 +43,7 @@ vi.mock("../src/main/window", () => ({
   handlePetReady: shared.handlePetReady,
   handlePetAction: shared.handlePetAction,
   setPetPassthrough: shared.setPetPassthrough,
+  setPetDragging: shared.setPetDragging,
 }));
 
 import { PetChannels } from "@answra/shared";
@@ -67,6 +69,7 @@ describe("pet IPC", () => {
     shared.handlePetAction.mockClear();
     shared.dismissPetOverlay.mockClear();
     shared.setPetPassthrough.mockClear();
+    shared.setPetDragging.mockClear();
     registerPetIpc();
   });
 
@@ -156,6 +159,16 @@ describe("pet IPC", () => {
     shared.handlers[PetChannels.SetPassthrough]({ sender: "main" }, { ignore: true });
     expect(shared.setPetPassthrough).toHaveBeenCalledOnce();
     expect(shared.setPetPassthrough).toHaveBeenCalledWith(false);
+  });
+
+  it("forwards drag start/end only as booleans from the pet renderer", () => {
+    shared.handlers[PetChannels.Drag]({ sender: "pet" }, { active: true });
+    shared.handlers[PetChannels.Drag]({ sender: "pet" }, { active: false });
+    shared.handlers[PetChannels.Drag]({ sender: "pet" }, { active: "yes" });
+    shared.handlers[PetChannels.Drag]({ sender: "overlay" }, { active: true });
+    expect(shared.setPetDragging).toHaveBeenCalledTimes(2);
+    expect(shared.setPetDragging).toHaveBeenNthCalledWith(1, true);
+    expect(shared.setPetDragging).toHaveBeenNthCalledWith(2, false);
   });
 
   it("accepts an overlay dismiss only from the two pet-owned windows", () => {

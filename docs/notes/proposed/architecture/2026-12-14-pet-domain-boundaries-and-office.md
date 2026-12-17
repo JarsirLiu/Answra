@@ -184,21 +184,21 @@ export interface PetSceneIntent {
 | 事实 | `ui/src/session/actorCatalog.ts`（新） | “这个 actor 开着哪个会话”（`{ mode, conversationId }`） | 不 import `pet/**`、`app/**`；不推导状态 |
 | 组合 | `ui/src/app/useActorReports.ts`（新） | 订阅两套事实 + 调纯函数 join、选主 actor | 不写 UI、不发 IPC |
 | 组合 | `ui/src/app/useBotDirectory.ts`（新） | `listBots()` 缓存成 `botId → name` | 不写死 bot 名录 |
-| 组合 | `ui/src/app/usePetFocus.ts`（新） | 收 `focus` → `actorId → mode → panel`；入口动作走 `openChat`/`openInterview`（与导航条共用模式切换），再选会话 | 不复制连接/会话状态；不只开面板而漏切模式 |
+| 组合 | `ui/src/app/usePetFocus.ts`（新） | 收 `focus` → `actorId → mode → panel`；入口动作走 `openChat`/`openInterview`（与导航条共用模式切换） | 不复制连接/会话状态；不只开面板而漏切模式 |
 | 副作用 | `ui/src/pet/usePetPublisher.ts` | report 差分 → `Report` / `Release` | 不聚合、不选主 |
 | 副作用 | `ui/src/pet/usePetScene.ts`（新） | 桥订阅 → `sceneReducer` | 不渲染 |
-| 视图 | `ui/src/pet/PetWindowApp.tsx` | 只画角色、状态 chip、右下角 badge 与动作；`office` 整窗可交互并直接画气泡 | 不画气泡/入口、不判断悬浮、不碰窗口尺寸 |
-| 视图 | `ui/src/pet/PetOverlayApp.tsx` + `PetOverlay.css`（新，阶段⑥双窗口） | 独立浮层只投影 main 给的 `PetOverlayView`：气泡 + 单层浅弧六入口；点击回传白名单动作、Esc 回传收起 | 不判断悬浮/展开时机、不维护展开状态、不碰宠物窗口 |
-| 视图 | `ui/src/pet/PetEntryFan.tsx` + `ui/src/pet/petEntries.ts`（新，阶段⑥） | 单层浅弧六个入口的固定顺序、图标、动作与弹出延迟；只把点击交给上层 | 不判断场景或占用、不直接发 IPC |
+| 视图 | `ui/src/pet/PetWindowApp.tsx` | 只画角色按钮、状态 chip、右下角对话 badge 与动作；单击角色发 `entries`、badge 发 `chat`，4px 阈值区分拖动并上报 `Drag`；`office` 预览分支保留但当前无 UI 入口 | 不画气泡/入口浮层、不维护展开状态、不碰窗口尺寸 |
+| 视图 | `ui/src/pet/PetOverlayApp.tsx` + `PetOverlay.css`（新，阶段⑥双窗口） | 独立浮层只投影 main 给的 `PetOverlayView`：气泡 + 单层浅弧五功能入口；点击回传白名单动作、Esc 回传收起 | 不判断悬浮/展开时机、不维护展开状态、不碰宠物窗口 |
+| 视图 | `ui/src/pet/PetEntryFan.tsx` + `ui/src/pet/petEntries.ts`（新，阶段⑥） | 单层浅弧五个功能入口（对话/答题/面试/浏览器/设置）的固定顺序、图标、动作与浅弧抬升；只把点击交给上层 | 不判断场景或占用、不直接发 IPC |
 | 视图 | `ui/src/pet/PetOffice.tsx` + `ui/src/pet/office/`（新，阶段⑤预览） | 办公室两级视图：办公区概览（按 mode 分组的 2.5D 房间卡片）与单办公区特写（工位、名牌、状态灯、收起）；`officeZones.ts` 只做分组投影 | 不拼场景、不算状态、不读会话内容、不改 layout |
 | 视图 | `ui/src/pet/PetStage.tsx` | 单角色帧播放 | 不认识 actor/场景 |
 | 视图 | `ui/src/pet/usePetSpeech.ts` + `PetBubble.tsx`（新，阶段③） | 主工位文本、revision 过滤、定时清空 | 不解析文本、不发 IPC |
 | 纯规则 | `shared/src/pet/scene.ts`（新，`@answra/shared/pet` 导出） | `buildPetScene` / `applyPetActorDelta`（排序、主 actor 回落、增量应用） | 不 import Electron/React；不推导 state |
 | 注册表 | `main/pet/actorRegistry.ts`（新） | `Map<actorId, { view, conversations }>`、per-actor revision、`report`/`release`/`snapshot`/`has` | 不 import Electron/窗口/文件；不拼 scene |
 | 注册表 | `main/pet/petSpeechRelay.ts`（新，阶段③） | 气泡文本 per-actor revision 盖章 | 不解析文本、不碰窗口 |
-| 纯规则 | `main/pet/petActionRouter.ts`（新） | 白名单 + `actorId` 必须命中注册表 → `forward`/`menu`/`layout`/`ignore` | 不弹菜单、不碰窗口 |
-| 编排 | `main/pet/petService.ts` | registry + controller + 设置 + scene intent 接线 | 不存 actor 数据结构、不写场景规则 |
-| 窗口 | `main/pet/petWindowController.ts` | 宠物窗口生命周期与固定尺寸（single 128×156 / office 520×360）、角色锚点、`single` 40ms 光标轮询与命中、150/200ms 展开状态机、鼠标穿透、驱动浮层、发 `Scene`/`Actor`/`Speech` | 不认识 actor 语义、不算 revision、不改自己尺寸来放气泡/入口 |
+| 规则 | `main/pet/petActionRouter.ts`（新） | 白名单 + `actorId` 必须命中注册表 → `forward`/`menu`/`entries`/`layout`/`ignore` | 不弹菜单、不碰窗口 |
+| 编排 | `main/pet/petService.ts` | registry + controller + 设置 + scene intent 接线；`entries` 动作直接切换浮层入口，其余动作先收起浮层 | 不存 actor 数据结构、不写场景规则 |
+| 窗口 | `main/pet/petWindowController.ts` | 宠物窗口生命周期与固定尺寸（single 128×156 / office 520×360）、角色锚点、40ms 光标轮询（仅穿透与离开收起）、点击切换入口状态、16ms 拖动轮询、鼠标穿透、驱动浮层、发 `Scene`/`Actor`/`Speech` | 不认识 actor 语义、不算 revision、不改自己尺寸来放气泡/入口 |
 | 窗口 | `main/pet/petOverlayController.ts`（新，阶段⑥双窗口） | 独立 480×280 浮层的创建/显隐/定位/`PetOverlayView` 推送与 sender 校验 | 不认识 agent、场景或命中规则；宠物窗口尺寸与它完全解耦 |
 | 菜单 | `main/pet/petMenu.ts`（新） | 右键菜单模板与弹出 | 不读注册表、不读会话标题 |
 | 传输 | `main/pet/petIpc.ts` | sender 校验 + 调 shared 守卫 | 不含业务判断 |
@@ -263,7 +263,7 @@ main          → 白名单 + actorId 必须命中注册表 → 原样转发主 
 
 - 新增一对频道：`Speak`（主 renderer → main）与 `Speech`（main → pet）。上游载荷是 `PetSpeechDraft { actorId, text, tone, final }`，下游 `PetSpeech` 多一个由 main 按 actor 单调盖章的 `revision`；与状态通道分开，状态每秒都可能跳，文本一轮一条，混用一个 `revision` 会让每次状态变化都重发正文。
 - 领域只把正文发到中立事实层 `session/speechFacts.ts`（fire-and-forget，不快照）；投影与节流在组合根：`usePetSpeechPublisher` 调 `toBubbleText` 后交给 `createSpeechThrottle`，200ms 合并、`final` 立即发。`useConversationSpeech` 只收口本轮流式过的消息，切换会话或回放历史不产生气泡。领域不认识气泡，气泡不知道文本来源。
-- `packages/ui/src/pet/speech.ts` 导出纯函数 `toBubbleText(text, max = 140)`：去代码块、去链接、折叠空白、超长截断，直接单测。
+- `packages/ui/src/pet/speech.ts` 导出纯函数 `toBubbleText(text, max = 140)`：去代码块、去链接、折叠空白；超长时保留**末尾** `max` 个字符并加前导省略号，气泡因此始终显示回复的最新一段。`PetBubble` 在文本更新后把 `scrollTop` 贴到 `scrollHeight`，长文本显示最后几行。
 - 气泡与入口弧都在独立固定尺寸的 `pet-overlay` 浮层，不再让场景窗口 resize。`single` 的宠物窗口恒 128×156；贴边时只把浮层内容按 `contentShiftX` 平移，不移动角色、不改窗口尺寸；`office` 的气泡仍由宠物窗口直接画，也不 resize。同一条消息内的文本更新只改 `textContent`。
 - 气泡不解析 Markdown，也不朗读；朗读属于 P1 的 TTS，用 `speaking` 事实接。
 
@@ -331,7 +331,7 @@ main          → 白名单 + actorId 必须命中注册表 → 原样转发主 
 
 阶段②已于 2026-12-14 落地：`PetActorReport` / `PetActorView` / `PetScene` / `PetActorDelta` / `PetSceneIntent` / `PetReleaseRequest` 替换单 actor 契约（`Report` / `Release` / `SceneIntent` / `Scene` / `Actor`），`shared/pet/statePriority.ts` 与 `shared/pet/scene.ts` 成为 main 与 renderer 共用的唯一规则；主进程新增 `actorRegistry`（`Set<conversationId>` + per-actor revision）、`petActionRouter`、`petMenu`，`petService` 退回接线；renderer 新增 `actorCatalog`（占用）与 `actorReports` / `actorState` / `sceneReducer` / `usePetScene`，信息流变为 `report 进、scene 出`。`derivePetState` 与 `activityFromConversation` 保持阶段①形状；`label` 只来自 `listBots()`。
 
-阶段③已于 2026-12-14 落地，2026-12-15 随双窗口架构调整气泡落点：`Speak` / `Speech` 频道与 `PetSpeechDraft` / `PetSpeech` 契约不变；`session/speechFacts.ts` 收领域原始文本，`useConversationSpeech` 只投影本轮流式过的 assistant 正文并补 `final`，`usePetSpeechPublisher` 在组合根做 `toBubbleText` 投影与 200ms per-actor 节流；main 的 `petSpeechRelay` 只按 actor 盖单调 `revision`。`single` 的气泡现在由 `pet-overlay` 浮层渲染：`petWindowController.setSpeech` 只记录文本、更新 `contentShiftX` 并推 `OverlayView`，宠物窗口尺寸恒为 128×156；`office` 的气泡仍由宠物窗口直接画（`Speech` 只在该布局下发）。9s 后同一路径收起浮层气泡。阶段④（入口与多会话菜单）为下一步。
+阶段③已于 2026-12-14 落地，2026-12-15 随双窗口架构调整气泡落点，2026-12-16 修正气泡展示（入口收起时贴近宠物头顶 `bottom: 164px`，展开时让位 `192px`；超长文本保留末尾并自动滚到底部）：`Speak` / `Speech` 频道与 `PetSpeechDraft` / `PetSpeech` 契约不变；`session/speechFacts.ts` 收领域原始文本，`useConversationSpeech` 只投影本轮流式过的 assistant 正文并补 `final`，`usePetSpeechPublisher` 在组合根做 `toBubbleText` 投影与 200ms per-actor 节流；main 的 `petSpeechRelay` 只按 actor 盖单调 `revision`。`single` 的气泡现在由 `pet-overlay` 浮层渲染：`petWindowController.setSpeech` 只记录文本、更新 `contentShiftX` 并推 `OverlayView`，宠物窗口尺寸恒为 128×156；`office` 的气泡仍由宠物窗口直接画（`Speech` 只在该布局下发）。9s 后同一路径收起浮层气泡。阶段④（入口与多会话菜单）为下一步。
 
 阶段⑤的视觉预览已于 2026-12-14 落地，并在 2026-12-15 升级为 2.5D 两级视图（仅视觉，不是完整办公室）：`layout === "office"` 时 `PetWindowApp` 渲染 `ui/src/pet/PetOffice.tsx`，它只持有临时视图状态（概览 / 某个 `PetMode` 办公区），不改 main 的 layout、不加 IPC、不改变 `520 × 360` 窗口尺寸。进入办公室先看到「办公区概览」：`officeZones.ts` 把 `scene.actors` 按 `mode` 分进 `MODES` 派生的三个办公区（对话/答题/面试办公区，空区保留并显示「暂无助手」，不伪造 bot），三张带 `perspective` 轻微倾斜与悬浮浮起的 2.5D 房间卡片中直接列出每个 bot 的名字 + 状态灯 + 状态文案；点卡片时记录卡片中心为缩放原点，切到该办公区特写并用 CSS `scale` 从卡片位置推近（约 260ms，reduced-motion 下不动画）。特写内复用工位结构：该区 actor 最多 3 个，猫帧压在桌子图层后面形成“坐在桌后”的遮挡，名牌（名字 + 状态灯 + 文案）钉在桌子正面，`conversationCount > 1` 显示角标，超出的只报数；空工位保留降饱和的空桌；主工位用淡薄荷底光标记，气泡只属于本区 actor 且办公室不 resize；左上角常显「办公区概览」返回按钮，右上角「收起」发 `layout: single`。回到 single 或重新展开办公室都会重新从概览开始。美术资产在 `ui/src/pet/office/`：`room-conversation.png` / `room-exam.png` / `room-interview.png`（1040×720，SenseNova U1.6 Lite 生成的 2.5D 打开式房间剖面，米白 + 炭灰描边 + 灰绿，前景留空放工位）与 `desk.png`（品红底键色抠出的透明桌子 sprite，复用三间房）。阶段⑥之前入口曾是桌宠上常显的「办公室」文字按钮（发 `layout: office`），收起按钮发 `layout: single`；现已由悬浮单层扇形入口组取代（见下段），常驻徽章已删除。原先把入口只放在右键菜单里，实测失败：猫本体是 `-webkit-app-region: drag`，右键会被 Windows 当标题栏弹出系统菜单（移动/大小/关闭），而空闲时唯一能触发页面右键的绿色图标太小，用户找不到。因此入口仍须悬浮可见，右键菜单保留但不再是唯一路径。另修过一处真实布局塌陷：`base.css` 的 `body { height: fit-content }` 让办公室的绝对定位子项把高度算成 0，必须给 `html[data-surface="pet"]` 及 body/#root 还原 `width/height: 100%`。该 100% 修复又暴露了单桌宠回归：`PetWindow.css` 的 `.pet-window-root` 是 `auto 156px` 两行网格，无气泡时 `.pet-hit` 自动落进第 1 行，再被 `align-content: end` 顶到窗口上方（128×156 视口实测角色 rect y=-104，整只猫不可见），必须给 `.pet-hit` 显式 `grid-row: 2`，修后单桌宠 128×156 视口内角色正常可见。这是为了先看观感而做的预览，有意偏离正式方案的三处：工位仍用 flex 排布而不是 `office.json` 槽位资产；office 仍从角色盒向左上扩，不按 §3 的「向左下铺开」；`layout` 尚未持久化（重启回 `single`）。做正式办公室时按 §3/§5 补槽位资产、锚点迁移与性能采样器，不要把这份 flex 布局当最终定位。
 
@@ -339,16 +339,37 @@ main          → 白名单 + actorId 必须命中注册表 → 原样转发主 
 
 先按 §3 在**同一个 `pet` 窗口**里用 `petWindowSize(layout, { speech, entriesOpen, contentShiftX })` 瞬时扩窗实现，并加了同步 `SetEntriesOpen` 与 `Frame` / `Cursor` 频道、角色居中布局不变量消除跳位。**该方案已废弃**：透明 Electron 窗口的 `setBounds` 会先清掉旧绘制表面再按新尺寸重绘，CSS 居中只能修布局跳位，修不了窗口重绘带来的猫闪一下；用户实测「鼠标扫过宠物旁的对话图标仍会闪一下」。因此改为**双窗口解耦**，并一并删除 `SetEntriesOpen` / `Frame` / `Cursor` 三条通道与旧尺寸派生：
 
-- 宠物窗口 `single` 恒 128×156、`office` 恒 520×360，只有布局切换才 `setBounds`；气泡与入口弧全部移到独立 `pet-overlay` 浮层，固定 480×280、底边对齐宠物窗口底边，只做显隐、平移与 `PetOverlayView` 推送，从不 resize。
+- 宠物窗口 `single` 恒 128×156、`office` 恒 520×360，只有布局切换才 `setBounds`；气泡与入口弧全部移到独立 `pet-overlay` 浮层，固定 480×280、底边对齐宠物窗口底边，从不 resize。宠物开启期间浮层原生窗口预热后常驻可见（透明、默认穿透），点击入口只更新 `PetOverlayView` 内容，不再反复 `show/hide`。
 - 悬浮展开状态机与鼠标穿透由 main 唯一所有：`petWindowController` 每 40ms 轮询 `screen.getCursorScreenPoint()`，用 `petEntryFanHitRect` / `PET_HIT_*` 命中宠物盒或入口弧，150ms 展开 / 200ms 收起，直接切两个窗口的 `setIgnoreMouseEvents`；renderer 只投影视图并回传按钮动作。Esc 走 `OverlayDismiss` 由 main 收口，入口动作同样先 dismiss 再转发。
 - 贴边只平移内容：`petEntryFanLayout` / `petSpeechLayout` 给出 `contentShiftX`，浮层 CSS 用 `--pet-shift-x` 平移气泡与入口弧，宠物本体与浮层窗口尺寸都不变。
 - `office` 态隐藏浮层，气泡仍由宠物窗口直接投影（`Speech` 此时才发）。
 
 真实 Chromium 布局测试 `packages/ui/test/browser/petLayout.browser.test.tsx` 覆盖固定 128×156 窗口内角色居中贴底、浮层 480×280 内六入口的浅弧/顺序/不重叠/贴边平移与气泡不遮挡；控制器单测覆盖命中计时、拖窗宽限、穿透、浮层显隐与贴边偏移，并断言宠物窗口 `setBounds` 不被调用。另修一处用户可见缺陷：`usePetFocus` 原先把 `interview` 入口只映射到 `openPanel("interview")` 而不切模式，`active`（`mode === "interview"`）为 false 导致面试引导未加载，落到标题「面试分身」的占位页；现改为与导航条共用 `handleModeChange`，`chat` / `interview` / `focus` 都先切模式再开面板，并补 `usePetFocus.test.tsx` 与模式选择器断言。
 
-**规模取舍**：`petWindowController.ts` 约 590 行，超过文件 400 行预算。这些职责共享同一份窗口内可变状态，抽离命中/计时/穿透/浮层同步会变成互相回调的两半，反而更难维护，因此暂不拆；待出现第三种窗口形态复用同一状态机时再按显式端口拆出（文件头注释同记此约定）。
+**规模取舍**：`petWindowController.ts` 超过 600 行，超过文件 400 行预算。这些职责共享同一份窗口内可变状态，抽离命中/计时/穿透/浮层同步会变成互相回调的两半，反而更难维护，因此暂不拆；待出现第三种窗口形态复用同一状态机时再按显式端口拆出（文件头注释同记此约定）。
 
 Windows 11 实机交互已于 2026-12-15 由用户复验通过：悬浮展开 / 入口点击 / 气泡 / Esc / 办公室切换与展开入口时猫零闪动，面试入口进入面试页而非占位页。未收口：仅处理左右横向贴边，宠物贴近工作区顶部时浮层未做纵向夹取/补偿；P0 清单中的性能、多显示器、共享屏幕与打包托盘仍待实机验证。
+
+### 死代码清理与边界测试补强（2026-12-15）
+
+复核提案与代码一致性后清掉四处无消费者残留，不改产品行为：
+
+- `petEntries.ts` 删除重复的 `PET_ENTRY_OPEN_DELAY_MS` / `PET_ENTRY_CLOSE_DELAY_MS`：真实计时取 `@answra/shared` 的同名常量，UI 副本没有消费者，留着会让“延迟改了多少”出现两个答案。
+- `actorRegistry.ts` 删除 `conversationIds()` 及其单测断言：只为阶段④多会话菜单预留，当前无调用方；“不带 conversationId 的 report 不清空占用”改由 `conversationCount` 与 `snapshot()` 断言覆盖，语义不丢。
+- `usePetFocus.ts` 删除可选回调 `selectConversation`：`FloatingBarApp` 未传，`focus` 动作带 `conversationId` 时今天只切模式开面板；阶段④接入选会话时再加。
+- `petBoundaries.test.ts` 补齐 §2.1 强制手段的第三条：`session/*` 不得导入 `apps/` 或 Electron（前两条早已落地）。
+
+`usePetPresentation` 的 hook 全仓无调用、`PetWindowApp` 直接用 main 盖章的 `primary.state`，导致 P0 承诺的 350ms 最短停留与 1.6s 完成态静默失效；`done` 帧与 CSS 都还在，全仓没有取消该行为的决策记录。本轮按用户决定保持现状、不接回也不删除，留待单独决策（恢复接线属行为变化，需另开 Note）。
+
+### 交互收口：点击展开功能入口并暂时屏蔽办公区（2026-12-16）
+
+产品复核后用户明确：悬浮桌宠自动展开入口误触严重，改为**点击桌宠才展开功能入口**；桌宠右下角对话图标直接**打开当前会话**；**办公区先屏蔽**，当前 2.5D 固定三房形态不合适。落地决定见[桌宠改为点击展开功能入口并暂时屏蔽办公区](../../implemented/feature/2026-12-16-pet-click-entries-and-hide-office.md)。
+
+- `petEntries.ts` 收敛为五个功能入口「对话 / 答题 / 面试 / 浏览器 / 设置」（`lift: [0,6,10,6,0]`），`PET_ENTRY_FAN_WIDTH = 226`；对话同时保留在入口弧（发 `chat`）与右下角 `pet-open-badge`（快捷打开当前选中的聊天会话），两者职责不冲突：入口列表保持功能完整，图标只是快捷入口。办公区入口与右键菜单「办公室视图」勾选项删除；`PetOffice`、办公室资产与 `layout: "office"` 契约/测试保留但 UI 不可达，`layout` 初始仍为 `single` 且不持久化。
+- 点击宠物展开入口不再闪：删除入口按钮从透明/缩放启动的挂载动画与 `order` 延迟；`petOverlayController.positionWindow` 只在边界变化时 `setBounds`（透明窗口重复 `setBounds` 会清绘制表面），首次显示前仍显式 `setBounds`（不信任构造参数坐标）；宠物 ready 即预热并常驻透明穿透的 `pet-overlay` 窗口，点击/收起只 `update` 内容视图，不 `show/hide` 原生窗口，浮层 `backgroundThrottling: false`。main 仍是视图与挂载唯一所有者。
+- `PetAction` 新增 `{ type: "entries" }`，`resolvePetAction` 返回 `entries`，`petService.handleAction` 直接调用 `controller.toggleEntries()`，不经过 main renderer；入口点击、右键菜单与 Esc 仍先收起浮层，点击入口弧后对空不再悬停自动展开。`PET_ENTRY_OPEN_DELAY_MS` 删除，`PET_ENTRY_CLOSE_DELAY_MS = 200` 仅用于点击展开后光标离开宠物与入口弧的自动收起；`pollInteraction` 只维护命中与两窗穿透。
+- 角色本体不再用 `-webkit-app-region: drag`（原生拖动区会吞掉 click），改成真实 `<button class="pet-character-button">`：指针位移 `< 4px` 抬起发 `entries`；达到阈值后发 `setPetDragging(true)` 经新增 `PetChannels.Drag` 到 main，main 以 16ms 轮询系统光标按抓取偏移 `setPosition` 挪窗，release 发 `setPetDragging(false)` 并持久化位置；拖动后的尾随 click 被抑制。状态标签也改为发 `entries`，右键菜单仍带主 actor。
+- 自动化证据：`packages/ui/test/PetWindowApp.test.tsx` 覆盖点击/右键/4px 阈值拖动/尾随 click 抑制；`packages/ui/test/PetOverlayApp.test.tsx` 与 `browser/petLayout.browser.test.tsx` 覆盖五入口顺序、浅弧、贴边平移与气泡；`apps/desktop/test/petWindowController.test.ts` 覆盖预热带一个独立浮层窗口后只更新视图、点击不 resize 与不隐藏原生浮层、悬浮不自动展开、离开 200ms 收起、16ms 拖动与位置持久化、拖动时收起入口；`apps/desktop/test/petIpc.test.ts` 覆盖 `Drag` 仅接受 pet 窗口布尔载荷。真实 Windows 11 点击/拖动/误触复验仍待用户确认。
 
 ## 模块边界
 
@@ -412,7 +433,7 @@ packages/ui/src/session/actorCatalog.ts        占用声明（不 import pet / �
   - 聊天回复结束后桌宠不再停留在“排队中”；只有宿主以 `queued` 确认时才显示。
   - 打开办公室，聊天 / 答题 / 面试各占一个区，工位按 bot 排列；空闲工位打盹，活动工位播放对应动作并显示摘要。
   - 点击只有 1 个会话的工位，直接进入该会话详情；有多个会话时先出原生菜单。
-  - 回复时主 actor 上方出现文本气泡，超长截断，代码块被折叠成文字。
+  - 回复时主 actor 上方出现贴近头顶的文本气泡，超长保留末尾并自动滚到底部，代码块被折叠成文字。
   - 展开办公室后 `single` 形态的桌宠不重复出现。
 - 自动化验证：
   - `packages/shared/test/petStatePriority.test.ts`：优先级表覆盖全部 `PetState`，`dominantPetState` 在并列/空集合下的确定性。

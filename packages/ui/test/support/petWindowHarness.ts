@@ -62,6 +62,7 @@ export function createPetWindowHarness() {
     }),
     requestPetState: vi.fn(),
     requestPetOverlayState: vi.fn(),
+    setPetDragging: vi.fn(),
     setPetPassthrough: vi.fn(),
     sendPetAction: vi.fn(),
     sendPetOverlayAction: vi.fn(),

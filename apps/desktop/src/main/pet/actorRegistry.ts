@@ -30,7 +30,6 @@ export interface ActorRegistry {
   /** 按注册顺序返回全部工位。 */
   snapshot(): readonly PetActorView[];
   has(actorId: string): boolean;
-  conversationIds(actorId: string): readonly string[];
 }
 
 export function createActorRegistry(): ActorRegistry {
@@ -97,10 +96,6 @@ export function createActorRegistry(): ActorRegistry {
 
     has(actorId) {
       return actors.has(actorId);
-    },
-
-    conversationIds(actorId) {
-      return [...(actors.get(actorId)?.conversations.keys() ?? [])];
     },
   };
 }

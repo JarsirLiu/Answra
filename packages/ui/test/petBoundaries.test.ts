@@ -42,4 +42,8 @@ describe("pet domain boundaries", () => {
   it("keeps neutral fact layers free of pet imports", () => {
     expect(violationsIn(SESSION_ROOT, [/(?:^|\/)pet\//])).toEqual([]);
   });
+
+  it("keeps session facts independent of desktop hosts and Electron", () => {
+    expect(violationsIn(SESSION_ROOT, [/(?:^|\/)apps\//, /^electron(?:\/.*)?$/])).toEqual([]);
+  });
 });

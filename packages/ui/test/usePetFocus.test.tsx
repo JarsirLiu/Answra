@@ -22,7 +22,6 @@ function createHarness() {
     openChat: vi.fn(),
     openInterview: vi.fn(),
     openBrowser: vi.fn(),
-    selectConversation: vi.fn(),
   };
 
   function Probe() {

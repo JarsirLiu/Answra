@@ -54,7 +54,7 @@ describe("PetWindowApp", () => {
     expect(screen.getByRole("button", { name: /处理中/ })).toBeInTheDocument();
   });
 
-  it("turns a single click into chat and forwards the context menu with the primary actor", () => {
+  it("opens feature entries from the pet and the current conversation from the badge", () => {
     const harness = createPetWindowHarness();
     render(<PetWindowApp bridge={harness.bridge} />);
     harness.pushFullScene({
@@ -62,18 +62,59 @@ describe("PetWindowApp", () => {
       actors: [petTestActor("conversation.general", "conversation", "通用助手", "replying")],
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
+    fireEvent.click(screen.getByRole("button", { name: "打开当前对话" }));
     expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({ type: "chat" });
+
+    fireEvent.click(screen.getByRole("button", { name: "打开功能入口" }));
+    expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({ type: "entries" });
 
     fireEvent.click(screen.getByRole("button", { name: /回复中/ }));
-    expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({ type: "chat" });
+    expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({ type: "entries" });
 
-    fireEvent.contextMenu(screen.getByRole("button", { name: /回复中/ }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: "打开功能入口" }));
     expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({
       type: "menu",
       actorId: "conversation.general",
     });
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(3);
+  });
+
+  it("drags the pet after the movement threshold and suppresses the trailing click", () => {
+    const harness = createPetWindowHarness();
+    render(<PetWindowApp bridge={harness.bridge} />);
+    harness.pushFullScene(singleScene());
+    const pet = screen.getByRole("button", { name: "打开功能入口" });
+
+    fireEvent.pointerDown(pet, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(pet, { pointerId: 1, clientX: 102, clientY: 100 });
+    expect(harness.bridge.setPetDragging).not.toHaveBeenCalled();
+    fireEvent.pointerUp(pet, { pointerId: 1, clientX: 102, clientY: 100 });
+    fireEvent.click(pet);
+    expect(harness.bridge.sendPetAction).toHaveBeenLastCalledWith({ type: "entries" });
+
+    fireEvent.pointerDown(pet, { button: 0, pointerId: 2, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(pet, { pointerId: 2, clientX: 106, clientY: 100 });
+    expect(harness.bridge.setPetDragging).toHaveBeenLastCalledWith(true);
+    fireEvent.pointerUp(pet, { pointerId: 2, clientX: 106, clientY: 100 });
+    expect(harness.bridge.setPetDragging).toHaveBeenLastCalledWith(false);
+
+    fireEvent.click(pet);
+    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(1);
+
+    // pointercancel 中断拖动时也要收口 main 的轮询，且余下 click 同样被抑制。
+    fireEvent.pointerDown(pet, { button: 0, pointerId: 3, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(pet, { pointerId: 3, clientX: 106, clientY: 100 });
+    fireEvent.pointerCancel(pet, { pointerId: 3 });
+    expect(harness.bridge.setPetDragging).toHaveBeenLastCalledWith(false);
+    fireEvent.click(pet);
+    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(1);
+
+    // 窗口失去指针捕获（如切走应用）同样收口 main 的拖动轮询。
+    fireEvent.pointerDown(pet, { button: 0, pointerId: 4, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(pet, { pointerId: 4, clientX: 106, clientY: 100 });
+    fireEvent.lostPointerCapture(pet, { pointerId: 4 });
+    expect(harness.bridge.setPetDragging).toHaveBeenLastCalledWith(false);
+    fireEvent.click(pet);
+    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(1);
   });
 
   it("asks main to dismiss the overlay on Escape", () => {
@@ -95,20 +136,25 @@ describe("PetWindowApp", () => {
     const harness = createPetWindowHarness();
     render(<PetWindowApp bridge={harness.bridge} />);
     harness.pushFullScene(singleScene());
-    const badge = screen.getByRole("button", { name: "打开对话" });
+    const badge = screen.getByRole("button", { name: "打开当前对话" });
+    const pet = screen.getByRole("button", { name: "打开功能入口" });
     const chip = screen.getByRole("button", { name: /待机/ });
 
     // 真实双击会先派发两次 click 再派发 dblclick。
     fireEvent.click(badge);
     fireEvent.click(badge);
     fireEvent.doubleClick(badge);
+    fireEvent.click(pet);
+    fireEvent.doubleClick(pet);
     fireEvent.click(chip);
-    fireEvent.doubleClick(chip);
 
     expect(harness.bridge.sendPetAction).not.toHaveBeenCalledWith({ type: "capture" });
-    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(3);
-    for (const index of [1, 2, 3]) {
+    expect(harness.bridge.sendPetAction).toHaveBeenCalledTimes(4);
+    for (const index of [1, 2]) {
       expect(harness.bridge.sendPetAction).toHaveBeenNthCalledWith(index, { type: "chat" });
+    }
+    for (const index of [3, 4]) {
+      expect(harness.bridge.sendPetAction).toHaveBeenNthCalledWith(index, { type: "entries" });
     }
   });
 
@@ -172,12 +218,11 @@ describe("PetWindowApp", () => {
     });
   });
 
-  it("keeps the six entry definitions in product order with one action each", () => {
+  it("keeps the five feature entries in product order with one action each", () => {
     expect(PET_ENTRIES.map((entry) => entry.label)).toEqual([
       "对话",
       "答题",
       "面试",
-      "办公区",
       "浏览器",
       "设置",
     ]);

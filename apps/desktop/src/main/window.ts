@@ -371,6 +371,10 @@ export function setPetPassthrough(ignore: boolean): void {
   ensureControllers();
   petService.controller.setIgnoreMouseEvents(ignore);
 }
+export function setPetDragging(active: boolean): void {
+  ensureControllers();
+  petService.setDragging(active);
+}
 export function hidePetWindowForCapture(): boolean {
   ensureControllers();
   return petService.controller.hideForCapture();

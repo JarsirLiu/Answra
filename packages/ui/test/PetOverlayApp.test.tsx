@@ -21,18 +21,20 @@ describe("PetOverlayApp", () => {
     expect(document.querySelector(".pet-bubble")).toBeNull();
   });
 
-  it("renders the six entries in product order and forwards their actions", () => {
+  it("renders the five feature entries in product order and forwards their actions", () => {
     const harness = createPetWindowHarness();
     render(<PetOverlayApp bridge={harness.bridge} />);
     harness.pushOverlayView(entriesView);
 
     expect(
       Array.from(document.querySelectorAll(".pet-entry-label"), (node) => node.textContent),
-    ).toEqual(["对话", "答题", "面试", "办公区", "浏览器", "设置"]);
-    expect(document.querySelectorAll(".pet-entry")).toHaveLength(6);
+    ).toEqual(["对话", "答题", "面试", "浏览器", "设置"]);
+    expect(document.querySelectorAll(".pet-entry")).toHaveLength(5);
 
+    fireEvent.click(screen.getByRole("button", { name: "对话" }));
+    expect(harness.bridge.sendPetOverlayAction).toHaveBeenCalledWith({ type: "chat" });
     fireEvent.click(screen.getByRole("button", { name: "答题" }));
-    expect(harness.bridge.sendPetOverlayAction).toHaveBeenCalledWith({ type: "capture" });
+    expect(harness.bridge.sendPetOverlayAction).toHaveBeenLastCalledWith({ type: "capture" });
     expect(harness.bridge.sendPetAction).not.toHaveBeenCalled();
   });
 
@@ -62,7 +64,7 @@ describe("PetOverlayApp", () => {
     const harness = createPetWindowHarness();
     render(<PetOverlayApp bridge={harness.bridge} />);
     harness.pushOverlayView(entriesView);
-    expect(document.querySelectorAll(".pet-entry")).toHaveLength(6);
+    expect(document.querySelectorAll(".pet-entry")).toHaveLength(5);
 
     harness.pushOverlayView({ speech: undefined, entriesOpen: false, contentShiftX: 0 });
     expect(document.querySelector(".pet-entry")).toBeNull();

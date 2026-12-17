@@ -20,6 +20,7 @@ import {
   relayPetSpeech,
   releasePetActor,
   reportPetActor,
+  setPetDragging,
   setPetEnabled,
   setPetPassthrough,
   setPetSceneIntent,
@@ -77,6 +78,11 @@ export function registerPetIpc(): void {
     setPetPassthrough(payload.ignore);
   });
 
+  ipcMain.on(PetChannels.Drag, (event, payload: unknown) => {
+    if (!isPetWindowFromSender(event) || !isDragRequest(payload)) return;
+    setPetDragging(payload.active);
+  });
+
   ipcMain.handle(PetChannels.GetSettings, (event) => {
     if (!isWindowFromSender(getWindow(), event)) throw new Error("非法调用");
     return getPetSettings();
@@ -105,5 +111,14 @@ function isIgnoreRequest(payload: unknown): payload is { ignore: boolean } {
     payload !== null &&
     "ignore" in payload &&
     typeof payload.ignore === "boolean"
+  );
+}
+
+function isDragRequest(payload: unknown): payload is { active: boolean } {
+  return (
+    typeof payload === "object" &&
+    payload !== null &&
+    "active" in payload &&
+    typeof payload.active === "boolean"
   );
 }
