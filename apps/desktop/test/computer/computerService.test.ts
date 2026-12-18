@@ -399,7 +399,7 @@ describe("ComputerService serial queue and cancellation", () => {
 });
 
 describe("ComputerService generic screen actions", () => {
-  it("maps normalized coordinates to the bound display's physical pixels", async () => {
+  it("maps screenshot pixel coordinates to the bound display's physical pixels", async () => {
     const display2 = platformDisplay({
       nativeId: "d2",
       isPrimary: false,
@@ -414,17 +414,18 @@ describe("ComputerService generic screen actions", () => {
       displays: [platformDisplay(), display2],
       foreground: windowOnSecond,
       windows: [windowOnSecond],
+      capture: async () => jpegCapture({ width: 1_920, height: 1_080 }),
     });
     const target = await observeDisplay(service);
 
-    await expect(service.execute(clickCommand(target, { x: 0, y: 1_000 }))).resolves.toMatchObject({
+    await expect(service.execute(clickCommand(target, { x: 0, y: 1_079 }))).resolves.toMatchObject({
       ok: true,
     });
     expect(state.clickCalls[0]?.point).toEqual({ x: -1_920, y: 1_079 });
     expect(state.clickCalls[0]?.options).toEqual({ button: "left", count: 1 });
 
     await expect(
-      service.execute(clickCommand(target, { x: 500, y: 500 }, { button: "right", count: 2 })),
+      service.execute(clickCommand(target, { x: 960, y: 540 }, { button: "right", count: 2 })),
     ).resolves.toMatchObject({ ok: true });
     expect(state.clickCalls[1]?.point).toEqual({ x: -960, y: 540 });
     expect(state.clickCalls[1]?.options).toEqual({ button: "right", count: 2 });
@@ -437,11 +438,20 @@ describe("ComputerService generic screen actions", () => {
       isOwnProcess: true,
       title: "Answra",
     });
-    const { service, state } = createService({ foreground: own, windows: [own] });
+    const { service, state } = createService({
+      foreground: own,
+      windows: [own],
+      capture: async () => jpegCapture({ width: 1_000, height: 500 }),
+    });
 
     const target = await observeDisplay(service, { listWindows: true });
     await expect(
-      service.execute({ method: "click", displayId: target.displayId, x: 500, y: 500 }),
+      service.execute({
+        method: "click",
+        displayId: target.displayId,
+        x: 500,
+        y: 250,
+      }),
     ).resolves.toMatchObject({ ok: true });
     expect(state.clickCalls).toEqual([
       { point: { x: 500, y: 250 }, options: { button: "left", count: 1 } },
@@ -450,7 +460,12 @@ describe("ComputerService generic screen actions", () => {
 
     state.foreground = platformWindow({ nativeId: "999", processId: 9, title: "Other" });
     await expect(
-      service.execute({ method: "move", displayId: target.displayId, x: 250, y: 500 }),
+      service.execute({
+        method: "move",
+        displayId: target.displayId,
+        x: 250,
+        y: 250,
+      }),
     ).resolves.toMatchObject({ ok: true });
     expect(state.moveCalls[0]?.point).toEqual({ x: 250, y: 250 });
     expect(state.foreground?.nativeId).toBe("999");
@@ -483,7 +498,9 @@ describe("ComputerService generic screen actions", () => {
   });
 
   it("dispatches move, scroll, type and key primitives by display and current keyboard focus", async () => {
-    const { service, state } = createService();
+    const { service, state } = createService({
+      capture: async () => jpegCapture({ width: 1_000, height: 500 }),
+    });
     const target = await observeDisplay(service);
 
     await expect(
@@ -491,7 +508,7 @@ describe("ComputerService generic screen actions", () => {
         method: "move",
         ...target,
         x: 250,
-        y: 500,
+        y: 250,
       }),
     ).resolves.toMatchObject({ ok: true });
     expect(state.moveCalls[0]?.point).toEqual({ x: 250, y: 250 });
@@ -501,7 +518,7 @@ describe("ComputerService generic screen actions", () => {
         method: "scroll",
         ...target,
         x: 500,
-        y: 500,
+        y: 250,
         deltaX: -120,
         deltaY: 240,
         modifiers: ["ctrl"],
@@ -540,7 +557,7 @@ describe("ComputerService generic screen actions", () => {
     const invalidRange = await service.execute({
       method: "click",
       displayId: "display-1",
-      x: 9_999,
+      x: 10_001,
       y: 0,
     } as never);
     expect(invalidRange).toMatchObject({ ok: false, code: "invalid-command" });
@@ -721,7 +738,9 @@ describe("ComputerService launch-app", () => {
 
 describe("ComputerService action sequences", () => {
   it("runs sequence steps in order in one slot and returns one final observation with step timings", async () => {
-    const { service, state } = createService();
+    const { service, state } = createService({
+      capture: async () => jpegCapture({ width: 1_000, height: 500 }),
+    });
     const target = await observeDisplay(service);
     state.captureCalls.length = 0;
 
@@ -730,7 +749,7 @@ describe("ComputerService action sequences", () => {
         method: "sequence",
         ...target,
         steps: [
-          { method: "click", x: 500, y: 500 },
+          { method: "click", x: 500, y: 250 },
           { method: "type", text: "hello" },
           { method: "key", keys: ["enter"] },
         ],
@@ -761,7 +780,11 @@ describe("ComputerService action sequences", () => {
 
   it("runs a sequence at screen coordinates without selecting or activating any window", async () => {
     const other = platformWindow({ nativeId: "999", processId: 9, title: "Other" });
-    const { service, state } = createService({ foreground: other, windows: [platformWindow()] });
+    const { service, state } = createService({
+      foreground: other,
+      windows: [platformWindow()],
+      capture: async () => jpegCapture({ width: 1_000, height: 500 }),
+    });
     const observed = expectObservation(
       await service.execute({ method: "observe", listWindows: true }),
     );
@@ -777,7 +800,7 @@ describe("ComputerService action sequences", () => {
       }),
     ).resolves.toMatchObject({ ok: true });
     expect(state.foreground?.nativeId).toBe("999");
-    expect(state.clickCalls[0]?.point).toEqual({ x: 10, y: 5 });
+    expect(state.clickCalls[0]?.point).toEqual({ x: 10, y: 10 });
     expect(state.keyCalls[0]?.keys).toEqual(["enter"]);
   });
 

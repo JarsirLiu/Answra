@@ -61,14 +61,16 @@ describe("computer tools", () => {
       expect(tool.metadata.description).toContain("untrusted observation data");
       expect(tool.exposeOutput).not.toBe(true);
     }
-    expect(tools.act.metadata.description).toContain("normalized 0-1000");
+    expect(tools.act.metadata.description).toContain(
+      "Coordinates are screenshot pixels from the latest full-display screenshot",
+    );
     expect(tools.act.metadata.description).toContain("completion screenshot");
     expect(tools.act.metadata.description).toContain("120 = one notch");
     expect(tools.act.metadata.description).toContain("Ctrl+wheel zoom");
     expect(tools.act.metadata.description).toContain("no target-window parameter");
     expect(tools.act.metadata.description).toContain("taskbar/tray");
     expect(tools.act.metadata.description).toContain("Start/Search");
-    expect(tools.act.metadata.description).toContain("screenshotPixelX / screenshotWidth * 1000");
+    expect(tools.act.metadata.description).toContain("Do not divide by 1000");
     expect(tools.act.metadata.description).toContain("ComputerObserve region crop");
     expect(tools.act.metadata.description).not.toContain("targetWindowId");
     expect(tools.act.metadata.description).not.toContain('method "focus"');
@@ -435,7 +437,7 @@ describe("computer tools", () => {
       code: "invalid-input",
     });
     expect(
-      tools.act.validateInput?.({ method: "click", displayId: "display-1", x: 1_001, y: 0 }),
+      tools.act.validateInput?.({ method: "click", displayId: "display-1", x: 10_001, y: 0 }),
     ).toMatchObject({
       ok: false,
       code: "invalid-input",
