@@ -17,6 +17,26 @@ export function normalizedPointToPhysical(
   };
 }
 
+/** 把最新截图中的像素坐标映射到目标显示器的物理像素。 */
+export function screenshotPointToPhysical(
+  point: { readonly x: number; readonly y: number },
+  screenshot: { readonly width: number; readonly height: number },
+  bounds: ComputerWindowBounds,
+): PhysicalPoint {
+  const width = Math.max(1, Math.floor(screenshot.width));
+  const height = Math.max(1, Math.floor(screenshot.height));
+  const x = Math.min(width - 1, Math.max(0, Math.round(point.x)));
+  const y = Math.min(height - 1, Math.max(0, Math.round(point.y)));
+  return {
+    x:
+      bounds.x +
+      Math.min(bounds.width - 1, Math.round((x / Math.max(1, width - 1)) * (bounds.width - 1))),
+    y:
+      bounds.y +
+      Math.min(bounds.height - 1, Math.round((y / Math.max(1, height - 1)) * (bounds.height - 1))),
+  };
+}
+
 function mapAxis(value: number, extent: number): number {
   const normalized = Math.min(1000, Math.max(0, value));
   const lastPixel = Math.max(0, extent - 1);

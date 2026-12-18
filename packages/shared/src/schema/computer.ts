@@ -7,8 +7,13 @@
  */
 import { z } from "zod";
 
-/** 归一化坐标上限：0 表示左/上边缘，1000 表示右/下边缘。 */
-export const COMPUTER_COORDINATE_MAX = 1_000;
+/**
+ * 模型可见的截图像素坐标上限。截图通常不超过 2,000 px 长边，预留到 10,000
+ * 以覆盖未降采样的高分辨率显示器。0,0 是截图左上角。
+ */
+export const COMPUTER_COORDINATE_MAX = 10_000;
+/** 仍用于区域裁剪与内部标注投影的归一化上限。 */
+export const COMPUTER_NORMALIZED_COORDINATE_MAX = 1_000;
 /** 单次键入文本上限；超出由工具在执行前拒绝，不静默截断。 */
 export const COMPUTER_TEXT_MAX_CHARS = 4_096;
 /** 单次滚轮增量绝对值上限。 */
@@ -44,6 +49,7 @@ export const COMPUTER_GUIDE_TTL_MAX_MS = 30_000;
 export const COMPUTER_GUIDE_DEFAULT_TTL_MS = 5_000;
 
 const coordinateSchema = z.number().min(0).max(COMPUTER_COORDINATE_MAX);
+const normalizedCoordinateSchema = z.number().min(0).max(COMPUTER_NORMALIZED_COORDINATE_MAX);
 const scrollDeltaSchema = z
   .number()
   .int()
@@ -105,15 +111,15 @@ export type ComputerDisplay = z.infer<typeof computerDisplaySchema>;
  */
 export const computerObservationRegionSchema = z
   .strictObject({
-    x: coordinateSchema,
-    y: coordinateSchema,
-    width: z.number().positive().max(COMPUTER_COORDINATE_MAX),
-    height: z.number().positive().max(COMPUTER_COORDINATE_MAX),
+    x: normalizedCoordinateSchema,
+    y: normalizedCoordinateSchema,
+    width: z.number().positive().max(COMPUTER_NORMALIZED_COORDINATE_MAX),
+    height: z.number().positive().max(COMPUTER_NORMALIZED_COORDINATE_MAX),
   })
   .refine(
     (region) =>
-      region.x + region.width <= COMPUTER_COORDINATE_MAX &&
-      region.y + region.height <= COMPUTER_COORDINATE_MAX,
+      region.x + region.width <= COMPUTER_NORMALIZED_COORDINATE_MAX &&
+      region.y + region.height <= COMPUTER_NORMALIZED_COORDINATE_MAX,
     { message: "观察区域不能超出显示器范围" },
   );
 export type ComputerObservationRegion = z.infer<typeof computerObservationRegionSchema>;
@@ -159,7 +165,7 @@ export const computerGuideElementSchema = z.discriminatedUnion("kind", [
     ...guideBaseSchema,
     x: coordinateSchema,
     y: coordinateSchema,
-    radius: z.number().positive().max(250),
+    radius: z.number().positive().max(COMPUTER_COORDINATE_MAX),
   }),
   z
     .strictObject({
@@ -202,9 +208,52 @@ export const computerGuideCommandSchema = z.strictObject({
   ttlMs: z.number().int().positive().max(COMPUTER_GUIDE_TTL_MAX_MS).optional(),
 });
 export type ComputerGuideCommand = z.infer<typeof computerGuideCommandSchema>;
+const normalizedGuidePointSchema = z.strictObject({
+  x: normalizedCoordinateSchema,
+  y: normalizedCoordinateSchema,
+});
+const normalizedGuideElementSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("circle"),
+    ...guideBaseSchema,
+    x: normalizedCoordinateSchema,
+    y: normalizedCoordinateSchema,
+    radius: z.number().positive().max(COMPUTER_NORMALIZED_COORDINATE_MAX),
+  }),
+  z.strictObject({
+    kind: z.literal("rect"),
+    ...guideBaseSchema,
+    x: normalizedCoordinateSchema,
+    y: normalizedCoordinateSchema,
+    width: z.number().positive().max(COMPUTER_NORMALIZED_COORDINATE_MAX),
+    height: z.number().positive().max(COMPUTER_NORMALIZED_COORDINATE_MAX),
+  }),
+  z.strictObject({
+    kind: z.literal("arrow"),
+    ...guideBaseSchema,
+    from: normalizedGuidePointSchema,
+    to: normalizedGuidePointSchema,
+  }),
+  z.strictObject({
+    kind: z.literal("path"),
+    ...guideBaseSchema,
+    points: z
+      .array(normalizedGuidePointSchema)
+      .min(2)
+      .max(COMPUTER_GUIDE_MAX_PATH_POINTS)
+      .readonly(),
+  }),
+  z.strictObject({
+    kind: z.literal("label"),
+    ...guideBaseSchema,
+    x: normalizedCoordinateSchema,
+    y: normalizedCoordinateSchema,
+    text: z.string().min(1).max(COMPUTER_GUIDE_TEXT_MAX_CHARS),
+  }),
+]);
 export const computerGuideStateSchema = z.strictObject({
   displayId: opaqueIdSchema,
-  elements: z.array(computerGuideElementSchema).max(COMPUTER_GUIDE_MAX_ELEMENTS).readonly(),
+  elements: z.array(normalizedGuideElementSchema).max(COMPUTER_GUIDE_MAX_ELEMENTS).readonly(),
   ttlMs: z.number().int().positive().max(COMPUTER_GUIDE_TTL_MAX_MS),
 });
 export type ComputerGuideState = z.infer<typeof computerGuideStateSchema>;

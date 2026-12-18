@@ -28,19 +28,41 @@ import {
 } from "./runtime";
 
 export type ComputerGuideInput = Extract<ComputerExecuteCommand, { method: "guide" }>;
+const pixelDescription =
+  "Screenshot pixel coordinate from the latest full-display screenshot. Use the pixel value directly; do not convert to 0-1000.";
 const point: JSONSchema7 = {
   type: "object",
   properties: {
-    x: { type: "number", minimum: 0, maximum: COMPUTER_COORDINATE_MAX },
-    y: { type: "number", minimum: 0, maximum: COMPUTER_COORDINATE_MAX },
+    x: {
+      type: "number",
+      minimum: 0,
+      maximum: COMPUTER_COORDINATE_MAX,
+      description: pixelDescription,
+    },
+    y: {
+      type: "number",
+      minimum: 0,
+      maximum: COMPUTER_COORDINATE_MAX,
+      description: pixelDescription,
+    },
   },
   required: ["x", "y"],
   additionalProperties: false,
 };
 const colorProperty = { type: "string", enum: ["amber", "blue", "red"] } satisfies JSONSchema7;
 const coordinateProperties = {
-  x: { type: "number", minimum: 0, maximum: COMPUTER_COORDINATE_MAX },
-  y: { type: "number", minimum: 0, maximum: COMPUTER_COORDINATE_MAX },
+  x: {
+    type: "number",
+    minimum: 0,
+    maximum: COMPUTER_COORDINATE_MAX,
+    description: pixelDescription,
+  },
+  y: {
+    type: "number",
+    minimum: 0,
+    maximum: COMPUTER_COORDINATE_MAX,
+    description: pixelDescription,
+  },
 } satisfies Record<string, JSONSchema7>;
 const element = {
   oneOf: [
@@ -144,7 +166,7 @@ export function createComputerGuideTool(
     id: COMPUTER_GUIDE_TOOL_ID,
     metadata: {
       name: COMPUTER_GUIDE_TOOL_NAME,
-      description: `在当前显示器上按需显示屏幕标注。可圈选、矩形高亮、画箭头、路径或短标签。只显示标注，不移动鼠标、不点击、不输入。传入空 elements 可立即清除。用户操作电脑后标注自动消失。\n${COMPUTER_SERIAL_AND_TIMING_GUIDANCE}\n${COMPUTER_UNTRUSTED_SCREEN_GUIDANCE}`,
+      description: `在当前显示器上按需显示屏幕标注。坐标直接使用最新整屏截图的像素值，0,0 是左上角，不要换算成 0-1000。可圈选、矩形高亮、画箭头、路径或短标签。只显示标注，不移动鼠标、不点击、不输入。传入空 elements 可立即清除。用户操作电脑后标注自动消失。\n${COMPUTER_SERIAL_AND_TIMING_GUIDANCE}\n${COMPUTER_UNTRUSTED_SCREEN_GUIDANCE}`,
       readOnly: false,
       destructive: false,
       concurrentSafe: false,

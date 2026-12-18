@@ -1,6 +1,6 @@
 /** computer.observe：只读桌面观察，返回显示器、活动窗口信息、可选窗口列表与最新整屏截图。 */
 import {
-  COMPUTER_COORDINATE_MAX,
+  COMPUTER_NORMALIZED_COORDINATE_MAX,
   type ComputerExecuteCommand,
   computerObservationRegionSchema,
 } from "@answra/shared/schema";
@@ -40,10 +40,10 @@ const INPUT_SCHEMA: JSONSchema7 = {
       description:
         "Optional normalized 0-1000 rectangle relative to the display; crops and magnifies the screenshot for reading details. Does not change ComputerAct coordinates (always full-display normalized).",
       properties: {
-        x: { type: "number", minimum: 0, maximum: COMPUTER_COORDINATE_MAX },
-        y: { type: "number", minimum: 0, maximum: COMPUTER_COORDINATE_MAX },
-        width: { type: "number", minimum: 1, maximum: COMPUTER_COORDINATE_MAX },
-        height: { type: "number", minimum: 1, maximum: COMPUTER_COORDINATE_MAX },
+        x: { type: "number", minimum: 0, maximum: COMPUTER_NORMALIZED_COORDINATE_MAX },
+        y: { type: "number", minimum: 0, maximum: COMPUTER_NORMALIZED_COORDINATE_MAX },
+        width: { type: "number", minimum: 1, maximum: COMPUTER_NORMALIZED_COORDINATE_MAX },
+        height: { type: "number", minimum: 1, maximum: COMPUTER_NORMALIZED_COORDINATE_MAX },
       },
       required: ["x", "y", "width", "height"],
       additionalProperties: false,

@@ -21,6 +21,7 @@ import {
   type ComputerExecuteResult,
   type ComputerForegroundState,
   type ComputerGuideCommand,
+  type ComputerGuideElement,
   type ComputerGuideState,
   type ComputerObservation,
   type ComputerScreenshot,
@@ -30,8 +31,8 @@ import {
   computerExecuteCommandSchema,
 } from "@answra/shared/schema";
 import {
-  normalizedPointToPhysical,
   normalizedRegionToDisplayPixels,
+  screenshotPointToPhysical,
   selectDisplayForBounds,
 } from "./geometry";
 import {
@@ -127,6 +128,10 @@ export class ComputerService implements ComputerCommandExecutor {
   private readonly queue: QueueEntry[] = [];
   private readonly windows = new WindowRegistry();
   private readonly displays = new OpaqueIdRegistry("display");
+  private readonly latestFrameSizes = new Map<
+    string,
+    { readonly width: number; readonly height: number }
+  >();
   private readonly disposeController = new AbortController();
   private observationOrdinal = 0;
   private running = false;
@@ -280,9 +285,13 @@ export class ComputerService implements ComputerCommandExecutor {
     if (signal.aborted) return cancelledResult("桌面标注已取消");
     const resolved = this.resolveDisplay(command.displayId);
     if (!resolved.ok) return failureResult(resolved.code, resolved.message);
+    const frame = this.latestFrameSizes.get(resolved.display.nativeId) ?? {
+      width: resolved.display.bounds.width,
+      height: resolved.display.bounds.height,
+    };
     const state: ComputerGuideState = {
       displayId: command.displayId,
-      elements: command.elements,
+      elements: command.elements.map((element) => pixelGuideElementToNormalized(element, frame)),
       ttlMs: command.ttlMs ?? COMPUTER_GUIDE_DEFAULT_TTL_MS,
     };
     if (state.elements.length === 0) {
@@ -506,14 +515,26 @@ export class ComputerService implements ComputerCommandExecutor {
     display: PlatformDisplay,
     signal: AbortSignal,
   ): Promise<void> {
+    const screenshot = this.latestFrameSizes.get(display.nativeId) ?? {
+      width: display.bounds.width,
+      height: display.bounds.height,
+    };
     switch (action.method) {
       case "move": {
-        const point = normalizedPointToPhysical({ x: action.x, y: action.y }, display.bounds);
+        const point = screenshotPointToPhysical(
+          { x: action.x, y: action.y },
+          screenshot,
+          display.bounds,
+        );
         this.adapter.movePointer(point);
         break;
       }
       case "click": {
-        const point = normalizedPointToPhysical({ x: action.x, y: action.y }, display.bounds);
+        const point = screenshotPointToPhysical(
+          { x: action.x, y: action.y },
+          screenshot,
+          display.bounds,
+        );
         this.adapter.click(point, { button: action.button ?? "left", count: action.count ?? 1 });
         break;
       }
@@ -521,7 +542,7 @@ export class ComputerService implements ComputerCommandExecutor {
         const point =
           action.x === undefined || action.y === undefined
             ? undefined
-            : normalizedPointToPhysical({ x: action.x, y: action.y }, display.bounds);
+            : screenshotPointToPhysical({ x: action.x, y: action.y }, screenshot, display.bounds);
         this.adapter.scroll({
           ...(point === undefined ? {} : { point }),
           ...(action.deltaX === undefined ? {} : { deltaX: action.deltaX }),
@@ -701,6 +722,12 @@ export class ComputerService implements ComputerCommandExecutor {
     }
     if (signal.aborted) throw new ServiceAbortedError();
     const elapsedMs = Math.max(0, this.now() - startedAt);
+    if (options.region === undefined) {
+      this.latestFrameSizes.set(display.nativeId, {
+        width: capture.width,
+        height: capture.height,
+      });
+    }
     return { capture: validateCapture(capture), elapsedMs };
   }
 
@@ -750,6 +777,39 @@ export class ComputerService implements ComputerCommandExecutor {
       bounds: sanitizeBounds(window.bounds),
       isForeground,
     };
+  }
+}
+
+function pixelGuideElementToNormalized(
+  element: ComputerGuideElement,
+  frame: { readonly width: number; readonly height: number },
+): ComputerGuideState["elements"][number] {
+  const x = (value: number) => (value / Math.max(1, frame.width - 1)) * 1000;
+  const y = (value: number) => (value / Math.max(1, frame.height - 1)) * 1000;
+  switch (element.kind) {
+    case "circle":
+      return { ...element, x: x(element.x), y: y(element.y), radius: x(element.radius) };
+    case "rect":
+      return {
+        ...element,
+        x: x(element.x),
+        y: y(element.y),
+        width: x(element.width),
+        height: y(element.height),
+      };
+    case "arrow":
+      return {
+        ...element,
+        from: { x: x(element.from.x), y: y(element.from.y) },
+        to: { x: x(element.to.x), y: y(element.to.y) },
+      };
+    case "path":
+      return {
+        ...element,
+        points: element.points.map((point) => ({ x: x(point.x), y: y(point.y) })),
+      };
+    case "label":
+      return { ...element, x: x(element.x), y: y(element.y) };
   }
 }
 

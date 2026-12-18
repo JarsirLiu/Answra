@@ -104,7 +104,7 @@ describe("computer execute command schema", () => {
       {
         method: "guide",
         displayId: display.id,
-        elements: [{ kind: "circle", x: 1001, y: 0, radius: 1 }],
+        elements: [{ kind: "circle", x: COMPUTER_COORDINATE_MAX + 1, y: 0, radius: 1 }],
       },
       {
         method: "guide",

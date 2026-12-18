@@ -41,13 +41,15 @@ const coordinatesProperty = {
     type: "number",
     minimum: 0,
     maximum: COMPUTER_COORDINATE_MAX,
-    description: "Normalized horizontal coordinate: 0 is the left edge, 1000 the right edge.",
+    description:
+      "Screenshot pixel X from the latest full-display screenshot. 0 is the left edge. Do not normalize or divide by 1000.",
   },
   y: {
     type: "number",
     minimum: 0,
     maximum: COMPUTER_COORDINATE_MAX,
-    description: "Normalized vertical coordinate: 0 is the top edge, 1000 the bottom edge.",
+    description:
+      "Screenshot pixel Y from the latest full-display screenshot. 0 is the top edge. Do not normalize or divide by 1000.",
   },
 } satisfies Record<string, JSONSchema7>;
 
