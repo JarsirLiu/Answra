@@ -172,7 +172,26 @@ describe("ComputerService observe", () => {
       width: 500,
       height: 250,
     });
-    expect(state.captureCalls[0]?.options.maxEdge).toBe(1_280);
+    expect(state.captureCalls[0]?.options.maxEdge).toBe(10_000);
+  });
+
+  it("keeps the native full-display frame size for screenshot-pixel actions", async () => {
+    const display = platformDisplay({
+      bounds: { x: 0, y: 0, width: 1_921, height: 1_201 },
+    });
+    const { service, state } = createService({
+      displays: [display],
+      capture: async () => jpegCapture({ width: 1_921, height: 1_201 }),
+    });
+
+    const observation = expectObservation(await service.execute({ method: "observe" }));
+    expect(observation.screenshot).toMatchObject({ width: 1_921, height: 1_201 });
+    expect(state.captureCalls[0]?.options.maxEdge).toBe(10_000);
+
+    await service.execute(clickCommand({ displayId: observation.display.id }, { x: 447, y: 778 }));
+
+    expect(state.clickCalls[0]?.point).toEqual({ x: 447, y: 778 });
+    service.dispose();
   });
 
   it("observes the system primary display without inspecting windows", async () => {
@@ -446,7 +465,7 @@ describe("ComputerService bounded settle wait and capture errors", () => {
     expect(observation.screenshot.height).toBe(36);
     expect(state.captureCalls).toHaveLength(3);
     expect(state.captureCalls[0]?.options).toMatchObject({ maxEdge: 256, quality: 40 });
-    expect(state.captureCalls[2]?.options).toMatchObject({ maxEdge: 1_280, quality: 75 });
+    expect(state.captureCalls[2]?.options).toMatchObject({ maxEdge: 10_000, quality: 75 });
   });
 
   it("returns stable=false with the latest frame when the screen never settles", async () => {
@@ -567,7 +586,7 @@ describe("ComputerService action sequences", () => {
     expect(observation.frameFingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect(state.captureCalls).toHaveLength(3);
     expect(state.captureCalls[0]?.options).toMatchObject({ maxEdge: 256, quality: 40 });
-    expect(state.captureCalls[2]?.options).toMatchObject({ maxEdge: 1_280, quality: 75 });
+    expect(state.captureCalls[2]?.options).toMatchObject({ maxEdge: 10_000, quality: 75 });
   });
 
   it("runs a sequence at screenshot pixel coordinates", async () => {

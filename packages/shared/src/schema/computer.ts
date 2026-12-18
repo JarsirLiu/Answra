@@ -36,9 +36,9 @@ export const COMPUTER_KEY_TOKEN_MAX_CHARS = 32;
 /** 一次有序动作序列最多步骤数；只用于可预测短链，不承载长流程。 */
 export const COMPUTER_SEQUENCE_MAX_STEPS = 8;
 /** 一次只读窗口列表返回上限。 */
-/** 截图传输上限与像素边上限；防止大图撑爆上下文。 */
+/** 截图传输上限与像素边上限；完整屏幕帧保留捕获原尺寸。 */
 export const COMPUTER_SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
-export const COMPUTER_SCREENSHOT_MAX_EDGE = 2_000;
+export const COMPUTER_SCREENSHOT_MAX_EDGE = COMPUTER_COORDINATE_MAX;
 /** 一次桌面平台原语的默认等待上限；超时按取消处理，不重试有副作用的动作。 */
 export const COMPUTER_EXECUTE_TIMEOUT_MS = 30_000;
 export const COMPUTER_GUIDE_MAX_ELEMENTS = 16;
