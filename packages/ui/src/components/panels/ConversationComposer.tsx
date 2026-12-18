@@ -49,6 +49,9 @@ export function ConversationComposer({
     if (!disabled && !submitDisabled) onSubmit?.();
   }
 
+  // 运行中且没有可发送内容时只保留停止按钮，避免空输入框并排出现两个深色圆钮。
+  const showSubmit = !streaming || !submitDisabled;
+
   return (
     <form
       className={`conversation-composer input-surface${compact ? " is-compact" : ""}${disabled ? " is-readonly" : ""}`}
@@ -108,14 +111,16 @@ export function ConversationComposer({
               <span aria-hidden="true" className="conversation-composer-stop-glyph" />
             </button>
           )}
-          <button
-            aria-label="发送消息"
-            className="conversation-composer-icon-button conversation-composer-submit"
-            disabled={disabled || submitDisabled}
-            type="submit"
-          >
-            <ArrowUp aria-hidden="true" size={ICON_SM} />
-          </button>
+          {showSubmit && (
+            <button
+              aria-label="发送消息"
+              className="conversation-composer-icon-button conversation-composer-submit"
+              disabled={disabled || submitDisabled}
+              type="submit"
+            >
+              <ArrowUp aria-hidden="true" size={ICON_SM} />
+            </button>
+          )}
         </div>
       </div>
     </form>

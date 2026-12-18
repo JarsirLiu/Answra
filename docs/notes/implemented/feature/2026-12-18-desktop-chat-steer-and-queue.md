@@ -17,7 +17,7 @@
 
 - 普通聊天（非 team）提交在活动 Turn 未封闭时走 `delivery: "steer"`：消息进入收件箱，由 TurnExecutor 在下一个 step 开始前写入 transcript 并进入模型请求；Turn 已封闭或空闲时按普通新 Turn 启动/排队。团队消息与 Interview/Answer 保持原有语义。
 - 桌面发送不再等待整轮结束才返回：`steered` / `queued` 在 host 接受后立即结束发送调用，活动状态以 snapshot/frame 为准；`started` 先 reconcile 返回快照再结束。
-- 聊天运行中同时保留停止按钮和发送按钮，输入框保持可编辑；发送成功才清空本次草稿，不会在回复结束时清掉用户正在输入的下一条草稿。
+- 聊天运行中同时保留停止按钮和发送入口，输入框保持可编辑；没有可发送内容时只显示停止按钮，输入文字或添加附件后才显示发送按钮（用户反馈空输入框旁同时出现两个深色圆钮像多了一个发送按钮）；发送成功才清空本次草稿，不会在回复结束时清掉用户正在输入的下一条草稿。
 - `steered` / `queued` 在 transcript 落账前以普通 user 消息气泡显示在消息流末尾（无状态标签），分别按 host 返回的 `messageId` / `queueId` 在对应 user 条目出现后收口；旧 host 的 steered 缺 `messageId` 时在 Turn 空闲后清掉。
 - 停止回复时取消活动 Turn、清理该会话本地待投递投影，并对尚未启动的 queued 队列项调用 `cancelTurn(queueId)`；正在取消的 Turn 不再接受新的 steer。
 
@@ -46,7 +46,7 @@
 
 - 回复流式输出期间输入区存在发送按钮，提交后草稿清空、正文以 user 气泡显示；下一个 step 后该消息出现在 transcript 且本地气泡不重复。
 - Turn 已封闭时的排队消息在当前 Turn 结束后进入 transcript；停止回复会取消活动 Turn 和 queued 队列项。
-- 自动化验证：`apps/agent/test/conversation/application.test.ts` 覆盖活动 Turn 中第二条 chat 消息返回 `steered`、下一步模型请求包含新消息、最终 transcript 为 user/assistant/user/assistant；`packages/ui/test/FloatingBarApp.conversation.test.tsx` 覆盖运行中可见停止与发送按钮、`steered` 本地气泡出现与按 `messageId` 收口、草稿清空。
+- 自动化验证：`apps/agent/test/conversation/application.test.ts` 覆盖活动 Turn 中第二条 chat 消息返回 `steered`、下一步模型请求包含新消息、最终 transcript 为 user/assistant/user/assistant；`packages/ui/test/FloatingBarApp.conversation.test.tsx` 覆盖运行中可见停止与发送按钮、`steered` 本地气泡出现与按 `messageId` 收口、草稿清空；`packages/ui/test/ConversationComposer.test.tsx` 覆盖运行中空输入只显示停止按钮、有内容时同时显示停止与发送、空闲时保留禁用发送按钮。
 
 ## 验证
 
