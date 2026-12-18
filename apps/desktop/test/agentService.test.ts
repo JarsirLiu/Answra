@@ -450,5 +450,3 @@ describe("AgentService connection lifecycle", () => {
     await service.stop();
   });
 });
-
-
