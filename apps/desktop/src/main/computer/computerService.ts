@@ -2,8 +2,7 @@
  * 桌面操控的平台无关执行服务：
  * - 进程级 FIFO 串行队列，跨会话也不并发注入输入；
  * - 可取消（排队/执行/稳定等待/捕获每个阶段都检查 AbortSignal）；
- * - 输入动作只绑定显示器：把最新截图像素映射到该显示器的物理像素并直接注入，
- *   不选择、不激活也不校验任何目标窗口；窗口列表与 activeWindow 只是只读观察信息；
+ * - 输入动作只绑定显示器：把最新截图像素映射到该显示器的物理像素并直接注入；
  * - 动作完成后的有界稳定等待与 JPEG 捕获，再组装共享观察 DTO。
  *
  * 只依赖共享 schema、几何纯函数与 `ComputerPlatformAdapter`；不 import Electron、koffi、
@@ -11,7 +10,6 @@
  */
 import {
   COMPUTER_GUIDE_DEFAULT_TTL_MS,
-  COMPUTER_MAX_WINDOWS,
   COMPUTER_SCREENSHOT_MAX_BYTES,
   COMPUTER_SCREENSHOT_MAX_EDGE,
   type ComputerActionStep,
@@ -19,22 +17,16 @@ import {
   type ComputerExecuteCommand,
   type ComputerExecuteErrorCode,
   type ComputerExecuteResult,
-  type ComputerForegroundState,
   type ComputerGuideCommand,
   type ComputerGuideElement,
   type ComputerGuideState,
   type ComputerObservation,
+  type ComputerScreenBounds,
   type ComputerScreenshot,
   type ComputerStepTiming,
-  type ComputerWindow,
-  type ComputerWindowBounds,
   computerExecuteCommandSchema,
 } from "@answra/shared/schema";
-import {
-  normalizedRegionToDisplayPixels,
-  screenshotPointToPhysical,
-  selectDisplayForBounds,
-} from "./geometry";
+import { normalizedRegionToDisplayPixels, screenshotPointToPhysical } from "./geometry";
 import {
   advanceFrameStability,
   frameFingerprint,
@@ -48,21 +40,16 @@ import {
   type PlatformCapture,
   type PlatformCaptureRegion,
   type PlatformDisplay,
-  type PlatformWindow,
 } from "./ports/computerPlatformAdapter";
-import { windowIdentityKey } from "./windowIdentity";
 
 const DEFAULT_SETTLE_POLL_INTERVAL_MS = 60;
 const DEFAULT_SETTLE_TIMEOUT_MS = 800;
 const DEFAULT_SETTLE_REQUIRED_STABLE_FRAMES = 2;
-const DEFAULT_LAUNCH_WINDOW_TIMEOUT_MS = 4_000;
 const DEFAULT_SCREENSHOT_MAX_EDGE = 1_280;
 const DEFAULT_SCREENSHOT_QUALITY = 75;
 const DEFAULT_STABILITY_MAX_EDGE = 256;
 const DEFAULT_STABILITY_QUALITY = 40;
 const MAX_ERROR_MESSAGE_CHARS = 512;
-const MAX_WINDOW_TITLE_CHARS = 512;
-const MAX_PROCESS_NAME_CHARS = 256;
 const MAX_REGISTRY_ENTRIES = 512;
 
 export interface ComputerServiceOptions {
@@ -72,7 +59,6 @@ export interface ComputerServiceOptions {
   readonly settlePollIntervalMs?: number;
   readonly settleTimeoutMs?: number;
   readonly settleRequiredStableFrames?: number;
-  readonly launchWindowTimeoutMs?: number;
   readonly screenshotMaxEdge?: number;
   readonly screenshotQuality?: number;
   readonly stabilityMaxEdge?: number;
@@ -119,14 +105,12 @@ export class ComputerService implements ComputerCommandExecutor {
   private readonly settlePollIntervalMs: number;
   private readonly settleTimeoutMs: number;
   private readonly settleRequiredStableFrames: number;
-  private readonly launchWindowTimeoutMs: number;
   private readonly screenshotMaxEdge: number;
   private readonly screenshotQuality: number;
   private readonly stabilityMaxEdge: number;
   private readonly stabilityQuality: number;
   private readonly guideOverlay: ComputerGuideOverlayPort | undefined;
   private readonly queue: QueueEntry[] = [];
-  private readonly windows = new WindowRegistry();
   private readonly displays = new OpaqueIdRegistry("display");
   private readonly latestFrameSizes = new Map<
     string,
@@ -150,9 +134,6 @@ export class ComputerService implements ComputerCommandExecutor {
     this.settleRequiredStableFrames = positiveInt(
       options.settleRequiredStableFrames,
       DEFAULT_SETTLE_REQUIRED_STABLE_FRAMES,
-    );
-    this.launchWindowTimeoutMs = nonNegativeInt(
-      options.launchWindowTimeoutMs ?? DEFAULT_LAUNCH_WINDOW_TIMEOUT_MS,
     );
     this.screenshotMaxEdge = positiveInt(options.screenshotMaxEdge, DEFAULT_SCREENSHOT_MAX_EDGE);
     this.screenshotQuality = positiveInt(options.screenshotQuality, DEFAULT_SCREENSHOT_QUALITY);
@@ -317,8 +298,7 @@ export class ComputerService implements ComputerCommandExecutor {
   ): Promise<ComputerExecuteResult> {
     const actionStartedAt = this.now();
     if (signal.aborted) throw new ServiceAbortedError();
-    const rawForeground = this.adapter.getForegroundWindow();
-    const display = this.chooseDisplay(rawForeground);
+    const display = this.chooseDisplay();
     if (display === undefined) {
       throw new ComputerPlatformError("capture-failed", "没有可用的显示器");
     }
@@ -338,8 +318,6 @@ export class ComputerService implements ComputerCommandExecutor {
     );
     const capturedAt = this.now();
     if (signal.aborted) throw new ServiceAbortedError();
-    const windows =
-      command.listWindows === true ? this.listVisibleWindows(rawForeground) : undefined;
     const observation = this.finalizeObservation({
       actionStartedAt,
       actionCompletedAt,
@@ -348,10 +326,7 @@ export class ComputerService implements ComputerCommandExecutor {
       captureMs: frame.elapsedMs,
       stable: true,
       display: this.toDisplayDto(display),
-      foreground: this.foregroundState(rawForeground),
-      activeWindow: this.toVisibleForeground(rawForeground),
       ...(command.region === undefined ? {} : { region: { ...command.region } }),
-      ...(windows === undefined ? {} : { windows }),
       screenshot: frame.capture,
     });
     return { ok: true, observation };
@@ -368,7 +343,6 @@ export class ComputerService implements ComputerCommandExecutor {
     if (signal.aborted) throw new ServiceAbortedError();
 
     const settled = await this.settleAndCapture(display, signal);
-    const foreground = this.adapter.getForegroundWindow();
     return {
       ok: true,
       observation: this.finalizeObservation({
@@ -379,8 +353,6 @@ export class ComputerService implements ComputerCommandExecutor {
         captureMs: settled.captureMs,
         stable: settled.stable,
         display: this.toDisplayDto(display),
-        foreground: this.foregroundState(foreground),
-        activeWindow: this.toVisibleForeground(foreground),
         screenshot: settled.capture,
       }),
     };
@@ -468,7 +440,6 @@ export class ComputerService implements ComputerCommandExecutor {
         steps: timings,
       });
     }
-    const foreground = this.adapter.getForegroundWindow();
     return {
       ok: true,
       observation: this.finalizeObservation({
@@ -479,8 +450,6 @@ export class ComputerService implements ComputerCommandExecutor {
         captureMs: settled.captureMs,
         stable: settled.stable,
         display: this.toDisplayDto(display),
-        foreground: this.foregroundState(foreground),
-        activeWindow: this.toVisibleForeground(foreground),
         steps: timings,
         screenshot: settled.capture,
       }),
@@ -575,13 +544,10 @@ export class ComputerService implements ComputerCommandExecutor {
     command: Extract<ComputerExecuteCommand, { method: "launch-app" }>,
     signal: AbortSignal,
   ): Promise<ComputerExecuteResult> {
-    const beforeIds = new Set(this.adapter.listWindows().map((window) => window.nativeId));
-    const initialForeground = this.adapter.getForegroundWindow();
     const actionStartedAt = this.now();
     if (signal.aborted) throw new ServiceAbortedError();
-    let launch: Awaited<ReturnType<ComputerPlatformAdapter["launchApp"]>>;
     try {
-      launch = await this.adapter.launchApp(command.target, command.args);
+      await this.adapter.launchApp(command.target, command.args);
     } catch (error) {
       if (isComputerPlatformError(error)) throw error;
       throw new ComputerPlatformError("launch-failed", errorMessage(error, "应用启动失败"));
@@ -589,25 +555,11 @@ export class ComputerService implements ComputerCommandExecutor {
     const actionCompletedAt = this.now();
     if (signal.aborted) throw new ServiceAbortedError();
 
-    const launchedWindow = await this.waitForLaunchedWindow(
-      beforeIds,
-      initialForeground,
-      launch.processId,
-      signal,
-    );
-    if (signal.aborted) throw new ServiceAbortedError();
-    const displays = this.adapter.listDisplays();
-    const currentForeground = this.adapter.getForegroundWindow();
-    const display =
-      selectDisplayForBounds(
-        displays,
-        launchedWindow?.bounds ?? currentForeground?.bounds ?? null,
-      ) ?? this.chooseDisplay(currentForeground);
+    const display = this.chooseDisplay();
     if (display === undefined) {
       throw new ComputerPlatformError("capture-failed", "没有可用的显示器");
     }
     const settled = await this.settleAndCapture(display, signal);
-    const foreground = this.adapter.getForegroundWindow();
     return {
       ok: true,
       observation: this.finalizeObservation({
@@ -618,40 +570,9 @@ export class ComputerService implements ComputerCommandExecutor {
         captureMs: settled.captureMs,
         stable: settled.stable,
         display: this.toDisplayDto(display),
-        foreground: this.foregroundState(foreground),
-        activeWindow: this.toVisibleForeground(foreground),
         screenshot: settled.capture,
       }),
     };
-  }
-
-  private async waitForLaunchedWindow(
-    beforeIds: ReadonlySet<string>,
-    initialForeground: PlatformWindow | null,
-    processId: number | null,
-    signal: AbortSignal,
-  ): Promise<PlatformWindow | null> {
-    const deadline = this.now() + this.launchWindowTimeoutMs;
-    while (true) {
-      if (signal.aborted) throw new ServiceAbortedError();
-      const fresh = this.adapter
-        .listWindows()
-        .filter((window) => !window.isOwnProcess && !beforeIds.has(window.nativeId));
-      const candidate =
-        (processId === null ? undefined : fresh.find((window) => window.processId === processId)) ??
-        fresh[0];
-      if (candidate !== undefined) return candidate;
-      const currentForeground = this.adapter.getForegroundWindow();
-      if (
-        currentForeground !== null &&
-        !currentForeground.isOwnProcess &&
-        currentForeground.nativeId !== initialForeground?.nativeId
-      ) {
-        return currentForeground;
-      }
-      if (this.now() >= deadline) return null;
-      await this.sleep(Math.min(this.settlePollIntervalMs, 50), signal);
-    }
   }
 
   private async settleAndCapture(
@@ -731,8 +652,9 @@ export class ComputerService implements ComputerCommandExecutor {
     return { capture: validateCapture(capture), elapsedMs };
   }
 
-  private chooseDisplay(window: PlatformWindow | null): PlatformDisplay | undefined {
-    return selectDisplayForBounds(this.adapter.listDisplays(), window?.bounds ?? null);
+  private chooseDisplay(): PlatformDisplay | undefined {
+    const displays = this.adapter.listDisplays();
+    return displays.find((display) => display.isPrimary) ?? displays[0];
   }
 
   private toDisplayDto(display: PlatformDisplay): ComputerDisplay {
@@ -745,37 +667,6 @@ export class ComputerService implements ComputerCommandExecutor {
       id: this.displays.idFor(display.nativeId),
       bounds,
       scaleFactor,
-    };
-  }
-
-  private toVisibleForeground(rawForeground: PlatformWindow | null): ComputerWindow | null {
-    if (rawForeground === null) return null;
-    return this.toWindowDto(rawForeground, true);
-  }
-
-  private foregroundState(rawForeground: PlatformWindow | null): ComputerForegroundState {
-    if (rawForeground === null) return "none";
-    return rawForeground.isOwnProcess ? "answra" : "other";
-  }
-
-  private listVisibleWindows(rawForeground: PlatformWindow | null): readonly ComputerWindow[] {
-    const foregroundNativeId = rawForeground?.nativeId;
-    const windows: ComputerWindow[] = [];
-    for (const window of this.adapter.listWindows()) {
-      windows.push(this.toWindowDto(window, window.nativeId === foregroundNativeId));
-      if (windows.length >= COMPUTER_MAX_WINDOWS) break;
-    }
-    return windows;
-  }
-
-  private toWindowDto(window: PlatformWindow, isForeground: boolean): ComputerWindow {
-    return {
-      id: this.windows.idFor(window),
-      title: window.title.slice(0, MAX_WINDOW_TITLE_CHARS),
-      processName:
-        window.processName === null ? null : window.processName.slice(0, MAX_PROCESS_NAME_CHARS),
-      bounds: sanitizeBounds(window.bounds),
-      isForeground,
     };
   }
 }
@@ -810,32 +701,6 @@ function pixelGuideElementToNormalized(
       };
     case "label":
       return { ...element, x: x(element.x), y: y(element.y) };
-  }
-}
-
-/** 窗口登记表：同一 nativeId + 进程身份得到同一不透明 id；仅用于只读观察展示。 */
-class WindowRegistry {
-  private readonly keyToOpaque = new Map<string, string>();
-  private readonly opaqueToKey = new Map<string, string>();
-  private ordinal = 0;
-
-  idFor(window: PlatformWindow): string {
-    const key = windowIdentityKey(window);
-    const existing = this.keyToOpaque.get(key);
-    if (existing !== undefined) return existing;
-    while (this.opaqueToKey.size >= MAX_REGISTRY_ENTRIES) this.evictOldest();
-    this.ordinal += 1;
-    const id = `window-${this.ordinal}`;
-    this.keyToOpaque.set(key, id);
-    this.opaqueToKey.set(id, key);
-    return id;
-  }
-
-  private evictOldest(): void {
-    const oldest = this.opaqueToKey.entries().next().value as [string, string] | undefined;
-    if (oldest === undefined) return;
-    this.opaqueToKey.delete(oldest[0]);
-    this.keyToOpaque.delete(oldest[1]);
   }
 }
 
@@ -955,7 +820,7 @@ function normalizeErrorText(value: string, fallback: string): string {
   return text.slice(0, MAX_ERROR_MESSAGE_CHARS);
 }
 
-function sanitizeBounds(bounds: ComputerWindowBounds): ComputerWindowBounds {
+function sanitizeBounds(bounds: ComputerScreenBounds): ComputerScreenBounds {
   return {
     x: integerOrZero(bounds.x),
     y: integerOrZero(bounds.y),

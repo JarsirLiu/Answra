@@ -1,4 +1,4 @@
-/** computer.observe：只读桌面观察，返回显示器、活动窗口信息、可选窗口列表与最新整屏截图。 */
+/** computer.observe：只读完整屏幕观察与最新整屏截图。 */
 import {
   COMPUTER_NORMALIZED_COORDINATE_MAX,
   type ComputerExecuteCommand,
@@ -22,7 +22,6 @@ import {
 } from "./runtime";
 
 const observeInputSchema = z.strictObject({
-  listWindows: z.boolean().optional(),
   region: computerObservationRegionSchema.optional(),
 });
 export type ComputerObserveInput = z.infer<typeof observeInputSchema>;
@@ -30,11 +29,6 @@ export type ComputerObserveInput = z.infer<typeof observeInputSchema>;
 const INPUT_SCHEMA: JSONSchema7 = {
   type: "object",
   properties: {
-    listWindows: {
-      type: "boolean",
-      description:
-        "If true, also include a read-only informational list of open top-level windows with titles, process names and bounds (including minimized windows). Does not target or switch windows.",
-    },
     region: {
       type: "object",
       description:
@@ -70,7 +64,6 @@ function commandFor(
     ok: true,
     command: {
       method: "observe",
-      ...(parsed.data.listWindows === undefined ? {} : { listWindows: parsed.data.listWindows }),
       ...(parsed.data.region === undefined ? {} : { region: parsed.data.region }),
     },
   };

@@ -6,14 +6,14 @@ parent: null
 depends: []
 milestone:
 ref: docs/notes/implemented/feature/2026-12-17-computer-overlay-assistant.md
-updated: 2026-12-17
+updated: 2026-12-18
 shipped: []
 external: null
 ---
 
 ## 目标
 
-让模型通过独立的 `ComputerGuide` 工具按需显示 Answra 的透明圈选、轨迹和区域提示。模型未调用该工具时不创建蒙板。引导层与真实输入共享当前显示器的 0~1000 坐标，不抢焦点、不拦截输入，也不进入 AI 截图。
+让模型通过独立的 `ComputerGuide` 工具按需显示 Answra 的透明圈选、轨迹和区域提示。模型未调用该工具时不创建蒙板。模型以最新整屏截图像素给出标注位置，服务端转换为引导层内部显示坐标。
 
 ## 进展
 
@@ -24,6 +24,7 @@ external: null
 - [x] 新增独立最小权限 preload 和 UI Canvas renderer
 - [x] 用户 hook 过滤 SendInput 合成事件并清理标注
 - [x] 用户移动鼠标、按键或切换前台窗口时清理引导层
+- [x] ComputerGuide 模型参数改为最新整屏截图像素坐标，与 ComputerAct 一致（2026-12-18）
 - [ ] 验证 Windows 11 当前显示器和混合 DPI 坐标重合
 
 ## 下一步

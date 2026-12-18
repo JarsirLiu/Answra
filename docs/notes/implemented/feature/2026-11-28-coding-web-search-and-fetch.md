@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 历史记录：此 Note 中的 browser-skill 路由于 2026-12-18 退役，当前能力收敛见[退役内置 Tencent BrowserSkill](./2026-12-18-retire-tencent-browser-skill.md)。
+
 ## 问题
 
 CLI coding 领域只授权 `workspace.read`、`workspace.grep`、`workspace.edit`、`workspace.run-command` 四个工作区工具。模型遇到「最新版本是什么」「某个库的官方文档怎么写」这类问题时只能凭记忆回答，无法查证；用户也不希望为此再配一个搜索服务的 API Key。

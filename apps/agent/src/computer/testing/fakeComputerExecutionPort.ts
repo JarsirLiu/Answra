@@ -10,7 +10,6 @@ import {
   type ComputerExecuteResult,
   type ComputerObservation,
   type ComputerScreenshot,
-  type ComputerWindow,
 } from "@answra/shared/schema";
 import type {
   ComputerExecutionOptions,
@@ -30,14 +29,6 @@ export const FAKE_DESKTOP_DISPLAY: ComputerDisplay = {
   id: "display-1",
   bounds: { x: 0, y: 0, width: 1280, height: 720 },
   scaleFactor: 1,
-};
-
-export const FAKE_DESKTOP_WINDOW: ComputerWindow = {
-  id: "window-1",
-  title: "Notepad",
-  processName: "notepad.exe",
-  bounds: { x: 0, y: 0, width: 1280, height: 720 },
-  isForeground: true,
 };
 
 export interface FakeComputerExecutionPortOptions {
@@ -115,12 +106,7 @@ export function createFakeComputerExecutionPort(
       captureMs: 12,
       stable: true,
       display: FAKE_DESKTOP_DISPLAY,
-      foreground: "other",
-      activeWindow: FAKE_DESKTOP_WINDOW,
       ...(steps === undefined ? {} : { steps }),
-      ...(command.method === "observe" && command.listWindows === true
-        ? { windows: [FAKE_DESKTOP_WINDOW] }
-        : {}),
       ...overrides,
       screenshot,
     };

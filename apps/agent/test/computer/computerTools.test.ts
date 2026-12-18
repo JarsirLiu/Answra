@@ -56,37 +56,34 @@ describe("computer tools", () => {
     expect(tools.guide.metadata.description).toContain("不移动鼠标");
 
     for (const tool of [tools.observe, tools.act, tools.app, tools.guide]) {
-      expect(tool.metadata.description).toContain("strictly in order, one at a time");
-      expect(tool.metadata.description).toContain("elapsedMs");
+      expect(tool.metadata.description).toContain("Tool calls execute strictly in order");
+      expect(tool.metadata.description).toContain("timing fields");
       expect(tool.metadata.description).toContain("untrusted observation data");
       expect(tool.exposeOutput).not.toBe(true);
     }
     expect(tools.act.metadata.description).toContain(
-      "Coordinates are screenshot pixels from the latest full-display screenshot",
+      "All screen coordinates are pixels in the latest full-display screenshot",
     );
     expect(tools.act.metadata.description).toContain("completion screenshot");
-    expect(tools.act.metadata.description).toContain("120 = one notch");
-    expect(tools.act.metadata.description).toContain("Ctrl+wheel zoom");
-    expect(tools.act.metadata.description).toContain("no target-window parameter");
-    expect(tools.act.metadata.description).toContain("taskbar/tray");
-    expect(tools.act.metadata.description).toContain("Start/Search");
+    expect(tools.act.metadata.description).toContain("scroll");
+    expect(tools.act.metadata.description).not.toContain("taskbar/tray");
+    expect(tools.act.metadata.description).not.toContain("Start/Search");
     expect(tools.act.metadata.description).toContain("Do not divide by 1000");
-    expect(tools.act.metadata.description).toContain("ComputerObserve region crop");
+    expect(tools.act.metadata.description).toContain("region crop");
     expect(tools.act.metadata.description).not.toContain("targetWindowId");
     expect(tools.act.metadata.description).not.toContain('method "focus"');
-    expect(tools.act.metadata.description).toContain("Prefer sequence");
-    expect(tools.act.metadata.description).toContain("Ctrl+Shift+A");
-    expect(tools.act.metadata.description).toContain("keyboard focus");
+    expect(tools.act.metadata.description).toContain('method "sequence"');
+    expect(tools.act.metadata.description).not.toContain("Ctrl+Shift+A");
     expect(tools.act.metadata.description).not.toContain("refused if Answra itself is foreground");
-    expect(tools.app.metadata.description).toContain("taskbar/tray");
+    expect(tools.app.metadata.description).not.toContain("taskbar/tray");
     expect(tools.app.metadata.description).not.toContain("targetWindowId");
-    expect(tools.app.metadata.description).toContain("Do not launch a browser/app");
+    expect(tools.app.metadata.description).not.toContain("window");
     expect(tools.observe.metadata.description).toContain("region");
-    expect(tools.observe.metadata.description).toContain("listWindows:true");
-    expect(tools.observe.metadata.description).toContain("whole screen");
+    expect(tools.observe.metadata.description).not.toContain("listWindows");
+    expect(tools.observe.metadata.description).toContain("complete current display");
     expect(tools.observe.metadata.description).not.toContain("targetWindowId");
-    expect(tools.observe.metadata.description).toContain("at most one ComputerObserve");
-    expect(tools.observe.validateInput?.({ listWindows: true })).toBeUndefined();
+    expect(tools.observe.metadata.description).toContain("complete current display");
+    expect(tools.observe.validateInput?.({})).toBeUndefined();
     expect(
       tools.observe.validateInput?.({
         targetWindowId: "window-1",
@@ -181,15 +178,12 @@ describe("computer tools", () => {
       tools.observe.validateInput?.({ region: { x: 900, y: 0, width: 200, height: 100 } }),
     ).toMatchObject({ ok: false, code: "invalid-input" });
 
-    const listed = await tools.observe.handler({ listWindows: true }, context(sessionId));
+    const listed = await tools.observe.handler({}, context(sessionId));
     expect(listed).toMatchObject({ imageCount: 1 });
     expect(port.commands.at(-1)).toEqual({
       method: "observe",
-      listWindows: true,
     });
-    expect(tools.observe.formatModelContent?.(listed as never)).toContain(
-      "action: observe listWindows=true",
-    );
+    expect(tools.observe.formatModelContent?.(listed as never)).toContain("action: observe");
 
     const zoomed = await tools.act.handler(
       {
@@ -242,13 +236,13 @@ describe("computer tools", () => {
     });
     const tools = createComputerTools(port);
     const sessionId = uniqueSession("computer-observe");
-    const output = await tools.observe.handler({ listWindows: true }, context(sessionId));
+    const output = await tools.observe.handler({}, context(sessionId));
 
-    expect(port.commands).toEqual([{ method: "observe", listWindows: true }]);
+    expect(port.commands).toEqual([{ method: "observe" }]);
     expect(output).toMatchObject({ imageCount: 1 });
     const text = tools.observe.formatModelContent?.(output as never) ?? "";
     expect(text).toContain("<computer-observation>");
-    expect(text).toContain("action: observe listWindows=true");
+    expect(text).toContain("action: observe");
     expect(text).toContain("elapsedMs:");
     expect(text).toContain("actionStartedAt: 2026-12-17T08:00:00.000Z");
     expect(text).toContain("actionCompletedAt: 2026-12-17T08:00:00.045Z");
@@ -257,8 +251,7 @@ describe("computer tools", () => {
     expect(text).toContain("captureMs: 28");
     expect(text).toContain("stable: true");
     expect(text).toContain("display: id=display-1");
-    expect(text).toContain('activeWindow: [foreground] id=window-1 "Notepad" (notepad.exe)');
-    expect(text).toContain("windows: 1");
+    expect(text).toContain("screenMapping:");
     expect(text).toContain("screenshot: image/jpeg 1x1");
 
     const batch = takePendingImages(sessionId);
@@ -278,7 +271,7 @@ describe("computer tools", () => {
     const port = createFakeComputerExecutionPort();
     const tools = createComputerTools(port);
     const sessionId = uniqueSession("computer-region-keeps-full");
-    const full = await tools.observe.handler({ listWindows: true }, context(sessionId));
+    const full = await tools.observe.handler({}, context(sessionId));
     expect(full).toMatchObject({ imageCount: 1 });
     const fullBatch = takePendingImages(sessionId);
     expect(fullBatch.images).toHaveLength(1);
@@ -432,10 +425,6 @@ describe("computer tools", () => {
     const tools = createComputerTools(port);
     const sessionId = uniqueSession("computer-invalid");
 
-    expect(tools.observe.validateInput?.({ listWindows: "yes" })).toMatchObject({
-      ok: false,
-      code: "invalid-input",
-    });
     expect(
       tools.act.validateInput?.({ method: "click", displayId: "display-1", x: 10_001, y: 0 }),
     ).toMatchObject({
@@ -583,7 +572,7 @@ describe("computer tools", () => {
 });
 
 describe("computer observation formatting", () => {
-  it("explains an unstable screen and formats an empty window list", () => {
+  it("explains an unstable screen and formats its coordinate space", () => {
     const startedAt = Date.UTC(2026, 11, 17, 8, 0, 0, 0);
     const observation: ComputerObservation = {
       observationId: "observation-1",
@@ -595,9 +584,6 @@ describe("computer observation formatting", () => {
       captureMs: 10,
       stable: false,
       display: { ...FAKE_DESKTOP_DISPLAY },
-      foreground: "none",
-      activeWindow: null,
-      windows: [],
       screenshot: { ...FAKE_DESKTOP_SCREENSHOT },
     };
     const text = formatComputerObservation(observation, {
@@ -609,8 +595,7 @@ describe("computer observation formatting", () => {
     expect(text).toContain("bounded settle wait ended");
     expect(text).toContain("attached screenshot is the latest captured frame");
     expect(text).toContain("Do not call ComputerObserve again solely because stable=false");
-    expect(text).toContain("activeWindow: none");
-    expect(text).toContain("windows: 0");
+    expect(text).toContain("screenMapping:");
   });
 
   it("formats a cropped observation region and warns that action coordinates stay display-based", () => {
@@ -625,8 +610,6 @@ describe("computer observation formatting", () => {
       captureMs: 10,
       stable: true,
       display: { ...FAKE_DESKTOP_DISPLAY },
-      foreground: "none",
-      activeWindow: null,
       region: { x: 100, y: 120, width: 500, height: 300 },
       screenshot: { ...FAKE_DESKTOP_SCREENSHOT, width: 1280, height: 800 },
     };
@@ -636,7 +619,7 @@ describe("computer observation formatting", () => {
       queueWaitMs: 2,
     });
     expect(text).toContain(
-      "screenshotRegion: normalized x=100 y=120 width=500 height=300 (cropped from the display; map crop pixels (px,py) to full-display normalized: x=100+(px/1280)*500, y=120+(py/800)*300; ComputerAct coordinates remain relative to the full display)",
+      "screenshotRegion: normalized x=100 y=120 width=500 height=300; supplemental crop only.",
     );
     expect(text).toContain(
       "screenshot: image/jpeg 1280x800 (attached as a cropped detail view (any retained full desktop frame remains attached separately); image bytes are not stored in the transcript)",

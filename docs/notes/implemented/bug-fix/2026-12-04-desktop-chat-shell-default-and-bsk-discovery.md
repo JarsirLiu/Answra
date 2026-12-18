@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 2026-12-18 起本 Note 中的 bsk 定位与安装指引随 BrowserSkill 退役。无工作区时 shell 默认目录的决定继续有效。当前 Skill 退役见[退役决定](../feature/2026-12-18-retire-tencent-browser-skill.md)。
+
 ## 问题
 
 桌面 AI 对话默认不选「笔记本」工作区，`workspaceRoot` 为 `null`。`RunCommand` 原先在这种状态下直接拒绝执行：

@@ -2,6 +2,8 @@
 
 状态：已实施
 
+> 2026-12-18 起用户真实浏览器改由 ComputerUse 屏幕操作，内置 Tencent BrowserSkill 已退役，见[退役决定](./2026-12-18-retire-tencent-browser-skill.md)。本 Note 中该 Skill 路由只代表历史实现。
+
 ## 问题
 
 桌面 AI 对话此前只能操作内置浮窗浏览器（原 `BrowserJS`），没有 `WebSearch` / `WebFetch`：

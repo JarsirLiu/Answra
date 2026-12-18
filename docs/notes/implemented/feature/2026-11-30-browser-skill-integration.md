@@ -2,7 +2,7 @@
 
 状态：已实施
 
-> 本 Note 推翻 [浏览器改为单一 JS 工具](./2026-11-29-browser-js-tool.md) 中「浏览器操作一律走内置浮窗、不控制用户真实 Chrome」的默认取向：保留内置 `BrowserJS` 作为默认，但新增一条由用户明确点名才启用的真实浏览器路径。先读本 Note 再动浏览器或 skill 相关代码。
+> 2026-12-18 起内置 Tencent BrowserSkill 已退役。保留此 Note 记录历史决定，当前行为见[退役内置 Tencent BrowserSkill](./2026-12-18-retire-tencent-browser-skill.md)。
 
 ## 问题
 

@@ -263,6 +263,6 @@ describe("web tools", () => {
     const cli = createWebTools();
     expect(cli.webSearch.metadata.description).not.toContain("BrowserUse");
     expect(cli.webFetch.metadata.description).not.toContain("BrowserUse");
-    expect(cli.webSearch.metadata.description).toContain("browser-skill");
+    expect(cli.webSearch.metadata.description).not.toContain("ComputerUse");
   });
 });

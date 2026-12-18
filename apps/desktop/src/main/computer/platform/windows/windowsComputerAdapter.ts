@@ -9,22 +9,17 @@ import type {
   PlatformCaptureOptions,
   PlatformClickOptions,
   PlatformDisplay,
-  PlatformLaunchResult,
   PlatformScrollOptions,
   PlatformTypeTextOptions,
-  PlatformWindow,
 } from "../../ports/computerPlatformAdapter";
 import { launchApp } from "./appLauncher";
 import { createWindowsInputInjector } from "./inputInjection";
 import { captureDisplay, listPlatformDisplays } from "./screenCapture";
-import { enumerateVisibleWindows, queryForegroundWindow } from "./windowQuery";
 
 export function createWindowsComputerAdapter(): ComputerPlatformAdapter {
   const input = createWindowsInputInjector();
   return {
     listDisplays: (): readonly PlatformDisplay[] => listPlatformDisplays(),
-    getForegroundWindow: (): PlatformWindow | null => queryForegroundWindow(),
-    listWindows: (): readonly PlatformWindow[] => enumerateVisibleWindows(),
     captureDisplay: (
       display: PlatformDisplay,
       options: PlatformCaptureOptions,
@@ -37,7 +32,6 @@ export function createWindowsComputerAdapter(): ComputerPlatformAdapter {
       input.typeText(text, options),
     pressKeyChord: (keys: readonly string[]): void => input.pressKeyChord(keys),
     releaseInputs: (): void => input.releaseInputs(),
-    launchApp: (target: string, args?: readonly string[]): Promise<PlatformLaunchResult> =>
-      launchApp(target, args),
+    launchApp: (target: string, args?: readonly string[]): Promise<void> => launchApp(target, args),
   };
 }

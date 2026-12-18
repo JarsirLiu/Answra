@@ -87,7 +87,7 @@ describe("browser JS tool", () => {
     expect(tool.metadata.description).toContain("built-in browser");
     expect(tool.metadata.description).toContain("does not share the user's own login state");
     expect(tool.metadata.description).toContain("WebSearch");
-    expect(tool.metadata.description).toContain("browser-skill");
+    expect(tool.metadata.description).toContain("ComputerUse");
   });
 });
 

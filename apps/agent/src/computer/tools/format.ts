@@ -6,7 +6,6 @@ import type {
   ComputerExecuteErrorCode,
   ComputerObservation,
   ComputerStepTiming,
-  ComputerWindow,
 } from "@answra/shared/schema";
 
 export interface ComputerObservationFormatOptions {
@@ -30,7 +29,6 @@ export function describeComputerCommand(command: ComputerExecuteCommand): string
   switch (command.method) {
     case "observe": {
       const parts = ["observe"];
-      if (command.listWindows === true) parts.push("listWindows=true");
       if (command.region !== undefined) {
         parts.push(
           `region=${command.region.x},${command.region.y},${command.region.width}x${command.region.height}`,
@@ -103,27 +101,21 @@ export function formatComputerObservation(
     `captureMs: ${nonNegativeMs(observation.captureMs)}`,
     `stable: ${observation.stable ? "true" : "false"}`,
     `display: ${formatDisplaySummary(observation.display)}`,
-    `foreground: ${observation.foreground}`,
-    `activeWindow: ${
-      observation.activeWindow === null ? "none" : formatWindowSummary(observation.activeWindow)
-    }`,
   ];
-  if (observation.foreground === "answra") {
+  if (observation.region === undefined) {
+    const bounds = observation.display.bounds;
     lines.push(
-      "note: Answra is still the system foreground window. The screenshot hides Answra's own surface, but mouse and keyboard input may still be intercepted. Bring the intended app to the foreground first, then inspect the completion observation before typing.",
+      `screenMapping: screenshot ${observation.screenshot.width}x${observation.screenshot.height} pixels map to physical display bounds x=${bounds.x} y=${bounds.y} width=${bounds.width} height=${bounds.height}. Formula: screenX=bounds.x+pixelX*(${bounds.width}-1)/(${observation.screenshot.width}-1), screenY=bounds.y+pixelY*(${bounds.height}-1)/(${observation.screenshot.height}-1). Enter screenshot pixels directly.`,
     );
-  } else if (observation.foreground === "none") {
+  } else {
     lines.push(
-      "note: no non-Answra window is currently foreground; mouse actions act at screen coordinates directly, while type/key go to the current foreground focus. Click the intended app or control first before typing.",
+      "screenMapping: this screenshot is a supplemental crop. Use pixels from the retained full-display screenshot for ComputerAct and ComputerGuide.",
     );
   }
-  lines.push(
-    "coordinateGrid: screenshot overlay uses major lines every 100 normalized units from 0 to 1000; ComputerAct coordinates use the same full-display normalized space",
-  );
   if (observation.region !== undefined) {
     const region = observation.region;
     lines.push(
-      `screenshotRegion: normalized x=${region.x} y=${region.y} width=${region.width} height=${region.height} (cropped from the display; map crop pixels (px,py) to full-display normalized: x=${region.x}+(px/${observation.screenshot.width})*${region.width}, y=${region.y}+(py/${observation.screenshot.height})*${region.height}; ComputerAct coordinates remain relative to the full display)`,
+      `screenshotRegion: normalized x=${region.x} y=${region.y} width=${region.width} height=${region.height}; supplemental crop only.`,
     );
   }
   if (!observation.stable) {
@@ -138,10 +130,6 @@ export function formatComputerObservation(
         `- step ${step.index} ${step.method} startedAt=${formatTimestamp(step.actionStartedAt)} completedAt=${formatTimestamp(step.actionCompletedAt)} durationMs=${nonNegativeMs(step.actionCompletedAt - step.actionStartedAt)}`,
       );
     }
-  }
-  if (observation.windows !== undefined) {
-    lines.push(`windows: ${observation.windows.length}`);
-    for (const window of observation.windows) lines.push(`- ${formatWindowSummary(window)}`);
   }
   const screenshotAttachment =
     observation.region === undefined
@@ -184,12 +172,6 @@ export function formatComputerFailure(options: ComputerFailureFormatOptions): st
 function formatDisplaySummary(display: ComputerDisplay): string {
   const bounds = display.bounds;
   return `id=${display.id} bounds={x:${bounds.x},y:${bounds.y},width:${bounds.width},height:${bounds.height}} scaleFactor=${display.scaleFactor}`;
-}
-
-function formatWindowSummary(window: ComputerWindow): string {
-  const foreground = window.isForeground ? "[foreground] " : "";
-  const bounds = window.bounds;
-  return `${foreground}id=${window.id} ${JSON.stringify(window.title)} (${window.processName ?? "unknown"}) bounds={x:${bounds.x},y:${bounds.y},width:${bounds.width},height:${bounds.height}}`;
 }
 
 function formatTimestamp(value: number): string {

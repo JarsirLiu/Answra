@@ -1,7 +1,7 @@
 /**
- * desktop main 内部的操作系统原语端口：只描述窗口/显示器/捕获/输入/启动的物理事实。
+ * desktop main 内部的操作系统原语端口：只描述显示器/捕获/输入/启动的物理事实。
  * `computerService` 负责串行队列、取消、坐标映射、稳定等待与观察组装；
- * 输入原语只按屏幕坐标或当前键盘焦点注入，不接收窗口目标。
+ * 输入原语只发送屏幕坐标与系统键盘事件。
  * 平台适配器不感知工具、审批、模型文案或跨进程 DTO。原生句柄只留在适配器内部，
  * 这里的 `nativeId` 也是适配器内部字符串，不会直接跨进程发送。
  */
@@ -9,26 +9,15 @@ import type {
   ComputerClickButton,
   ComputerExecuteErrorCode,
   ComputerModifier,
-  ComputerWindowBounds,
+  ComputerScreenBounds,
 } from "@answra/shared/schema";
 
 export interface PlatformDisplay {
   readonly nativeId: string;
   readonly isPrimary: boolean;
   /** 虚拟桌面中的物理屏幕像素边界。 */
-  readonly bounds: ComputerWindowBounds;
+  readonly bounds: ComputerScreenBounds;
   readonly scaleFactor: number;
-}
-
-export interface PlatformWindow {
-  readonly nativeId: string;
-  readonly processId: number | null;
-  /** Windows 进程 creation time（FILETIME 十进制字符串）；读不到时为 null，只用于窗口列表稳定 id。 */
-  readonly processCreationTime: string | null;
-  readonly isOwnProcess: boolean;
-  readonly title: string;
-  readonly processName: string | null;
-  readonly bounds: ComputerWindowBounds;
 }
 
 export interface PhysicalPoint {
@@ -58,10 +47,6 @@ export interface PlatformCaptureRegion {
   readonly height: number;
 }
 
-export interface PlatformLaunchResult {
-  readonly processId: number | null;
-}
-
 export interface PlatformClickOptions {
   readonly button: ComputerClickButton;
   readonly count: 1 | 2;
@@ -87,22 +72,20 @@ export interface PlatformTypeTextOptions {
 
 export interface ComputerPlatformAdapter {
   listDisplays(): readonly PlatformDisplay[];
-  getForegroundWindow(): PlatformWindow | null;
-  listWindows(): readonly PlatformWindow[];
   captureDisplay(
     display: PlatformDisplay,
     options: PlatformCaptureOptions,
   ): Promise<PlatformCapture>;
-  /** 鼠标/滚轮原语直接注入到虚拟桌面物理坐标；不检查或改变窗口前台归属。 */
+  /** 鼠标/滚轮原语直接注入到虚拟桌面物理坐标。 */
   movePointer(point: PhysicalPoint): void;
   click(point: PhysicalPoint, options: PlatformClickOptions): void;
   scroll(options: PlatformScrollOptions): void;
-  /** 键盘原语发送给操作系统当前键盘焦点，不检查、不激活也不限制任何窗口。 */
+  /** 键盘原语直接发送操作系统键盘事件。 */
   typeText(text: string, options?: PlatformTypeTextOptions): Promise<void>;
   pressKeyChord(keys: readonly string[]): void;
   /** 释放平台层仍按住的合成按键/鼠标按钮；幂等。 */
   releaseInputs(): void;
-  launchApp(target: string, args?: readonly string[]): Promise<PlatformLaunchResult>;
+  launchApp(target: string, args?: readonly string[]): Promise<void>;
 }
 
 /** 平台原语抛出的可归一化失败；未知异常由 service 按上下文归为 action/capture/launch-failed。 */

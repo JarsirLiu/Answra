@@ -3,7 +3,7 @@
  * 输出统一使用虚拟桌面中的物理像素边界；截图按长边上限等比缩放并编码为 JPEG。
  * 保留 Answra 自身窗口在观察截图中，使截图与真实输入焦点一致。
  */
-import type { ComputerWindowBounds } from "@answra/shared/schema";
+import type { ComputerScreenBounds } from "@answra/shared/schema";
 import { desktopCapturer, type NativeImage, nativeImage, screen } from "electron";
 import { fitWithinMaxEdge } from "../../geometry";
 import {
@@ -16,14 +16,15 @@ import {
 
 const MAX_CAPTURE_ATTEMPTS = 3;
 const CAPTURE_RETRY_BASE_MS = 120;
+const SCREENSHOT_GRID_SPACING_PX = 100;
 /** Own-window exclusion takes effect on a DWM composition frame; wait briefly before capturing. */
 
 /** 纯函数：把 Electron 显示器的 DIP 边界换算成物理像素；优先使用系统换算结果。 */
 export function physicalBoundsForDisplay(
-  dipBounds: ComputerWindowBounds,
+  dipBounds: ComputerScreenBounds,
   scaleFactor: number,
-  converted?: ComputerWindowBounds,
-): ComputerWindowBounds {
+  converted?: ComputerScreenBounds,
+): ComputerScreenBounds {
   if (
     converted !== undefined &&
     Number.isFinite(converted.width) &&
@@ -47,14 +48,14 @@ export function physicalBoundsForDisplay(
   };
 }
 
-function displayPhysicalBounds(display: Electron.Display): ComputerWindowBounds {
+function displayPhysicalBounds(display: Electron.Display): ComputerScreenBounds {
   const dipBounds = {
     x: display.bounds.x,
     y: display.bounds.y,
     width: display.bounds.width,
     height: display.bounds.height,
   };
-  let converted: ComputerWindowBounds | undefined;
+  let converted: ComputerScreenBounds | undefined;
   try {
     if (typeof screen.dipToScreenRect === "function") {
       const rect = screen.dipToScreenRect(null, display.bounds);
@@ -168,8 +169,9 @@ function encodeJpeg(image: NativeImage, options: PlatformCaptureOptions): Platfo
     fitted.width === original.width && fitted.height === original.height
       ? image
       : image.resize({ width: fitted.width, height: fitted.height, quality: "good" });
+  const gridded = addScreenshotPixelGrid(resized);
   const quality = Math.min(100, Math.max(1, Math.round(options.quality)));
-  const bytes = resized.toJPEG(quality);
+  const bytes = gridded.toJPEG(quality);
   if (!bytes || bytes.length === 0) {
     throw new ComputerPlatformError("capture-failed", "屏幕截图编码为空");
   }
@@ -181,19 +183,10 @@ function encodeJpeg(image: NativeImage, options: PlatformCaptureOptions): Platfo
   };
 }
 
-/**
- * 在截图上叠加与 ComputerAct 相同的 0~1000 坐标网格。
- * 网格只用于视觉定位，输入坐标仍由 computerService 按显示器物理边界换算。
- */
-function addCoordinateGrid(
-  image: NativeImage,
-  displayWidth: number,
-  displayHeight: number,
-  region: PlatformCaptureRegion | undefined,
-): NativeImage {
+/** Draws a light visual grid at exact 100-pixel intervals in the model-visible frame. */
+function addScreenshotPixelGrid(image: NativeImage): NativeImage {
   const size = image.getSize();
   if (size.width < 2 || size.height < 2) return image;
-  const source = region ?? { x: 0, y: 0, width: displayWidth, height: displayHeight };
   const bitmap = Buffer.from(image.toBitmap());
   const lineColor = { blue: 220, green: 190, red: 60, alpha: 112 };
   const blend = (offset: number): void => {
@@ -221,11 +214,11 @@ function addCoordinateGrid(
     if (y < 0 || y >= size.height) return;
     for (let x = 0; x < size.width; x += 1) blend((y * size.width + x) * 4);
   };
-  for (let mark = 0; mark <= 1000; mark += 100) {
-    const displayX = (mark * displayWidth) / 1000;
-    const displayY = (mark * displayHeight) / 1000;
-    drawVertical(Math.round(((displayX - source.x) * size.width) / source.width));
-    drawHorizontal(Math.round(((displayY - source.y) * size.height) / source.height));
+  for (let x = SCREENSHOT_GRID_SPACING_PX; x < size.width; x += SCREENSHOT_GRID_SPACING_PX) {
+    drawVertical(x);
+  }
+  for (let y = SCREENSHOT_GRID_SPACING_PX; y < size.height; y += SCREENSHOT_GRID_SPACING_PX) {
+    drawHorizontal(y);
   }
   return nativeImage.createFromBitmap(bitmap, { width: size.width, height: size.height });
 }
@@ -267,12 +260,6 @@ export async function captureDisplay(
               ),
             );
           }
-          image = addCoordinateGrid(
-            image,
-            display.bounds.width,
-            display.bounds.height,
-            options.region,
-          );
           return encodeJpeg(image, options);
         }
         lastError = new ComputerPlatformError("capture-failed", "没有可用的屏幕画面");

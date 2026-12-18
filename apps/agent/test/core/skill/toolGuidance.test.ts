@@ -46,8 +46,8 @@ describe("prompt guidance placement", () => {
       "use Edit for text-file changes",
     );
     expect(description(toolId("skill.load"))).toContain("environment setup steps");
-    expect(description(toolId("web.search"))).toContain("browser-skill");
-    expect(description(toolId("web.fetch"))).toContain("browser-skill");
+    expect(description(toolId("web.search"))).not.toContain("ComputerUse");
+    expect(description(toolId("web.fetch"))).not.toContain("ComputerUse");
 
     void registry.dispose();
   });

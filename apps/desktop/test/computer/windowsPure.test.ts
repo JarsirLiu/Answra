@@ -29,54 +29,7 @@ import {
   physicalBoundsForDisplay,
   scaleCaptureRegionToImage,
 } from "../../src/main/computer/platform/windows/screenCapture";
-import {
-  fileTimeToDecimal,
-  rectToBounds,
-  resolveWindowProcessId,
-  shouldIncludeWindow,
-  UWP_FRAME_WINDOW_CLASS,
-  type WindowCandidateFacts,
-} from "../../src/main/computer/platform/windows/windowQuery";
 import { ComputerPlatformError } from "../../src/main/computer/ports/computerPlatformAdapter";
-
-function facts(overrides: Partial<WindowCandidateFacts> = {}): WindowCandidateFacts {
-  return {
-    isVisible: true,
-    isMinimized: false,
-    isCloaked: false,
-    isToolWindow: false,
-    title: "Notepad",
-    bounds: { x: 0, y: 0, width: 800, height: 400 },
-    isForeground: false,
-    ...overrides,
-  };
-}
-
-describe("Windows window filtering", () => {
-  it("keeps visible titled windows including minimized ones, and drops hidden, cloaked or tool windows", () => {
-    expect(shouldIncludeWindow(facts())).toBe(true);
-    expect(shouldIncludeWindow(facts({ isMinimized: true }))).toBe(true);
-    expect(shouldIncludeWindow(facts({ isVisible: false }))).toBe(false);
-    expect(shouldIncludeWindow(facts({ isCloaked: true }))).toBe(false);
-    expect(shouldIncludeWindow(facts({ isToolWindow: true }))).toBe(false);
-    expect(shouldIncludeWindow(facts({ title: "   " }))).toBe(false);
-    expect(shouldIncludeWindow(facts({ title: "   ", isForeground: true }))).toBe(true);
-    expect(shouldIncludeWindow(facts({ bounds: { x: 0, y: 0, width: 1, height: 10 } }))).toBe(
-      false,
-    );
-  });
-
-  it("converts Win32 rects into bounds and rejects empty ones", () => {
-    expect(rectToBounds({ left: -10, top: 20, right: 190, bottom: 120 })).toEqual({
-      x: -10,
-      y: 20,
-      width: 200,
-      height: 100,
-    });
-    expect(rectToBounds({ left: 10, top: 10, right: 10, bottom: 20 })).toBeNull();
-    expect(rectToBounds({ left: 10, top: 20, right: 30, bottom: 10 })).toBeNull();
-  });
-});
 
 describe("Windows launcher validation", () => {
   it("trims targets, copies args and recognizes path-like targets", () => {
@@ -200,46 +153,6 @@ describe("Windows display/input pure helpers", () => {
     expect(computeTypeTextDelayMs(4_096)).toBe(Math.floor(WINDOWS_TYPE_MAX_DURATION_MS / 4_095));
     expect(computeTypeTextDelayMs(4_096) * 4_095).toBeLessThanOrEqual(WINDOWS_TYPE_MAX_DURATION_MS);
     expect(computeTypeTextDelayMs(10, { unitDelayMs: 0 })).toBe(0);
-  });
-});
-
-describe("Windows window process attribution and identity", () => {
-  it("attributes UWP frame windows through CoreWindow and fails closed without it", () => {
-    expect(
-      resolveWindowProcessId({
-        className: "Notepad",
-        frameProcessId: 42,
-        hostedProcessId: null,
-      }),
-    ).toBe(42);
-    expect(
-      resolveWindowProcessId({
-        className: UWP_FRAME_WINDOW_CLASS,
-        frameProcessId: 100,
-        hostedProcessId: 200,
-      }),
-    ).toBe(200);
-    expect(
-      resolveWindowProcessId({
-        className: UWP_FRAME_WINDOW_CLASS,
-        frameProcessId: 100,
-        hostedProcessId: null,
-      }),
-    ).toBeNull();
-    expect(
-      resolveWindowProcessId({
-        className: null,
-        frameProcessId: 42,
-        hostedProcessId: null,
-      }),
-    ).toBeNull();
-  });
-
-  it("converts FILETIME halves into an exact decimal creation time", () => {
-    const low = 0x89ab_cdef;
-    const high = 0x01d9_1234;
-    expect(fileTimeToDecimal({ low, high })).toBe(((BigInt(high) << 32n) | BigInt(low)).toString());
-    expect(fileTimeToDecimal({ low: 0, high: 0 })).toBeNull();
   });
 });
 

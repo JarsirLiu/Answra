@@ -10,7 +10,6 @@ export {
   createFakeComputerExecutionPort,
   FAKE_DESKTOP_DISPLAY,
   FAKE_DESKTOP_SCREENSHOT,
-  FAKE_DESKTOP_WINDOW,
   type FakeComputerExecutionPort,
   type FakeComputerExecutionPortOptions,
 } from "./testing/fakeComputerExecutionPort";

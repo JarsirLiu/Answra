@@ -1,5 +1,5 @@
 /**
- * Windows 受控应用启动原语：不拼 shell 命令行，直接以参数数组启动目标进程并返回 pid。
+ * Windows 受控应用启动原语：不拼 shell 命令行，直接以参数数组启动目标进程。
  * 参数长度/数量边界与共享 schema 一致；路径形态的目标会先校验存在且是文件。
  */
 import { spawn } from "node:child_process";
@@ -10,10 +10,7 @@ import {
   COMPUTER_LAUNCH_ARGS_MAX_COUNT,
   COMPUTER_LAUNCH_TARGET_MAX_CHARS,
 } from "@answra/shared/schema";
-import {
-  ComputerPlatformError,
-  type PlatformLaunchResult,
-} from "../../ports/computerPlatformAdapter";
+import { ComputerPlatformError } from "../../ports/computerPlatformAdapter";
 
 export interface LaunchRequestValidation {
   readonly target: string;
@@ -75,10 +72,7 @@ export function resolveLaunchTarget(target: string): string {
   return resolved;
 }
 
-export function launchApp(
-  rawTarget: string,
-  rawArgs?: readonly string[],
-): Promise<PlatformLaunchResult> {
+export function launchApp(rawTarget: string, rawArgs?: readonly string[]): Promise<void> {
   let request: LaunchRequestValidation;
   try {
     request = validateLaunchRequest(rawTarget, rawArgs);
@@ -87,7 +81,7 @@ export function launchApp(
   }
   const target = resolveLaunchTarget(request.target);
 
-  return new Promise<PlatformLaunchResult>((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     let settled = false;
     let child: ReturnType<typeof spawn>;
     try {
@@ -110,13 +104,12 @@ export function launchApp(
     child.once("spawn", () => {
       if (settled) return;
       settled = true;
-      const processId = typeof child.pid === "number" ? child.pid : null;
       try {
         child.unref();
       } catch {
         // 独立子进程已启动，unref 失败不影响启动结果。
       }
-      resolve({ processId });
+      resolve();
     });
     child.once("error", (error) => {
       if (settled) return;

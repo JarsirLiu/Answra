@@ -2,7 +2,7 @@
  * 桌面操控（computer use）窄命令/结果契约。
  * Agent 工具定义动作语义；desktop main 只执行 OS 平台原语，并返回动作完成时的观察与时间。
  * 输入动作只绑定显示器：模型坐标直接使用最新整屏截图像素，
- * 直接作用于屏幕坐标下的可见内容；窗口列表与 activeWindow 只是只读观察信息，不作为输入目标。
+ * 直接作用于屏幕坐标下的可见内容，不提供窗口枚举、选择或激活语义。
  * 显示器与窗口只使用 desktop 侧生成的不透明 id，跨进程不传播原生句柄。
  */
 import { z } from "zod";
@@ -36,7 +36,6 @@ export const COMPUTER_KEY_TOKEN_MAX_CHARS = 32;
 /** 一次有序动作序列最多步骤数；只用于可预测短链，不承载长流程。 */
 export const COMPUTER_SEQUENCE_MAX_STEPS = 8;
 /** 一次只读窗口列表返回上限。 */
-export const COMPUTER_MAX_WINDOWS = 64;
 /** 截图传输上限与像素边上限；防止大图撑爆上下文。 */
 export const COMPUTER_SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
 export const COMPUTER_SCREENSHOT_MAX_EDGE = 2_000;
@@ -88,18 +87,18 @@ const frameFingerprintSchema = z
   .regex(/^[0-9a-f]{64}$/);
 
 /** 窗口边界与显示器边界使用物理屏幕像素；可跨多显示器出现负坐标。 */
-export const computerWindowBoundsSchema = z.strictObject({
+export const computerScreenBoundsSchema = z.strictObject({
   x: z.number().int(),
   y: z.number().int(),
   width: z.number().int().positive(),
   height: z.number().int().positive(),
 });
-export type ComputerWindowBounds = z.infer<typeof computerWindowBoundsSchema>;
+export type ComputerScreenBounds = z.infer<typeof computerScreenBoundsSchema>;
 
 export const computerDisplaySchema = z.strictObject({
   id: opaqueIdSchema,
   /** 当前显示器在虚拟桌面里的物理像素边界。 */
-  bounds: computerWindowBoundsSchema,
+  bounds: computerScreenBoundsSchema,
   /** 显示器 DPI 缩放比（截图像素相对逻辑像素），只用于解释尺寸。 */
   scaleFactor: z.number().positive().max(8),
 });
@@ -123,19 +122,6 @@ export const computerObservationRegionSchema = z
     { message: "观察区域不能超出显示器范围" },
   );
 export type ComputerObservationRegion = z.infer<typeof computerObservationRegionSchema>;
-
-export const computerWindowSchema = z.strictObject({
-  id: opaqueIdSchema,
-  title: z.string().max(512),
-  processName: z.string().max(256).nullable(),
-  bounds: computerWindowBoundsSchema,
-  isForeground: z.boolean(),
-});
-export type ComputerWindow = z.infer<typeof computerWindowSchema>;
-
-/** 当前系统前台归属；Answra 自身窗口会从截图中隐藏，但仍可能拦截输入。 */
-export const computerForegroundStateSchema = z.enum(["answra", "other", "none"]);
-export type ComputerForegroundState = z.infer<typeof computerForegroundStateSchema>;
 
 /** 截图载荷：base64 字节 + 媒体类型 + 像素尺寸，供 Agent 判断预算并注入下一轮模型请求。 */
 export const computerScreenshotSchema = z.strictObject({
@@ -319,7 +305,6 @@ export const computerExecuteCommandSchema = z.discriminatedUnion("method", [
   computerGuideCommandSchema,
   z.strictObject({
     method: z.literal("observe"),
-    listWindows: z.boolean().optional(),
     region: computerObservationRegionSchema.optional(),
   }),
   z.strictObject({
@@ -400,12 +385,8 @@ export const computerObservationSchema = z.strictObject({
   captureMs: z.number().int().nonnegative(),
   stable: z.boolean(),
   display: computerDisplaySchema,
-  /** 明确区分 Answra 自身在前台与没有任何可见普通窗口。 */
-  foreground: computerForegroundStateSchema,
-  activeWindow: computerWindowSchema.nullable(),
   /** 仅 observe(region) 返回：截图对应的显示器归一化区域；动作坐标仍相对整块显示器。 */
   region: computerObservationRegionSchema.optional(),
-  windows: z.array(computerWindowSchema).max(COMPUTER_MAX_WINDOWS).readonly().optional(),
   steps: z.array(computerStepTimingSchema).max(COMPUTER_SEQUENCE_MAX_STEPS).readonly().optional(),
   screenshot: computerScreenshotSchema,
 });

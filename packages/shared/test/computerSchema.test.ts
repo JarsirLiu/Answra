@@ -16,14 +16,6 @@ const display = {
   scaleFactor: 1,
 };
 
-const foreground = {
-  id: "window-1",
-  title: "Notepad",
-  processName: "notepad.exe",
-  bounds: { x: 0, y: 0, width: 1280, height: 720 },
-  isForeground: true,
-};
-
 const target = { displayId: display.id };
 const frameFingerprint = "a".repeat(64);
 
@@ -38,8 +30,6 @@ function observation(overrides: Record<string, unknown> = {}) {
     captureMs: 8,
     stable: true,
     display,
-    foreground: "other",
-    activeWindow: foreground,
     screenshot: { mediaType: "image/jpeg", base64: "QUJD", width: 1280, height: 720 },
     ...overrides,
   };
@@ -49,7 +39,6 @@ describe("computer execute command schema", () => {
   it("accepts every frozen desktop command shape", () => {
     const commands = [
       { method: "observe" },
-      { method: "observe", listWindows: true },
       { method: "observe", region: { x: 100, y: 100, width: 500, height: 400 } },
       { method: "move", ...target, x: 0, y: COMPUTER_COORDINATE_MAX },
       { method: "click", ...target, x: 500, y: 250, button: "right", count: 2 },
@@ -113,8 +102,8 @@ describe("computer execute command schema", () => {
       },
       { method: "observe", extra: true },
       { method: "move", x: -1, y: 0 },
-      { method: "focus", targetWindowId: foreground.id },
-      { method: "move", ...target, targetWindowId: foreground.id, x: 0, y: 0 },
+      { method: "focus", targetWindowId: "window-1" },
+      { method: "move", ...target, targetWindowId: "window-1", x: 0, y: 0 },
       { method: "move", ...target, x: COMPUTER_COORDINATE_MAX + 1, y: 0 },
       { method: "click", ...target, x: 1, y: 1, count: 3 },
       { method: "scroll", ...target, deltaY: 10_001 },
@@ -127,7 +116,7 @@ describe("computer execute command schema", () => {
       { method: "observe", region: { x: 0, y: 0, width: 0, height: 100 } },
       { method: "observe", region: { x: 0, y: 0, width: 100 } },
       { method: "observe", region: { x: 0, y: 0, width: 100, height: 100, extra: 1 } },
-      { method: "observe", targetWindowId: foreground.id },
+      { method: "observe", targetWindowId: "window-1" },
       { method: "observe", expectedObservationId: "observation-1" },
       { method: "type", ...target, text: "" },
       { method: "type", ...target, text: "x".repeat(COMPUTER_TEXT_MAX_CHARS + 1) },
@@ -157,7 +146,7 @@ describe("computer execute command schema", () => {
       },
       { method: "sequence", steps: [{ method: "key", keys: ["enter"] }] },
       { method: "click", ...target, expectedObservationId: "observation-1", x: 1, y: 2 },
-      { method: "click", ...target, targetWindowId: foreground.id, x: 1, y: 2 },
+      { method: "click", ...target, targetWindowId: "window-1", x: 1, y: 2 },
       { method: "launch-app", target: "" },
       {
         method: "launch-app",
@@ -225,14 +214,6 @@ describe("computer execute result schema", () => {
         }),
       }).success,
     ).toBe(false);
-    expect(
-      computerExecuteResultSchema.safeParse({
-        ok: true,
-        observation: observation({
-          windows: [foreground],
-        }),
-      }).success,
-    ).toBe(true);
     expect(
       computerExecuteResultSchema.safeParse({
         ok: true,

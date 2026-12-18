@@ -6,10 +6,8 @@ import {
   type PlatformCaptureOptions,
   type PlatformClickOptions,
   type PlatformDisplay,
-  type PlatformLaunchResult,
   type PlatformScrollOptions,
   type PlatformTypeTextOptions,
-  type PlatformWindow,
 } from "../ports/computerPlatformAdapter";
 
 /** 非 Windows 平台的显式降级：全部原语返回 unsupported-platform，不静默假装成功。 */
@@ -24,14 +22,6 @@ export class UnsupportedComputerPlatformAdapter implements ComputerPlatformAdapt
   }
 
   listDisplays(): readonly PlatformDisplay[] {
-    throw this.error();
-  }
-
-  getForegroundWindow(): PlatformWindow | null {
-    throw this.error();
-  }
-
-  listWindows(): readonly PlatformWindow[] {
     throw this.error();
   }
 
@@ -66,7 +56,7 @@ export class UnsupportedComputerPlatformAdapter implements ComputerPlatformAdapt
     // 非 Windows 平台没有任何输入被注入，释放是显式幂等空操作。
   }
 
-  launchApp(_target: string, _args?: readonly string[]): Promise<PlatformLaunchResult> {
+  launchApp(_target: string, _args?: readonly string[]): Promise<void> {
     return Promise.reject(this.error());
   }
 }

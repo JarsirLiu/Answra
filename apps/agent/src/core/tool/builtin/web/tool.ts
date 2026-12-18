@@ -117,8 +117,8 @@ function webSearchDescription(hasBrowserTool: boolean): string {
     "结果带正文摘要与发布时间；需要完整正文时，用 WebFetch 抓取结果里的链接。",
     "不访问需要登录的页面；搜索失败时换关键词重试，不要编造结果。",
     hasBrowserTool
-      ? "需要打开页面、执行 JavaScript、点击或填写时用 BrowserUse；需要操作用户真实、已登录的 Chrome/Edge 时，用 Skill 工具加载 browser-skill。"
-      : "需要打开页面、点击或填写时，用 Skill 工具加载 browser-skill（真实浏览器）。",
+      ? "需要打开页面、执行 JavaScript、点击或填写时用 BrowserUse；需要按屏幕操作用户真实的 Chrome/Edge 时用 ComputerUse。"
+      : "当前运行环境没有浏览器交互工具；使用 WebSearch 和 WebFetch 获取公开网页信息。",
   ].join("\n");
 }
 
@@ -130,8 +130,8 @@ function webFetchDescription(hasBrowserTool: boolean): string {
     "保留标题、链接、列表、代码块与表格结构；脚本、样式和隐藏内容会被丢弃。",
     "返回内容可能被截断；非 UTF-8 页面按 charset 或 meta charset 解码，UTF-8 失败时回退 GBK。",
     hasBrowserTool
-      ? "动态页面、需要点击/填写或要截图时用 BrowserUse；需要操作用户真实、已登录的 Chrome/Edge 时，用 Skill 工具加载 browser-skill。"
-      : "需要登录或交互的站点用 Skill 工具加载 browser-skill。",
+      ? "动态页面、需要点击/填写或要截图时用 BrowserUse；需要按屏幕操作用户真实的 Chrome/Edge 时用 ComputerUse。"
+      : "当前运行环境没有浏览器交互工具，无法操作登录或交互式网页。",
   ].join("\n");
 }
 

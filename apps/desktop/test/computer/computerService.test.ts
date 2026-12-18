@@ -7,7 +7,6 @@ import {
   createFakeComputerPlatformAdapter,
   jpegCapture,
   platformDisplay,
-  platformWindow,
 } from "./fakeComputerPlatformAdapter";
 
 function createClock(start = 1_000) {
@@ -29,7 +28,6 @@ function createService(
   options: {
     readonly settleTimeoutMs?: number;
     readonly settlePollIntervalMs?: number;
-    readonly launchWindowTimeoutMs?: number;
     readonly guideOverlay?: {
       readonly show: (
         state: import("@answra/shared/schema").ComputerGuideState,
@@ -47,7 +45,6 @@ function createService(
     settlePollIntervalMs: options.settlePollIntervalMs ?? 10,
     settleTimeoutMs: options.settleTimeoutMs ?? 80,
     settleRequiredStableFrames: 2,
-    launchWindowTimeoutMs: options.launchWindowTimeoutMs ?? 40,
     ...(options.guideOverlay ? { guideOverlay: options.guideOverlay } : {}),
   });
   return { service, state: fake.state, adapter: fake.adapter, clock };
@@ -58,14 +55,8 @@ function expectObservation(result: ComputerExecuteResult): ComputerObservation {
   return result.observation;
 }
 
-async function observeDisplay(
-  service: ComputerService,
-  command: { readonly listWindows?: boolean } = {},
-): Promise<{ displayId: string }> {
-  const result = await service.execute(
-    command.listWindows === true ? { method: "observe", listWindows: true } : { method: "observe" },
-  );
-  const observation = expectObservation(result);
+async function observeDisplay(service: ComputerService): Promise<{ displayId: string }> {
+  const observation = expectObservation(await service.execute({ method: "observe" }));
   return { displayId: observation.display.id };
 }
 
@@ -166,52 +157,6 @@ describe("ComputerService observe", () => {
     service.dispose();
   });
 
-  it("returns opaque display/window ids, physical bounds and timings", async () => {
-    const { service, state } = createService({
-      windows: [
-        platformWindow(),
-        platformWindow({
-          nativeId: "200",
-          processId: process.pid,
-          isOwnProcess: true,
-          title: "Answra",
-        }),
-        platformWindow({ nativeId: "300", title: "Browser", processId: 7 }),
-      ],
-    });
-
-    const observation = expectObservation(
-      await service.execute({ method: "observe", listWindows: true }),
-    );
-
-    expect(observation.display).toEqual({
-      id: "display-1",
-      bounds: { x: 0, y: 0, width: 1_000, height: 500 },
-      scaleFactor: 1,
-    });
-    expect(observation.observationId).toBe("observation-1");
-    expect(observation.frameFingerprint).toMatch(/^[0-9a-f]{64}$/);
-    expect(observation.activeWindow).toMatchObject({
-      id: "window-1",
-      title: "Notepad",
-      processName: "notepad.exe",
-      isForeground: true,
-    });
-    expect(observation.windows?.map((window) => window.title)).toEqual([
-      "Notepad",
-      "Answra",
-      "Browser",
-    ]);
-    expect(observation.foreground).toBe("other");
-    expect(observation.stable).toBe(true);
-    expect(observation.settleWaitMs).toBe(0);
-    expect(observation.captureMs).toBe(0);
-    expect(observation.capturedAt).toBeGreaterThanOrEqual(observation.actionCompletedAt);
-    expect(state.captureCalls).toHaveLength(1);
-    expect(state.captureCalls[0]?.options.maxEdge).toBe(1_280);
-    expect(state.captureCalls[0]?.options.quality).toBe(75);
-  });
-
   it("cropped observation returns the normalized region and passes the physical crop to capture", async () => {
     const { service, state } = createService();
     const observation = expectObservation(
@@ -230,40 +175,19 @@ describe("ComputerService observe", () => {
     expect(state.captureCalls[0]?.options.maxEdge).toBe(1_280);
   });
 
-  it("reports own-process foreground so the model knows Answra can intercept input", async () => {
-    const own = platformWindow({ nativeId: "900", processId: process.pid, isOwnProcess: true });
-    const { service } = createService({ foreground: own, windows: [own] });
+  it("observes the system primary display without inspecting windows", async () => {
+    const primary = platformDisplay({ nativeId: "primary", isPrimary: true });
+    const secondary = platformDisplay({
+      nativeId: "secondary",
+      isPrimary: false,
+      bounds: { x: 1_000, y: 0, width: 1_000, height: 500 },
+    });
+    const { service, state } = createService({ displays: [secondary, primary] });
 
     const observation = expectObservation(await service.execute({ method: "observe" }));
-    expect(observation.activeWindow).toMatchObject({ title: "Notepad" });
-    expect(observation.foreground).toBe("answra");
-  });
 
-  it("keeps observe read-only and returns a full-display screenshot and informational window list", async () => {
-    const own = platformWindow({
-      nativeId: "900",
-      processId: process.pid,
-      isOwnProcess: true,
-      title: "Answra",
-    });
-    const edge = platformWindow({
-      nativeId: "500",
-      processId: 7,
-      title: "Edge",
-      processName: "msedge.exe",
-      bounds: { x: 0, y: 0, width: 1_000, height: 500 },
-    });
-    const { service, state } = createService({ foreground: own, windows: [own, edge] });
-
-    const listed = expectObservation(
-      await service.execute({ method: "observe", listWindows: true }),
-    );
-    expect(listed.activeWindow).toMatchObject({ title: "Answra" });
-    expect(listed.foreground).toBe("answra");
-    expect(listed.windows?.map((window) => window.title)).toEqual(["Answra", "Edge"]);
-    expect(listed.windows?.[0]).toMatchObject({ title: "Answra", isForeground: true });
-    expect(state.foreground?.nativeId).toBe("900");
-    expect(state.captureCalls).toHaveLength(1);
+    expect(observation.display.id).toBe("display-1");
+    expect(state.captureCalls[0]?.display.nativeId).toBe("primary");
   });
 
   it("rejects observe target-window fields as invalid commands before touching the adapter", async () => {
@@ -296,10 +220,8 @@ describe("ComputerService serial queue and cancellation", () => {
 
     const first = service.execute({ method: "observe" });
     await Promise.resolve();
-    expect(state.foregroundCalls).toBe(1);
     const second = service.execute({ method: "observe" });
     await Promise.resolve();
-    expect(state.foregroundCalls).toBe(1);
     expect(state.captureCalls).toHaveLength(1);
 
     if (releaseFirst === undefined) throw new Error("first capture did not start");
@@ -307,7 +229,6 @@ describe("ComputerService serial queue and cancellation", () => {
     const [firstResult, secondResult] = await Promise.all([first, second]);
     expect(firstResult.ok).toBe(true);
     expect(secondResult.ok).toBe(true);
-    expect(state.foregroundCalls).toBe(2);
     expect(state.captureCalls).toHaveLength(2);
   });
 
@@ -332,13 +253,11 @@ describe("ComputerService serial queue and cancellation", () => {
     const queued = service.execute({ method: "observe" }, { signal: controller.signal });
     controller.abort();
     await expect(queued).resolves.toMatchObject({ ok: false, code: "cancelled" });
-    expect(state.foregroundCalls).toBe(1);
 
     if (releaseFirst === undefined) throw new Error("first capture did not start");
     releaseFirst();
     await expect(first).resolves.toMatchObject({ ok: true });
     await Promise.resolve();
-    expect(state.foregroundCalls).toBe(1);
     expect(state.captureCalls).toHaveLength(1);
   });
 
@@ -372,7 +291,7 @@ describe("ComputerService serial queue and cancellation", () => {
     const started = new Promise<void>((resolve) => {
       captureStarted = resolve;
     });
-    const { service, state } = createService({
+    const { service } = createService({
       capture: (_display, options) =>
         new Promise((_resolve, reject) => {
           captureSignal = options.signal;
@@ -389,86 +308,19 @@ describe("ComputerService serial queue and cancellation", () => {
     await expect(running).resolves.toMatchObject({ ok: false, code: "cancelled" });
     await expect(queued).resolves.toMatchObject({ ok: false, code: "cancelled" });
     expect(captureSignal?.aborted).toBe(true);
-    const callsBefore = state.foregroundCalls;
-    await expect(service.execute({ method: "observe" })).resolves.toMatchObject({
-      ok: false,
-      code: "cancelled",
-    });
-    expect(state.foregroundCalls).toBe(callsBefore);
   });
 });
 
 describe("ComputerService generic screen actions", () => {
-  it("maps screenshot pixel coordinates to the bound display's physical pixels", async () => {
-    const display2 = platformDisplay({
-      nativeId: "d2",
-      isPrimary: false,
-      bounds: { x: -1_920, y: 0, width: 1_920, height: 1_080 },
-      scaleFactor: 1.5,
-    });
-    const windowOnSecond = platformWindow({
-      nativeId: "500",
-      bounds: { x: -1_800, y: 20, width: 1_200, height: 900 },
-    });
+  it("maps screenshot pixel coordinates to the primary display physical pixels", async () => {
     const { service, state } = createService({
-      displays: [platformDisplay(), display2],
-      foreground: windowOnSecond,
-      windows: [windowOnSecond],
       capture: async () => jpegCapture({ width: 1_920, height: 1_080 }),
     });
     const target = await observeDisplay(service);
-
-    await expect(service.execute(clickCommand(target, { x: 0, y: 1_079 }))).resolves.toMatchObject({
+    await expect(service.execute(clickCommand(target, { x: 960, y: 540 }))).resolves.toMatchObject({
       ok: true,
     });
-    expect(state.clickCalls[0]?.point).toEqual({ x: -1_920, y: 1_079 });
-    expect(state.clickCalls[0]?.options).toEqual({ button: "left", count: 1 });
-
-    await expect(
-      service.execute(clickCommand(target, { x: 960, y: 540 }, { button: "right", count: 2 })),
-    ).resolves.toMatchObject({ ok: true });
-    expect(state.clickCalls[1]?.point).toEqual({ x: -960, y: 540 });
-    expect(state.clickCalls[1]?.options).toEqual({ button: "right", count: 2 });
-  });
-
-  it("injects mouse input at screen coordinates regardless of the foreground window", async () => {
-    const own = platformWindow({
-      nativeId: "900",
-      processId: process.pid,
-      isOwnProcess: true,
-      title: "Answra",
-    });
-    const { service, state } = createService({
-      foreground: own,
-      windows: [own],
-      capture: async () => jpegCapture({ width: 1_000, height: 500 }),
-    });
-
-    const target = await observeDisplay(service, { listWindows: true });
-    await expect(
-      service.execute({
-        method: "click",
-        displayId: target.displayId,
-        x: 500,
-        y: 250,
-      }),
-    ).resolves.toMatchObject({ ok: true });
-    expect(state.clickCalls).toEqual([
-      { point: { x: 500, y: 250 }, options: { button: "left", count: 1 } },
-    ]);
-    expect(state.foreground?.nativeId).toBe("900");
-
-    state.foreground = platformWindow({ nativeId: "999", processId: 9, title: "Other" });
-    await expect(
-      service.execute({
-        method: "move",
-        displayId: target.displayId,
-        x: 250,
-        y: 250,
-      }),
-    ).resolves.toMatchObject({ ok: true });
-    expect(state.moveCalls[0]?.point).toEqual({ x: 250, y: 250 });
-    expect(state.foreground?.nativeId).toBe("999");
+    expect(state.clickCalls[0]?.point).toEqual({ x: 500, y: 250 });
   });
 
   it("rejects stale display ids before injection", async () => {
@@ -553,7 +405,7 @@ describe("ComputerService generic screen actions", () => {
   });
 
   it("rejects invalid commands and obsolete window-target fields before touching the adapter", async () => {
-    const { service, state } = createService();
+    const { service } = createService();
     const invalidRange = await service.execute({
       method: "click",
       displayId: "display-1",
@@ -574,7 +426,6 @@ describe("ComputerService generic screen actions", () => {
       targetWindowId: "window-1",
     } as never);
     expect(focusMethod).toMatchObject({ ok: false, code: "invalid-command" });
-    expect(state.foregroundCalls).toBe(0);
   });
 });
 
@@ -647,7 +498,7 @@ describe("ComputerService bounded settle wait and capture errors", () => {
   });
 
   it("keeps the empty-display failure structured", async () => {
-    const { service } = createService({ displays: [], foreground: null, windows: [] });
+    const { service } = createService({ displays: [] });
     await expect(service.execute({ method: "observe" })).resolves.toMatchObject({
       ok: false,
       code: "capture-failed",
@@ -656,83 +507,24 @@ describe("ComputerService bounded settle wait and capture errors", () => {
 });
 
 describe("ComputerService launch-app", () => {
-  it("waits for the launched process window and observes it", async () => {
-    const created = platformWindow({
-      nativeId: "777",
-      processId: 77,
-      title: "Fresh App",
-      bounds: { x: 0, y: 0, width: 600, height: 400 },
-    });
-    const { service, state } = createService({
-      launch: async () => {
-        state.foreground = created;
-        state.windows = [created, platformWindow()];
-        return { processId: 77 };
-      },
-    });
-
+  it("launches and observes the primary display without window discovery", async () => {
+    const { service, state } = createService();
     const observation = expectObservation(
-      await service.execute({ method: "launch-app", target: "notepad.exe", args: ["a.txt"] }),
+      await service.execute({ method: "launch-app", target: "notepad.exe" }),
     );
-
-    expect(state.launchCalls).toEqual([{ target: "notepad.exe", args: ["a.txt"] }]);
-    expect(observation.activeWindow).toMatchObject({ title: "Fresh App", isForeground: true });
-    expect(observation.stable).toBe(true);
+    expect(state.launchCalls).toEqual([{ target: "notepad.exe", args: undefined }]);
+    expect(observation.display.id).toBe("display-1");
   });
 
-  it("detects a foreground change to an already-running window", async () => {
-    const existing = platformWindow({ nativeId: "888", processId: 88, title: "Existing" });
-    const { service, state } = createService({
-      windows: [platformWindow(), existing],
-      launch: async () => {
-        state.foreground = existing;
-        return { processId: 88 };
-      },
-    });
-
-    const observation = expectObservation(
-      await service.execute({ method: "launch-app", target: "existing.exe" }),
-    );
-    expect(observation.activeWindow).toMatchObject({ title: "Existing" });
-  });
-
-  it("maps launch errors to launch-failed and never fakes success", async () => {
+  it("maps launch errors to launch-failed", async () => {
     const { service } = createService({
       launch: async () => {
         throw new ComputerPlatformError("launch-failed", "启动应用失败：not found");
       },
     });
-    await expect(service.execute({ method: "launch-app", target: "missing.exe" })).resolves.toEqual(
-      {
-        ok: false,
-        code: "launch-failed",
-        message: "启动应用失败：not found",
-      },
-    );
-
-    const unknown = createService({
-      launch: async () => {
-        throw new Error("boom");
-      },
-    });
     await expect(
-      unknown.service.execute({ method: "launch-app", target: "missing.exe" }),
+      service.execute({ method: "launch-app", target: "missing.exe" }),
     ).resolves.toMatchObject({ ok: false, code: "launch-failed" });
-  });
-
-  it("stops waiting after the bounded launch window timeout", async () => {
-    const { service, clock } = createService(
-      {
-        launch: async () => ({ processId: 77 }),
-      },
-      { launchWindowTimeoutMs: 20, settlePollIntervalMs: 10 },
-    );
-    const startedAt = clock.now();
-    const observation = expectObservation(
-      await service.execute({ method: "launch-app", target: "background.exe" }),
-    );
-    expect(observation.activeWindow).toMatchObject({ title: "Notepad" });
-    expect(clock.now() - startedAt).toBeGreaterThanOrEqual(20);
   });
 });
 
@@ -778,16 +570,11 @@ describe("ComputerService action sequences", () => {
     expect(state.captureCalls[2]?.options).toMatchObject({ maxEdge: 1_280, quality: 75 });
   });
 
-  it("runs a sequence at screen coordinates without selecting or activating any window", async () => {
-    const other = platformWindow({ nativeId: "999", processId: 9, title: "Other" });
+  it("runs a sequence at screenshot pixel coordinates", async () => {
     const { service, state } = createService({
-      foreground: other,
-      windows: [platformWindow()],
       capture: async () => jpegCapture({ width: 1_000, height: 500 }),
     });
-    const observed = expectObservation(
-      await service.execute({ method: "observe", listWindows: true }),
-    );
+    const observed = expectObservation(await service.execute({ method: "observe" }));
 
     await expect(
       service.execute({
@@ -799,7 +586,6 @@ describe("ComputerService action sequences", () => {
         ],
       }),
     ).resolves.toMatchObject({ ok: true });
-    expect(state.foreground?.nativeId).toBe("999");
     expect(state.clickCalls[0]?.point).toEqual({ x: 10, y: 10 });
     expect(state.keyCalls[0]?.keys).toEqual(["enter"]);
   });
@@ -832,7 +618,6 @@ describe("ComputerService action sequences", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(state.clickCalls).toHaveLength(1);
-    expect(state.foregroundCalls).toBe(1);
 
     if (release === undefined) throw new Error("sequence settle capture did not start");
     release();
@@ -873,31 +658,6 @@ describe("ComputerService action sequences", () => {
     expect(state.typeCalls).toHaveLength(0);
     expect(state.keyCalls).toHaveLength(0);
     expect(state.captureCalls).toHaveLength(0);
-  });
-
-  it("continues subsequent sequence steps when the foreground window changes", async () => {
-    const { service, state, adapter } = createService();
-    const target = await observeDisplay(service);
-    const originalClick = adapter.click.bind(adapter);
-    adapter.click = (point, options) => {
-      originalClick(point, options);
-      state.foreground = platformWindow({ nativeId: "999", title: "Other" });
-    };
-    state.captureCalls.length = 0;
-
-    const result = await service.execute({
-      method: "sequence",
-      ...target,
-      steps: [
-        { method: "click", x: 1, y: 2 },
-        { method: "type", text: "x" },
-      ],
-    });
-
-    expect(result).toMatchObject({ ok: true });
-    expect(state.clickCalls).toHaveLength(1);
-    expect(state.typeCalls).toHaveLength(1);
-    expect(state.foreground?.nativeId).toBe("999");
   });
 
   it("aborts between steps and reports completed progress", async () => {
@@ -953,7 +713,7 @@ describe("ComputerService action sequences", () => {
   });
 
   it("rejects an invalid sequence before touching the adapter", async () => {
-    const { service, state } = createService();
+    const { service } = createService();
     const empty = await service.execute({
       method: "sequence",
       displayId: "display-1",
@@ -967,7 +727,6 @@ describe("ComputerService action sequences", () => {
       steps: [{ method: "key", keys: ["enter"] }],
     } as never);
     expect(targeted).toMatchObject({ ok: false, code: "invalid-command" });
-    expect(state.foregroundCalls).toBe(0);
   });
 });
 

@@ -17,8 +17,8 @@
 
 - **在途** [RM-0002 实时语音辅助](items/RM-0002-realtime-voice-assistant.md) · `M2` · 7/9
 - **在途** [RM-0007 桌面形象与工作状态桌宠](items/RM-0007-desktop-pet-state-avatar.md) · 6/11
-- **在途** [RM-0008 桌面操控执行底座（批次与观察契约）](items/RM-0008-reusable-computer-foundation.md) · 12/14
-- **在途** [RM-0009 按需桌面标注与透明引导层](items/RM-0009-computer-overlay-assistant.md) · 7/8
+- **在途** [RM-0008 桌面操控执行底座（批次与观察契约）](items/RM-0008-reusable-computer-foundation.md) · 13/15
+- **在途** [RM-0009 按需桌面标注与透明引导层](items/RM-0009-computer-overlay-assistant.md) · 8/9
 
 ## 阻塞
 
@@ -51,5 +51,5 @@
 - RM-0004 文档共创 · 待办 · 0/3
 - RM-0005 跨应用微功能 · 想法 · 0/2
 - RM-0007 桌面形象与工作状态桌宠 · 在途 · 6/11
-- RM-0008 桌面操控执行底座（批次与观察契约） · 在途 · 12/14
-- RM-0009 按需桌面标注与透明引导层 · 在途 · 7/8
+- RM-0008 桌面操控执行底座（批次与观察契约） · 在途 · 13/15
+- RM-0009 按需桌面标注与透明引导层 · 在途 · 8/9

@@ -34,8 +34,8 @@ export async function resolveShellWorkdir(
 }
 
 function resolveRequestedPath(workspaceRoot: string | null, input: string | undefined): string {
-  // 工作区只是默认 cwd：桌面对话没有选择工作区时仍要能跑 browser-skill 等命令，
-  // 因此用用户主目录兜底；它同样不是访问边界。
+  // 工作区只是默认 cwd：未选择工作区时仍允许本地工具使用用户主目录作为默认目录；
+  // 它同样不是访问边界。
   const base = workspaceRoot ?? os.homedir();
 
   if (input === undefined || input === "") return path.resolve(base);

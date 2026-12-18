@@ -6,9 +6,7 @@ import type {
   PlatformCaptureOptions,
   PlatformClickOptions,
   PlatformDisplay,
-  PlatformLaunchResult,
   PlatformScrollOptions,
-  PlatformWindow,
 } from "../../src/main/computer/ports/computerPlatformAdapter";
 
 export interface FakeCaptureCall {
@@ -27,8 +25,6 @@ export interface FakeScrollCall {
 
 export interface FakePlatformState {
   displays: PlatformDisplay[];
-  foreground: PlatformWindow | null;
-  windows: PlatformWindow[];
   readonly captureCalls: FakeCaptureCall[];
   readonly moveCalls: Array<{ point: PhysicalPoint }>;
   readonly clickCalls: FakeClickCall[];
@@ -36,10 +32,9 @@ export interface FakePlatformState {
   readonly typeCalls: Array<{ text: string; signal?: AbortSignal }>;
   readonly keyCalls: Array<{ keys: readonly string[] }>;
   readonly launchCalls: Array<{ target: string; args: readonly string[] | undefined }>;
-  readonly foregroundCalls: number;
   readonly releaseCalls: number;
   capture: (display: PlatformDisplay, options: PlatformCaptureOptions) => Promise<PlatformCapture>;
-  launch: (target: string, args?: readonly string[]) => Promise<PlatformLaunchResult>;
+  launch: (target: string, args?: readonly string[]) => Promise<void>;
 }
 
 export interface FakeComputerPlatformAdapter {
@@ -70,28 +65,11 @@ export function platformDisplay(overrides: Partial<PlatformDisplay> = {}): Platf
   };
 }
 
-export function platformWindow(overrides: Partial<PlatformWindow> = {}): PlatformWindow {
-  return {
-    nativeId: "100",
-    processId: 42,
-    processCreationTime: "133000000000000000",
-    isOwnProcess: false,
-    title: "Notepad",
-    processName: "notepad.exe",
-    bounds: { x: 0, y: 0, width: 800, height: 400 },
-    ...overrides,
-  };
-}
-
 export function createFakeComputerPlatformAdapter(
-  overrides: Partial<
-    Pick<FakePlatformState, "displays" | "foreground" | "windows" | "capture" | "launch">
-  > = {},
+  overrides: Partial<Pick<FakePlatformState, "displays" | "capture" | "launch">> = {},
 ): FakeComputerPlatformAdapter {
   const state: FakePlatformState = {
     displays: overrides.displays ?? [platformDisplay()],
-    foreground: overrides.foreground === undefined ? platformWindow() : overrides.foreground,
-    windows: overrides.windows ?? [platformWindow()],
     captureCalls: [],
     moveCalls: [],
     clickCalls: [],
@@ -99,19 +77,13 @@ export function createFakeComputerPlatformAdapter(
     typeCalls: [],
     keyCalls: [],
     launchCalls: [],
-    foregroundCalls: 0,
     releaseCalls: 0,
     capture: overrides.capture ?? (async () => jpegCapture()),
-    launch: overrides.launch ?? (async () => ({ processId: 77 })),
+    launch: overrides.launch ?? (async () => undefined),
   };
 
   const adapter: ComputerPlatformAdapter = {
     listDisplays: () => state.displays,
-    getForegroundWindow: () => {
-      state.foregroundCalls += 1;
-      return state.foreground;
-    },
-    listWindows: () => state.windows,
     captureDisplay: (display, options) => {
       state.captureCalls.push({ display, options });
       return state.capture(display, options);
