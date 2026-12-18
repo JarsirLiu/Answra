@@ -64,7 +64,15 @@ export function ConversationComposer({
             disabled={actions.editorDisabled}
             onChange={(event) => onValueChange?.(event.target.value)}
             onKeyDown={(event) => {
-              if (actions.editorDisabled || event.key !== "Enter" || event.shiftKey) return;
+              if (actions.editorDisabled) return;
+              // IME 预编辑中的 Esc 属于输入法（取消候选），不触发停止。
+              if (event.key === "Escape") {
+                if (event.nativeEvent.isComposing || !actions.stop) return;
+                event.preventDefault();
+                onStop?.();
+                return;
+              }
+              if (event.key !== "Enter" || event.shiftKey) return;
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }}
@@ -99,9 +107,10 @@ export function ConversationComposer({
           )}
         </div>
         <div className="conversation-composer-actions">
-          {/* 停止键与回复条/语音条同一图标语言（实心方块）；作为唯一动作时是
-              实底主操作，与发送并存时降为描边 ghost 次操作，主操作只有发送。 */}
-          {actions.stop && (
+          {/* 单按钮切换：发送（实底箭头）优先占按钮位；停止（实底方块）只在
+              发送缺席时占位（运行中空草稿、在途提交）。停止让位给发送时，
+              取消事实仍在（actions.stop），由输入框的 Esc 承接。 */}
+          {actions.stop && !actions.submit && (
             <IconButton
               icon={Square}
               iconProps={{ fill: "currentColor" }}
@@ -109,7 +118,7 @@ export function ConversationComposer({
               onClick={onStop}
               round
               size={actionSize}
-              variant={actions.stop.emphasis === "primary" ? "primary" : "outline"}
+              variant="primary"
             />
           )}
           {actions.submit && (

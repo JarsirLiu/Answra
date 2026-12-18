@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ConversationComposer } from "../src/components/panels/ConversationComposer";
 import type { ComposerState } from "../src/components/panels/composerAction";
@@ -71,23 +71,44 @@ describe("ConversationComposer action buttons", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
-  it("keeps send primary and stop as an outlined ghost while responding with a draft", () => {
+  it("hands the single button over to send while responding with a draft", () => {
     const { onSubmit, onStop } = renderComposer(
       { kind: "responding", hasContent: true },
       { value: "补充一句" },
     );
 
+    // 单按钮切换：发送占位，停止按钮退场，但取消事实仍在，由 Esc 承接。
+    expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
     const send = screen.getByRole("button", { name: "发送消息" });
-    const stop = screen.getByRole("button", { name: "停止回复" });
     expect(send).toBeEnabled();
     expect(send).toHaveClass("surface-control--primary");
-    expect(stop).toHaveClass("surface-control--outline");
-    expect(stop).not.toHaveClass("surface-control--primary");
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "输入消息" }), { key: "Escape" });
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
 
     fireEvent.click(send);
     expect(onSubmit).toHaveBeenCalledOnce();
-    fireEvent.click(stop);
+  });
+
+  it("stops with Escape while responding and leaves IME cancellation alone", () => {
+    const { onStop } = renderComposer({ kind: "responding", hasContent: false });
+    const input = screen.getByRole("textbox", { name: "输入消息" });
+
+    fireEvent.keyDown(input, { key: "Escape" });
     expect(onStop).toHaveBeenCalledOnce();
+
+    const composing = createEvent.keyDown(input, { key: "Escape" });
+    Object.defineProperty(composing, "isComposing", { value: true });
+    fireEvent(input, composing);
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("leaves Escape alone when there is nothing running", () => {
+    const { onStop } = renderComposer({ kind: "idle", hasContent: true }, { value: "你好" });
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "输入消息" }), { key: "Escape" });
+    expect(onStop).not.toHaveBeenCalled();
   });
 
   it("lets a cancellable chat submission be stopped while the editor stays editable", () => {

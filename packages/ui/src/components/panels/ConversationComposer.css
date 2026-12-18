@@ -81,7 +81,7 @@
   opacity: 0.8;
 }
 
-/* 动作钮的全部观感（尺寸档、圆形档、primary/outline 变体、hover、禁用）
+/* 动作钮的全部观感（尺寸档、圆形档、primary 变体、hover、禁用）
    都来自 SurfaceButton/IconButton 原语，这里不再复制一份按钮样式；
    输入区只负责排布：加号靠左、动作组靠右，行高不随动作切换抖动。 */
 

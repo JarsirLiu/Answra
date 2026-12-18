@@ -275,9 +275,7 @@ describe("floating bar conversation", () => {
     expect(await screen.findByText("第一条")).toBeInTheDocument();
     expect(input).toHaveValue("下一条草稿");
     expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
-      "surface-control--outline",
-    );
+    expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
   });
 
   it("submits at most once while a chat send is pending", async () => {
@@ -623,9 +621,8 @@ describe("floating bar conversation", () => {
       position: 0 as const,
     }));
     fireEvent.change(input, { target: { value: "第二条" } });
-    expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
-      "surface-control--outline",
-    );
+    // 单按钮切换：运行中打字时发送占位，停止按钮退场。
+    expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
     const sendButton = screen.getByRole("button", { name: "发送消息" });
     expect(sendButton).toBeEnabled();
     fireEvent.click(sendButton);

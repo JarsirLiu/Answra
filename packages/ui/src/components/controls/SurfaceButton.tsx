@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes } from "react";
 
 import "./SurfaceButton.css";
 
-export type SurfaceButtonVariant = "default" | "primary" | "quiet" | "outline" | "danger";
+export type SurfaceButtonVariant = "default" | "primary" | "quiet" | "danger";
 export type SurfaceButtonSize = "xs" | "sm" | "md" | "lg";
 
 export interface SurfaceButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

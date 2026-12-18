@@ -28,15 +28,15 @@ describe("resolveComposerActions", () => {
   it("shows only a primary stop while responding without content", () => {
     expect(resolveComposerActions({ kind: "responding", hasContent: false })).toEqual({
       editorDisabled: false,
-      stop: { emphasis: "primary" },
+      stop: true,
     });
   });
 
-  it("elevates send and demotes stop to secondary while responding with content", () => {
+  it("hands the single button over to send while responding with content", () => {
     expect(resolveComposerActions({ kind: "responding", hasContent: true })).toEqual({
       editorDisabled: false,
       submit: { disabled: false, busy: false },
-      stop: { emphasis: "secondary" },
+      stop: true,
     });
   });
 
@@ -45,7 +45,13 @@ describe("resolveComposerActions", () => {
       resolveComposerActions({ kind: "submitting", cancellable: true, hasContent: true }),
     ).toEqual({
       editorDisabled: false,
-      stop: { emphasis: "primary" },
+      stop: true,
+    });
+    expect(
+      resolveComposerActions({ kind: "submitting", cancellable: true, hasContent: false }),
+    ).toEqual({
+      editorDisabled: false,
+      stop: true,
     });
   });
 

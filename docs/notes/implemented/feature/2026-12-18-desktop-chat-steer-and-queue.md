@@ -17,7 +17,7 @@
 
 - 普通聊天（非 team）提交在活动 Turn 未封闭时走 `delivery: "steer"`：消息进入收件箱，由 TurnExecutor 在下一个 step 开始前写入 transcript 并进入模型请求；Turn 已封闭或空闲时按普通新 Turn 启动/排队。团队消息与 Interview/Answer 保持原有语义。
 - 桌面发送不再等待整轮结束才返回：`steered` / `queued` 在 host 接受后立即结束发送调用，活动状态以 snapshot/frame 为准；`started` 先 reconcile 返回快照再结束。
-- 聊天运行中同时保留停止按钮和发送入口，输入框保持可编辑；按钮主次、提交在途状态与输入区禁用由 [对话输入区动作状态与提交生命周期](../simplification/2026-12-18-conversation-composer-action-state.md) 的显式 `ComposerState` 统一决定：运行中空草稿只显示主操作停止，有草稿时发送为主操作、停止降级为 ghost 次操作，提交在途保持可编辑且只允许一条在途提交；发送被接受且草稿未变才清空本次草稿，不会在回复结束时清掉用户正在输入的下一条草稿。
+- 聊天运行中输入框保持可编辑；按钮形态、提交在途状态与输入区禁用由 [对话输入区动作状态与提交生命周期](../simplification/2026-12-18-conversation-composer-action-state.md) 的显式 `ComposerState` 统一决定：单按钮切换——运行中空草稿显示实底停止，有草稿时发送独占按钮位、停止由输入框 Esc 承接，提交在途显示停止且只允许一条在途提交；发送被接受且草稿未变才清空本次草稿，不会在回复结束时清掉用户正在输入的下一条草稿。
 - `steered` / `queued` 在 transcript 落账前以普通 user 消息气泡显示在消息流末尾（无状态标签），分别按 host 返回的 `messageId` / `queueId` 在对应 user 条目出现后收口；旧 host 的 steered 缺 `messageId` 时在 Turn 空闲后清掉。
 - 停止回复时取消活动 Turn、清理该会话本地待投递投影，并对尚未启动的 queued 队列项调用 `cancelTurn(queueId)`；正在取消的 Turn 不再接受新的 steer。
 
@@ -46,7 +46,7 @@
 
 - 回复流式输出期间输入区存在发送按钮，提交后草稿清空、正文以 user 气泡显示；下一个 step 后该消息出现在 transcript 且本地气泡不重复。
 - Turn 已封闭时的排队消息在当前 Turn 结束后进入 transcript；停止回复会取消活动 Turn 和 queued 队列项。
-- 自动化验证：`apps/agent/test/conversation/application.test.ts` 覆盖活动 Turn 中第二条 chat 消息返回 `steered`、下一步模型请求包含新消息、最终 transcript 为 user/assistant/user/assistant；`packages/ui/test/FloatingBarApp.conversation.test.tsx` 覆盖运行中发送与停止、`steered` 本地气泡出现与按 `messageId` 收口、草稿清空；`packages/ui/test/ConversationComposer.test.tsx` 与 `packages/ui/test/composerAction.test.ts` 覆盖输入区显式动作状态表与主次按钮约束（详见对话输入区动作状态 Note）。
+- 自动化验证：`apps/agent/test/conversation/application.test.ts` 覆盖活动 Turn 中第二条 chat 消息返回 `steered`、下一步模型请求包含新消息、最终 transcript 为 user/assistant/user/assistant；`packages/ui/test/FloatingBarApp.conversation.test.tsx` 覆盖运行中发送与停止、`steered` 本地气泡出现与按 `messageId` 收口、草稿清空；`packages/ui/test/ConversationComposer.test.tsx` 与 `packages/ui/test/composerAction.test.ts` 覆盖输入区显式动作状态表与单按钮切换约束（详见对话输入区动作状态 Note）。
 
 ## 验证
 

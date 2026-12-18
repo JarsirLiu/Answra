@@ -1,5 +1,5 @@
 /**
- * 对话输入区的动作视图：宿主只提供会话事实，按钮显隐、主次与编辑权限由此唯一决定。
+ * 对话输入区的动作视图：宿主只提供会话事实，按钮显隐与编辑权限由此唯一决定。
  * 纯函数模块，不依赖 React 或领域 hook；会话面板只做事实到阶段的映射，组件只消费状态。
  */
 
@@ -24,7 +24,8 @@ export type ComposerState =
 export interface ComposerActionView {
   readonly editorDisabled: boolean;
   readonly submit?: { readonly disabled: boolean; readonly busy: boolean };
-  readonly stop?: { readonly emphasis: "primary" | "secondary" };
+  /** 有可取消的运行事实（活动 Turn 或在途提交）时存在；是否占按钮位由组件裁决。 */
+  readonly stop?: boolean;
 }
 
 /** 把编辑内容的有无合入宿主阶段；内容由面板统一从草稿与附件计算一次。 */
@@ -41,8 +42,10 @@ export function withComposerContent(phase: ComposerPhase, hasContent: boolean): 
 }
 
 /**
- * 计算输入区动作视图。约束：任何时候最多一个主操作实底圆钮；
- * `responding` 且有内容时发送为主操作，停止降级为 ghost 次操作。
+ * 计算输入区动作视图。单按钮切换：`stop` 表示存在可取消的运行事实（活动 Turn
+ * 或在途提交），`submit` 表示可发送；按钮位至多渲染一枚，发送优先占位，
+ * 停止让位时由输入框的 Esc 承接。`submitting(cancellable)` 期间发送被单在途
+ * 约束关闭，停止是唯一动作，与草稿内容无关。
  */
 export function resolveComposerActions(state: ComposerState): ComposerActionView {
   switch (state.kind) {
@@ -55,16 +58,12 @@ export function resolveComposerActions(state: ComposerState): ComposerActionView
       };
     case "submitting":
       return state.cancellable
-        ? { editorDisabled: false, stop: { emphasis: "primary" } }
+        ? { editorDisabled: false, stop: true }
         : { editorDisabled: true, submit: { disabled: true, busy: true } };
     case "responding":
       return state.hasContent
-        ? {
-            editorDisabled: false,
-            submit: { disabled: false, busy: false },
-            stop: { emphasis: "secondary" },
-          }
-        : { editorDisabled: false, stop: { emphasis: "primary" } };
+        ? { editorDisabled: false, submit: { disabled: false, busy: false }, stop: true }
+        : { editorDisabled: false, stop: true };
   }
 }
 

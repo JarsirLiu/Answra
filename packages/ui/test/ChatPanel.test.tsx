@@ -85,16 +85,14 @@ describe("ChatPanel composer state", () => {
     expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
   });
 
-  it("keeps a single primary action while responding with a draft", () => {
+  it("hands the single button to send while responding with a draft", () => {
     renderChat([], {
       composerPhase: { kind: "responding" },
       draft: "补充一句",
     });
 
+    expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
-      "surface-control--outline",
-    );
   });
 
   it("shows only a primary stop while responding without a draft", () => {

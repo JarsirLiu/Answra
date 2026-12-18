@@ -1,9 +1,9 @@
 /**
  * L2 排版几何：输入框单行起步、随内容增高、三行封顶；动作切换不改变底栏高度。
  *
- * 回归对象是 2026-12-04 的 composer 预占三行高度、2026-12-18 的双主操作圆钮，
- * 以及 ghost 停止退化成无轮廓小方块的输入区按钮漂移：jsdom 只能断言 `rows=1`
- * 与类名，真实高度、描边圆环与按钮占位必须由排版引擎证明。
+ * 回归对象是 2026-12-04 的 composer 预占三行高度，与 2026-12-18 按钮形态的两轮
+ * 返工（双主操作圆钮 → ghost 描边双钮 → 单按钮切换）：jsdom 只能断言 `rows=1`
+ * 与类名，真实高度与按钮占位必须由排版引擎证明。
  */
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -83,20 +83,10 @@ describe("conversation composer layout", () => {
 
     fireEvent.change(input, { target: { value: "补充一句" } });
     const followUpSend = screen.getByRole("button", { name: "发送消息" });
-    const secondaryStop = screen.getByRole("button", { name: "停止回复" });
-    expect(secondaryStop).toHaveClass("surface-control--outline");
-    // ghost 停止不是飘在输入区里的小方块：描边圆环 + 与主发送同径，一对按钮同族。
-    expect(getComputedStyle(secondaryStop).boxShadow).toContain("inset");
-    expect(secondaryStop.getBoundingClientRect().width).toBeCloseTo(
-      followUpSend.getBoundingClientRect().width,
-      0,
-    );
+    // 单按钮切换：运行中打字后发送占位，停止按钮退场，底栏高度不抖。
+    expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
     expect(footer.getBoundingClientRect().height).toBeCloseTo(idleHeight, 0);
     expectInside(composer, followUpSend);
-    expectInside(composer, secondaryStop);
-    expect(secondaryStop.getBoundingClientRect().right).toBeLessThanOrEqual(
-      followUpSend.getBoundingClientRect().left + 1,
-    );
   });
 
   it("fits primary send and secondary stop in the compact composer", () => {
@@ -116,12 +106,9 @@ describe("conversation composer layout", () => {
     if (!composer) throw new Error("缺少元素：.conversation-composer");
 
     const send = screen.getByRole("button", { name: "发送消息" });
-    const stop = screen.getByRole("button", { name: "停止回复" });
-    expect(stop).toHaveClass("surface-control--outline");
-    // 紧凑输入区的动作钮走 sm 档（--control-h-sm），主次同径。
+    expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
+    // 紧凑输入区的动作钮走 sm 档（--control-h-sm）。
     expect(send.getBoundingClientRect().width).toBeCloseTo(22, 0);
-    expect(stop.getBoundingClientRect().width).toBeCloseTo(22, 0);
     expectInside(composer, send);
-    expectInside(composer, stop);
   });
 });

@@ -117,18 +117,6 @@ describe("control primitives", () => {
     expect(button).toHaveClass("surface-control--md");
   });
 
-  it("keeps the outline variant on the same proportion as other variants", () => {
-    render(
-      <SurfaceButton size="sm" variant="outline">
-        停止
-      </SurfaceButton>,
-    );
-
-    const button = screen.getByRole("button", { name: "停止" });
-    expect(button).toHaveClass("surface-control--outline");
-    expect(button).toHaveClass("surface-control--sm");
-  });
-
   it("opens a product listbox and commits the picked option", () => {
     render(<SelectHarness />);
     const trigger = screen.getByRole("button", { name: "档位" });
