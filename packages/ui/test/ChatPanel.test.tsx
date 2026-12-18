@@ -93,7 +93,7 @@ describe("ChatPanel composer state", () => {
 
     expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
-      "conversation-composer-stop--secondary",
+      "surface-control--outline",
     );
   });
 
@@ -102,7 +102,7 @@ describe("ChatPanel composer state", () => {
 
     expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
-      "conversation-composer-stop--primary",
+      "surface-control--primary",
     );
   });
 });

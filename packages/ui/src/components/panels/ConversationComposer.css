@@ -81,6 +81,10 @@
   opacity: 0.8;
 }
 
+/* 动作钮的全部观感（尺寸档、圆形档、primary/outline 变体、hover、禁用）
+   都来自 SurfaceButton/IconButton 原语，这里不再复制一份按钮样式；
+   输入区只负责排布：加号靠左、动作组靠右，行高不随动作切换抖动。 */
+
 .conversation-composer-footer,
 .conversation-composer-leading,
 .conversation-composer-actions {
@@ -90,7 +94,7 @@
 
 .conversation-composer-footer {
   justify-content: space-between;
-  min-height: 28px;
+  min-height: 28px; /* space-exempt: geometry */
   color: var(--faint);
   font-size: var(--chat-font-meta);
 }
@@ -100,47 +104,7 @@
   gap: var(--space-2);
 }
 
-.conversation-composer-icon-button {
-  display: grid;
-  flex: none;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: var(--ink-soft);
-  background: transparent;
-  transition:
-    background 140ms ease-out,
-    color 140ms ease-out;
-}
-
-.conversation-composer-icon-button:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.conversation-composer-icon-button:disabled {
-  cursor: default;
-}
-
-.conversation-composer-submit {
-  color: var(--action-contrast);
-  background: var(--action);
-}
-
-.conversation-composer-submit:hover:not(:disabled) {
-  color: var(--action-contrast);
-  background: var(--action-deep);
-}
-
-.conversation-composer-submit:disabled {
-  color: var(--panel);
-  background: var(--muted);
-  opacity: 1;
-}
-
-.conversation-composer-submit-spinner {
+.conversation-composer-spinner {
   animation: conversation-composer-spin 0.9s linear infinite;
 }
 
@@ -151,42 +115,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .conversation-composer-submit-spinner {
+  .conversation-composer-spinner {
     animation: none;
   }
 }
 
-/* 进行中：停止按钮。只有它是唯一动作时才用实底反色方块；
-   同时存在发送按钮时降级为 ghost 次操作，保持输入区只有一枚主操作圆钮。
-   实底用 --ink、前景用 --panel：两者在深浅主题里恒为反色，
-   不能写死白色，否则深色主题下 --ink 变浅底、白字消失。 */
-.conversation-composer-stop-glyph {
-  width: 10px;
-  height: 10px;
-  border-radius: 2.5px;
-  background: currentColor;
-}
-
-.conversation-composer-stop--primary {
-  color: var(--panel);
-  background: var(--ink);
-}
-
-.conversation-composer-stop--primary:hover:not(:disabled) {
-  background: var(--ink-soft);
-}
-
-.conversation-composer-stop--secondary {
-  color: var(--ink-soft);
-  background: transparent;
-}
-
-.conversation-composer-stop--secondary:hover:not(:disabled) {
-  color: var(--ink);
-  background: var(--hover);
-}
-
-/* 紧凑变体：弹窗等窄面板下收缩内边距、按钮与输入行，让消息区占主要空间。 */
+/* 紧凑变体：弹窗等窄面板下收缩内边距与输入行，动作钮尺寸由 size 档（sm）接管。 */
 .conversation-composer.is-compact {
   gap: var(--space-0-5);
   margin: 0 var(--space-2-5) var(--space-2-5);
@@ -200,12 +134,4 @@
 }
 .conversation-composer.is-compact .conversation-composer-footer {
   min-height: 24px;
-}
-.conversation-composer.is-compact .conversation-composer-icon-button {
-  width: 24px;
-  height: 24px;
-}
-.conversation-composer.is-compact .conversation-composer-stop-glyph {
-  width: 8px;
-  height: 8px;
 }

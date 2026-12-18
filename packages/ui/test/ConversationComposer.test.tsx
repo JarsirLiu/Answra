@@ -65,12 +65,13 @@ describe("ConversationComposer action buttons", () => {
 
     expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
     const stop = screen.getByRole("button", { name: "停止回复" });
-    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    expect(stop).toHaveClass("surface-control--primary");
+    expect(stop).toHaveClass("surface-control--round");
     fireEvent.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
   });
 
-  it("keeps send primary and stop secondary while responding with a draft", () => {
+  it("keeps send primary and stop as an outlined ghost while responding with a draft", () => {
     const { onSubmit, onStop } = renderComposer(
       { kind: "responding", hasContent: true },
       { value: "补充一句" },
@@ -79,8 +80,9 @@ describe("ConversationComposer action buttons", () => {
     const send = screen.getByRole("button", { name: "发送消息" });
     const stop = screen.getByRole("button", { name: "停止回复" });
     expect(send).toBeEnabled();
-    expect(stop).toHaveClass("conversation-composer-stop--secondary");
-    expect(stop).not.toHaveClass("conversation-composer-stop--primary");
+    expect(send).toHaveClass("surface-control--primary");
+    expect(stop).toHaveClass("surface-control--outline");
+    expect(stop).not.toHaveClass("surface-control--primary");
 
     fireEvent.click(send);
     expect(onSubmit).toHaveBeenCalledOnce();
@@ -99,7 +101,7 @@ describe("ConversationComposer action buttons", () => {
     expect(input).toBeEnabled();
     expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
     const stop = screen.getByRole("button", { name: "停止回复" });
-    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    expect(stop).toHaveClass("surface-control--primary");
 
     fireEvent.change(input, { target: { value: "下一条" } });
     expect(onValueChange).toHaveBeenCalledWith("下一条");
@@ -117,7 +119,7 @@ describe("ConversationComposer action buttons", () => {
     const submit = screen.getByRole("button", { name: "发送消息" });
     expect(submit).toBeDisabled();
     expect(submit).toHaveAttribute("aria-busy", "true");
-    expect(submit.querySelector(".conversation-composer-submit-spinner")).not.toBeNull();
+    expect(submit.querySelector(".conversation-composer-spinner")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
   });
 

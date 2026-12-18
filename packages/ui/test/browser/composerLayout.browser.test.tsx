@@ -1,8 +1,9 @@
 /**
  * L2 排版几何：输入框单行起步、随内容增高、三行封顶；动作切换不改变底栏高度。
  *
- * 回归对象是 2026-12-04 的 composer 预占三行高度与 2026-12-18 的双主操作圆钮：
- * jsdom 只能断言 `rows=1` 与类名，真实高度与按钮占位必须由排版引擎证明。
+ * 回归对象是 2026-12-04 的 composer 预占三行高度、2026-12-18 的双主操作圆钮，
+ * 以及 ghost 停止退化成无轮廓小方块的输入区按钮漂移：jsdom 只能断言 `rows=1`
+ * 与类名，真实高度、描边圆环与按钮占位必须由排版引擎证明。
  */
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -75,7 +76,7 @@ describe("conversation composer layout", () => {
 
     fireEvent.click(send);
     const stop = await screen.findByRole("button", { name: "停止回复" });
-    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    expect(stop).toHaveClass("surface-control--primary");
     expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
     expect(footer.getBoundingClientRect().height).toBeCloseTo(idleHeight, 0);
     expectInside(composer, stop);
@@ -83,7 +84,13 @@ describe("conversation composer layout", () => {
     fireEvent.change(input, { target: { value: "补充一句" } });
     const followUpSend = screen.getByRole("button", { name: "发送消息" });
     const secondaryStop = screen.getByRole("button", { name: "停止回复" });
-    expect(secondaryStop).toHaveClass("conversation-composer-stop--secondary");
+    expect(secondaryStop).toHaveClass("surface-control--outline");
+    // ghost 停止不是飘在输入区里的小方块：描边圆环 + 与主发送同径，一对按钮同族。
+    expect(getComputedStyle(secondaryStop).boxShadow).toContain("inset");
+    expect(secondaryStop.getBoundingClientRect().width).toBeCloseTo(
+      followUpSend.getBoundingClientRect().width,
+      0,
+    );
     expect(footer.getBoundingClientRect().height).toBeCloseTo(idleHeight, 0);
     expectInside(composer, followUpSend);
     expectInside(composer, secondaryStop);
@@ -110,9 +117,10 @@ describe("conversation composer layout", () => {
 
     const send = screen.getByRole("button", { name: "发送消息" });
     const stop = screen.getByRole("button", { name: "停止回复" });
-    expect(stop).toHaveClass("conversation-composer-stop--secondary");
-    expect(send.getBoundingClientRect().width).toBeCloseTo(24, 0);
-    expect(stop.getBoundingClientRect().width).toBeCloseTo(24, 0);
+    expect(stop).toHaveClass("surface-control--outline");
+    // 紧凑输入区的动作钮走 sm 档（--control-h-sm），主次同径。
+    expect(send.getBoundingClientRect().width).toBeCloseTo(22, 0);
+    expect(stop.getBoundingClientRect().width).toBeCloseTo(22, 0);
     expectInside(composer, send);
     expectInside(composer, stop);
   });

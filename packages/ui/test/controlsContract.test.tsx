@@ -108,6 +108,27 @@ describe("control primitives", () => {
     expect(button.querySelector("svg")).toHaveAttribute("width", "12");
   });
 
+  it("opts icon actions into the round shape tier without changing size or variant", () => {
+    render(<IconButton icon={X} label="停止回复" round />);
+
+    const button = screen.getByRole("button", { name: "停止回复" });
+    expect(button).toHaveClass("surface-control--round");
+    expect(button).toHaveClass("surface-control--icon");
+    expect(button).toHaveClass("surface-control--md");
+  });
+
+  it("keeps the outline variant on the same proportion as other variants", () => {
+    render(
+      <SurfaceButton size="sm" variant="outline">
+        停止
+      </SurfaceButton>,
+    );
+
+    const button = screen.getByRole("button", { name: "停止" });
+    expect(button).toHaveClass("surface-control--outline");
+    expect(button).toHaveClass("surface-control--sm");
+  });
+
   it("opens a product listbox and commits the picked option", () => {
     render(<SelectHarness />);
     const trigger = screen.getByRole("button", { name: "档位" });

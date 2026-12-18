@@ -151,7 +151,7 @@ describe("interview intake image input", () => {
     });
 
     const stop = await screen.findByRole("button", { name: "停止回复" });
-    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    expect(stop).toHaveClass("surface-control--primary");
     expect(input).toBeEnabled();
     expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
     fireEvent.click(stop);

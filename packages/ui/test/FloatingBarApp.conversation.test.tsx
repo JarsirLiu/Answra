@@ -137,7 +137,7 @@ describe("floating bar conversation", () => {
     expect(input).toBeEnabled();
     expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
-      "conversation-composer-stop--primary",
+      "surface-control--primary",
     );
     await waitFor(() => expect(bridge.sendConversationMessage).toHaveBeenCalled());
 
@@ -238,7 +238,7 @@ describe("floating bar conversation", () => {
     fireEvent.change(input, { target: { value: "下一条草稿" } });
     expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
-      "conversation-composer-stop--primary",
+      "surface-control--primary",
     );
 
     await act(async () => {
@@ -276,7 +276,7 @@ describe("floating bar conversation", () => {
     expect(input).toHaveValue("下一条草稿");
     expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
-      "conversation-composer-stop--secondary",
+      "surface-control--outline",
     );
   });
 
@@ -370,7 +370,7 @@ describe("floating bar conversation", () => {
     fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
 
     const stop = await screen.findByRole("button", { name: "停止回复" });
-    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    expect(stop).toHaveClass("surface-control--primary");
     expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
 
     fireEvent.click(stop);
@@ -402,7 +402,7 @@ describe("floating bar conversation", () => {
     await waitFor(() => expect(bridge.sendConversationMessage).toHaveBeenCalledTimes(1));
 
     const stop = screen.getByRole("button", { name: "停止回复" });
-    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    expect(stop).toHaveClass("surface-control--primary");
     fireEvent.click(stop);
 
     await act(async () => {
@@ -624,7 +624,7 @@ describe("floating bar conversation", () => {
     }));
     fireEvent.change(input, { target: { value: "第二条" } });
     expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
-      "conversation-composer-stop--secondary",
+      "surface-control--outline",
     );
     const sendButton = screen.getByRole("button", { name: "发送消息" });
     expect(sendButton).toBeEnabled();

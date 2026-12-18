@@ -23,6 +23,7 @@
 
 - 纯视图模型：新增 `packages/ui/src/components/panels/composerAction.ts`，导出 `ComposerPhase`、`ComposerState`、`ComposerActionView`、`withComposerContent`、`resolveComposerActions`、`chatComposerPhase`、`interviewComposerPhase`。
 - 输入区组件：`packages/ui/src/components/panels/ConversationComposer.tsx`、`ConversationComposer.css`。
+- 按钮原语：`packages/ui/src/components/controls/SurfaceButton.tsx`、`SurfaceButton.css`、`IconButton.tsx` 新增 `outline` 描边变体与 `round` 圆形档；契约测试 `packages/ui/test/controlsContract.test.tsx` 同步覆盖。
 - 面板接线：`packages/ui/src/components/panels/ChatPanel.tsx`、`packages/ui/src/app/ChatFeaturePanel.tsx`、`packages/ui/src/interview/chat/InterviewTextChatPanel.tsx`、`packages/ui/src/interview/intake/InterviewIntakePanel.tsx`。
 - 对话提交：`packages/ui/src/app/useConversationChat.ts`（普通 chat 的单在途提交与取消收口语义；Answer 既有发送语义不变）。
 - 测试：`packages/ui/test/composerAction.test.ts`、`packages/ui/test/useConversationChat.test.ts`、`packages/ui/test/ConversationComposer.test.tsx`、`packages/ui/test/ChatPanel.test.tsx`、`packages/ui/test/FloatingBarApp.conversation.test.tsx`、`packages/ui/test/interview/InterviewIntakePanel.test.tsx`、`packages/ui/test/browser/composerLayout.browser.test.tsx`。
@@ -60,13 +61,14 @@ resolveComposerActions(state) -> {
 | `idle`，无内容 | 可用 | 禁用 | 无 | 保留发送占位，空草稿不可点 |
 | `idle`，有内容 | 可用 | 主操作，可点 | 无 | 普通发送 |
 | `responding`，无内容 | 可用 | 不渲染 | **主操作**（实底停止） | 只有一枚按钮 |
-| `responding`，有内容 | 可用 | **主操作**（实底发送） | **次操作**（ghost 停止） | 允许运行中 steer，同时保留可见停止入口 |
+| `responding`，有内容 | 可用 | **主操作**（实底发送） | **次操作**（描边 ghost 停止） | 允许运行中 steer，同时保留可见停止入口 |
 | `submitting`，`cancellable=true` | 可用 | 不渲染 | **主操作**（停止） | 普通 chat 的 IPC 接受等待，可取消本次提交 |
 | `submitting`，`cancellable=false` | 禁用 | 禁用 busy（spinner，`aria-busy=true`） | 无 | 面试接受前等待，不暴露不可用的停止 |
 
 关键约束：
 
-- 任何时候最多一枚实底主操作圆钮。`responding` 且有草稿时，发送是主操作，停止降为 ghost 次操作（透明底、`--ink-soft` 前景、`--hover` 悬浮），不再出现两个同权重深色圆钮。
+- 任何时候最多一枚实底主操作圆钮。`responding` 且有草稿时，发送是主操作，停止降为 ghost 次操作；ghost 不是“透明底 + 裸方块”，而是原语 `outline` 变体——描边圆环 + 实心方块图标，与实底发送同径成对。无轮廓的透明 ghost 在真实界面上会退化成一颗游离小方块（2026-12-18 实机回归），ghost 次操作必须保留可见的按钮轮廓。
+- 输入区动作按钮（加号、停止、发送）全部由 `IconButton`/`SurfaceButton` 原语渲染：`round` 圆形档定形状，`primary`/`outline` 变体定主次，尺寸走 `--control-*` 档（常规 md、紧凑 sm）；输入区不再维护私有的按钮样式，与回复条、语音条的停止键同一图标语言（lucide `Square` 实心填充）。
 - 停止的可见性只来自活动 Turn（`activeTurnId`）或可取消的提交，不再看 `activeMessageId`；`activeMessageId` 只继续用于消息流式展示和桌宠/气泡投影。
 - 编辑框只在 `unavailable` 与不可取消的 `submitting` 下禁用；表单提交与 Enter 入口统一由 `resolveComposerActions` 的 `submit` 动作守卫，没有发送动作时不发 `onSubmit`。
 - 提交中主按钮切换为停止不是隐藏能力：普通 chat 点击停止会递增取消代际（generation），宿主若随后接受则立即对迟到 Turn 调用 `cancelTurn` 并丢弃其结果；面试/制作分身不接受取消尚未被宿主确认的发送，所以使用不可取消的 `submitting`。
@@ -97,7 +99,7 @@ resolveComposerActions(state) -> {
 
 - 移除 `ConversationComposer` 的 `showSubmit = !streaming || !submitDisabled` 及解释视觉问题的注释。
 - 移除 `ConversationComposer` 的 `streaming`、`submitDisabled`、`disabled` 三个布尔入参，改为 `state: ComposerState`；移除 `conversation-composer.is-readonly` 对按钮可见性的耦合判断，以及 `streamingStopLabel` 命名，改为 `stopLabel`。
-- 移除“运行中且有草稿时两个按钮都使用实底圆钮”的样式组合；停止按钮拆为 `--primary`（实底）与 `--secondary`（ghost）变体，只有作为唯一动作时使用实底。
+- 移除“运行中且有草稿时两个按钮都使用实底圆钮”的样式组合，以及输入区私有的 `conversation-composer-icon-button` / `conversation-composer-submit` / `conversation-composer-stop--*` 按钮样式与自造 span 停止方块；动作按钮迁移到 `IconButton` 原语（`round` 档），实底主操作走 `primary` 变体，ghost 停止走新增的 `outline` 描边变体，主操作实底统一为 `--action`（不再为停止单独用 `--ink` 底色）。
 - 移除 `ChatFeaturePanel` / 面试面板中 `streaming={Boolean(activeMessageId)}`、`sending={sendPending && !activeMessageId}` 这类把 `activeMessageId` 与发送在途混用的映射；`ChatPanel` 不再接收 `streaming` / `sending` 布尔值，改收 `composerPhase`。
 - 移除普通 chat 首次发送等待期间对编辑框的禁用（`disabled={sending}`），编辑能力只由 `unavailable` 与不可取消的 `submitting` 关闭。
 
@@ -130,11 +132,12 @@ resolveComposerActions(state) -> {
   - `packages/ui/test/useConversationChat.test.ts`：同一 renderer 两次并发 `send` 只发起一次 IPC，第二次返回 `"busy"`，首次接受后 `sendPending` 收敛；取消在途提交后迟到的 IPC 失败不转成可见发送错误、不触发接受回调。
   - `packages/ui/test/FloatingBarApp.conversation.test.tsx`：提交在途输入可编辑、可取消且不丢草稿；输入新草稿在旧提交接受后保留；运行中空草稿只显示停止；快速连按 Enter 只发一次 IPC；活动 Turn 无 `activeMessageId` 仍显示主操作停止；停止在途提交后迟到 accepted 被 `cancelTurn` 且不留下 user 气泡；发送失败保留草稿并恢复发送按钮。
   - `packages/ui/test/ChatPanel.test.tsx`：附件计入可发送内容、`responding` 有/无草稿时的主次按钮断言；`InterviewIntakePanel.test.tsx` 覆盖面试提交前锁定 busy、活动 Turn 建立后切到主操作停止；`InterviewDualMode.test.tsx` 覆盖打开中/发送与模式切换不回归。
-  - `packages/ui/test/browser/composerLayout.browser.test.tsx`：真实 Chromium 断言空闲→发送→仅停止→发送+ghost 停止切换不改变底栏高度、按钮不溢出、紧凑变体 24px 按钮可用。
+  - `packages/ui/test/browser/composerLayout.browser.test.tsx`：真实 Chromium 断言空闲→发送→仅停止→发送+ghost 停止切换不改变底栏高度、按钮不溢出、ghost 停止带描边圆环（inset shadow）且与主发送同径、紧凑变体 sm 档（22px）按钮可用。
 - 已执行验证：
   - `pnpm --filter @answra/ui typecheck` 通过。
   - `pnpm --filter @answra/ui exec vitest run test/composerAction.test.ts test/ConversationComposer.test.tsx test/ChatPanel.test.tsx test/FloatingBarApp.conversation.test.tsx test/useConversationChat.test.ts test/interview/InterviewIntakePanel.test.tsx test/interview/InterviewDualMode.test.tsx test/tts/messageAloud.test.tsx`：8 个文件、60 项通过。
   - `pnpm --filter @answra/ui test`：114 个文件、717 项通过（含新增 `useConversationChat` 取消迟到失败回归）。
   - `pnpm --filter @answra/ui test:layout`：7 个文件、23 项通过。
+  - ghost 停止改版与按钮原语迁移后的复验：`pnpm --filter @answra/ui test`（114 个文件、719 项通过，含 `controlsContract` 的 `outline`/`round` 契约与迁移后的输入区断言）、`pnpm --filter @answra/ui exec vitest run --config vitest.layout.config.ts test/browser/composerLayout.browser.test.tsx`（3 项通过）、`pnpm --filter @answra/ui typecheck`、改动文件 Biome、`pnpm tokens:check`、`pnpm architecture:check` 均通过。
   - 改动文件 Biome 检查通过；`pnpm tokens:check` 通过。
 - 需要的实机验证：Windows 桌面端长 Turn 中依次验证空输入、输入文字、连续按 Enter、运行中点停止、停止后发送新消息，确认界面上始终至多一枚实底主按钮、没有重复 user 气泡、草稿不丢失。
