@@ -28,7 +28,7 @@ import type {
   SessionCompactionRequest,
   SessionId,
   StepRunner,
-  TurnId,
+  TurnSubmissionResult,
 } from "../core/session/contracts";
 import { sessionId as asSessionId, turnId as asTurnId } from "../core/session/contracts";
 import type { SessionInboxStore } from "../core/session/inboxStore";
@@ -311,7 +311,7 @@ export class ConversationApplication {
     teamId?: string;
   }): Promise<{
     session: SessionId;
-    turnId: TurnId;
+    submission: TurnSubmissionResult;
     seed: ConversationSessionSeed;
     requested?: ConversationBot;
   }> {
@@ -347,11 +347,13 @@ export class ConversationApplication {
       source: "user",
       agentId: entry.id,
       input: createUserMessage(randomUUID(), prepared),
+      // 桌面对话与 CLI coding 一致：活动 Turn 未封闭时插入下一步；已封闭则按普通排队 Turn 启动。
+      ...(teamId === undefined ? { delivery: "steer" as const } : {}),
       runtime: { getAccessToken: async () => accessToken },
     });
     return {
       session,
-      turnId: submission.turnId,
+      submission,
       seed: teamSeed,
       ...(requested ? { requested } : {}),
     };
@@ -365,19 +367,27 @@ export class ConversationApplication {
     accessToken: string,
   ): Promise<ConversationSendResult> {
     const accepted = await this.submitTurn({ botId, conversationId, request, accessToken });
-    const position = this.sessionRuntime.cachedPosition(accepted.session, accepted.turnId);
-    if (position !== 0 && position !== undefined) {
+    const { submission } = accepted;
+    if (submission.status === "steered") {
       return {
-        queueId: accepted.turnId,
+        status: "steered",
+        turnId: submission.turnId,
+        messageId: submission.messageId,
+        position: 0,
+      };
+    }
+    if (submission.status === "queued") {
+      return {
+        queueId: submission.turnId,
         status: "queued",
-        position,
+        position: submission.position,
       };
     }
     return {
-      queueId: accepted.turnId,
+      queueId: submission.turnId,
       status: "started",
       position: 0,
-      turnId: accepted.turnId,
+      turnId: submission.turnId,
       snapshot: await this.loadRecoverySnapshot(conversationId),
     };
   }
@@ -424,15 +434,27 @@ export class ConversationApplication {
       accessToken,
       teamId,
     });
-    const position = this.sessionRuntime.cachedPosition(accepted.session, accepted.turnId);
-    if (position !== 0 && position !== undefined) {
-      return { queueId: accepted.turnId, status: "queued", position };
+    const { submission } = accepted;
+    if (submission.status === "steered") {
+      return {
+        status: "steered",
+        turnId: submission.turnId,
+        messageId: submission.messageId,
+        position: 0,
+      };
+    }
+    if (submission.status === "queued") {
+      return {
+        queueId: submission.turnId,
+        status: "queued",
+        position: submission.position,
+      };
     }
     return {
-      queueId: accepted.turnId,
+      queueId: submission.turnId,
       status: "started",
       position: 0,
-      turnId: accepted.turnId,
+      turnId: submission.turnId,
       snapshot: await this.loadRecoverySnapshot(conversationId),
     };
   }

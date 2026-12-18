@@ -37,8 +37,17 @@ export interface ChatAttachment {
   previewUrl: string;
 }
 
+/** 已提交但尚未落进 transcript 的本地用户消息投影（queued / steered）。 */
+export interface ChatPendingPrompt {
+  id: string;
+  text: string;
+  images: readonly { name: string; dataUrl: string }[];
+}
+
 interface ChatPanelProps {
   messages: ConversationViewMessage[];
+  /** 排队或已插入下一步、但尚未在 transcript 落账的用户消息。 */
+  pendingPrompts?: readonly ChatPendingPrompt[];
   draft: string;
   attachments: ChatAttachment[];
   fileInputRef: RefObject<HTMLInputElement | null>;
@@ -118,6 +127,7 @@ interface ChatPanelProps {
 /** AI 对话面板：消息流 + 截图附件 + 输入区。 */
 export function ChatPanel({
   messages,
+  pendingPrompts = [],
   draft,
   attachments,
   fileInputRef,
@@ -179,6 +189,7 @@ export function ChatPanel({
       (message) =>
         `${message.id}:${message.text.length}:${message.reasoning?.length ?? 0}:${partsContentKey(message.parts)}:${message.errorText?.length ?? 0}`,
     ),
+    ...pendingPrompts.map((prompt) => `pending:${prompt.id}:${prompt.text.length}`),
     retry ? `retry:${retry.attempt}/${retry.maxRetries}` : "",
     error ? `error:${error}` : "",
     connection ? `connection:${connection.revision}` : "",
@@ -313,7 +324,20 @@ export function ChatPanel({
                 </article>
               );
             })}
-            {timeline.length === 0 ? emptyState : null}
+            {pendingPrompts.map((prompt) => (
+              <article className="chat-message chat-message--user" key={prompt.id}>
+                <div className="message-content">
+                  {prompt.images.map((image, index) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: 本地待发送图片没有稳定 id
+                    <figure className="message-attachment" key={`${prompt.id}-${index}`}>
+                      <img alt="用户添加的截图" src={image.dataUrl} />
+                    </figure>
+                  ))}
+                  {prompt.text}
+                </div>
+              </article>
+            ))}
+            {timeline.length === 0 && pendingPrompts.length === 0 ? emptyState : null}
             {contextCompaction && <ContextCompactionNotice status={contextCompaction} />}
             <ConnectionNotice state={connection} />
             {!connectionNotice && retry && <RetryNotice retry={retry} />}

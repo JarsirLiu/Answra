@@ -98,7 +98,7 @@ export function ConversationComposer({
           )}
         </div>
         <div className="conversation-composer-actions">
-          {streaming ? (
+          {streaming && (
             <button
               aria-label={streamingStopLabel}
               className="conversation-composer-icon-button conversation-composer-stop"
@@ -107,16 +107,15 @@ export function ConversationComposer({
             >
               <span aria-hidden="true" className="conversation-composer-stop-glyph" />
             </button>
-          ) : (
-            <button
-              aria-label="发送消息"
-              className="conversation-composer-icon-button conversation-composer-submit"
-              disabled={disabled || submitDisabled}
-              type="submit"
-            >
-              <ArrowUp aria-hidden="true" size={ICON_SM} />
-            </button>
           )}
+          <button
+            aria-label="发送消息"
+            className="conversation-composer-icon-button conversation-composer-submit"
+            disabled={disabled || submitDisabled}
+            type="submit"
+          >
+            <ArrowUp aria-hidden="true" size={ICON_SM} />
+          </button>
         </div>
       </div>
     </form>

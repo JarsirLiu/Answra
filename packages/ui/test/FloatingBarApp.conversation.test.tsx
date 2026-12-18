@@ -366,6 +366,57 @@ describe("floating bar conversation", () => {
     expect(screen.getByRole("heading", { name: "模型" })).toBeInTheDocument();
   });
 
+  it("queues a follow-up while streaming and settles the pending bubble on transcript", async () => {
+    const bridge = createConversationBridge();
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
+    const input = screen.getByRole("textbox", { name: "补充问题" });
+
+    fireEvent.change(input, { target: { value: "第一条" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => expect(bridge.sendConversationMessage).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("status", { name: "回复运行中" })).toBeInTheDocument();
+
+    bridge.sendConversationMessage.mockImplementationOnce(async () => ({
+      status: "steered" as const,
+      turnId: "turn-1",
+      messageId: "user-second",
+      position: 0 as const,
+    }));
+    fireEvent.change(input, { target: { value: "第二条" } });
+    expect(screen.getByRole("button", { name: "停止回复" })).toBeInTheDocument();
+    const sendButton = screen.getByRole("button", { name: "发送消息" });
+    expect(sendButton).toBeEnabled();
+    fireEvent.click(sendButton);
+
+    await waitFor(() => expect(bridge.sendConversationMessage).toHaveBeenCalledTimes(2));
+    expect(bridge.sendConversationMessage).toHaveBeenLastCalledWith({
+      operation: "chat.send",
+      conversationId: ActiveChatConversationId,
+      request: { text: "第二条", images: [] },
+    });
+    await waitFor(() => expect(input).toHaveValue(""));
+    expect(await screen.findByText("第二条")).toBeInTheDocument();
+
+    act(() =>
+      publishSessionFrame(
+        testItemFrame(
+          2,
+          {
+            itemId: "user-second",
+            status: "complete",
+            createdAt: "2026-11-07T00:00:01.000Z",
+            turnId: "turn-1",
+            payload: { kind: "user", text: "第二条", images: [] },
+          },
+          { sessionId: ActiveChatConversationId, turnId: "turn-1" },
+        ),
+      ),
+    );
+
+    await waitFor(() => expect(screen.getAllByText("第二条")).toHaveLength(1));
+  });
+
   it("shows a service error when a chat send fails because the worker disconnected", async () => {
     const bridge = {
       ...createConversationBridge(),

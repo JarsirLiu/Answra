@@ -1,13 +1,22 @@
-import type { DesktopBridge, ReplyBarActivity } from "@answra/shared";
+import type { ConversationSendResponse, DesktopBridge, ReplyBarActivity } from "@answra/shared";
 import { isAgentServiceDisconnectedError } from "@answra/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ChatAttachment } from "../components/panels/ChatPanel";
+import type { ChatAttachment, ChatPendingPrompt } from "../components/panels/ChatPanel";
 import { publishActivity } from "../session/activityFacts";
 import { ACTOR_IDS, declareActor, withdrawActor } from "../session/actorCatalog";
 import { attachmentToImage } from "./attachments";
 import { activityFromConversation } from "./chatActivity";
 import { useConversationSpeech } from "./useConversationSpeech";
 import { useConversationView } from "./useConversationView";
+
+interface PendingPromptEntry extends ChatPendingPrompt {
+  conversationId: string;
+  /** transcript 中对应 user 消息的 id；落账后据此收口本地投影。 */
+  matchIds: readonly string[];
+  delivery: "queued" | "steered";
+  /** queued 项单独取消时使用的 host queueId；steered 随活动 Turn 一起取消。 */
+  queuedId?: string;
+}
 
 function useAiConversation(
   platform: DesktopBridge | undefined,
@@ -19,25 +28,31 @@ function useAiConversation(
     selectConversation,
     reconcileSnapshot,
     waitForOutcome,
-    abortPendingWaits,
+    abortPendingWaits: abortViewPendingWaits,
     getView,
     clear,
   } = useConversationView(platform, conversationId, {
     trackActivities: operation === "answer.send",
   });
-  const [sendPending, setSendPending] = useState(false);
+  const [pendingSubmits, setPendingSubmits] = useState(0);
+  const pendingSubmitsRef = useRef(0);
+  const sendPending = pendingSubmits > 0;
   // 宿主明确回到 `queued` 时才为 true：这是「排队中」的唯一事实来源。
   const [queued, setQueued] = useState(false);
+  const [pendingEntries, setPendingEntries] = useState<readonly PendingPromptEntry[]>([]);
+  const pendingEntriesRef = useRef<readonly PendingPromptEntry[]>([]);
+  const pendingSequenceRef = useRef(0);
+  const cancelVersionRef = useRef(0);
   const [sendError, setSendError] = useState<string>();
   const [hideActivities, setHideActivities] = useState(false);
   const lastActivityMessageIdRef = useRef<string | undefined>(undefined);
-  const cancelRequestedRef = useRef(false);
   // 取消必须作用于本轮真正发送到的会话：Answer 每轮创建新的 screenshot 会话，
   // hook 入参仍是固定答题会话，不能拿它当取消目标。
   const activeConversationIdRef = useRef(conversationId);
   const [thinkingMs, setThinkingMs] = useState<number>();
   const runStartRef = useRef<number | undefined>(undefined);
   const thinkingSetRef = useRef(true);
+  const isChatQueue = operation === "chat.send";
 
   // 活动事实由拥有它的 hook 自己发布：面板不再逐层往上传，桌宠只订阅。
   const actorId = operation === "answer.send" ? ACTOR_IDS.answer : ACTOR_IDS.chat;
@@ -81,6 +96,28 @@ function useAiConversation(
     }
   }, [hideActivities, view.messages]);
 
+  // 本地待投递投影：transcript 出现同一 user 消息后立即收口，不把投影写进 view.messages。
+  useEffect(() => {
+    const entries = pendingEntriesRef.current;
+    if (entries.length === 0) return;
+    const delivered = new Set(view.messages.map((message) => message.id));
+    const next = entries.filter((entry) => {
+      if (entry.matchIds.some((id) => delivered.has(id))) return false;
+      // 旧版 host 的 steered 不带 messageId：Turn 空闲后清掉，避免永久悬挂。
+      if (
+        entry.delivery === "steered" &&
+        entry.matchIds.length === 0 &&
+        view.activeTurnId === undefined
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (next.length === entries.length) return;
+    pendingEntriesRef.current = next;
+    setPendingEntries(next);
+  }, [view.messages, view.activeTurnId]);
+
   // 思考耗时：从本轮发起计时，到助手正文出现第一个字为止。
   useEffect(() => {
     if (thinkingSetRef.current || !view.activeMessageId) return;
@@ -106,6 +143,11 @@ function useAiConversation(
     [platform],
   );
 
+  const releaseSubmit = useCallback(() => {
+    pendingSubmitsRef.current = Math.max(0, pendingSubmitsRef.current - 1);
+    setPendingSubmits(pendingSubmitsRef.current);
+  }, []);
+
   const send = useCallback(
     async (
       text: string,
@@ -114,57 +156,119 @@ function useAiConversation(
       onAccepted?: () => void,
     ) => {
       if (!platform?.sendConversationMessage) throw new Error("本地 Agent 进程未运行，请重试");
+      const generation = cancelVersionRef.current;
+      const wasIdle = !getView().activeTurnId && !getView().activeMessageId;
       setSendError(undefined);
-      setSendPending(true);
-      thinkingSetRef.current = false;
-      setThinkingMs(undefined);
-      runStartRef.current = Date.now();
-      cancelRequestedRef.current = false;
+      pendingSubmitsRef.current += 1;
+      setPendingSubmits(pendingSubmitsRef.current);
+      if (!isChatQueue || wasIdle) {
+        thinkingSetRef.current = false;
+        setThinkingMs(undefined);
+        runStartRef.current = Date.now();
+        const previousAssistant = [...getView().messages]
+          .reverse()
+          .find((message) => message.role === "assistant");
+        lastActivityMessageIdRef.current = previousAssistant?.id;
+        setHideActivities(Boolean(previousAssistant));
+      }
       activeConversationIdRef.current = targetConversationId;
-      const previousAssistant = [...view.messages]
-        .reverse()
-        .find((message) => message.role === "assistant");
-      lastActivityMessageIdRef.current = previousAssistant?.id;
-      setHideActivities(Boolean(previousAssistant));
+      let submitHeld = true;
+      const finishSubmit = () => {
+        if (!submitHeld) return;
+        submitHeld = false;
+        releaseSubmit();
+      };
       try {
         const images = await Promise.all(attachments.map(attachmentToImage));
         if (targetConversationId !== conversationId) {
           selectConversation(targetConversationId);
           await platform.createConversation?.(targetConversationId);
         }
-        const accepted = await platform.sendConversationMessage({
+        const accepted: ConversationSendResponse = await platform.sendConversationMessage({
           operation,
           conversationId: targetConversationId,
           request: { text, images },
         });
+        if (generation !== cancelVersionRef.current) {
+          finishSubmit();
+          discardAccepted(accepted, targetConversationId, cancelActivity);
+          return "cancelled";
+        }
+        if (isChatQueue) {
+          if (!("status" in accepted)) {
+            await reconcileSnapshot(accepted.snapshot);
+            finishSubmit();
+            onAccepted?.();
+            return accepted.turnId;
+          }
+          if (accepted.status === "started") {
+            await reconcileSnapshot(accepted.snapshot);
+            finishSubmit();
+            onAccepted?.();
+            return accepted.turnId;
+          }
+          const matchIds =
+            accepted.status === "steered"
+              ? accepted.messageId === undefined
+                ? []
+                : [accepted.messageId]
+              : [accepted.queueId];
+          const entry: PendingPromptEntry = {
+            id: `pending-${++pendingSequenceRef.current}`,
+            conversationId: targetConversationId,
+            text,
+            images: images.map((image) => ({ ...image })),
+            matchIds,
+            delivery: accepted.status === "steered" ? "steered" : "queued",
+            ...(accepted.status === "queued" ? { queuedId: accepted.queueId } : {}),
+          };
+          const next = [...pendingEntriesRef.current, entry];
+          pendingEntriesRef.current = next;
+          setPendingEntries(next);
+          finishSubmit();
+          onAccepted?.();
+          return accepted.status === "steered" ? accepted.turnId : accepted.queueId;
+        }
         if (!("status" in accepted) || accepted.status === "started") {
           await reconcileSnapshot(accepted.snapshot);
+          finishSubmit();
+          onAccepted?.();
+          const turnId = accepted.turnId;
+          if (generation !== cancelVersionRef.current) cancelActivity(targetConversationId, turnId);
+          const outcome = await waitForOutcome(turnId);
+          if (outcome === "aborted") return "cancelled";
+          const runError = getView().error;
+          if (runError) throw new Error(runError);
+          if (outcome === "failed") throw new Error("模型请求失败");
+          return turnId;
         }
-        onAccepted?.();
-        let turnId: string;
-        if (
-          !("status" in accepted) ||
-          accepted.status === "started" ||
-          accepted.status === "steered"
-        ) {
-          // steered 已进入当前活动 Turn，直接等待该 Turn 收口。
-          turnId = accepted.turnId;
-        } else {
-          if (!platform.waitForConversationQueue) throw new Error("当前宿主未提供排队消息等待能力");
-          setQueued(true);
-          const queuedResult = await platform.waitForConversationQueue(
-            targetConversationId,
-            accepted.queueId,
-          );
-          setQueued(false);
-          if (queuedResult.outcome !== "completed") {
-            if (queuedResult.outcome === "aborted") return "cancelled";
-            throw new Error("模型请求失败");
+        if (accepted.status === "steered") {
+          finishSubmit();
+          onAccepted?.();
+          if (generation !== cancelVersionRef.current) {
+            cancelActivity(targetConversationId, accepted.turnId);
           }
-          if (!queuedResult.turnId) throw new Error("排队消息未启动");
-          turnId = queuedResult.turnId;
+          const outcome = await waitForOutcome(accepted.turnId);
+          if (outcome === "aborted") return "cancelled";
+          if (outcome === "failed") throw new Error("模型请求失败");
+          return accepted.turnId;
         }
-        if (cancelRequestedRef.current) cancelActivity(targetConversationId, turnId);
+        finishSubmit();
+        onAccepted?.();
+        if (!platform.waitForConversationQueue) throw new Error("当前宿主未提供排队消息等待能力");
+        setQueued(true);
+        const queuedResult = await platform.waitForConversationQueue(
+          targetConversationId,
+          accepted.queueId,
+        );
+        setQueued(false);
+        if (queuedResult.outcome !== "completed") {
+          if (queuedResult.outcome === "aborted") return "cancelled";
+          throw new Error("模型请求失败");
+        }
+        if (!queuedResult.turnId) throw new Error("排队消息未启动");
+        const turnId = queuedResult.turnId;
+        if (generation !== cancelVersionRef.current) cancelActivity(targetConversationId, turnId);
         const outcome = await waitForOutcome(turnId);
         if (outcome === "aborted") return "cancelled";
         const runError = getView().error;
@@ -172,34 +276,55 @@ function useAiConversation(
         if (outcome === "failed") throw new Error("模型请求失败");
         return turnId;
       } catch (error) {
+        finishSubmit();
         // 链路断开由连接域统一提示；不要再把同一次失败渲染成模型错误。
         if (!isAgentServiceDisconnectedError(error)) {
           setSendError(error instanceof Error ? error.message : "发送失败");
         }
         throw error;
-      } finally {
-        setSendPending(false);
-        setQueued(false);
       }
     },
     [
       platform,
       operation,
       conversationId,
-      view.messages,
+      isChatQueue,
+      getView,
+      cancelActivity,
+      releaseSubmit,
       selectConversation,
       reconcileSnapshot,
-      cancelActivity,
       waitForOutcome,
-      getView,
     ],
   );
 
   const cancel = useCallback(() => {
-    cancelRequestedRef.current = true;
-    if (view.activeTurnId)
-      platform?.cancelTurn?.(activeConversationIdRef.current, view.activeTurnId);
-  }, [platform, view.activeTurnId]);
+    cancelVersionRef.current += 1;
+    const targetConversationId = activeConversationIdRef.current;
+    if (isChatQueue) {
+      const entries = pendingEntriesRef.current;
+      const cancelled = entries.filter((entry) => entry.conversationId === targetConversationId);
+      if (cancelled.length > 0) {
+        const remaining = entries.filter((entry) => entry.conversationId !== targetConversationId);
+        pendingEntriesRef.current = remaining;
+        setPendingEntries(remaining);
+        for (const entry of cancelled) {
+          if (entry.queuedId !== undefined && entry.queuedId !== view.activeTurnId) {
+            cancelActivity(targetConversationId, entry.queuedId);
+          }
+        }
+      }
+    }
+    if (view.activeTurnId) platform?.cancelTurn?.(targetConversationId, view.activeTurnId);
+  }, [platform, view.activeTurnId, isChatQueue, cancelActivity]);
+
+  const abortPendingWaits = useCallback(() => {
+    abortViewPendingWaits();
+    if (pendingEntriesRef.current.length > 0) {
+      pendingEntriesRef.current = [];
+      setPendingEntries([]);
+    }
+  }, [abortViewPendingWaits]);
 
   const clearMessages = useCallback(() => {
     clear();
@@ -207,7 +332,22 @@ function useAiConversation(
     setThinkingMs(undefined);
     setHideActivities(false);
     lastActivityMessageIdRef.current = undefined;
+    if (pendingEntriesRef.current.length > 0) {
+      pendingEntriesRef.current = [];
+      setPendingEntries([]);
+    }
   }, [clear]);
+
+  const pendingPrompts = useMemo<readonly ChatPendingPrompt[]>(() => {
+    const delivered = new Set(view.messages.map((message) => message.id));
+    return pendingEntries
+      .filter(
+        (entry) =>
+          entry.conversationId === conversationId &&
+          !entry.matchIds.some((id) => delivered.has(id)),
+      )
+      .map(({ id, text, images }) => ({ id, text, images }));
+  }, [pendingEntries, view.messages, conversationId]);
 
   return {
     activeTurnId: view.activeTurnId,
@@ -221,6 +361,7 @@ function useAiConversation(
     contextPruning: view.contextPruning,
     reconcileSnapshot,
     messages: view.messages,
+    pendingPrompts,
     // 会话级 error 只在没有消息承载失败原因时兜底，避免与消息内提示重复。
     replyError,
     replyPending: Boolean(view.activeTurnId || view.activeMessageId || sendPending),
@@ -231,6 +372,22 @@ function useAiConversation(
     send,
     thinkingMs,
   };
+}
+
+function discardAccepted(
+  accepted: ConversationSendResponse,
+  targetConversationId: string,
+  cancelActivity: (conversationId: string, turnId: string) => void,
+): void {
+  if (!("status" in accepted)) {
+    cancelActivity(targetConversationId, accepted.turnId);
+    return;
+  }
+  if (accepted.status === "queued") {
+    cancelActivity(targetConversationId, accepted.queueId);
+    return;
+  }
+  cancelActivity(targetConversationId, accepted.turnId);
 }
 
 export function useGeneralChat(platform: DesktopBridge | undefined, conversationId: string) {

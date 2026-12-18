@@ -122,6 +122,8 @@ describe("ephemeral conversation runtime", () => {
   let frames: SessionFrame[];
   let liveFrames: LiveFrame[];
   let holdResponse: boolean;
+  let responseGate: Promise<void> | undefined;
+  let respond: ((call: number) => string) | undefined;
   let modelFailure: { status: number; message: string } | undefined;
   let serverPort = 0;
 
@@ -130,6 +132,8 @@ describe("ephemeral conversation runtime", () => {
     frames = [];
     liveFrames = [];
     holdResponse = false;
+    responseGate = undefined;
+    respond = undefined;
     modelFailure = undefined;
     server = createServer(async (request, response) => {
       const chunks: Buffer[] = [];
@@ -148,13 +152,14 @@ describe("ephemeral conversation runtime", () => {
         authorization: request.headers.authorization,
       });
       if (holdResponse) return;
+      if (responseGate) await responseGate;
       if (modelFailure) {
         response.writeHead(modelFailure.status, { "content-type": "application/json" });
         response.end(JSON.stringify({ error: { message: modelFailure.message } }));
         return;
       }
       response.writeHead(200, { "content-type": "text/event-stream" });
-      response.end(streamBody("收到"));
+      response.end(respond?.(requests.length) ?? streamBody("收到"));
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
@@ -277,6 +282,50 @@ describe("ephemeral conversation runtime", () => {
     );
     await waitForTerminal(recovered.turnId);
     expect((await runtime.getSnapshot("failed-conversation")).messages).toEqual([]);
+  });
+
+  it("inserts a chat message into the active turn before the next step", async () => {
+    let release!: () => void;
+    responseGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    respond = (call) => streamBody(call === 1 ? "first answer" : "second answer");
+    const first = await runtime.sendChat(
+      "general-chat",
+      "chat-turn-steer",
+      { text: "first", images: [] },
+      ACCESS_TOKEN,
+    );
+    await expect.poll(() => requests.length, { timeout: 5_000, interval: 10 }).toBe(1);
+
+    const second = await runtime.enqueue(
+      undefined,
+      "chat-turn-steer",
+      { text: "second requirement", images: [] },
+      ACCESS_TOKEN,
+    );
+    expect(second).toEqual({
+      status: "steered",
+      turnId: first.turnId,
+      messageId: expect.any(String),
+      position: 0,
+    });
+
+    release();
+    await runtime.waitForTurn("chat-turn-steer", first.turnId);
+
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests.at(-1)?.messages)).toContain("second requirement");
+    const final = await runtime.getSnapshot("chat-turn-steer");
+    expect(final.messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(
+      final.messages.filter((message) => message.role === "user").map((message) => message.text),
+    ).toEqual(["first", "second requirement"]);
   });
 
   it("sends chat history only in the independent general chat conversation", async () => {

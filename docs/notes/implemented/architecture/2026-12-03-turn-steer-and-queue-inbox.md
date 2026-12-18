@@ -90,11 +90,13 @@
 - `sealed` 之后的新提交回到普通 `queued` 路径，TUI 用 `waitForQueueStart` + `wait` 正常跟踪，不会出现无主的运行中 Turn。
 - `pending` 在投递前不参与任何消息投影；`steered` 已由 host 接纳，TUI 用返回的 `messageId` 做本地可见投影，并在 user 条目落账后收口，不把 pending 当成 transcript。
 
-### 8. 本阶段启用范围
+### 8. 本阶段启用范围（后续变更）
 
 本阶段只启用 CLI coding 的 steer（含 CLI 远程 host）。桌面 conversation 与语音面试涉及打断、TTS 与语音回合语义，`ConversationApplication` / `InterviewApplication` 不传 `delivery`，保持旧的 Turn 级排队行为；它们也拿不到 `TurnSteerPort`，每个 step 前不会消费收件箱。
 
 这个范围是刻意收窄的：desktop 的停止按钮、语音采集与自动回复都依赖“一轮问答一个可取消单元”，在未评估 steer 对打断和朗读的影响前，不能把 `delivery` 默认成全局行为。
+
+后续变更（2026-12-18）：桌面 conversation 已评估停止/取消与本地可见性后启用 steer（仅普通 chat，team 仍保持旧 Turn 级排队），见 [桌面聊天运行中消息排队与下一步插入](../feature/2026-12-18-desktop-chat-steer-and-queue.md)；`InterviewApplication` 与 `AnswerApplication` 仍不传入 `delivery`，本节其余约束继续有效。
 
 ### 9. 步数：不设任何硬上限
 

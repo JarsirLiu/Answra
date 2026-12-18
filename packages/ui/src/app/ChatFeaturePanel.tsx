@@ -4,7 +4,7 @@ import {
   isAgentServiceDisconnectedError,
   isAuthRequiredError,
 } from "@answra/shared";
-import { type ChangeEvent, type RefObject, useEffect, useState } from "react";
+import { type ChangeEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { AGENT_SERVICE_UNAVAILABLE_NOTICE } from "../components/chat";
 import { type ChatAttachment, ChatPanel } from "../components/panels/ChatPanel";
 import { useChatSessions } from "./useChatSessions";
@@ -26,7 +26,6 @@ interface ChatFeaturePanelProps {
   onConversationCleared: (conversationId: string) => Promise<ConversationSnapshot>;
   onClose: () => void;
   onVote: (vote: "up" | "down" | null) => void;
-  onSent: () => void;
   /** 本地模型可用时传入：登录失败提示里给出「配置本地模型」替代路径。 */
   onConfigureModel?: () => void;
 }
@@ -48,12 +47,15 @@ export function ChatFeaturePanel({
   onConversationCleared,
   onClose,
   onVote,
-  onSent,
   onConfigureModel,
 }: ChatFeaturePanelProps) {
   const sessions = useChatSessions(bridge);
   const conversation = useGeneralChat(bridge, sessions.activeConversationId);
   const [failure, setFailure] = useState<{ message: string; needsSignIn: boolean }>();
+  const draftRef = useRef(draft);
+  const attachmentsRef = useRef(attachments);
+  draftRef.current = draft;
+  attachmentsRef.current = attachments;
   useEffect(() => {
     if (signedIn) setFailure(undefined);
   }, [signedIn]);
@@ -87,10 +89,9 @@ export function ChatFeaturePanel({
     setFailure(undefined);
     void conversation
       .send(sentDraft, sentAttachments, undefined, () => {
-        onDraftChange("");
-        onAttachmentsChange([]);
+        if (draftRef.current === sentDraft) onDraftChange("");
+        if (attachmentsRef.current === sentAttachments) onAttachmentsChange([]);
       })
-      .then(onSent)
       .catch((error: unknown) => {
         if (isAgentServiceDisconnectedError(error)) {
           setFailure({ message: AGENT_SERVICE_UNAVAILABLE_NOTICE, needsSignIn: false });
@@ -177,6 +178,7 @@ export function ChatFeaturePanel({
       retry={conversation.retry}
       thinkingMs={conversation.thinkingMs}
       messages={conversation.messages}
+      pendingPrompts={conversation.pendingPrompts}
       onCancel={conversation.cancel}
       onAttachmentChange={onAttachmentChange}
       onAttachmentRemove={onAttachmentRemove}

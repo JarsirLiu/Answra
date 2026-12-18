@@ -406,7 +406,6 @@ export function FloatingBarApp({ bridge }: FloatingBarAppProps) {
                 message: vote === "up" ? "感谢反馈！" : "已收到反馈，我们会继续改进",
               })
             }
-            onSent={reply.clearPending}
             onConfigureModel={localModelAvailable ? openModelSettings : undefined}
           />
         )}
