@@ -12,7 +12,7 @@
 - `apps/desktop/src/main/computer/platform/windows/screenCapture.ts`：按采集尺寸编码整屏图像。
 - `packages/shared/src/schema/computer.ts`：完整屏幕帧最大边长运行时校验常量。
 - `apps/desktop/test/computer/computerService.test.ts`：原尺寸截图与动作坐标回归测试。
-- `docs/roadmap/items/RM-0008-reusable-computer-foundation.md`：执行底座进度。
+- `docs/roadmap/items/RM-0008-reusable-computer-foundation.md`、`docs/roadmap/ROADMAP.md`：执行底座进度与生成索引。
 
 ## 决定
 
