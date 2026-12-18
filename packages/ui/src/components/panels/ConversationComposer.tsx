@@ -1,17 +1,16 @@
-import { ArrowUp, Plus } from "lucide-react";
+import { ArrowUp, LoaderCircle, Plus } from "lucide-react";
 import type { FormEvent, ReactNode, RefObject } from "react";
 import { ICON_SM } from "../../tokens";
+import { type ComposerState, resolveComposerActions } from "./composerAction";
 import "./ConversationComposer.css";
 
 interface ConversationComposerProps {
   value: string;
   placeholder: string;
   inputLabel: string;
-  submitDisabled?: boolean;
-  disabled?: boolean;
+  state: ComposerState;
   compact?: boolean;
-  streaming?: boolean;
-  streamingStopLabel?: string;
+  stopLabel?: string;
   children?: ReactNode;
   leadingAction?: ReactNode;
   liveContent?: ReactNode;
@@ -28,11 +27,9 @@ export function ConversationComposer({
   value,
   placeholder,
   inputLabel,
-  submitDisabled = false,
-  disabled = false,
+  state,
   compact = false,
-  streaming = false,
-  streamingStopLabel = "停止回复",
+  stopLabel = "停止回复",
   children,
   leadingAction,
   liveContent,
@@ -44,17 +41,16 @@ export function ConversationComposer({
   onSubmit,
   onStop,
 }: ConversationComposerProps) {
+  const actions = resolveComposerActions(state);
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!disabled && !submitDisabled) onSubmit?.();
+    if (actions.submit && !actions.submit.disabled) onSubmit?.();
   }
-
-  // 运行中且没有可发送内容时只保留停止按钮，避免空输入框并排出现两个深色圆钮。
-  const showSubmit = !streaming || !submitDisabled;
 
   return (
     <form
-      className={`conversation-composer input-surface${compact ? " is-compact" : ""}${disabled ? " is-readonly" : ""}`}
+      className={`conversation-composer input-surface${compact ? " is-compact" : ""}`}
       onSubmit={handleSubmit}
     >
       {children}
@@ -62,10 +58,10 @@ export function ConversationComposer({
         {liveContent ?? (
           <textarea
             aria-label={inputLabel}
-            disabled={disabled}
+            disabled={actions.editorDisabled}
             onChange={(event) => onValueChange?.(event.target.value)}
             onKeyDown={(event) => {
-              if (disabled || event.key !== "Enter" || event.shiftKey) return;
+              if (actions.editorDisabled || event.key !== "Enter" || event.shiftKey) return;
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }}
@@ -92,7 +88,7 @@ export function ConversationComposer({
             <button
               aria-label="添加附件"
               className="conversation-composer-icon-button conversation-composer-add"
-              disabled={disabled || !onAddAttachment}
+              disabled={actions.editorDisabled || !onAddAttachment}
               onClick={onAddAttachment}
               type="button"
             >
@@ -101,24 +97,33 @@ export function ConversationComposer({
           )}
         </div>
         <div className="conversation-composer-actions">
-          {streaming && (
+          {actions.stop && (
             <button
-              aria-label={streamingStopLabel}
-              className="conversation-composer-icon-button conversation-composer-stop"
+              aria-label={stopLabel}
+              className={`conversation-composer-icon-button conversation-composer-stop conversation-composer-stop--${actions.stop.emphasis}`}
               onClick={onStop}
               type="button"
             >
               <span aria-hidden="true" className="conversation-composer-stop-glyph" />
             </button>
           )}
-          {showSubmit && (
+          {actions.submit && (
             <button
+              aria-busy={actions.submit.busy}
               aria-label="发送消息"
               className="conversation-composer-icon-button conversation-composer-submit"
-              disabled={disabled || submitDisabled}
+              disabled={actions.submit.disabled}
               type="submit"
             >
-              <ArrowUp aria-hidden="true" size={ICON_SM} />
+              {actions.submit.busy ? (
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="conversation-composer-submit-spinner"
+                  size={ICON_SM}
+                />
+              ) : (
+                <ArrowUp aria-hidden="true" size={ICON_SM} />
+              )}
             </button>
           )}
         </div>

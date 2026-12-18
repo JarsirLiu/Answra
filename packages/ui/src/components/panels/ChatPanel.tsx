@@ -27,6 +27,7 @@ import {
 import { SurfaceButton } from "../controls/SurfaceButton";
 import { ChatHistoryPanel } from "./ChatHistoryPanel";
 import { ConversationComposer } from "./ConversationComposer";
+import { type ComposerPhase, withComposerContent } from "./composerAction";
 import { PanelShell } from "./PanelShell";
 import "../chat/conversation.css";
 import "./ChatPanel.css";
@@ -68,9 +69,8 @@ interface ChatPanelProps {
   onAttachmentRemove: (id: string) => void;
   onSend: () => void;
   onCancel: () => void;
-  streaming: boolean;
-  /** IPC 正在接收本轮模型运行；此时还没有可取消的 run。 */
-  sending?: boolean;
+  /** 输入区生命周期事实；由持有会话状态的调用方映射，本面板只补草稿/附件有无。 */
+  composerPhase: ComposerPhase;
   /** 本轮模型调用正在指数退避重试；同一条消息内原地更新。 */
   retry?: ConversationRetry;
   /** Agent worker 链路状态；与模型重试/错误互斥展示。 */
@@ -145,8 +145,7 @@ export function ChatPanel({
   onAttachmentRemove,
   onSend,
   onCancel,
-  streaming,
-  sending = false,
+  composerPhase,
   retry,
   connection,
   contextCompaction,
@@ -177,6 +176,10 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const composerState = withComposerContent(
+    composerPhase,
+    draft.trim().length > 0 || attachments.length > 0,
+  );
   const connectionNotice = formatConnectionNotice(connection);
   const timeline = mergeCompactionBoundaries(messages, compactionBoundaries);
   // 失败原因已归位到具体消息时，底部不再重复同一条会话级提示。
@@ -363,9 +366,7 @@ export function ChatPanel({
               onValueChange={onDraftChange}
               placeholder={placeholder ?? (attachments.length ? "补充说明…" : "输入消息…")}
               showAttachmentButton={showAttachments}
-              streaming={streaming}
-              disabled={sending}
-              submitDisabled={!draft.trim() && attachments.length === 0}
+              state={composerState}
               value={draft}
             >
               {showAttachments ? (

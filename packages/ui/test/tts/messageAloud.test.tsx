@@ -16,6 +16,7 @@ function renderChat(onAloud?: (messageId: string, text: string) => void): void {
   render(
     <ChatPanel
       attachments={[]}
+      composerPhase={{ kind: "idle" }}
       draft=""
       fileInputRef={createRef<HTMLInputElement>()}
       messages={[MESSAGE]}
@@ -27,7 +28,6 @@ function renderChat(onAloud?: (messageId: string, text: string) => void): void {
       onDraftChange={vi.fn()}
       onSend={vi.fn()}
       stealth={false}
-      streaming={false}
     />,
   );
 }

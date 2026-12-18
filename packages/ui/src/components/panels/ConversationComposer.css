@@ -111,7 +111,9 @@
   border-radius: 50%;
   color: var(--ink-soft);
   background: transparent;
-  transition: background 140ms ease-out;
+  transition:
+    background 140ms ease-out,
+    color 140ms ease-out;
 }
 
 .conversation-composer-icon-button:hover:not(:disabled) {
@@ -132,28 +134,56 @@
   background: var(--action-deep);
 }
 
-.conversation-composer-submit:disabled,
-.conversation-composer.is-readonly .conversation-composer-submit {
+.conversation-composer-submit:disabled {
   color: var(--panel);
   background: var(--muted);
   opacity: 1;
 }
 
-/* 进行中：停止按钮（实底圆底 + 反色方块），回复结束后切回发送按钮。
-   实底用 --ink、文字用 --panel：两者在深浅主题里恒为反色，
+.conversation-composer-submit-spinner {
+  animation: conversation-composer-spin 0.9s linear infinite;
+}
+
+@keyframes conversation-composer-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation-composer-submit-spinner {
+    animation: none;
+  }
+}
+
+/* 进行中：停止按钮。只有它是唯一动作时才用实底反色方块；
+   同时存在发送按钮时降级为 ghost 次操作，保持输入区只有一枚主操作圆钮。
+   实底用 --ink、前景用 --panel：两者在深浅主题里恒为反色，
    不能写死白色，否则深色主题下 --ink 变浅底、白字消失。 */
-.conversation-composer-stop {
-  color: var(--panel);
-  background: var(--ink);
-}
-.conversation-composer-stop:hover {
-  background: var(--ink-soft);
-}
 .conversation-composer-stop-glyph {
   width: 10px;
   height: 10px;
   border-radius: 2.5px;
   background: currentColor;
+}
+
+.conversation-composer-stop--primary {
+  color: var(--panel);
+  background: var(--ink);
+}
+
+.conversation-composer-stop--primary:hover:not(:disabled) {
+  background: var(--ink-soft);
+}
+
+.conversation-composer-stop--secondary {
+  color: var(--ink-soft);
+  background: transparent;
+}
+
+.conversation-composer-stop--secondary:hover:not(:disabled) {
+  color: var(--ink);
+  background: var(--hover);
 }
 
 /* 紧凑变体：弹窗等窄面板下收缩内边距、按钮与输入行，让消息区占主要空间。 */

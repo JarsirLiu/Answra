@@ -10,6 +10,7 @@ import { useRef, useState } from "react";
 import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { ChatPanel } from "../../components/panels/ChatPanel";
+import { interviewComposerPhase } from "../../components/panels/composerAction";
 import { ICON } from "../../tokens";
 import { MicrophoneButton } from "../voice/MicrophoneButton";
 import type { InterviewVoiceHandle } from "../voice/useInterviewVoice";
@@ -296,11 +297,14 @@ export function InterviewTextChatPanel({
         void chat.send().catch(() => undefined);
       }}
       placeholder={mode === "assist" ? COPY.assist.placeholder : undefined}
-      sending={chat.opening || (chat.sendPending && !chat.activeMessageId)}
+      composerPhase={interviewComposerPhase({
+        opening: chat.opening,
+        sendPending: chat.sendPending,
+        activeTurnId: chat.activeTurnId,
+      })}
       showAttachments={false}
       showComposer={mode === "assist"}
       stealth={false}
-      streaming={Boolean(chat.activeMessageId)}
       title={COPY[mode].title}
       variant="interview"
       voiceComposer={voiceComposer}

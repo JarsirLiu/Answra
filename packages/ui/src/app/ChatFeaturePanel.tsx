@@ -7,6 +7,7 @@ import {
 import { type ChangeEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { AGENT_SERVICE_UNAVAILABLE_NOTICE } from "../components/chat";
 import { type ChatAttachment, ChatPanel } from "../components/panels/ChatPanel";
+import { chatComposerPhase } from "../components/panels/composerAction";
 import { useChatSessions } from "./useChatSessions";
 import { useGeneralChat } from "./useConversationChat";
 
@@ -173,8 +174,10 @@ export function ChatFeaturePanel({
       connection={connection}
       contextCompaction={conversation.contextCompaction}
       compactionBoundaries={conversation.contextCompactionBoundaries}
-      streaming={Boolean(conversation.activeMessageId)}
-      sending={conversation.sendPending && !conversation.activeMessageId}
+      composerPhase={chatComposerPhase({
+        sendPending: conversation.sendPending,
+        activeTurnId: conversation.activeTurnId,
+      })}
       retry={conversation.retry}
       thinkingMs={conversation.thinkingMs}
       messages={conversation.messages}

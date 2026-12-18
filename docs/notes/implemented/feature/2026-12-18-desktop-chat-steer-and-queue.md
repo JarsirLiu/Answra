@@ -11,21 +11,21 @@
 - Agent：`apps/agent/src/conversation/application.ts`（普通用户提交传入 `delivery: "steer"`，返回完整 `ConversationSendResult`）
 - UI：`packages/ui/src/app/useConversationChat.ts`、`packages/ui/src/app/ChatFeaturePanel.tsx`、`packages/ui/src/app/FloatingBarApp.tsx`、`packages/ui/src/components/panels/ChatPanel.tsx`、`packages/ui/src/components/panels/ConversationComposer.tsx`
 - 测试：`apps/agent/test/conversation/application.test.ts`、`packages/ui/test/FloatingBarApp.conversation.test.tsx`
-- 相关 Note：[Turn 内 steer 与 Turn 边界 queue 的输入收件箱](../architecture/2026-12-03-turn-steer-and-queue-inbox.md)、[CLI steered 消息的可见性与收口](../bug-fix/2026-12-10-cli-steered-prompt-visibility.md)
+- 相关 Note：[Turn 内 steer 与 Turn 边界 queue 的输入收件箱](../architecture/2026-12-03-turn-steer-and-queue-inbox.md)、[CLI steered 消息的可见性与收口](../bug-fix/2026-12-10-cli-steered-prompt-visibility.md)、[对话输入区动作状态与提交生命周期](../simplification/2026-12-18-conversation-composer-action-state.md)
 
 ## 决定
 
 - 普通聊天（非 team）提交在活动 Turn 未封闭时走 `delivery: "steer"`：消息进入收件箱，由 TurnExecutor 在下一个 step 开始前写入 transcript 并进入模型请求；Turn 已封闭或空闲时按普通新 Turn 启动/排队。团队消息与 Interview/Answer 保持原有语义。
 - 桌面发送不再等待整轮结束才返回：`steered` / `queued` 在 host 接受后立即结束发送调用，活动状态以 snapshot/frame 为准；`started` 先 reconcile 返回快照再结束。
-- 聊天运行中同时保留停止按钮和发送入口，输入框保持可编辑；没有可发送内容时只显示停止按钮，输入文字或添加附件后才显示发送按钮（用户反馈空输入框旁同时出现两个深色圆钮像多了一个发送按钮）；发送成功才清空本次草稿，不会在回复结束时清掉用户正在输入的下一条草稿。
+- 聊天运行中同时保留停止按钮和发送入口，输入框保持可编辑；按钮主次、提交在途状态与输入区禁用由 [对话输入区动作状态与提交生命周期](../simplification/2026-12-18-conversation-composer-action-state.md) 的显式 `ComposerState` 统一决定：运行中空草稿只显示主操作停止，有草稿时发送为主操作、停止降级为 ghost 次操作，提交在途保持可编辑且只允许一条在途提交；发送被接受且草稿未变才清空本次草稿，不会在回复结束时清掉用户正在输入的下一条草稿。
 - `steered` / `queued` 在 transcript 落账前以普通 user 消息气泡显示在消息流末尾（无状态标签），分别按 host 返回的 `messageId` / `queueId` 在对应 user 条目出现后收口；旧 host 的 steered 缺 `messageId` 时在 Turn 空闲后清掉。
 - 停止回复时取消活动 Turn、清理该会话本地待投递投影，并对尚未启动的 queued 队列项调用 `cancelTurn(queueId)`；正在取消的 Turn 不再接受新的 steer。
 
 ## 影响表面
 
-- 桌面聊天输入区在主进程接受消息前短暂禁用；回复运行中可继续提交多条消息，消息以 user 气泡持续可见直到进入 transcript。
+- 桌面聊天提交在途时输入框保持可编辑但隐藏发送入口（只显示主操作停止），接受成功后才清空未改动的草稿；回复运行中可继续依次提交多条消息（同一时刻只允许一条在途提交），消息以 user 气泡持续可见直到进入 transcript。
 - 同一 Turn 的对话时间线可能出现 user/assistant 交错（旧回复 → 用户插入 → 新回复），与 CLI steer 语义一致。
-- 本轮只改变桌面普通聊天；Answer 回复条、Interview 语音/演练与 team 队列不受影响。
+- steer 只改变桌面普通聊天的投递方式；Answer 回复条与 Interview/team 的投递协议保持不变，它们的输入区动作状态见 [对话输入区动作状态与提交生命周期](../simplification/2026-12-18-conversation-composer-action-state.md)。
 
 ## 曾考虑的替代方案
 
@@ -46,7 +46,7 @@
 
 - 回复流式输出期间输入区存在发送按钮，提交后草稿清空、正文以 user 气泡显示；下一个 step 后该消息出现在 transcript 且本地气泡不重复。
 - Turn 已封闭时的排队消息在当前 Turn 结束后进入 transcript；停止回复会取消活动 Turn 和 queued 队列项。
-- 自动化验证：`apps/agent/test/conversation/application.test.ts` 覆盖活动 Turn 中第二条 chat 消息返回 `steered`、下一步模型请求包含新消息、最终 transcript 为 user/assistant/user/assistant；`packages/ui/test/FloatingBarApp.conversation.test.tsx` 覆盖运行中可见停止与发送按钮、`steered` 本地气泡出现与按 `messageId` 收口、草稿清空；`packages/ui/test/ConversationComposer.test.tsx` 覆盖运行中空输入只显示停止按钮、有内容时同时显示停止与发送、空闲时保留禁用发送按钮。
+- 自动化验证：`apps/agent/test/conversation/application.test.ts` 覆盖活动 Turn 中第二条 chat 消息返回 `steered`、下一步模型请求包含新消息、最终 transcript 为 user/assistant/user/assistant；`packages/ui/test/FloatingBarApp.conversation.test.tsx` 覆盖运行中发送与停止、`steered` 本地气泡出现与按 `messageId` 收口、草稿清空；`packages/ui/test/ConversationComposer.test.tsx` 与 `packages/ui/test/composerAction.test.ts` 覆盖输入区显式动作状态表与主次按钮约束（详见对话输入区动作状态 Note）。
 
 ## 验证
 

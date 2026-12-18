@@ -12,26 +12,28 @@ import type {
   ConversationViewMessage,
 } from "../src/components/chat/conversationMessage";
 import { type ChatAttachment, ChatPanel } from "../src/components/panels/ChatPanel";
+import type { ComposerPhase } from "../src/components/panels/composerAction";
 
 interface ChatRenderOptions {
   attachments?: ChatAttachment[];
   connection?: AgentConnectionState;
   contextCompaction?: ContextCompactionStatus;
   compactionBoundaries?: readonly ContextCompactionBoundary[];
+  composerPhase?: ComposerPhase;
+  draft?: string;
   error?: string;
   retry?: ConversationRetry;
   sessions?: readonly ConversationSessionSummary[];
   onClear?: () => void;
   onNewConversation?: () => void;
-  streaming?: boolean;
-  sending?: boolean;
 }
 
 function renderChat(messages: ConversationViewMessage[], options: ChatRenderOptions = {}): void {
   render(
     <ChatPanel
       attachments={options.attachments ?? []}
-      draft=""
+      composerPhase={options.composerPhase ?? { kind: "idle" }}
+      draft={options.draft ?? ""}
       fileInputRef={createRef<HTMLInputElement>()}
       messages={messages}
       onAttachmentChange={vi.fn()}
@@ -41,8 +43,6 @@ function renderChat(messages: ConversationViewMessage[], options: ChatRenderOpti
       onDraftChange={vi.fn()}
       onSend={vi.fn()}
       stealth={false}
-      streaming={options.streaming ?? false}
-      sending={options.sending ?? false}
       connection={options.connection}
       contextCompaction={options.contextCompaction}
       compactionBoundaries={options.compactionBoundaries}
@@ -76,6 +76,37 @@ describe("ChatPanel composer placeholder", () => {
   });
 });
 
+describe("ChatPanel composer state", () => {
+  it("counts pending attachments as sendable content", () => {
+    renderChat([], {
+      attachments: [{ id: "att-1", name: "resume.png", previewUrl: "blob:preview" }],
+    });
+
+    expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
+  });
+
+  it("keeps a single primary action while responding with a draft", () => {
+    renderChat([], {
+      composerPhase: { kind: "responding" },
+      draft: "补充一句",
+    });
+
+    expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
+      "conversation-composer-stop--secondary",
+    );
+  });
+
+  it("shows only a primary stop while responding without a draft", () => {
+    renderChat([], { composerPhase: { kind: "responding" } });
+
+    expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
+      "conversation-composer-stop--primary",
+    );
+  });
+});
+
 describe("ChatPanel streaming caret", () => {
   it("does not append a caret to a streaming message", () => {
     renderChat([{ id: "run-1", role: "assistant", text: "正在输出", status: "streaming" }]);
@@ -87,8 +118,7 @@ describe("ChatPanel streaming caret", () => {
 describe("ChatPanel header controls", () => {
   it("keeps history and new-conversation available while a reply is in flight", () => {
     renderChat([{ id: "run-1", role: "assistant", text: "输出中", status: "streaming" }], {
-      streaming: true,
-      sending: true,
+      composerPhase: { kind: "responding" },
       sessions: [],
       onClear: vi.fn(),
       onNewConversation: vi.fn(),
@@ -136,6 +166,7 @@ describe("ChatPanel context compaction", () => {
     const { rerender } = render(
       <ChatPanel
         attachments={[]}
+        composerPhase={{ kind: "idle" }}
         contextCompaction={{
           state: "succeeded",
           trigger: "auto",
@@ -154,7 +185,6 @@ describe("ChatPanel context compaction", () => {
         onDraftChange={vi.fn()}
         onSend={vi.fn()}
         stealth={false}
-        streaming={false}
       />,
     );
 
@@ -164,6 +194,7 @@ describe("ChatPanel context compaction", () => {
     rerender(
       <ChatPanel
         attachments={[]}
+        composerPhase={{ kind: "idle" }}
         contextCompaction={{
           state: "failed",
           trigger: "auto",
@@ -182,7 +213,6 @@ describe("ChatPanel context compaction", () => {
         onDraftChange={vi.fn()}
         onSend={vi.fn()}
         stealth={false}
-        streaming={false}
       />,
     );
 

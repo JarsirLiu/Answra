@@ -156,6 +156,8 @@ function useAiConversation(
       onAccepted?: () => void,
     ) => {
       if (!platform?.sendConversationMessage) throw new Error("本地 Agent 进程未运行，请重试");
+      // 普通聊天同一对话只允许一条未确认提交；UI 会隐藏发送入口，这里兜底快速连按。
+      if (isChatQueue && pendingSubmitsRef.current > 0) return "busy";
       const generation = cancelVersionRef.current;
       const wasIdle = !getView().activeTurnId && !getView().activeMessageId;
       setSendError(undefined);
@@ -178,6 +180,12 @@ function useAiConversation(
         submitHeld = false;
         releaseSubmit();
       };
+      const isCancelled = () => generation !== cancelVersionRef.current;
+      const cancelAccepted = (accepted: ConversationSendResponse) => {
+        finishSubmit();
+        discardAccepted(accepted, targetConversationId, cancelActivity);
+        return "cancelled" as const;
+      };
       try {
         const images = await Promise.all(attachments.map(attachmentToImage));
         if (targetConversationId !== conversationId) {
@@ -189,20 +197,11 @@ function useAiConversation(
           conversationId: targetConversationId,
           request: { text, images },
         });
-        if (generation !== cancelVersionRef.current) {
-          finishSubmit();
-          discardAccepted(accepted, targetConversationId, cancelActivity);
-          return "cancelled";
-        }
+        if (isCancelled()) return cancelAccepted(accepted);
         if (isChatQueue) {
-          if (!("status" in accepted)) {
+          if (!("status" in accepted) || accepted.status === "started") {
             await reconcileSnapshot(accepted.snapshot);
-            finishSubmit();
-            onAccepted?.();
-            return accepted.turnId;
-          }
-          if (accepted.status === "started") {
-            await reconcileSnapshot(accepted.snapshot);
+            if (isCancelled()) return cancelAccepted(accepted);
             finishSubmit();
             onAccepted?.();
             return accepted.turnId;
@@ -231,10 +230,14 @@ function useAiConversation(
         }
         if (!("status" in accepted) || accepted.status === "started") {
           await reconcileSnapshot(accepted.snapshot);
+          if (isCancelled()) {
+            finishSubmit();
+            cancelActivity(targetConversationId, accepted.turnId);
+            return "cancelled";
+          }
           finishSubmit();
           onAccepted?.();
           const turnId = accepted.turnId;
-          if (generation !== cancelVersionRef.current) cancelActivity(targetConversationId, turnId);
           const outcome = await waitForOutcome(turnId);
           if (outcome === "aborted") return "cancelled";
           const runError = getView().error;
@@ -277,6 +280,8 @@ function useAiConversation(
         return turnId;
       } catch (error) {
         finishSubmit();
+        // 取消代际已生效：迟到的失败属于被放弃的提交，不再变成用户可见错误。
+        if (isCancelled()) return "cancelled";
         // 链路断开由连接域统一提示；不要再把同一次失败渲染成模型错误。
         if (!isAgentServiceDisconnectedError(error)) {
           setSendError(error instanceof Error ? error.message : "发送失败");

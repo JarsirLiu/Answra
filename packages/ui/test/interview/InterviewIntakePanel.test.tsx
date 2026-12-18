@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { ActiveInterviewIntakeConversationId, type ConversationSnapshot } from "@answra/shared";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InterviewIntakePanel } from "../../src/interview/intake/InterviewIntakePanel";
 import type { InterviewVoiceHandle } from "../../src/interview/voice/useInterviewVoice";
@@ -98,5 +99,65 @@ describe("interview intake image input", () => {
 
     expect(screen.queryByAltText("待发送截图预览")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "发送消息" })).toBeDisabled();
+  });
+
+  it("locks the composer while sending, then exposes stop once the turn is active", async () => {
+    const bridge = renderIntake();
+    let acceptSend: (value: { turnId: string; snapshot: ConversationSnapshot }) => void = () => {
+      throw new Error("send response was not initialized");
+    };
+    bridge.sendInterviewIntakeMessage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          acceptSend = resolve;
+        }),
+    );
+    const input = await openTextComposer();
+    fireEvent.change(input, { target: { value: "介绍一下项目" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => expect(bridge.sendInterviewIntakeMessage).toHaveBeenCalledOnce());
+
+    expect(input).toBeDisabled();
+    const busy = screen.getByRole("button", { name: "发送消息" });
+    expect(busy).toBeDisabled();
+    expect(busy).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
+
+    await act(async () => {
+      acceptSend({
+        turnId: "turn-intake",
+        snapshot: {
+          conversationId: ActiveInterviewIntakeConversationId,
+          lastSeq: 1,
+          activeTurnId: "turn-intake",
+          messages: [
+            {
+              id: "intake-opening",
+              role: "assistant",
+              text: "我先看一下你的简历和项目。",
+              images: [],
+              status: "complete",
+            },
+            {
+              id: "user-1",
+              role: "user",
+              text: "介绍一下项目",
+              images: [],
+              status: "complete",
+            },
+          ],
+        },
+      });
+    });
+
+    const stop = await screen.findByRole("button", { name: "停止回复" });
+    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    expect(input).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
+    fireEvent.click(stop);
+    expect(bridge.cancelTurn).toHaveBeenCalledWith(
+      ActiveInterviewIntakeConversationId,
+      "turn-intake",
+    );
   });
 });

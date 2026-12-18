@@ -105,7 +105,7 @@ describe("floating bar conversation", () => {
     );
   });
 
-  it("keeps the draft visible while chat send is pending, then renders the returned snapshot", async () => {
+  it("keeps the draft visible and editable while chat send is pending, then renders the returned snapshot", async () => {
     const bridge = createConversationBridge();
     const earlyFrames: SessionFrame[] = [];
     bridge.readSessionFrames.mockImplementation(async (_id, afterSeq) =>
@@ -134,7 +134,11 @@ describe("floating bar conversation", () => {
 
     expect(screen.getByRole("log", { name: "对话消息" })).toHaveClass("conversation--chat");
     expect(input).toHaveValue("这条消息不能消失");
-    expect(input).toBeDisabled();
+    expect(input).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
+      "conversation-composer-stop--primary",
+    );
     await waitFor(() => expect(bridge.sendConversationMessage).toHaveBeenCalled());
 
     const publishEarlyFrame = (seq: number, item: Omit<SessionItem, "seq">) => {
@@ -205,6 +209,241 @@ describe("floating bar conversation", () => {
     expect(await screen.findByText("这条消息不能消失")).toBeInTheDocument();
     expect(await screen.findByText("模型已经开始回复")).toBeInTheDocument();
     expect(input).toHaveValue("");
+  });
+
+  it("keeps a new draft typed while a chat submission is pending", async () => {
+    const bridge = createConversationBridge();
+    let acceptSend: (value: {
+      queueId: string;
+      status: "started";
+      position: 0;
+      turnId: string;
+      snapshot: ConversationSnapshot;
+    }) => void = () => {
+      throw new Error("send response was not initialized");
+    };
+    bridge.sendConversationMessage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          acceptSend = resolve;
+        }),
+    );
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
+    const input = screen.getByRole("textbox", { name: "补充问题" });
+    fireEvent.change(input, { target: { value: "第一条" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => expect(bridge.sendConversationMessage).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(input, { target: { value: "下一条草稿" } });
+    expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
+      "conversation-composer-stop--primary",
+    );
+
+    await act(async () => {
+      acceptSend({
+        queueId: "turn-1",
+        status: "started",
+        position: 0,
+        turnId: "turn-1",
+        snapshot: {
+          conversationId: ActiveChatConversationId,
+          lastSeq: 1,
+          activeTurnId: "turn-1",
+          activeMessageId: "run-1",
+          messages: [
+            {
+              id: "user-1",
+              role: "user",
+              text: "第一条",
+              images: [],
+              status: "complete",
+            },
+            {
+              id: "run-1",
+              role: "assistant",
+              text: "",
+              images: [],
+              status: "streaming",
+            },
+          ],
+        },
+      });
+    });
+
+    expect(await screen.findByText("第一条")).toBeInTheDocument();
+    expect(input).toHaveValue("下一条草稿");
+    expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
+      "conversation-composer-stop--secondary",
+    );
+  });
+
+  it("submits at most once while a chat send is pending", async () => {
+    const bridge = createConversationBridge();
+    let acceptSend: (value: {
+      queueId: string;
+      status: "started";
+      position: 0;
+      turnId: string;
+      snapshot: ConversationSnapshot;
+    }) => void = () => {
+      throw new Error("send response was not initialized");
+    };
+    bridge.sendConversationMessage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          acceptSend = resolve;
+        }),
+    );
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
+    const input = screen.getByRole("textbox", { name: "补充问题" });
+    fireEvent.change(input, { target: { value: "只发一次" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => expect(bridge.sendConversationMessage).toHaveBeenCalledTimes(1));
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(bridge.sendConversationMessage).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      acceptSend({
+        queueId: "turn-1",
+        status: "started",
+        position: 0,
+        turnId: "turn-1",
+        snapshot: {
+          conversationId: ActiveChatConversationId,
+          lastSeq: 1,
+          activeTurnId: "turn-1",
+          activeMessageId: "run-1",
+          messages: [
+            {
+              id: "user-1",
+              role: "user",
+              text: "只发一次",
+              images: [],
+              status: "complete",
+            },
+            {
+              id: "run-1",
+              role: "assistant",
+              text: "",
+              images: [],
+              status: "streaming",
+            },
+          ],
+        },
+      });
+    });
+    expect(await screen.findByText("只发一次")).toBeInTheDocument();
+  });
+
+  it("shows a primary stop from an active turn before an assistant message exists", async () => {
+    const bridge = createConversationBridge();
+    bridge.sendConversationMessage.mockImplementationOnce(async () => ({
+      queueId: "turn-bare",
+      status: "started" as const,
+      position: 0 as const,
+      turnId: "turn-bare",
+      snapshot: {
+        conversationId: ActiveChatConversationId,
+        lastSeq: 1,
+        activeTurnId: "turn-bare",
+        messages: [
+          {
+            id: "user-bare",
+            role: "user",
+            text: "先想着",
+            images: [],
+            status: "complete",
+          },
+        ],
+      },
+    }));
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
+    const input = screen.getByRole("textbox", { name: "补充问题" });
+    fireEvent.change(input, { target: { value: "先想着" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+
+    const stop = await screen.findByRole("button", { name: "停止回复" });
+    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
+
+    fireEvent.click(stop);
+    expect(bridge.cancelTurn).toHaveBeenCalledWith(ActiveChatConversationId, "turn-bare");
+  });
+
+  it("cancels a late accepted turn after stopping a pending chat submission", async () => {
+    const bridge = createConversationBridge();
+    let acceptSend: (value: {
+      queueId: string;
+      status: "started";
+      position: 0;
+      turnId: string;
+      snapshot: ConversationSnapshot;
+    }) => void = () => {
+      throw new Error("send response was not initialized");
+    };
+    bridge.sendConversationMessage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          acceptSend = resolve;
+        }),
+    );
+    render(<FloatingBarApp bridge={bridge} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开对话" }));
+    const input = screen.getByRole("textbox", { name: "补充问题" });
+    fireEvent.change(input, { target: { value: "迟到消息" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() => expect(bridge.sendConversationMessage).toHaveBeenCalledTimes(1));
+
+    const stop = screen.getByRole("button", { name: "停止回复" });
+    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    fireEvent.click(stop);
+
+    await act(async () => {
+      acceptSend({
+        queueId: "turn-late",
+        status: "started",
+        position: 0,
+        turnId: "turn-late",
+        snapshot: {
+          conversationId: ActiveChatConversationId,
+          lastSeq: 1,
+          activeTurnId: "turn-late",
+          activeMessageId: "run-late",
+          messages: [
+            {
+              id: "user-late",
+              role: "user",
+              text: "迟到消息",
+              images: [],
+              status: "complete",
+            },
+            {
+              id: "run-late",
+              role: "assistant",
+              text: "不应出现",
+              images: [],
+              status: "streaming",
+            },
+          ],
+        },
+      });
+    });
+
+    await waitFor(() =>
+      expect(bridge.cancelTurn).toHaveBeenCalledWith(ActiveChatConversationId, "turn-late"),
+    );
+    const stream = screen.getByRole("log", { name: "对话消息" });
+    expect(within(stream).queryByText("迟到消息")).not.toBeInTheDocument();
+    expect(within(stream).queryByText("不应出现")).not.toBeInTheDocument();
+    expect(input).toHaveValue("迟到消息");
+    await waitFor(() => expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled());
   });
 
   it("shows the run icon after Agent acceptance and replaces it with the thinking event", async () => {
@@ -384,7 +623,9 @@ describe("floating bar conversation", () => {
       position: 0 as const,
     }));
     fireEvent.change(input, { target: { value: "第二条" } });
-    expect(screen.getByRole("button", { name: "停止回复" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "停止回复" })).toHaveClass(
+      "conversation-composer-stop--secondary",
+    );
     const sendButton = screen.getByRole("button", { name: "发送消息" });
     expect(sendButton).toBeEnabled();
     fireEvent.click(sendButton);
@@ -437,5 +678,6 @@ describe("floating bar conversation", () => {
     );
     expect(screen.queryByRole("button", { name: "去登录" })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "补充问题" })).toHaveValue("你好");
+    expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
   });
 });

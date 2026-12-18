@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { IconButton } from "../../components/controls/IconButton";
 import { SurfaceButton } from "../../components/controls/SurfaceButton";
 import { ChatPanel } from "../../components/panels/ChatPanel";
+import { interviewComposerPhase } from "../../components/panels/composerAction";
 import type { InterviewVoiceHandle } from "../voice/useInterviewVoice";
 import { VoiceComposer } from "../voice/VoiceComposer";
 import { useInterviewIntake } from "./useInterviewIntake";
@@ -140,10 +141,13 @@ export function InterviewIntakePanel({
         void intake.send().catch(() => undefined);
       }}
       placeholder="说点什么，或输入你的经历…"
-      sending={intake.opening || (intake.sendPending && !intake.activeMessageId)}
+      composerPhase={interviewComposerPhase({
+        opening: intake.opening,
+        sendPending: intake.sendPending,
+        activeTurnId: intake.activeTurnId,
+      })}
       showComposer={composer === "text"}
       stealth={false}
-      streaming={Boolean(intake.activeMessageId)}
       title="制作面试分身"
       variant="interview"
       voiceComposer={voiceComposer}

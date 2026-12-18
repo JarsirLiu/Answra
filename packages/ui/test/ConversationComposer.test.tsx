@@ -1,47 +1,141 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ConversationComposer } from "../src/components/panels/ConversationComposer";
+import type { ComposerState } from "../src/components/panels/composerAction";
 
-function renderComposer(
-  options: Partial<{
-    value: string;
-    streaming: boolean;
-    submitDisabled: boolean;
-  }> = {},
-) {
-  return render(
+function renderComposer(state: ComposerState, options: { value?: string } = {}) {
+  const onSubmit = vi.fn();
+  const onStop = vi.fn();
+  const onValueChange = vi.fn();
+  render(
     <ConversationComposer
       inputLabel="输入消息"
-      onStop={vi.fn()}
-      onSubmit={vi.fn()}
-      onValueChange={vi.fn()}
+      onStop={onStop}
+      onSubmit={onSubmit}
+      onValueChange={onValueChange}
       placeholder="输入问题"
-      streaming={options.streaming ?? false}
-      submitDisabled={options.submitDisabled ?? false}
+      state={state}
       value={options.value ?? ""}
     />,
   );
+  return { onSubmit, onStop, onValueChange };
 }
 
 describe("ConversationComposer action buttons", () => {
-  it("shows only stop while streaming with nothing to send", () => {
-    renderComposer({ streaming: true, submitDisabled: true });
+  it("keeps unavailable input locked with a disabled non-busy submit", () => {
+    renderComposer({ kind: "unavailable" });
 
-    expect(screen.getByRole("button", { name: "停止回复" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "输入消息" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "添加附件" })).toBeDisabled();
+    const submit = screen.getByRole("button", { name: "发送消息" });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("aria-busy", "false");
+    expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
   });
 
-  it("shows stop and send once a follow-up can be sent during streaming", () => {
-    renderComposer({ streaming: true, submitDisabled: false, value: "补充一句" });
-
-    expect(screen.getByRole("button", { name: "停止回复" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
-  });
-
-  it("keeps the disabled send button while idle and empty", () => {
-    renderComposer({ streaming: false, submitDisabled: true });
+  it("keeps a disabled submit while idle and empty, and enables it with content", () => {
+    const { rerender } = render(
+      <ConversationComposer
+        inputLabel="输入消息"
+        onSubmit={vi.fn()}
+        placeholder="输入问题"
+        state={{ kind: "idle", hasContent: false }}
+        value=""
+      />,
+    );
 
     expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "发送消息" })).toBeDisabled();
+
+    rerender(
+      <ConversationComposer
+        inputLabel="输入消息"
+        onSubmit={vi.fn()}
+        placeholder="输入问题"
+        state={{ kind: "idle", hasContent: true }}
+        value="你好"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
+  });
+
+  it("shows only a primary stop while responding with an empty draft", () => {
+    const { onStop } = renderComposer({ kind: "responding", hasContent: false });
+
+    expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
+    const stop = screen.getByRole("button", { name: "停止回复" });
+    expect(stop).toHaveClass("conversation-composer-stop--primary");
+    fireEvent.click(stop);
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("keeps send primary and stop secondary while responding with a draft", () => {
+    const { onSubmit, onStop } = renderComposer(
+      { kind: "responding", hasContent: true },
+      { value: "补充一句" },
+    );
+
+    const send = screen.getByRole("button", { name: "发送消息" });
+    const stop = screen.getByRole("button", { name: "停止回复" });
+    expect(send).toBeEnabled();
+    expect(stop).toHaveClass("conversation-composer-stop--secondary");
+    expect(stop).not.toHaveClass("conversation-composer-stop--primary");
+
+    fireEvent.click(send);
+    expect(onSubmit).toHaveBeenCalledOnce();
+    fireEvent.click(stop);
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("lets a cancellable chat submission be stopped while the editor stays editable", () => {
+    const { onSubmit, onStop, onValueChange } = renderComposer({
+      kind: "submitting",
+      cancellable: true,
+      hasContent: true,
+    });
+
+    const input = screen.getByRole("textbox", { name: "输入消息" });
+    expect(input).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "发送消息" })).not.toBeInTheDocument();
+    const stop = screen.getByRole("button", { name: "停止回复" });
+    expect(stop).toHaveClass("conversation-composer-stop--primary");
+
+    fireEvent.change(input, { target: { value: "下一条" } });
+    expect(onValueChange).toHaveBeenCalledWith("下一条");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.click(stop);
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("locks the editor and shows a busy submit while submission cannot be cancelled", () => {
+    renderComposer({ kind: "submitting", cancellable: false, hasContent: true });
+
+    expect(screen.getByRole("textbox", { name: "输入消息" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "添加附件" })).toBeDisabled();
+    const submit = screen.getByRole("button", { name: "发送消息" });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("aria-busy", "true");
+    expect(submit.querySelector(".conversation-composer-submit-spinner")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "停止回复" })).not.toBeInTheDocument();
+  });
+
+  it("submits with Enter only when the send action is available", () => {
+    const { onSubmit } = renderComposer({ kind: "idle", hasContent: true }, { value: "你好" });
+    const input = screen.getByRole("textbox", { name: "输入消息" });
+
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: false });
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it("blocks Enter while responding with an empty draft", () => {
+    const { onSubmit } = renderComposer({ kind: "responding", hasContent: false });
+
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "输入消息" }), { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
