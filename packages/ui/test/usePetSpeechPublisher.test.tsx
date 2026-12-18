@@ -2,7 +2,6 @@ import type { DesktopBridge } from "@answra/shared";
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { usePetSpeechPublisher } from "../src/app/usePetSpeechPublisher";
-import { PET_BUBBLE_MAX_CHARS } from "../src/pet/speech";
 import { PET_SPEECH_THROTTLE_MS } from "../src/pet/speechThrottle";
 import { publishSpeech, resetSpeechFacts } from "../src/session/speechFacts";
 
@@ -49,18 +48,18 @@ describe("usePetSpeechPublisher", () => {
     );
   });
 
-  it("truncates long replies and skips drafts that project to nothing", () => {
+  it("keeps markdown for the bubble renderer and skips drafts that project to nothing", () => {
     vi.useFakeTimers();
     const send = vi.fn();
     render(<Harness bridge={bridgeWith(send)} />);
 
-    act(() => publishSpeech({ ...draft, text: "字".repeat(400), final: true }));
+    act(() => publishSpeech({ ...draft, text: "**完成**：运行 `npm test`", final: true }));
     act(() => publishSpeech({ ...draft, text: "   ", final: true }));
 
     expect(send).toHaveBeenCalledOnce();
-    const [sent] = send.mock.calls[0] as [{ text: string }];
-    expect([...sent.text]).toHaveLength(PET_BUBBLE_MAX_CHARS + 1);
-    expect(sent.text.startsWith("…")).toBe(true);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "**完成**：运行 `npm test`" }),
+    );
   });
 
   it("does not subscribe while the pet is disabled", () => {

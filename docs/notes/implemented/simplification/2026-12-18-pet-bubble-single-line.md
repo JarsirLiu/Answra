@@ -44,3 +44,5 @@
 
 - `packages/ui/test/petSpeech.test.ts`、`useConversationSpeech.test.tsx`、`usePetSpeechPublisher.test.tsx`、`FloatingBarApp.pet.test.tsx` 通过。
 - `packages/ui/test/browser/petLayout.browser.test.tsx`：真实 Chromium 断言气泡为 `nowrap` 单行、高度小于 40px、宽度不超过 244px，长文本以省略收口而不滚动，位置约束仍成立。
+
+后续变更（2026-12-18）：气泡文本改为只取最新回复段并渲染单行 Markdown，移除 20 字硬截断与右侧省略，改为超宽时裁剪开头并在左侧显示 `…`，见 [桌宠气泡只取最新回复段并渲染单行 Markdown](../feature/2026-12-18-pet-bubble-markdown-latest-reply.md)。上面关于 20 字预算与不解析 Markdown 的约束已被取代；单行胶囊、贴合内容、位置与 `margin: 0` 约束继续有效。

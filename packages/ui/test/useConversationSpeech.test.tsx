@@ -104,6 +104,94 @@ describe("useConversationSpeech", () => {
     expect(drafts).toHaveLength(count);
   });
 
+  it("only speaks the latest text part across tool steps without accumulating earlier text", () => {
+    const { rerender } = renderSpeech(view());
+    const firstText = {
+      id: "text-1",
+      kind: "text" as const,
+      text: "我先看一下",
+      state: "completed" as const,
+    };
+    const tool = {
+      id: "call-1",
+      kind: "tool" as const,
+      toolCallId: "c1",
+      toolName: "read",
+      state: "completed" as const,
+      output: "工具输出不应进气泡",
+    };
+
+    rerender({
+      current: view({
+        activeMessageId: "m1",
+        messages: [
+          {
+            id: "m1",
+            role: "assistant",
+            text: "我先看一下工具输出不应进气泡",
+            status: "streaming",
+            parts: [firstText, tool],
+          },
+        ],
+      }),
+      error: undefined,
+    });
+    expect(drafts.at(-1)).toEqual({
+      actorId: ACTOR_ID,
+      text: "我先看一下",
+      tone: "reply",
+      final: false,
+    });
+
+    const finalParts = [
+      firstText,
+      tool,
+      { id: "text-2", kind: "text" as const, text: "最终结果", state: "streaming" as const },
+    ];
+    rerender({
+      current: view({
+        activeMessageId: "m1",
+        messages: [
+          {
+            id: "m1",
+            role: "assistant",
+            text: "我先看一下最终结果",
+            status: "streaming",
+            parts: finalParts,
+          },
+        ],
+      }),
+      error: undefined,
+    });
+    expect(drafts.at(-1)).toEqual({
+      actorId: ACTOR_ID,
+      text: "最终结果",
+      tone: "reply",
+      final: false,
+    });
+
+    rerender({
+      current: view({
+        messages: [
+          {
+            id: "m1",
+            role: "assistant",
+            text: "我先看一下最终结果",
+            status: "complete",
+            parts: finalParts.map((part) => ({ ...part, state: "completed" as const })),
+          },
+        ],
+      }),
+      error: undefined,
+    });
+    expect(drafts.at(-1)).toEqual({
+      actorId: ACTOR_ID,
+      text: "最终结果",
+      tone: "reply",
+      final: true,
+    });
+  });
+
   it("publishes the run error with the error tone", () => {
     const { rerender } = renderSpeech(view());
 

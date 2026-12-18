@@ -3,7 +3,7 @@
  * 里检查角色在固定窗口内居中贴底，以及浮层的入口弧/气泡在视口内、按贴边偏移平移。
  * 单元测试看不到这些几何，auto 高度曾把角色挤出窗口（rect y=-104）。
  */
-import { render, screen } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 import { PetOverlayApp } from "../../src/pet/PetOverlayApp";
@@ -161,8 +161,9 @@ describe("pet overlay layout", () => {
     });
     await document.fonts.ready;
 
-    const bubble = screen.getByText("正在整理今天的记录");
+    const bubble = requireElement(".pet-bubble");
     expectInsideViewport(bubble);
+    expect(requireElement(".pet-bubble-content").textContent).toBe("正在整理今天的记录");
     // 入口弧展开时气泡仍为单行、不超过 244px，上移到 192px 让出入口弧。
     expect(bubble.getBoundingClientRect().width).toBeLessThanOrEqual(244);
     expect(bubble.getBoundingClientRect().height).toBeLessThan(40);
@@ -195,7 +196,11 @@ describe("pet overlay layout", () => {
     expect(getComputedStyle(bubble).whiteSpace).toBe("nowrap");
     expect(bubble.getBoundingClientRect().height).toBeLessThan(40);
     expect(bubble.getBoundingClientRect().width).toBeLessThanOrEqual(244);
-    expect(bubble.scrollWidth).toBeGreaterThan(bubble.clientWidth);
+    expect(requireElement(".pet-bubble-content").getBoundingClientRect().width).toBeGreaterThan(
+      requireElement(".pet-bubble-body").clientWidth,
+    );
+    expect(bubble.dataset.overflow).toBe("true");
+    expect(getComputedStyle(requireElement(".pet-bubble-ellipsis")).display).not.toBe("none");
   });
 
   it("shifts a lone bubble inward at the work-area edge", async () => {
@@ -215,7 +220,8 @@ describe("pet overlay layout", () => {
     });
     await document.fonts.ready;
 
-    const bubble = screen.getByText("右侧气泡");
+    const bubble = requireElement(".pet-bubble");
+    expect(requireElement(".pet-bubble-content").textContent).toBe("右侧气泡");
     const rect = bubble.getBoundingClientRect();
     expect((rect.left + rect.right) / 2).toBeCloseTo(window.innerWidth / 2 - 49, 1);
     expectInsideViewport(bubble);

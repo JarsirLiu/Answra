@@ -181,6 +181,18 @@ export function textFromConversationParts(parts: readonly ConversationMessagePar
     .join("");
 }
 
+/**
+ * 最新文本 part：多步回复里工具调用前后的多段文本会挂在同一条消息上，
+ * 气泡只认最后一段，不把前面的过渡回复累计进去。
+ */
+export function latestTextFromConversationParts(parts: readonly ConversationMessagePart[]): string {
+  for (let index = parts.length - 1; index >= 0; index -= 1) {
+    const part = parts[index];
+    if (part?.kind === "text") return part.text;
+  }
+  return "";
+}
+
 export function reasoningFromConversationParts(parts: readonly ConversationMessagePart[]): string {
   return parts
     .filter(

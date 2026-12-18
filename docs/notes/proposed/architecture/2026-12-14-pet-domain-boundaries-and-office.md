@@ -175,11 +175,11 @@ export interface PetSceneIntent {
 | 纯规则 | `ui/src/pet/actorState.ts`（新） | `selectPrimaryActor`、`sortActors` | 不 import app/components/session 存储 |
 | 纯规则 | `ui/src/pet/actorReports.ts`（新） | 活动事实 + 占用声明 + 目录 + 连接 + 当前模式 → `PetActorReport[]`（含默认工位兜底） | 不发布、不订阅 |
 | 纯规则 | `ui/src/pet/sceneReducer.ts`（新） | 场景/增量应用 + `(actorId, revision)` 单调过滤 | 不订阅 IPC、不渲染 |
-| 纯规则 | `ui/src/pet/speech.ts`（新，阶段③） | `toBubbleText` 文本投影 | 不订阅、不发 IPC |
+| 纯规则 | `ui/src/pet/speech.ts`（新，阶段③） | `toBubbleMarkdown` 单行 Markdown 投影 | 不订阅、不发 IPC |
 | 纯规则 | `ui/src/pet/speechThrottle.ts`（新，阶段③） | per-actor 200ms 合并 + `final` 立即发 | 不认识 actor 语义、不读桥 |
 | 事实 | `ui/src/session/speechFacts.ts`（新，阶段③） | 领域原始文本 → 订阅者 | 不快照、不 import `pet/**` |
 | 组合 | `ui/src/app/usePetSpeechPublisher.ts`（新，阶段③） | 订阅 → 投影 → 节流 → bridge | 不渲染 |
-| 组合 | `ui/src/app/useConversationSpeech.ts`（新，阶段③） | 会话视图 → 气泡事实；只收口本轮流式过的消息 | 不投影文本、不发 IPC |
+| 组合 | `ui/src/app/useConversationSpeech.ts`（新，阶段③） | 会话视图 → 气泡事实；只收口本轮流式过的消息，只取最后一个 text part | 不投影文本、不发 IPC |
 | 事实 | `ui/src/session/activityFacts.ts` | “这个 actor 正在做什么” | 不持有 bot 名、mode、会话 id |
 | 事实 | `ui/src/session/actorCatalog.ts`（新） | “这个 actor 开着哪个会话”（`{ mode, conversationId }`） | 不 import `pet/**`、`app/**`；不推导状态 |
 | 组合 | `ui/src/app/useActorReports.ts`（新） | 订阅两套事实 + 调纯函数 join、选主 actor | 不写 UI、不发 IPC |
@@ -262,10 +262,10 @@ main          → 白名单 + actorId 必须命中注册表 → 原样转发主 
 ### 5. 气泡：独立 Speech 通道，场景内区域，不逐 token
 
 - 新增一对频道：`Speak`（主 renderer → main）与 `Speech`（main → pet）。上游载荷是 `PetSpeechDraft { actorId, text, tone, final }`，下游 `PetSpeech` 多一个由 main 按 actor 单调盖章的 `revision`；与状态通道分开，状态每秒都可能跳，文本一轮一条，混用一个 `revision` 会让每次状态变化都重发正文。
-- 领域只把正文发到中立事实层 `session/speechFacts.ts`（fire-and-forget，不快照）；投影与节流在组合根：`usePetSpeechPublisher` 调 `toBubbleText` 后交给 `createSpeechThrottle`，200ms 合并、`final` 立即发。`useConversationSpeech` 只收口本轮流式过的消息，切换会话或回放历史不产生气泡。领域不认识气泡，气泡不知道文本来源。
-- `packages/ui/src/pet/speech.ts` 导出纯函数 `toBubbleText(text, max = 140)`：去代码块、去链接、折叠空白；超长时保留**末尾** `max` 个字符并加前导省略号，气泡因此始终显示回复的最新一段。`PetBubble` 在文本更新后把 `scrollTop` 贴到 `scrollHeight`，长文本显示最后几行。
-- 气泡与入口弧都在独立固定尺寸的 `pet-overlay` 浮层，不再让场景窗口 resize。`single` 的宠物窗口恒 128×156；贴边时只把浮层内容按 `contentShiftX` 平移，不移动角色、不改窗口尺寸；`office` 的气泡仍由宠物窗口直接画，也不 resize。同一条消息内的文本更新只改 `textContent`。
-- 气泡不解析 Markdown，也不朗读；朗读属于 P1 的 TTS，用 `speaking` 事实接。
+- 领域只把正文发到中立事实层 `session/speechFacts.ts`（fire-and-forget，不快照）；投影与节流在组合根：`usePetSpeechPublisher` 调 `toBubbleMarkdown` 后交给 `createSpeechThrottle`，200ms 合并、`final` 立即发。`useConversationSpeech` 只收口本轮流式过的消息，并只取当前消息最后一个 text part（不拼接工具步骤前后的多段文本），切换会话或回放历史不产生气泡。领域不认识气泡，气泡不知道文本来源。
+- `packages/ui/src/pet/speech.ts` 导出纯函数 `toBubbleMarkdown(text)`：把最新一段压成单行 Markdown，代码围栏压成 `[代码]`，标题/列表/引用/表格折叠为一行，图片只留 alt，裸 URL 去掉；加粗、斜体、删除线、行内代码与链接语法保留给 `PetBubble` 的 `react-markdown` + `remark-gfm` 行内渲染。气泡宽度贴合内容、最大 244px，超宽时裁剪开头露出最新末尾并在左侧补 `…`，不换行也不累积历史。
+- 气泡与入口弧都在独立固定尺寸的 `pet-overlay` 浮层，不再让场景窗口 resize。`single` 的宠物窗口恒 128×156；贴边时只把浮层内容按 `contentShiftX` 平移，不移动角色、不改窗口尺寸；`office` 的气泡仍由宠物窗口直接画，也不 resize。同一条消息内的文本更新只替换气泡投影，不 resize 窗口。
+- 气泡只渲染单行行内 Markdown（块级标签全部压成行内元素），不铺开多行正文，也不朗读；朗读属于 P1 的 TTS，用 `speaking` 事实接。
 
 ### 6. 性能预算与降级
 
@@ -310,7 +310,7 @@ main          → 白名单 + actorId 必须命中注册表 → 原样转发主 
 |---|---|---|
 | ① | 活动事实收敛：`session/activityFacts.ts`、各领域自己发布、删两层 prop 转发、`activityFromConversation` 迁到聊天域 | 纯 renderer，用户不可见 |
 | ② | 契约与注册表：`PetActorReport` / `PetActorView` / `PetScene` / `PetSceneIntent`、`Report` / `Release` / `Scene` / `Actor`、per-actor revision、shared 的 `dominantPetState`、`actorRegistry` / `petScene` / `petActionRouter`、renderer 的 `actorCatalog` / `actorReports` / `sceneReducer` / `selectPrimaryActor` | shared + main + ui |
-| ③ | 气泡：`Speech` 通道、`toBubbleText`、节流与浮层投影（不 resize 宠物窗口） | ui + main |
+| ③ | 气泡：`Speech` 通道、`toBubbleMarkdown`、节流与浮层投影（不 resize 宠物窗口） | ui + main |
 | ④ | 入口与多会话菜单：点击工位 `focus`、多会话原生菜单（1 会话直进、≥2 弹菜单、0 会话回落） | ui + main |
 | ⑤ | 办公室：布局资产、工位渲染、`layout` 切换、性能采样器与降级 | 资产 + ui + main |
 | ⑥ | 桌宠单层扇形功能入口：独立浮层承载入口弧与气泡，main 统一悬浮状态机、贴边只平移内容，逐步替代悬浮条 | ui + main |
@@ -331,7 +331,7 @@ main          → 白名单 + actorId 必须命中注册表 → 原样转发主 
 
 阶段②已于 2026-12-14 落地：`PetActorReport` / `PetActorView` / `PetScene` / `PetActorDelta` / `PetSceneIntent` / `PetReleaseRequest` 替换单 actor 契约（`Report` / `Release` / `SceneIntent` / `Scene` / `Actor`），`shared/pet/statePriority.ts` 与 `shared/pet/scene.ts` 成为 main 与 renderer 共用的唯一规则；主进程新增 `actorRegistry`（`Set<conversationId>` + per-actor revision）、`petActionRouter`、`petMenu`，`petService` 退回接线；renderer 新增 `actorCatalog`（占用）与 `actorReports` / `actorState` / `sceneReducer` / `usePetScene`，信息流变为 `report 进、scene 出`。`derivePetState` 与 `activityFromConversation` 保持阶段①形状；`label` 只来自 `listBots()`。
 
-阶段③已于 2026-12-14 落地，2026-12-15 随双窗口架构调整气泡落点，2026-12-16 修正气泡展示（入口收起时贴近宠物头顶 `bottom: 164px`，展开时让位 `192px`；超长文本保留末尾并自动滚到底部）：`Speak` / `Speech` 频道与 `PetSpeechDraft` / `PetSpeech` 契约不变；`session/speechFacts.ts` 收领域原始文本，`useConversationSpeech` 只投影本轮流式过的 assistant 正文并补 `final`，`usePetSpeechPublisher` 在组合根做 `toBubbleText` 投影与 200ms per-actor 节流；main 的 `petSpeechRelay` 只按 actor 盖单调 `revision`。`single` 的气泡现在由 `pet-overlay` 浮层渲染：`petWindowController.setSpeech` 只记录文本、更新 `contentShiftX` 并推 `OverlayView`，宠物窗口尺寸恒为 128×156；`office` 的气泡仍由宠物窗口直接画（`Speech` 只在该布局下发）。9s 后同一路径收起浮层气泡。阶段④（入口与多会话菜单）为下一步。
+阶段③已于 2026-12-14 落地，2026-12-15 随双窗口架构调整气泡落点，2026-12-16 修正气泡展示（入口收起时贴近宠物头顶 `bottom: 164px`，展开时让位 `192px`），2026-12-18 改为只取最新回复段并渲染单行 Markdown（超宽裁剪开头、左侧省略号，不再按字数截断）：`Speak` / `Speech` 频道与 `PetSpeechDraft` / `PetSpeech` 契约不变；`session/speechFacts.ts` 收领域原始文本，`useConversationSpeech` 只投影本轮流式过的 assistant 最后一个 text part 并补 `final`，`usePetSpeechPublisher` 在组合根做 `toBubbleMarkdown` 投影与 200ms per-actor 节流；main 的 `petSpeechRelay` 只按 actor 盖单调 `revision`。`single` 的气泡现在由 `pet-overlay` 浮层渲染：`petWindowController.setSpeech` 只记录文本、更新 `contentShiftX` 并推 `OverlayView`，宠物窗口尺寸恒为 128×156；`office` 的气泡仍由宠物窗口直接画（`Speech` 只在该布局下发）。9s 后同一路径收起浮层气泡。阶段④（入口与多会话菜单）为下一步。详见 [桌宠气泡只取最新回复段并渲染单行 Markdown](../../implemented/feature/2026-12-18-pet-bubble-markdown-latest-reply.md)。
 
 阶段⑤的视觉预览已于 2026-12-14 落地，并在 2026-12-15 升级为 2.5D 两级视图（仅视觉，不是完整办公室）：`layout === "office"` 时 `PetWindowApp` 渲染 `ui/src/pet/PetOffice.tsx`，它只持有临时视图状态（概览 / 某个 `PetMode` 办公区），不改 main 的 layout、不加 IPC、不改变 `520 × 360` 窗口尺寸。进入办公室先看到「办公区概览」：`officeZones.ts` 把 `scene.actors` 按 `mode` 分进 `MODES` 派生的三个办公区（对话/答题/面试办公区，空区保留并显示「暂无助手」，不伪造 bot），三张带 `perspective` 轻微倾斜与悬浮浮起的 2.5D 房间卡片中直接列出每个 bot 的名字 + 状态灯 + 状态文案；点卡片时记录卡片中心为缩放原点，切到该办公区特写并用 CSS `scale` 从卡片位置推近（约 260ms，reduced-motion 下不动画）。特写内复用工位结构：该区 actor 最多 3 个，猫帧压在桌子图层后面形成“坐在桌后”的遮挡，名牌（名字 + 状态灯 + 文案）钉在桌子正面，`conversationCount > 1` 显示角标，超出的只报数；空工位保留降饱和的空桌；主工位用淡薄荷底光标记，气泡只属于本区 actor 且办公室不 resize；左上角常显「办公区概览」返回按钮，右上角「收起」发 `layout: single`。回到 single 或重新展开办公室都会重新从概览开始。美术资产在 `ui/src/pet/office/`：`room-conversation.png` / `room-exam.png` / `room-interview.png`（1040×720，SenseNova U1.6 Lite 生成的 2.5D 打开式房间剖面，米白 + 炭灰描边 + 灰绿，前景留空放工位）与 `desk.png`（品红底键色抠出的透明桌子 sprite，复用三间房）。阶段⑥之前入口曾是桌宠上常显的「办公室」文字按钮（发 `layout: office`），收起按钮发 `layout: single`；现已由悬浮单层扇形入口组取代（见下段），常驻徽章已删除。原先把入口只放在右键菜单里，实测失败：猫本体是 `-webkit-app-region: drag`，右键会被 Windows 当标题栏弹出系统菜单（移动/大小/关闭），而空闲时唯一能触发页面右键的绿色图标太小，用户找不到。因此入口仍须悬浮可见，右键菜单保留但不再是唯一路径。另修过一处真实布局塌陷：`base.css` 的 `body { height: fit-content }` 让办公室的绝对定位子项把高度算成 0，必须给 `html[data-surface="pet"]` 及 body/#root 还原 `width/height: 100%`。该 100% 修复又暴露了单桌宠回归：`PetWindow.css` 的 `.pet-window-root` 是 `auto 156px` 两行网格，无气泡时 `.pet-hit` 自动落进第 1 行，再被 `align-content: end` 顶到窗口上方（128×156 视口实测角色 rect y=-104，整只猫不可见），必须给 `.pet-hit` 显式 `grid-row: 2`，修后单桌宠 128×156 视口内角色正常可见。这是为了先看观感而做的预览，有意偏离正式方案的三处：工位仍用 flex 排布而不是 `office.json` 槽位资产；office 仍从角色盒向左上扩，不按 §3 的「向左下铺开」；`layout` 尚未持久化（重启回 `single`）。做正式办公室时按 §3/§5 补槽位资产、锚点迁移与性能采样器，不要把这份 flex 布局当最终定位。
 
@@ -442,7 +442,7 @@ packages/ui/src/session/actorCatalog.ts        占用声明（不 import pet / �
   - `packages/ui/test/petView.test.ts`：`derivePetState(connection, activity)` 优先级与 shared 表一致；`selectPrimaryActor` 的“当前模式 → 最近活跃 → 稳定默认”三分支。
   - `packages/ui/test/petActorReports.test.ts`：facts + catalog + 连接 join 成 report；无占用不产 report；`label` 在目录缺失时回落 `mode` 文案。
   - `packages/ui/test/petSceneReducer.test.ts`：per-actor revision 丢弃、增量先于全量、`view: null` 移除、重复 actor 幂等。
-  - `packages/ui/test/petSpeech.test.ts`：`toBubbleText` 的代码块/链接/超长/空白处理。
+  - `packages/ui/test/petSpeech.test.ts`：`toBubbleMarkdown` 的代码块/行内 Markdown/链接/图片/块级压平/空白处理。
   - `packages/ui/test/speechThrottle.test.ts`：per-actor 200ms 合并、`final` 立即发、dispose 丢弃。
   - `packages/ui/test/speechFacts.test.ts`：领域文本只转发给当前订阅者，不保留历史。
   - `packages/ui/test/usePetSpeechPublisher.test.tsx`：投影 + 节流 + 开关关闭不订阅。
