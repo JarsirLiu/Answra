@@ -45,12 +45,28 @@ export default defineConfig({
     global: "globalThis",
     ...uiFeatureDefines,
   },
+  server: {
+    // 浏览器开发服务器只绑 IPv4 回环：Windows 上 IPv6 回环 ::1 的监听在部分
+    // 环境会被 Hyper-V/WSL 的端口保留段拒绝（见 test.api 注释与 testing Note）。
+    host: "127.0.0.1",
+  },
   test: {
     name: "layout",
     globals: true,
     include: ["test/browser/**/*.browser.test.tsx"],
     setupFiles: ["./test/browser/setup.ts"],
     testTimeout: LAYOUT_TEST_TIMEOUT_MS,
+    // Vitest 5 浏览器模式的服务器端口来自 `test.api`；未配置时硬编码
+    // `defaultBrowserPort = 63315`（dist/chunks/constants.-juJ8b_4.js），恰落在
+    // Windows Hyper-V/WSL 保留段 63267–63366 内，bind 报 listen EACCES unhandled
+    // error 使整个 vitest 进程失败，而断言本身全部通过。固定到动态端口范围
+    // （49152–65535）之外的端口，两个不确定性一起消除；strictPort 保证端口被占
+    // 时给出明确错误而不是静默换端口。
+    api: {
+      host: "127.0.0.1",
+      port: 6100,
+      strictPort: true,
+    },
     browser: {
       enabled: true,
       headless: true,
