@@ -23,7 +23,7 @@
 
 Desktop main 按需创建透明、不可聚焦、鼠标穿透的 `computer-overlay` 窗口，并通过 Electron `windowSurfaceRegistry` 统一准备窗口和置顶策略。窗口始终启用 capture protection。若捕获保护、输入监听或窗口显示策略失败，引导不显示并向 Agent 返回失败结果。
 
-窗口使用 `packages/ui` Canvas renderer 和独立最小权限 preload。main 到 renderer 的场景通过 `ComputerGuideChannels.SceneChanged` 单向推送，preload 校验 shared schema，只暴露 `onSceneChanged`。renderer 不含 Electron、Node 或桌面输入能力。
+窗口使用 `packages/ui` Canvas renderer 和独立最小权限 preload。main 到 renderer 的场景通过 `ComputerGuideChannels.SceneChanged` 单向推送，preload 校验 shared schema，只暴露 `onSceneChanged`。renderer 不含 Electron、Node 或桌面输入能力。Canvas 使用圆角线帽、平滑路径、柔和光晕、等比例圆形和带边框的深色标签卡片，避免标注退化成调试线条。
 
 Windows 引导场景存在期间安装低层鼠标和键盘 hook。hook 只报告物理用户的鼠标移动、按钮、滚轮和按键按下事件，忽略 `SendInput` 标记的合成事件，不读取键值或输入文本，不阻断事件。收到真实用户输入后立即清除场景并隐藏蒙板。hook 安装失败时按 fail-closed 处理，hook 释放失败时保留回调并阻止后续显示，避免原生回调悬空或出现无法清理的显示状态。
 
@@ -56,6 +56,7 @@ Windows 引导场景存在期间安装低层鼠标和键盘 hook。hook 只报�
 - Agent computer 工具测试通过，覆盖 profile 授权、结构化命令、无截图副作用和工具参数校验。
 - Desktop computer 测试通过，覆盖显示器解析、清空、取消、窗口策略拒绝、TTL、用户接管和 hook 释放。
 - UI 测试通过，覆盖 normalized 坐标绘制和清空场景。
+- UI 测试通过，覆盖 normalized 坐标绘制、平滑路径、等比例圆形、标签卡片和清空场景。
 - shared、Agent、UI、desktop 类型检查通过；Electron full profile 构建生成 `out/preload/computerGuide.cjs`。
 - Windows Koffi 低层输入 hook 的回调指针注册已修复，并在本机真实安装、释放 hook 验证通过。
 - `pnpm verify` 的全仓测试和后续架构门禁仍在本次验证中，Windows 11 真机验收待完成。

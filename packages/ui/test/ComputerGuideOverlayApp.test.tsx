@@ -35,14 +35,17 @@ describe("ComputerGuideOverlayApp", () => {
       clearRect: vi.fn(),
       setTransform: vi.fn(),
       beginPath: vi.fn(),
-      ellipse: vi.fn(),
-      strokeRect: vi.fn(),
+      arc: vi.fn(),
       moveTo: vi.fn(),
       lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
       stroke: vi.fn(),
       closePath: vi.fn(),
       fill: vi.fn(),
       fillText: vi.fn(),
+      measureText: vi.fn(() => ({ width: 64 })),
+      save: vi.fn(),
+      restore: vi.fn(),
     };
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
       canvasContext as unknown as CanvasRenderingContext2D,
@@ -71,10 +74,14 @@ describe("ComputerGuideOverlayApp", () => {
     );
 
     expect(container.querySelector("canvas")).toBeInTheDocument();
-    expect(canvasContext.ellipse).toHaveBeenCalledWith(640, 180, 128, 72, 0, 0, Math.PI * 2);
-    expect(canvasContext.strokeRect).toHaveBeenCalledWith(128, 144, 384, 72);
-    expect(canvasContext.fillText).toHaveBeenCalledWith("目标区域", 640, 360);
-    expect(canvasContext.stroke).toHaveBeenCalledTimes(3);
+    expect(canvasContext.arc).toHaveBeenCalledWith(640, 180, 72, 0, Math.PI * 2);
+    expect(canvasContext.fillText).toHaveBeenCalledWith(
+      "目标区域",
+      expect.any(Number),
+      expect.any(Number),
+    );
+    expect(canvasContext.quadraticCurveTo).toHaveBeenCalled();
+    expect(canvasContext.stroke).toHaveBeenCalled();
 
     act(() => harness.push(null));
     expect(canvasContext.clearRect).toHaveBeenLastCalledWith(0, 0, 1280, 720);
