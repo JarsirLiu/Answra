@@ -165,6 +165,11 @@ const INPUT_SCHEMA: JSONSchema7 = {
       description:
         "Opaque display id from the latest observation's display.id; every input action and sequence binds only to this display.",
     },
+    coordinateSpace: {
+      type: "string",
+      const: "pixel",
+      description: "Use screenshot pixel coordinates directly. Always set this to pixel.",
+    },
     ...actionFields,
     steps: {
       type: "array",
@@ -178,27 +183,27 @@ const INPUT_SCHEMA: JSONSchema7 = {
   anyOf: [
     {
       properties: { method: { enum: ["move"] } },
-      required: ["method", "displayId", "x", "y"],
+      required: ["method", "displayId", "coordinateSpace", "x", "y"],
     },
     {
       properties: { method: { enum: ["click"] } },
-      required: ["method", "displayId", "x", "y"],
+      required: ["method", "displayId", "coordinateSpace", "x", "y"],
     },
     {
       properties: { method: { enum: ["scroll"] } },
-      required: ["method", "displayId", "deltaY"],
+      required: ["method", "displayId", "coordinateSpace", "deltaY"],
     },
     {
       properties: { method: { enum: ["type"] } },
-      required: ["method", "displayId", "text"],
+      required: ["method", "displayId", "coordinateSpace", "text"],
     },
     {
       properties: { method: { enum: ["key"] } },
-      required: ["method", "displayId", "keys"],
+      required: ["method", "displayId", "coordinateSpace", "keys"],
     },
     {
       properties: { method: { enum: ["sequence"] } },
-      required: ["method", "displayId", "steps"],
+      required: ["method", "displayId", "coordinateSpace", "steps"],
     },
   ],
   additionalProperties: false,

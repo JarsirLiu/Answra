@@ -138,10 +138,15 @@ const inputSchema: JSONSchema7 = {
       maxLength: COMPUTER_OPAQUE_ID_MAX_CHARS,
       pattern: COMPUTER_OPAQUE_ID_PATTERN,
     },
+    coordinateSpace: {
+      type: "string",
+      const: "pixel",
+      description: "Use screenshot pixel coordinates directly. Always set this to pixel.",
+    },
     elements: { type: "array", maxItems: COMPUTER_GUIDE_MAX_ELEMENTS, items: element },
     ttlMs: { type: "integer", minimum: 1, maximum: COMPUTER_GUIDE_TTL_MAX_MS },
   },
-  required: ["method", "displayId", "elements"],
+  required: ["method", "displayId", "coordinateSpace", "elements"],
   additionalProperties: false,
 };
 

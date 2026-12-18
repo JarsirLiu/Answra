@@ -1,7 +1,7 @@
 /**
  * 桌面操控（computer use）窄命令/结果契约。
  * Agent 工具定义动作语义；desktop main 只执行 OS 平台原语，并返回动作完成时的观察与时间。
- * 输入动作只绑定显示器：坐标使用相对该显示器（`display.bounds`）的归一化空间（0~1000），
+ * 输入动作只绑定显示器：模型坐标直接使用最新整屏截图像素，
  * 直接作用于屏幕坐标下的可见内容；窗口列表与 activeWindow 只是只读观察信息，不作为输入目标。
  * 显示器与窗口只使用 desktop 侧生成的不透明 id，跨进程不传播原生句柄。
  */
@@ -203,6 +203,7 @@ export type ComputerGuideElement = z.infer<typeof computerGuideElementSchema>;
 export const computerGuideCommandSchema = z.strictObject({
   method: z.literal("guide"),
   displayId: opaqueIdSchema,
+  coordinateSpace: z.literal("pixel").optional(),
   /** 空数组会清除当前引导层。 */
   elements: z.array(computerGuideElementSchema).max(COMPUTER_GUIDE_MAX_ELEMENTS).readonly(),
   ttlMs: z.number().int().positive().max(COMPUTER_GUIDE_TTL_MAX_MS).optional(),
@@ -258,7 +259,7 @@ export const computerGuideStateSchema = z.strictObject({
 });
 export type ComputerGuideState = z.infer<typeof computerGuideStateSchema>;
 
-/** 一个状态变更动作步骤（坐标相对外层命令绑定的显示器；键盘动作作用于当前前台焦点）。 */
+/** 一个状态变更动作步骤（坐标相对外层命令绑定的最新整屏截图；键盘动作作用于当前前台焦点）。 */
 export const computerActionStepSchema = z.discriminatedUnion("method", [
   z.strictObject({
     method: z.literal("move"),
@@ -307,6 +308,7 @@ export type ComputerStepTiming = z.infer<typeof computerStepTimingSchema>;
 /** 状态变更输入命令只绑定显示器；不绑定窗口，也不要求或改变窗口前台归属。 */
 const displayBindingFields = {
   displayId: opaqueIdSchema,
+  coordinateSpace: z.literal("pixel").optional(),
 };
 
 /**

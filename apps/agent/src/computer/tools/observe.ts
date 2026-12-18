@@ -38,7 +38,7 @@ const INPUT_SCHEMA: JSONSchema7 = {
     region: {
       type: "object",
       description:
-        "Optional normalized 0-1000 rectangle relative to the display; crops and magnifies the screenshot for reading details. Does not change ComputerAct coordinates (always full-display normalized).",
+        "Optional normalized 0-1000 rectangle relative to the display; crops and magnifies the screenshot for reading details. Does not change ComputerAct coordinates (always latest full-display pixels).",
       properties: {
         x: { type: "number", minimum: 0, maximum: COMPUTER_NORMALIZED_COORDINATE_MAX },
         y: { type: "number", minimum: 0, maximum: COMPUTER_NORMALIZED_COORDINATE_MAX },
