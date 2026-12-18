@@ -163,14 +163,15 @@ describe("pet overlay layout", () => {
 
     const bubble = screen.getByText("正在整理今天的记录");
     expectInsideViewport(bubble);
-    // 入口弧展开时气泡保持 244px 宽、上移到 192px，仍让出入口弧。
-    expect(bubble.getBoundingClientRect().width).toBeCloseTo(244, 0);
+    // 入口弧展开时气泡仍为单行、不超过 244px，上移到 192px 让出入口弧。
+    expect(bubble.getBoundingClientRect().width).toBeLessThanOrEqual(244);
+    expect(bubble.getBoundingClientRect().height).toBeLessThan(40);
     expect(bubble.getBoundingClientRect().bottom).toBeCloseTo(window.innerHeight - 192, 0);
     const fan = requireElement(".pet-entry-fan");
     expect(overlaps(bubble.getBoundingClientRect(), fan.getBoundingClientRect())).toBe(false);
   });
 
-  it("keeps a lone bubble close to the pet and follows its latest lines", async () => {
+  it("keeps a lone bubble close to the pet on a single line", async () => {
     await page.viewport(480, 280);
     const harness = createPetWindowHarness();
     render(<PetOverlayApp bridge={harness.bridge} />, { container: root });
@@ -189,11 +190,12 @@ describe("pet overlay layout", () => {
     await document.fonts.ready;
 
     const bubble = requireElement(".pet-bubble") as HTMLElement;
-    // 收起入口时气泡底边距宠物窗口顶边 8px：innerHeight - 164。
+    // 收起入口时气泡底边距宠物窗口顶边 8px：innerHeight - 164；单行省略，不换行也不滚动。
     expect(bubble.getBoundingClientRect().bottom).toBeCloseTo(window.innerHeight - 164, 0);
-    expect(bubble.scrollHeight).toBeGreaterThan(bubble.clientHeight);
-    expect(bubble.scrollTop).toBeGreaterThan(0);
-    expect(bubble.scrollTop + bubble.clientHeight).toBeCloseTo(bubble.scrollHeight, 0);
+    expect(getComputedStyle(bubble).whiteSpace).toBe("nowrap");
+    expect(bubble.getBoundingClientRect().height).toBeLessThan(40);
+    expect(bubble.getBoundingClientRect().width).toBeLessThanOrEqual(244);
+    expect(bubble.scrollWidth).toBeGreaterThan(bubble.clientWidth);
   });
 
   it("shifts a lone bubble inward at the work-area edge", async () => {
@@ -214,7 +216,8 @@ describe("pet overlay layout", () => {
     await document.fonts.ready;
 
     const bubble = screen.getByText("右侧气泡");
-    expect(bubble.getBoundingClientRect().left).toBeCloseTo(118 - 49, 1);
+    const rect = bubble.getBoundingClientRect();
+    expect((rect.left + rect.right) / 2).toBeCloseTo(window.innerWidth / 2 - 49, 1);
     expectInsideViewport(bubble);
   });
 });

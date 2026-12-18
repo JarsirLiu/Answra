@@ -42,8 +42,9 @@ describe("toBubbleText", () => {
     expect(toBubbleText("", 0)).toBe("");
   });
 
-  it("uses the 140-character default and marks the omitted opening", () => {
+  it("uses the one-line default budget and marks the omitted opening", () => {
     const result = toBubbleText("字".repeat(200));
+    expect(PET_BUBBLE_MAX_CHARS).toBeLessThanOrEqual(20);
     expect([...result]).toHaveLength(PET_BUBBLE_MAX_CHARS + 1);
     expect(result.startsWith("…")).toBe(true);
   });

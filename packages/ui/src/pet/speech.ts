@@ -1,9 +1,9 @@
 /**
- * 气泡文本投影：气泡是预览，不是正文。
+ * 气泡文本投影：一行预览，不是正文。
  *
  * 去代码围栏与行内代码、链接语法，折叠空白。超长时保留**末尾**并按字符数截断
- * （不切断代理对），前面加省略号——气泡要让人看到最新一段，而不是开头。
- * 不解析 Markdown 结构，也不负责排版；可见行数与滚动由气泡 CSS/组件收口。
+ * （不切断代理对），前面加省略号——气泡只展示最新回复的最后一小段，一行内收口。
+ * 不解析 Markdown 结构，也不负责排版，单行省略由气泡 CSS 兜底。
  */
 const CODE_FENCE = /```[\s\S]*?```/g;
 const INLINE_CODE = /`[^`\n]*`/g;
@@ -11,7 +11,7 @@ const MARKDOWN_LINK = /\[([^\]\n]*)\]\([^)\s]*\)/g;
 const BARE_URL = /https?:\/\/\S+/g;
 const WHITESPACE = /\s+/g;
 
-export const PET_BUBBLE_MAX_CHARS = 140;
+export const PET_BUBBLE_MAX_CHARS = 20;
 
 export function toBubbleText(text: string, max = PET_BUBBLE_MAX_CHARS): string {
   const flattened = text

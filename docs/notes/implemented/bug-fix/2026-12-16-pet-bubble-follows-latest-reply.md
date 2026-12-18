@@ -56,3 +56,5 @@
 - `packages/ui/test/usePetSpeechPublisher.test.tsx`：超长回复发送的草稿是末尾预览。
 - `packages/ui/test/browser/petLayout.browser.test.tsx`：真实 Chromium 断言收起入口时气泡底边为 `innerHeight - 164`、展开时让出入口弧；长文本 `scrollHeight > clientHeight`、`scrollTop + clientHeight === scrollHeight`。该断言同时覆盖 `<p>` 默认外边距回归，缺少 `margin: 0` 时会差 10px 失败。
 - `pnpm verify` 全绿。
+
+后续变更（2026-12-18）：气泡改为单行最新摘要（20 字、贴合内容的胶囊、无滚动），见 [桌宠回复气泡改为单行最新摘要](../simplification/2026-12-18-pet-bubble-single-line.md)。上面关于多行滚动与 140 字预览的断言已被该变更取代；位置与 `margin: 0` 约束继续有效。

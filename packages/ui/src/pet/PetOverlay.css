@@ -14,27 +14,28 @@
 }
 
 /* 气泡是预览：正文在面板里，所以不参与命中，也不解析 Markdown。
-   气泡宽度固定与 PET_OVERLAY_BUBBLE_WIDTH（244）一致；入口弧展开时只上移让出浅弧。 */
+   气泡只占一行、宽度贴合内容，最大不超过 PET_OVERLAY_BUBBLE_WIDTH（244）；
+   入口弧展开时只上移让出浅弧。 */
 .pet-bubble {
   position: absolute;
   left: 50%;
   bottom: 164px;
   box-sizing: border-box;
-  width: 244px;
-  max-width: 100%;
+  width: max-content;
+  max-width: 244px;
   margin: 0;
   translate: calc(var(--pet-shift-x) - 50%) 0;
-  max-height: 84px;
   overflow: hidden;
-  padding: var(--space-2) var(--space-2-5);
+  padding: var(--space-1-5) var(--space-2-5);
   border: 1px solid var(--glass-line);
-  border-radius: var(--ctl-radius);
+  border-radius: var(--ctl-radius-pill);
   color: var(--ink);
   background: var(--glass);
   box-shadow: var(--shadow-ctl);
   font-size: var(--font-xs);
   line-height: 1.4;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .pet-overlay-root[data-entries-open="true"] .pet-bubble {
