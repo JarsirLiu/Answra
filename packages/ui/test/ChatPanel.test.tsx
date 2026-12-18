@@ -11,9 +11,10 @@ import type {
   ConversationRetry,
   ConversationViewMessage,
 } from "../src/components/chat/conversationMessage";
-import { ChatPanel } from "../src/components/panels/ChatPanel";
+import { type ChatAttachment, ChatPanel } from "../src/components/panels/ChatPanel";
 
 interface ChatRenderOptions {
+  attachments?: ChatAttachment[];
   connection?: AgentConnectionState;
   contextCompaction?: ContextCompactionStatus;
   compactionBoundaries?: readonly ContextCompactionBoundary[];
@@ -29,7 +30,7 @@ interface ChatRenderOptions {
 function renderChat(messages: ConversationViewMessage[], options: ChatRenderOptions = {}): void {
   render(
     <ChatPanel
-      attachments={[]}
+      attachments={options.attachments ?? []}
       draft=""
       fileInputRef={createRef<HTMLInputElement>()}
       messages={messages}
@@ -53,6 +54,27 @@ function renderChat(messages: ConversationViewMessage[], options: ChatRenderOpti
     />,
   );
 }
+
+describe("ChatPanel composer placeholder", () => {
+  it("uses a neutral message prompt without screenshot wording", () => {
+    renderChat([]);
+
+    const input = screen.getByRole("textbox", { name: "补充问题" });
+    expect(input).toHaveAttribute("placeholder", "输入消息…");
+    expect(input.getAttribute("placeholder")).not.toContain("截图");
+  });
+
+  it("asks for a follow-up explanation when an attachment is pending", () => {
+    renderChat([], {
+      attachments: [{ id: "att-1", name: "resume.png", previewUrl: "blob:preview" }],
+    });
+
+    expect(screen.getByRole("textbox", { name: "补充问题" })).toHaveAttribute(
+      "placeholder",
+      "补充说明…",
+    );
+  });
+});
 
 describe("ChatPanel streaming caret", () => {
   it("does not append a caret to a streaming message", () => {

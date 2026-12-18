@@ -361,10 +361,7 @@ export function ChatPanel({
               onStop={onCancel}
               onSubmit={onSend}
               onValueChange={onDraftChange}
-              placeholder={
-                placeholder ??
-                (attachments.length ? "补充问题或说明…" : "输入问题，或先从模式功能添加截图…")
-              }
+              placeholder={placeholder ?? (attachments.length ? "补充说明…" : "输入消息…")}
               showAttachmentButton={showAttachments}
               streaming={streaming}
               disabled={sending}
