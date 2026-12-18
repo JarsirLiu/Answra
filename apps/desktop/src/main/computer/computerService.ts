@@ -10,6 +10,7 @@
  * Agent 工具或审批实现。原生句柄与内部 nativeId 不离开适配器/服务边界。
  */
 import {
+  COMPUTER_GUIDE_DEFAULT_TTL_MS,
   COMPUTER_MAX_WINDOWS,
   COMPUTER_SCREENSHOT_MAX_BYTES,
   COMPUTER_SCREENSHOT_MAX_EDGE,
@@ -19,6 +20,8 @@ import {
   type ComputerExecuteErrorCode,
   type ComputerExecuteResult,
   type ComputerForegroundState,
+  type ComputerGuideCommand,
+  type ComputerGuideState,
   type ComputerObservation,
   type ComputerScreenshot,
   type ComputerStepTiming,
@@ -62,6 +65,7 @@ const MAX_PROCESS_NAME_CHARS = 256;
 const MAX_REGISTRY_ENTRIES = 512;
 
 export interface ComputerServiceOptions {
+  readonly guideOverlay?: ComputerGuideOverlayPort;
   readonly now?: () => number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   readonly settlePollIntervalMs?: number;
@@ -72,6 +76,11 @@ export interface ComputerServiceOptions {
   readonly screenshotQuality?: number;
   readonly stabilityMaxEdge?: number;
   readonly stabilityQuality?: number;
+}
+
+export interface ComputerGuideOverlayPort {
+  show(state: ComputerGuideState, display: PlatformDisplay): Promise<boolean>;
+  clear(): void;
 }
 
 type ActionCommand = Extract<
@@ -114,6 +123,7 @@ export class ComputerService implements ComputerCommandExecutor {
   private readonly screenshotQuality: number;
   private readonly stabilityMaxEdge: number;
   private readonly stabilityQuality: number;
+  private readonly guideOverlay: ComputerGuideOverlayPort | undefined;
   private readonly queue: QueueEntry[] = [];
   private readonly windows = new WindowRegistry();
   private readonly displays = new OpaqueIdRegistry("display");
@@ -143,6 +153,7 @@ export class ComputerService implements ComputerCommandExecutor {
     this.screenshotQuality = positiveInt(options.screenshotQuality, DEFAULT_SCREENSHOT_QUALITY);
     this.stabilityMaxEdge = positiveInt(options.stabilityMaxEdge, DEFAULT_STABILITY_MAX_EDGE);
     this.stabilityQuality = positiveInt(options.stabilityQuality, DEFAULT_STABILITY_QUALITY);
+    this.guideOverlay = options.guideOverlay;
   }
 
   execute(
@@ -181,6 +192,7 @@ export class ComputerService implements ComputerCommandExecutor {
     if (this.disposed) return;
     this.disposed = true;
     this.disposeController.abort();
+    this.guideOverlay?.clear();
     this.runningEntry?.finish(cancelledResult("桌面执行服务已关闭"));
     this.runningEntry = undefined;
     const queued = this.queue.splice(0);
@@ -240,6 +252,8 @@ export class ComputerService implements ComputerCommandExecutor {
     }
     try {
       switch (parsed.data.method) {
+        case "guide":
+          return await this.guide(parsed.data, signal);
         case "observe":
           return await this.observe(parsed.data, signal);
         case "launch-app":
@@ -257,6 +271,35 @@ export class ComputerService implements ComputerCommandExecutor {
     } finally {
       this.adapter.releaseInputs();
     }
+  }
+
+  private async guide(
+    command: ComputerGuideCommand,
+    signal: AbortSignal,
+  ): Promise<ComputerExecuteResult> {
+    if (signal.aborted) return cancelledResult("桌面标注已取消");
+    const resolved = this.resolveDisplay(command.displayId);
+    if (!resolved.ok) return failureResult(resolved.code, resolved.message);
+    const state: ComputerGuideState = {
+      displayId: command.displayId,
+      elements: command.elements,
+      ttlMs: command.ttlMs ?? COMPUTER_GUIDE_DEFAULT_TTL_MS,
+    };
+    if (state.elements.length === 0) {
+      this.guideOverlay?.clear();
+      return { ok: true, guide: state };
+    }
+    if (!this.guideOverlay) {
+      return failureResult("unavailable", "屏幕标注平台能力未注入");
+    }
+    if (!(await this.guideOverlay.show(state, resolved.display))) {
+      return failureResult("unavailable", "无法安全显示屏幕标注");
+    }
+    if (signal.aborted) {
+      this.guideOverlay.clear();
+      return cancelledResult("桌面标注已取消");
+    }
+    return { ok: true, guide: state };
   }
 
   private async observe(

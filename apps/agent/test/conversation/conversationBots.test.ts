@@ -1,9 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { BROWSER_CHAT_PROFILE, CHAT_PROFILES } from "../../src/bots/general/profile";
+import {
+  BROWSER_CHAT_PROFILE,
+  CHAT_PROFILES,
+  composeGeneralChatProfile,
+} from "../../src/bots/general/profile";
 import { createConversationBots } from "../../src/conversation/bots";
 import { AgentRuntime } from "../../src/core/agent/runtime";
 import { createBuiltinToolRegistry } from "../../src/core/tool/builtin";
-import { BROWSER_JS_TOOL_ID, WEB_FETCH_TOOL_ID, WEB_SEARCH_TOOL_ID } from "../../src/core/tool/ids";
+import {
+  BROWSER_JS_TOOL_ID,
+  COMPUTER_ACT_TOOL_ID,
+  COMPUTER_APP_TOOL_ID,
+  COMPUTER_GUIDE_TOOL_ID,
+  COMPUTER_OBSERVE_TOOL_ID,
+  WEB_FETCH_TOOL_ID,
+  WEB_SEARCH_TOOL_ID,
+} from "../../src/core/tool/ids";
 import { MemoryConversationStore } from "../../src/core/transcript/memoryStore";
 import { storeBackedTranscript } from "../support/storeBackedTranscript";
 
@@ -51,5 +63,24 @@ describe("createConversationBots", () => {
     expect(bots[0]?.policy.tools).not.toContain(BROWSER_JS_TOOL_ID);
 
     agentRuntime.dispose();
+  });
+
+  it("composes optional browser and computer capabilities without duplicating base tools or prompt", () => {
+    const base = CHAT_PROFILES["general-chat"];
+    expect(composeGeneralChatProfile()).toBe(base);
+
+    const computerOnly = composeGeneralChatProfile({ computer: true });
+    expect(computerOnly.systemPrompt).toBe(base.systemPrompt);
+    expect(computerOnly.tools).not.toContain(BROWSER_JS_TOOL_ID);
+    expect(computerOnly.tools).toContain(COMPUTER_OBSERVE_TOOL_ID);
+    expect(computerOnly.tools).toContain(COMPUTER_ACT_TOOL_ID);
+    expect(computerOnly.tools).toContain(COMPUTER_APP_TOOL_ID);
+    expect(computerOnly.tools).toContain(COMPUTER_GUIDE_TOOL_ID);
+
+    const both = composeGeneralChatProfile({ browser: true, computer: true });
+    expect(both.tools).toContain(BROWSER_JS_TOOL_ID);
+    expect(both.tools).toContain(COMPUTER_OBSERVE_TOOL_ID);
+    expect(new Set(both.tools).size).toBe(both.tools.length);
+    expect(base.tools).not.toContain(COMPUTER_ACT_TOOL_ID);
   });
 });

@@ -6,6 +6,6 @@ export default defineConfig({
   define: featureDefines(Object.keys(FEATURES)),
   test: {
     environment: "node",
-    include: ["test/**/*.test.ts"],
+    include: ["test/**/*.test.{ts,tsx}"],
   },
 });

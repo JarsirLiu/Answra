@@ -3,6 +3,7 @@ import type { ToolEntry } from "../../core/tool/contracts";
 import type { ComputerExecutionPort } from "../ports/computerExecutionPort";
 import { type ComputerActInput, createComputerActTool } from "./act";
 import { type ComputerAppInput, createComputerAppTool } from "./app";
+import { type ComputerGuideInput, createComputerGuideTool } from "./guide";
 import { type ComputerObserveInput, createComputerObserveTool } from "./observe";
 import type { ComputerToolOutput } from "./runtime";
 
@@ -13,6 +14,7 @@ export {
   formatComputerFailure,
   formatComputerObservation,
 } from "./format";
+export type { ComputerGuideInput } from "./guide";
 export type { ComputerObserveInput } from "./observe";
 export {
   COMPUTER_TOOL_TIMEOUT_MS,
@@ -26,6 +28,7 @@ export interface ComputerTools {
   readonly observe: ToolEntry<ComputerObserveInput, ComputerToolOutput>;
   readonly act: ToolEntry<ComputerActInput, ComputerToolOutput>;
   readonly app: ToolEntry<ComputerAppInput, ComputerToolOutput>;
+  readonly guide: ToolEntry<ComputerGuideInput, ComputerToolOutput>;
 }
 
 export function createComputerTools(port: ComputerExecutionPort): ComputerTools {
@@ -33,5 +36,6 @@ export function createComputerTools(port: ComputerExecutionPort): ComputerTools 
     observe: createComputerObserveTool(port),
     act: createComputerActTool(port),
     app: createComputerAppTool(port),
+    guide: createComputerGuideTool(port),
   };
 }

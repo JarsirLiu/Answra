@@ -59,6 +59,8 @@ export function describeComputerCommand(command: ComputerExecuteCommand): string
       return `sequence display=${command.displayId} steps=${command.steps
         .map(describeActionStep)
         .join(" -> ")}`;
+    case "guide":
+      return `guide display=${command.displayId} elements=${command.elements.length}`;
     case "launch-app":
       return `launch-app target=${JSON.stringify(command.target)}${
         command.args === undefined ? "" : ` args=${JSON.stringify(command.args)}`

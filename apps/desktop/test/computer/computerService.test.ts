@@ -30,6 +30,13 @@ function createService(
     readonly settleTimeoutMs?: number;
     readonly settlePollIntervalMs?: number;
     readonly launchWindowTimeoutMs?: number;
+    readonly guideOverlay?: {
+      readonly show: (
+        state: import("@answra/shared/schema").ComputerGuideState,
+        display: import("../../src/main/computer/ports/computerPlatformAdapter").PlatformDisplay,
+      ) => Promise<boolean>;
+      readonly clear: () => void;
+    };
   } = {},
 ) {
   const fake = createFakeComputerPlatformAdapter(overrides);
@@ -41,6 +48,7 @@ function createService(
     settleTimeoutMs: options.settleTimeoutMs ?? 80,
     settleRequiredStableFrames: 2,
     launchWindowTimeoutMs: options.launchWindowTimeoutMs ?? 40,
+    ...(options.guideOverlay ? { guideOverlay: options.guideOverlay } : {}),
   });
   return { service, state: fake.state, adapter: fake.adapter, clock };
 }
@@ -62,6 +70,102 @@ async function observeDisplay(
 }
 
 describe("ComputerService observe", () => {
+  it("shows only validated ComputerGuide scenes and clears them on dispose", async () => {
+    const shown: unknown[] = [];
+    let cleared = 0;
+    const { service } = createService(
+      {},
+      {
+        guideOverlay: {
+          show: (state, display) => {
+            shown.push({ state, display });
+            return Promise.resolve(true);
+          },
+          clear: () => {
+            cleared += 1;
+          },
+        },
+      },
+    );
+    const observation = expectObservation(await service.execute({ method: "observe" }));
+    const guideResult = await service.execute({
+      method: "guide",
+      displayId: observation.display.id,
+      elements: [{ kind: "circle", x: 500, y: 500, radius: 30 }],
+      ttlMs: 1_000,
+    });
+    expect(guideResult).toMatchObject({ ok: true, guide: { ttlMs: 1_000 } });
+    expect(shown).toHaveLength(1);
+    expect(shown[0]).toMatchObject({ state: { displayId: observation.display.id } });
+    const clearResult = await service.execute({
+      method: "guide",
+      displayId: observation.display.id,
+      elements: [],
+    });
+    expect(clearResult).toMatchObject({ ok: true, guide: { elements: [] } });
+    expect(cleared).toBe(1);
+    service.dispose();
+    expect(cleared).toBe(2);
+  });
+
+  it("fails closed if the host has not installed an overlay renderer", async () => {
+    const { service } = createService();
+    const observation = expectObservation(await service.execute({ method: "observe" }));
+
+    await expect(
+      service.execute({
+        method: "guide",
+        displayId: observation.display.id,
+        elements: [{ kind: "circle", x: 500, y: 500, radius: 24 }],
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "unavailable" });
+    service.dispose();
+  });
+
+  it("clears a guide that finishes rendering after its tool call was cancelled", async () => {
+    let markShowStarted: (() => void) | undefined;
+    let finishShow: ((shown: boolean) => void) | undefined;
+    const showStarted = new Promise<void>((resolve) => {
+      markShowStarted = resolve;
+    });
+    const showResult = new Promise<boolean>((resolve) => {
+      finishShow = resolve;
+    });
+    let cleared = 0;
+    const { service } = createService(
+      {},
+      {
+        guideOverlay: {
+          show: () => {
+            markShowStarted?.();
+            return showResult;
+          },
+          clear: () => {
+            cleared += 1;
+          },
+        },
+      },
+    );
+    const observation = expectObservation(await service.execute({ method: "observe" }));
+    const controller = new AbortController();
+    const execution = service.execute(
+      {
+        method: "guide",
+        displayId: observation.display.id,
+        elements: [{ kind: "circle", x: 500, y: 500, radius: 24 }],
+      },
+      { signal: controller.signal },
+    );
+
+    await showStarted;
+    controller.abort();
+    finishShow?.(true);
+
+    await expect(execution).resolves.toMatchObject({ ok: false, code: "cancelled" });
+    expect(cleared).toBe(1);
+    service.dispose();
+  });
+
   it("returns opaque display/window ids, physical bounds and timings", async () => {
     const { service, state } = createService({
       windows: [

@@ -1,5 +1,5 @@
 export * from "./asr";
-export type { DesktopBridge, OverlayMode } from "./bridge";
+export type { ComputerGuideBridge, DesktopBridge, OverlayMode } from "./bridge";
 export type {
   AnnouncementPlatform,
   AsrChannelMap,
@@ -60,6 +60,8 @@ export {
   type ChannelRequest,
   type ChannelResponse,
   type ChatSendCommand,
+  type ComputerGuideChannelMap,
+  ComputerGuideChannels,
   type ConnectionChannelMap,
   ConnectionChannels,
   type ContentSize,

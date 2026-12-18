@@ -71,6 +71,24 @@ describe("computer execute command schema", () => {
       },
       { method: "launch-app", target: "notepad.exe" },
       { method: "launch-app", target: "notepad.exe", args: ["a.txt"] },
+      {
+        method: "guide",
+        displayId: display.id,
+        elements: [
+          { kind: "circle", x: 500, y: 500, radius: 40 },
+          { kind: "arrow", from: { x: 10, y: 20 }, to: { x: 300, y: 400 } },
+          {
+            kind: "path",
+            points: [
+              { x: 0, y: 0 },
+              { x: 1000, y: 1000 },
+            ],
+          },
+          { kind: "label", x: 400, y: 300, text: "目标位置" },
+        ],
+        ttlMs: 2_000,
+      },
+      { method: "guide", displayId: display.id, elements: [] },
     ];
 
     for (const command of commands) {
@@ -83,6 +101,16 @@ describe("computer execute command schema", () => {
   it("rejects arbitrary RPC methods, extra fields and out-of-range inputs", () => {
     const invalid = [
       { method: "shell", script: "whoami" },
+      {
+        method: "guide",
+        displayId: display.id,
+        elements: [{ kind: "circle", x: 1001, y: 0, radius: 1 }],
+      },
+      {
+        method: "guide",
+        displayId: display.id,
+        elements: [{ kind: "label", x: 1, y: 2, text: "" }],
+      },
       { method: "observe", extra: true },
       { method: "move", x: -1, y: 0 },
       { method: "focus", targetWindowId: foreground.id },
@@ -283,5 +311,3 @@ describe("computer execute result schema", () => {
     ).toBe(false);
   });
 });
-
-

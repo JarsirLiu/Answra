@@ -494,10 +494,39 @@ describe("ProviderStepRunner", () => {
     expect(takePendingImages(TEST_SESSION_ID)).toEqual({ images: [], dropped: 0 });
   });
 
+  it("reattaches the retained full desktop frame to every step request in the same turn", async () => {
+    clearPendingImages(TEST_SESSION_ID);
+    const fullFrame = {
+      source: "computer" as const,
+      mediaType: "image/jpeg" as const,
+      base64: "RlVMTA==",
+      keepForTurn: true as const,
+    };
+    enqueuePendingImages(TEST_SESSION_ID, [fullFrame]);
+    const { stream, options } = scriptedStream([completedParts("一"), completedParts("二")]);
+    const runner = createRunner({ stream });
+    const signal = new AbortController().signal;
+
+    await runner.run({ ...stepStart(), index: 1 }, eventSink().context, signal);
+    await runner.run({ ...stepStart(), index: 2 }, eventSink().context, signal);
+
+    for (const request of options) {
+      expect(JSON.stringify(request.messages)).toContain("桌面截图（完整屏幕，最新一帧）");
+      expect(JSON.stringify(request.messages)).toContain("RlVMTA==");
+    }
+    clearPendingImages(TEST_SESSION_ID);
+  });
+
   it("clears images left over from a cancelled turn before the first step of a new turn", async () => {
     clearPendingImages(TEST_SESSION_ID);
     enqueuePendingImages(TEST_SESSION_ID, [
       { source: "read", mediaType: "image/png", base64: "QUJD", path: "chart.png" },
+      {
+        source: "computer",
+        mediaType: "image/jpeg",
+        base64: "T0xE",
+        keepForTurn: true,
+      },
     ]);
     const { stream, options } = scriptedStream([completedParts("ok")]);
 
@@ -508,7 +537,9 @@ describe("ProviderStepRunner", () => {
     );
 
     expect(takePendingImages(TEST_SESSION_ID)).toEqual({ images: [], dropped: 0 });
-    expect(JSON.stringify(options[0]?.messages)).not.toContain("chart.png");
+    const messages = JSON.stringify(options[0]?.messages);
+    expect(messages).not.toContain("chart.png");
+    expect(messages).not.toContain("T0xE");
   });
 
   it("tells the model when queued images exceeded the per-request cap", async () => {

@@ -37,6 +37,11 @@ export const COMPUTER_SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
 export const COMPUTER_SCREENSHOT_MAX_EDGE = 2_000;
 /** 一次桌面平台原语的默认等待上限；超时按取消处理，不重试有副作用的动作。 */
 export const COMPUTER_EXECUTE_TIMEOUT_MS = 30_000;
+export const COMPUTER_GUIDE_MAX_ELEMENTS = 16;
+export const COMPUTER_GUIDE_MAX_PATH_POINTS = 32;
+export const COMPUTER_GUIDE_TEXT_MAX_CHARS = 160;
+export const COMPUTER_GUIDE_TTL_MAX_MS = 30_000;
+export const COMPUTER_GUIDE_DEFAULT_TTL_MS = 5_000;
 
 const coordinateSchema = z.number().min(0).max(COMPUTER_COORDINATE_MAX);
 const scrollDeltaSchema = z
@@ -144,6 +149,66 @@ export const COMPUTER_ACTION_METHODS = ["move", "click", "scroll", "type", "key"
 export const computerActionMethodSchema = z.enum(COMPUTER_ACTION_METHODS);
 export type ComputerActionMethod = z.infer<typeof computerActionMethodSchema>;
 
+export const computerGuideColorSchema = z.enum(["amber", "blue", "red"]);
+export type ComputerGuideColor = z.infer<typeof computerGuideColorSchema>;
+const guidePointSchema = z.strictObject({ x: coordinateSchema, y: coordinateSchema });
+const guideBaseSchema = { color: computerGuideColorSchema.optional() };
+export const computerGuideElementSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("circle"),
+    ...guideBaseSchema,
+    x: coordinateSchema,
+    y: coordinateSchema,
+    radius: z.number().positive().max(250),
+  }),
+  z
+    .strictObject({
+      kind: z.literal("rect"),
+      ...guideBaseSchema,
+      x: coordinateSchema,
+      y: coordinateSchema,
+      width: z.number().positive().max(COMPUTER_COORDINATE_MAX),
+      height: z.number().positive().max(COMPUTER_COORDINATE_MAX),
+    })
+    .refine(
+      (v) => v.x + v.width <= COMPUTER_COORDINATE_MAX && v.y + v.height <= COMPUTER_COORDINATE_MAX,
+      { message: "标注矩形不能超出显示器范围" },
+    ),
+  z.strictObject({
+    kind: z.literal("arrow"),
+    ...guideBaseSchema,
+    from: guidePointSchema,
+    to: guidePointSchema,
+  }),
+  z.strictObject({
+    kind: z.literal("path"),
+    ...guideBaseSchema,
+    points: z.array(guidePointSchema).min(2).max(COMPUTER_GUIDE_MAX_PATH_POINTS).readonly(),
+  }),
+  z.strictObject({
+    kind: z.literal("label"),
+    ...guideBaseSchema,
+    x: coordinateSchema,
+    y: coordinateSchema,
+    text: z.string().min(1).max(COMPUTER_GUIDE_TEXT_MAX_CHARS),
+  }),
+]);
+export type ComputerGuideElement = z.infer<typeof computerGuideElementSchema>;
+export const computerGuideCommandSchema = z.strictObject({
+  method: z.literal("guide"),
+  displayId: opaqueIdSchema,
+  /** 空数组会清除当前引导层。 */
+  elements: z.array(computerGuideElementSchema).max(COMPUTER_GUIDE_MAX_ELEMENTS).readonly(),
+  ttlMs: z.number().int().positive().max(COMPUTER_GUIDE_TTL_MAX_MS).optional(),
+});
+export type ComputerGuideCommand = z.infer<typeof computerGuideCommandSchema>;
+export const computerGuideStateSchema = z.strictObject({
+  displayId: opaqueIdSchema,
+  elements: z.array(computerGuideElementSchema).max(COMPUTER_GUIDE_MAX_ELEMENTS).readonly(),
+  ttlMs: z.number().int().positive().max(COMPUTER_GUIDE_TTL_MAX_MS),
+});
+export type ComputerGuideState = z.infer<typeof computerGuideStateSchema>;
+
 /** 一个状态变更动作步骤（坐标相对外层命令绑定的显示器；键盘动作作用于当前前台焦点）。 */
 export const computerActionStepSchema = z.discriminatedUnion("method", [
   z.strictObject({
@@ -200,6 +265,7 @@ const displayBindingFields = {
  * 不承载任意脚本、shell 命令或应用实现细节。
  */
 export const computerExecuteCommandSchema = z.discriminatedUnion("method", [
+  computerGuideCommandSchema,
   z.strictObject({
     method: z.literal("observe"),
     listWindows: z.boolean().optional(),
@@ -310,6 +376,7 @@ export const computerExecuteFailureSchema = z.strictObject({
 });
 
 export const computerExecuteResultSchema = z.union([
+  z.strictObject({ ok: z.literal(true), guide: computerGuideStateSchema }),
   z.strictObject({
     ok: z.literal(true),
     observation: computerObservationSchema,

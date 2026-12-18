@@ -103,6 +103,21 @@ describe("window surface registry", () => {
     expect(applyCaptureProtection).toHaveBeenCalledWith(browser, true);
   });
 
+  it("keeps the computer guide transparent to input while always protected from capture", () => {
+    const applyCaptureProtection = vi.fn(() => true);
+    const registry = createWindowSurfaceRegistry({
+      applyCaptureProtection,
+      platform: "win32",
+    });
+    registry.setStealthEnabled(false);
+    const overlay = new MockWindow();
+    registry.register(overlay as never, { role: "computer-overlay", captureProtection: "always" });
+
+    expect(overlay.setAlwaysOnTop).toHaveBeenCalledWith(true, "pop-up-menu");
+    expect(overlay.setFocusable).toHaveBeenCalledWith(false);
+    expect(applyCaptureProtection).toHaveBeenCalledWith(overlay, true);
+  });
+
   it("makes the main surface non-activating only while stealth is enabled", () => {
     const registry = createWindowSurfaceRegistry({
       applyCaptureProtection: () => true,

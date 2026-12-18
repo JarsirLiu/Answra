@@ -203,6 +203,7 @@ export function startAgentHost({
     tools.register(computerTools.observe);
     tools.register(computerTools.act);
     tools.register(computerTools.app);
+    tools.register(computerTools.guide);
   }
   // 交接请求只在内存里过一手；工具提交，Turn 结束后宿主取走并切阶段。
   const profileReviewRequests = new InterviewProfileReviewRequests();

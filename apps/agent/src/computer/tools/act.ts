@@ -30,7 +30,10 @@ import {
   invalidComputerInput,
 } from "./runtime";
 
-type NonActCommand = Extract<ComputerExecuteCommand, { method: "observe" | "launch-app" }>;
+type NonActCommand = Extract<
+  ComputerExecuteCommand,
+  { method: "observe" | "launch-app" | "guide" }
+>;
 export type ComputerActInput = Exclude<ComputerExecuteCommand, NonActCommand>;
 
 const coordinatesProperty = {
@@ -211,11 +214,15 @@ function commandFor(
       failure: invalidComputerInput(`ComputerAct 参数无效：${formatValidationError(parsed.error)}`),
     };
   }
-  if (parsed.data.method === "observe" || parsed.data.method === "launch-app") {
+  if (
+    parsed.data.method === "observe" ||
+    parsed.data.method === "launch-app" ||
+    parsed.data.method === "guide"
+  ) {
     return {
       ok: false,
       failure: invalidComputerInput(
-        `ComputerAct 不支持动作 ${parsed.data.method}；观察请用 ComputerObserve，启动应用请用 ComputerApp`,
+        `ComputerAct 不支持动作 ${parsed.data.method}；观察请用 ComputerObserve，启动应用请用 ComputerApp，屏幕标注请用 ComputerGuide`,
       ),
     };
   }

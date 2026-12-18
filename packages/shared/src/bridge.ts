@@ -69,6 +69,7 @@ import type {
   ManualCompactionResult,
   SessionFrame,
 } from "./schema";
+import type { ComputerGuideState } from "./schema/computer";
 import type { SurfacePresetId } from "./surfaces";
 import type {
   TtsAudioFrame,
@@ -471,4 +472,9 @@ export interface DesktopBridge {
   installUpdateNow?: () => Promise<UpdateInstallResult>;
   /** 订阅更新状态变化；返回取消订阅函数。 */
   onUpdateStatus?: (listener: (status: UpdateStatus) => void) => () => void;
+}
+
+/** `computer-guide` renderer's least-privilege preload surface. */
+export interface ComputerGuideBridge {
+  onSceneChanged(listener: (scene: ComputerGuideState | null) => void): () => void;
 }

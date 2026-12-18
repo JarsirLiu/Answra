@@ -9,6 +9,7 @@ export * from "./channels/asr";
 export * from "./channels/auth";
 export * from "./channels/browser";
 export * from "./channels/capture";
+export * from "./channels/computerGuide";
 export * from "./channels/connection";
 export * from "./channels/conversation";
 export * from "./channels/interview";

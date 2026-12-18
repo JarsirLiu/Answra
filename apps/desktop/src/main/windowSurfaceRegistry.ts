@@ -9,6 +9,7 @@ export type WindowRole =
   | "pet"
   | "pet-overlay"
   | "selection-overlay"
+  | "computer-overlay"
   | "browser";
 export type CaptureProtectionPolicy = "stealth-only" | "always" | "never";
 export type WindowFocusEvent = {
@@ -61,6 +62,11 @@ const SURFACE_POLICIES: Record<WindowRole, SurfacePolicy> = {
   /** 入口/气泡浮层：比宠物窗口高一档，但不参与置顶守护，避免两窗互相抢 z-order。 */
   "pet-overlay": { alwaysOnTopLevel: "pop-up-menu", topmostKeeper: false, nonActivating: "always" },
   "selection-overlay": { alwaysOnTopLevel: "screen-saver", nonActivating: "always" },
+  "computer-overlay": {
+    alwaysOnTopLevel: "pop-up-menu",
+    topmostKeeper: false,
+    nonActivating: "always",
+  },
   browser: { alwaysOnTopLevel: "floating", alwaysOnTop: false, nonActivating: "never" },
 };
 

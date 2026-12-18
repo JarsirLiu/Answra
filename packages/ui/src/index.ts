@@ -19,6 +19,7 @@ export { ModeMenu, ModePicker } from "./components/floating-bar/ModePicker";
 export { WorkspaceControls } from "./components/floating-bar/WorkspaceControls";
 export type { ChatAttachment } from "./components/panels/ChatPanel";
 export { PanelShell } from "./components/panels/PanelShell";
+export { ComputerGuideOverlayApp } from "./computer/ComputerGuideOverlayApp";
 export { useDismissableOpen } from "./hooks/useDismissableOpen";
 export type { Mode, ModeAction, ModeDefinition, Panel } from "./model";
 export { MODES, NOTE_STORAGE_KEY, WELCOME_MESSAGE } from "./model";

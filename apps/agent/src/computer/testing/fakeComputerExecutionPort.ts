@@ -2,14 +2,15 @@
  * 内存版桌面执行端口，供 agent 单测使用：不触 Electron、不触 Win32。
  * 记录收到的命令，默认返回带截图与时间信息的完成观察；可按次覆盖失败或异步实现。
  */
-import type {
-  ComputerDisplay,
-  ComputerExecuteCommand,
-  ComputerExecuteErrorCode,
-  ComputerExecuteResult,
-  ComputerObservation,
-  ComputerScreenshot,
-  ComputerWindow,
+import {
+  COMPUTER_GUIDE_DEFAULT_TTL_MS,
+  type ComputerDisplay,
+  type ComputerExecuteCommand,
+  type ComputerExecuteErrorCode,
+  type ComputerExecuteResult,
+  type ComputerObservation,
+  type ComputerScreenshot,
+  type ComputerWindow,
 } from "@answra/shared/schema";
 import type {
   ComputerExecutionOptions,
@@ -78,6 +79,16 @@ export function createFakeComputerExecutionPort(
     | undefined;
 
   function defaultResult(command: ComputerExecuteCommand): ComputerExecuteResult {
+    if (command.method === "guide") {
+      return {
+        ok: true,
+        guide: {
+          displayId: command.displayId,
+          elements: command.elements,
+          ttlMs: command.ttlMs ?? COMPUTER_GUIDE_DEFAULT_TTL_MS,
+        },
+      };
+    }
     const actionStartedAt = now();
     const overrides = options.observation;
     const screenshot: ComputerScreenshot = {
@@ -148,5 +159,3 @@ export function createFakeComputerExecutionPort(
     },
   };
 }
-
-

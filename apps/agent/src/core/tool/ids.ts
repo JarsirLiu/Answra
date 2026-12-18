@@ -10,6 +10,7 @@ export const BROWSER_JS_TOOL_ID = toolId("browser.js");
 export const COMPUTER_OBSERVE_TOOL_ID = toolId("computer.observe");
 export const COMPUTER_ACT_TOOL_ID = toolId("computer.act");
 export const COMPUTER_APP_TOOL_ID = toolId("computer.app");
+export const COMPUTER_GUIDE_TOOL_ID = toolId("computer.guide");
 /**
  * MCP 工具组：profile/policy 只声明这一项，`ToolRegistry.authorize` 展开为
  * 当前已注册的 `mcp:<serverId>:<toolName>` 条目；没有 MCP 工具时展开为空。

@@ -12,3 +12,4 @@ export const BROWSER_USE_TOOL_NAME = "BrowserUse";
 export const COMPUTER_OBSERVE_TOOL_NAME = "ComputerObserve";
 export const COMPUTER_ACT_TOOL_NAME = "ComputerAct";
 export const COMPUTER_APP_TOOL_NAME = "ComputerApp";
+export const COMPUTER_GUIDE_TOOL_NAME = "ComputerGuide";

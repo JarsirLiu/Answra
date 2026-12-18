@@ -16,8 +16,18 @@ export function isWindowCaptureProtectionSupported(
   return platform === "darwin";
 }
 
+export interface WindowCaptureProtectionOptions {
+  /** 临时切换（如桌面工具截图瞬间排除自身窗口）时不打印状态变化日志。 */
+  readonly quiet?: boolean;
+}
+
 /** 应用 Electron 的系统捕获排除标志；异常时保留窗口可用并给出诊断。 */
-export function setWindowCaptureProtection(window: BrowserWindow, enabled: boolean): boolean {
+export function setWindowCaptureProtection(
+  window: BrowserWindow,
+  enabled: boolean,
+  options: WindowCaptureProtectionOptions = {},
+): boolean {
+  const quiet = options.quiet === true;
   const context = {
     enabled,
     windowId: window.id,
@@ -32,19 +42,21 @@ export function setWindowCaptureProtection(window: BrowserWindow, enabled: boole
     const reportedProtected = readContentProtection(window);
     const result = { ...context, reportedProtected };
     if (reportedProtected !== undefined && reportedProtected !== enabled) {
-      console.warn("[window][capture-protection] reported state does not match request", result);
+      if (!quiet) {
+        console.warn("[window][capture-protection] reported state does not match request", result);
+      }
       return false;
     }
     // The getter confirms Chromium's window flag, not that every capture app honors it.
     const appliedState = reportedProtected ?? enabled;
     const previousState = appliedProtectionState.get(window);
     appliedProtectionState.set(window, appliedState);
-    if (previousState !== appliedState) {
+    if (!quiet && previousState !== appliedState) {
       console.info("[window][capture-protection] state changed", result);
     }
     return true;
   } catch (error) {
-    console.warn("[window][capture-protection] request failed", { ...context, error });
+    if (!quiet) console.warn("[window][capture-protection] request failed", { ...context, error });
     return false;
   }
 }

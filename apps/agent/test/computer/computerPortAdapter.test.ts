@@ -21,7 +21,7 @@ function observation(overrides: Partial<ComputerObservation> = {}): ComputerObse
     stable: true,
     display: { id: "display-1", bounds: { x: 0, y: 0, width: 1_280, height: 720 }, scaleFactor: 1 },
     foreground: "none",
-      activeWindow: null,
+    activeWindow: null,
     screenshot: { mediaType: "image/jpeg", base64: "QUJD", width: 1, height: 1 },
     ...overrides,
   };
@@ -154,5 +154,3 @@ describe("computer port adapter", () => {
     });
   });
 });
-
-

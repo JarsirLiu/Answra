@@ -83,6 +83,18 @@ const buildTargets = [
     },
   },
   {
+    name: "computer-guide-preload",
+    options: {
+      ...bundleOptions,
+      entryPoints: ["src/preload/computerGuide.ts"],
+      platform: "node",
+      format: "cjs",
+      metafile: true,
+      external: ["electron", "koffi"],
+      outfile: "out/preload/computerGuide.cjs",
+    },
+  },
+  {
     name: "agent-worker",
     options: {
       ...bundleOptions,

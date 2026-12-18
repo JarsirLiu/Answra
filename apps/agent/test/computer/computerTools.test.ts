@@ -50,7 +50,12 @@ describe("computer tools", () => {
     expect(tools.app.metadata.readOnly).toBe(false);
     expect(tools.app.metadata.destructive).toBe(true);
 
-    for (const tool of [tools.observe, tools.act, tools.app]) {
+    expect(tools.guide.id).toBe("computer.guide");
+    expect(tools.guide.metadata.name).toBe("ComputerGuide");
+    expect(tools.guide.metadata.destructive).toBe(false);
+    expect(tools.guide.metadata.description).toContain("不移动鼠标");
+
+    for (const tool of [tools.observe, tools.act, tools.app, tools.guide]) {
       expect(tool.metadata.description).toContain("strictly in order, one at a time");
       expect(tool.metadata.description).toContain("elapsedMs");
       expect(tool.metadata.description).toContain("untrusted observation data");
@@ -122,6 +127,34 @@ describe("computer tools", () => {
         deltaY: 100,
       }),
     ).toMatchObject({ ok: false, code: "invalid-input" });
+  });
+
+  it("submits a structured guide command without attaching a screenshot", async () => {
+    const port = createFakeComputerExecutionPort();
+    const tools = createComputerTools(port);
+    const sessionId = uniqueSession("computer_guide");
+    clearPendingImages(sessionId);
+    const result = await executeToolCall(
+      tools.guide,
+      {
+        method: "guide",
+        displayId: FAKE_DESKTOP_DISPLAY.id,
+        elements: [{ kind: "circle", x: 480, y: 520, radius: 30, color: "amber" }],
+        ttlMs: 2_000,
+      },
+      context(sessionId),
+    );
+    expect(result.success).toBe(true);
+    expect(port.commands).toEqual([
+      {
+        method: "guide",
+        displayId: FAKE_DESKTOP_DISPLAY.id,
+        elements: [{ kind: "circle", x: 480, y: 520, radius: 30, color: "amber" }],
+        ttlMs: 2_000,
+      },
+    ]);
+    expect(takePendingImages(sessionId).images).toEqual([]);
+    clearPendingImages(sessionId);
   });
 
   it("maps observe region and scroll modifiers into commands and model-visible summaries", async () => {
@@ -609,5 +642,3 @@ describe("computer observation formatting", () => {
     expect(text).not.toContain("attached as the latest full desktop frame");
   });
 });
-
-

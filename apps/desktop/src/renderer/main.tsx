@@ -1,5 +1,6 @@
 import {
   BrowserWindowApp,
+  ComputerGuideOverlayApp,
   FloatingBarApp,
   PetOverlayApp,
   PetWindowApp,
@@ -27,6 +28,8 @@ createRoot(container).render(
     <PetWindowApp />
   ) : surfaceKind === "pet-overlay" ? (
     <PetOverlayApp />
+  ) : surfaceKind === "computer-guide" ? (
+    <ComputerGuideOverlayApp />
   ) : (
     <FloatingBarApp />
   ),

@@ -1,4 +1,4 @@
-/** 三个桌面工具共用的执行管道：校验、单次命令执行、完成截图入队与失败投影。 */
+/** 桌面工具共用的执行管道：校验、单次命令执行、截图入队与失败投影。 */
 import {
   COMPUTER_EXECUTE_TIMEOUT_MS,
   type ComputerExecuteCommand,
@@ -29,6 +29,7 @@ export interface ComputerToolOutput {
     readonly code: ComputerExecuteErrorCode;
     readonly message: string;
   };
+  readonly guide?: boolean;
 }
 
 export interface ExecuteComputerToolOptions {
@@ -76,6 +77,17 @@ export async function executeComputerTool({
       ...(result.failedStepIndex === undefined ? {} : { failedStepIndex: result.failedStepIndex }),
       ...(result.steps === undefined ? {} : { steps: result.steps }),
     });
+  }
+
+  if ("guide" in result) {
+    return {
+      text:
+        result.guide.elements.length === 0
+          ? "已清除屏幕引导标注。"
+          : "已显示屏幕引导标注。用户操作电脑后标注会自动消失。",
+      imageCount: 0,
+      guide: true,
+    };
   }
 
   const observation = result.observation;
