@@ -70,6 +70,13 @@ describe("pet window layout", () => {
     expect((rect.left + rect.right) / 2).toBeCloseTo(128 / 2, 1);
     expect(rect.bottom).toBeLessThanOrEqual(156 + WINDOW_TOLERANCE_PX);
     expectInsideViewport(character);
+
+    // 主进程按这块可拖拽按钮区域计算“至少保留 20%”的贴边钳制，几何必须与 CSS 一致。
+    const buttonRect = requireElement(".pet-character-button").getBoundingClientRect();
+    expect(buttonRect.left).toBeCloseTo(16, 1);
+    expect(buttonRect.top).toBeCloseTo(42, 1);
+    expect(buttonRect.width).toBeCloseTo(96, 1);
+    expect(buttonRect.height).toBeCloseTo(96, 1);
   });
 });
 

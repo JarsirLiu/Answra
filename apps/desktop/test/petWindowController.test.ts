@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   created: undefined as FakeWindow | undefined,
   windowOptions: undefined as Record<string, unknown> | undefined,
   primaryWorkArea: { x: 0, y: 0, width: 800, height: 600 },
+  displayBounds: { x: 0, y: 0, width: 800, height: 600 },
   displayWorkArea: { x: 0, y: 0, width: 800, height: 600 },
   cursorPoint: { x: 0, y: 0 },
   moveListener: undefined as (() => void) | undefined,
@@ -45,7 +46,10 @@ vi.mock("electron", () => ({
   screen: {
     getCursorScreenPoint: vi.fn(() => mocks.cursorPoint),
     getPrimaryDisplay: vi.fn(() => ({ workArea: mocks.primaryWorkArea })),
-    getDisplayMatching: vi.fn(() => ({ workArea: mocks.displayWorkArea })),
+    getDisplayMatching: vi.fn(() => ({
+      bounds: mocks.displayBounds,
+      workArea: mocks.displayWorkArea,
+    })),
   },
 }));
 
@@ -141,6 +145,9 @@ describe("pet window lifecycle", () => {
   beforeEach(() => {
     mocks.created = createWindow();
     mocks.windowOptions = undefined;
+    mocks.primaryWorkArea = { x: 0, y: 0, width: 800, height: 600 };
+    mocks.displayBounds = { x: 0, y: 0, width: 800, height: 600 };
+    mocks.displayWorkArea = { x: 0, y: 0, width: 800, height: 600 };
     mocks.cursorPoint = { x: 0, y: 0 };
     mocks.moveListener = undefined;
     mocks.readyListener = undefined;
@@ -603,6 +610,89 @@ describe("pet window lifecycle", () => {
 
     vi.advanceTimersByTime(200);
     expect(host.writePosition).toHaveBeenCalled();
+  });
+
+  it("lets a drag reach the screen edge while keeping 20% of the character on screen", () => {
+    vi.useFakeTimers();
+    const controller = createTrackedController(createHost());
+    controller.setEnabled(true);
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+    mocks.cursorPoint = { x: 464, y: 380 };
+    controller.setDragging(true);
+    mocks.created?.setPosition.mockClear();
+
+    // 光标到屏幕边缘时桌宠跟着贴边/半出屏，不再被整窗锁在屏幕内留出大块空隙。
+    mocks.cursorPoint = { x: 799, y: 599 };
+    vi.advanceTimersByTime(16);
+    expect(mocks.created?.setPosition).toHaveBeenLastCalledWith(735, 519, false);
+
+    // 继续往外拖到角落：角色按钮（窗口内 16,42 起 96×96）仍需保留 20% 面积，
+    // 两轴同时越界时按等比例保留 43×43px（1849/9216，约 20.1%）。
+    mocks.cursorPoint = { x: 2000, y: 2000 };
+    vi.advanceTimersByTime(16);
+    expect(mocks.created?.setPosition).toHaveBeenLastCalledWith(741, 515, false);
+
+    // 指针继续超界时不再反复 setPosition；move 兜底也不会回推形成边缘闪烁。
+    mocks.created?.setPosition.mockClear();
+    mocks.moveListener?.();
+    vi.advanceTimersByTime(64);
+    expect(mocks.created?.setPosition).not.toHaveBeenCalled();
+
+    // 从屏幕外把光标拖回来，桌宠立即回到屏幕内。
+    mocks.cursorPoint = { x: 620, y: 420 };
+    vi.advanceTimersByTime(16);
+    expect(mocks.created?.setPosition).toHaveBeenLastCalledWith(556, 340, false);
+
+    // 反向拖出左上角也保留约 20% 面积的可拖回区域（43×43px）。
+    mocks.cursorPoint = { x: -2000, y: -2000 };
+    vi.advanceTimersByTime(16);
+    expect(mocks.created?.setPosition).toHaveBeenLastCalledWith(-69, -95, false);
+    mocks.created?.setPosition.mockClear();
+    mocks.moveListener?.();
+    vi.advanceTimersByTime(64);
+    expect(mocks.created?.setPosition).not.toHaveBeenCalled();
+
+    controller.setDragging(false);
+  });
+
+  it("clamps an externally moved pet back to the visible boundary even while speech is visible", () => {
+    vi.useFakeTimers();
+    const controller = createTrackedController(createHost());
+    controller.setEnabled(true);
+    controller.setScene(scene("idle"));
+    mocks.readyListener?.();
+    controller.handleReady();
+    controller.setSpeech({
+      actorId: "conversation.general",
+      text: "贴边也要回来",
+      tone: "reply",
+      final: true,
+      revision: 1,
+    });
+    mocks.created?.applyBounds({ x: 100, y: 700, width: 128, height: 156 });
+    mocks.created?.setPosition.mockClear();
+
+    mocks.moveListener?.();
+
+    // 横向完整保留，纵向超出下边界：贴边保留整整 20px 高（20% 面积）即停止。
+    expect(mocks.created?.setPosition).toHaveBeenCalledWith(100, 538, false);
+
+    // 只横向部分出屏（-30，角色按钮仍可见 82/96 宽）且纵向完整时，不强行拉回屏内。
+    mocks.created?.setPosition.mockClear();
+    mocks.created?.applyBounds({ x: -30, y: 400, width: 128, height: 156 });
+    mocks.moveListener?.();
+    expect(mocks.created?.setPosition).not.toHaveBeenCalled();
+  });
+
+  it("keeps a saved position on a secondary display instead of clamping it onto the primary", () => {
+    mocks.displayBounds = { x: 800, y: 0, width: 800, height: 600 };
+    mocks.displayWorkArea = { x: 800, y: 0, width: 800, height: 600 };
+    const controller = createTrackedController(createHost({ x: 1500, y: 500 }));
+    controller.setEnabled(true);
+
+    expect(mocks.windowOptions).toMatchObject({ x: 1500, y: 500, width: 128, height: 156 });
   });
 
   it("dismisses an open fan when a drag starts", () => {

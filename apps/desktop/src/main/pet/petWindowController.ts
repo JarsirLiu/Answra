@@ -23,7 +23,7 @@ import {
 } from "@answra/shared";
 import type { IpcMainEvent, IpcMainInvokeEvent } from "electron";
 import { app, BrowserWindow, screen } from "electron";
-import { clampWindowBoundsToWorkArea } from "../windowLayout";
+import { clampWindowBoundsKeepingVisibleArea } from "../windowLayout";
 import type { WindowSurfaceDescriptor } from "../windowSurfaceRegistry";
 import type { PetOverlayPort } from "./petOverlayController";
 import type { PetPosition } from "./petStateStore";
@@ -40,6 +40,15 @@ const PET_HIT_INSET_X = 8;
 const PET_HIT_INSET_Y = 10;
 const PET_HIT_WIDTH = 112;
 const PET_HIT_HEIGHT = 136;
+
+/**
+ * 可拖拽的角色按钮在宠物窗口内的固定矩形，与 `PetWindow.css` 的
+ * `.pet-character-button`（96×96，位于 128×156 窗口的 16,42）一致。
+ * 桌宠允许部分移出屏幕，但按这块矩形保证至少留下可看见、可点住的拖回入口。
+ */
+const PET_CHARACTER_BOX = { x: 16, y: 42, width: 96, height: 96 } as const;
+/** 拖出屏幕后角色按钮与显示器至少保留 20% 的可见面积（单边最多移出 80%）。 */
+const PET_MIN_VISIBLE_RATIO = 0.2;
 
 export interface PetWindowControllerHost {
   registerWindowSurface: (window: BrowserWindow, descriptor: WindowSurfaceDescriptor) => void;
@@ -314,16 +323,38 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     applyEntriesOpen(false, anchor);
   }
 
+  /**
+   * 允许桌宠部分移出屏幕，但至少保留角色按钮 20% 的可见面积在显示器内
+   * （office 按整窗算），这样既能贴边/半出屏，也能从可见部分按住拖回。
+   * 拖动、外部移窗与初始位置共用。
+   */
+  function clampPetBoundsToDisplay(
+    bounds: PetPosition & { width: number; height: number },
+  ): PetPosition & { width: number; height: number } {
+    const keep =
+      layout === "single"
+        ? PET_CHARACTER_BOX
+        : { x: 0, y: 0, width: bounds.width, height: bounds.height };
+    const displayBounds = screen.getDisplayMatching(bounds).bounds;
+    return clampWindowBoundsKeepingVisibleArea(bounds, keep, displayBounds, PET_MIN_VISIBLE_RATIO);
+  }
+
   /** 宠物本体可点击后不再用原生 drag 区；拖动期间由 main 按系统光标挪窗。 */
   function moveWindowWithCursor(): void {
     const target = windowRef;
     if (!target || target.isDestroyed() || dragOffset === undefined) return;
     const point = screen.getCursorScreenPoint();
     const bounds = target.getBounds();
-    const x = point.x - dragOffset.x;
-    const y = point.y - dragOffset.y;
-    if (bounds.x === x && bounds.y === y) return;
-    target.setPosition(x, y, false);
+    // 先夹再 setPosition：若先发出完全越界坐标再由 move 事件拉回，16ms 拖动轮询会与
+    // move 监听每帧互相推拉，窗口与浮层在边缘来回跳，看起来就是贴边持续闪烁。
+    const next = clampPetBoundsToDisplay({
+      x: point.x - dragOffset.x,
+      y: point.y - dragOffset.y,
+      width: bounds.width,
+      height: bounds.height,
+    });
+    if (bounds.x === next.x && bounds.y === next.y) return;
+    target.setPosition(next.x, next.y, false);
   }
 
   function setDragging(active: boolean): void {
@@ -505,12 +536,11 @@ export function createPetWindowController(host: PetWindowControllerHost) {
       ) {
         pendingBounds = undefined;
       }
-      if (!speechVisible() && !entriesOpen) {
-        const area = screen.getDisplayMatching(bounds).workArea;
-        const clamped = clampWindowBoundsToWorkArea(bounds, area);
-        if (bounds.x !== clamped.x || bounds.y !== clamped.y) {
-          created.setPosition(clamped.x, clamped.y, false);
-        }
+      // 兜底外部移窗（系统/显示器变化）；拖动本身已在发出位置前夹进合法范围，
+      // 合法位置不会再触发 setPosition，避免与拖动轮询形成回推循环。
+      const clamped = clampPetBoundsToDisplay(bounds);
+      if (bounds.x !== clamped.x || bounds.y !== clamped.y) {
+        created.setPosition(clamped.x, clamped.y, false);
       }
       position = anchorFromBounds(created.getBounds());
       host.overlay.position(position);
@@ -553,10 +583,6 @@ export function createPetWindowController(host: PetWindowControllerHost) {
     }
   }
 
-  function speechVisible(): boolean {
-    return speech !== undefined;
-  }
-
   /**
    * 计算目标窗口左上角。持久化锚点是角色盒左上角；`office` 从锚点向左上铺开。
    */
@@ -569,14 +595,15 @@ export function createPetWindowController(host: PetWindowControllerHost) {
       x: area.x + area.width - anchorWidth - WORK_AREA_MARGIN,
       y: area.y + area.height - anchorHeight - WORK_AREA_MARGIN,
     };
-    const clamped = clampWindowBoundsToWorkArea(
-      { x: anchor.x, y: anchor.y, width: anchorWidth, height: anchorHeight },
-      area,
-    );
-    return {
-      x: clamped.x - (size.width - anchorWidth),
-      y: clamped.y - (size.height - anchorHeight),
+    // 已保存位置按所在显示器边界夹取：允许保留原来的半出屏位置，同时防止完全丢失。
+    const raw = {
+      x: anchor.x - (size.width - anchorWidth),
+      y: anchor.y - (size.height - anchorHeight),
+      width: size.width,
+      height: size.height,
     };
+    const clamped = clampPetBoundsToDisplay(raw);
+    return { x: clamped.x, y: clamped.y };
   }
 
   function schedulePositionPersist(): void {

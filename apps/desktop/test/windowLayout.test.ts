@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clampWindowBoundsKeepingVisibleArea,
   clampWindowBoundsToWorkArea,
   positionReplyBarSize,
   positionWindowNearPoint,
@@ -103,5 +104,61 @@ describe("reply window movement", () => {
     expect(
       replyBarAnchorFromBounds({ x: 500, y: 200, width: 560, height: 600 }, barSize, "below"),
     ).toEqual({ x: 540, y: 200 });
+  });
+});
+
+describe("partial visibility clamp", () => {
+  const keep = { x: 20, y: 10, width: 100, height: 80 };
+  const screen = { x: 0, y: 0, width: 800, height: 600 };
+
+  it("leaves an in-bounds window untouched", () => {
+    expect(
+      clampWindowBoundsKeepingVisibleArea(
+        { x: 400, y: 300, width: 128, height: 156 },
+        keep,
+        screen,
+        0.2,
+      ),
+    ).toEqual({ x: 400, y: 300, width: 128, height: 156 });
+  });
+
+  it("allows a single edge to leave until 20% of the keep area remains", () => {
+    // keep 100×80 的 20% 面积 = 1600px²；贴右边时宽保留 20px、高仍 80px。
+    expect(
+      clampWindowBoundsKeepingVisibleArea(
+        { x: 1000, y: 300, width: 128, height: 156 },
+        keep,
+        screen,
+        0.2,
+      ),
+    ).toEqual({ x: 760, y: 300, width: 128, height: 156 });
+    expect(
+      clampWindowBoundsKeepingVisibleArea(
+        { x: -500, y: 300, width: 128, height: 156 },
+        keep,
+        screen,
+        0.2,
+      ),
+    ).toEqual({ x: -100, y: 300, width: 128, height: 156 });
+  });
+
+  it("keeps 20% of the keep area at corners by expanding both visible axes", () => {
+    // 两轴初始各保留 20×16=320px²，不足 1600px²；等比例放大后取整为 45×36=1620px²。
+    expect(
+      clampWindowBoundsKeepingVisibleArea(
+        { x: -500, y: -500, width: 128, height: 156 },
+        keep,
+        screen,
+        0.2,
+      ),
+    ).toEqual({ x: -75, y: -54, width: 128, height: 156 });
+    expect(
+      clampWindowBoundsKeepingVisibleArea(
+        { x: 1000, y: 1000, width: 128, height: 156 },
+        keep,
+        screen,
+        0.2,
+      ),
+    ).toEqual({ x: 735, y: 554, width: 128, height: 156 });
   });
 });
